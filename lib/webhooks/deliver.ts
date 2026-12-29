@@ -1,5 +1,5 @@
 import "server-only";
-import { adminClient } from "./admin";
+import { adminClient } from "../supabase/admin";
 import { isAllowedUrl } from "./endpoints";
 import { unseal } from "./seal";
 import { decodeSecret, sign } from "./sign";

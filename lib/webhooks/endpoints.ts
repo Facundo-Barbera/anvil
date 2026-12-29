@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { adminClient } from "./admin";
+import { adminClient } from "../supabase/admin";
 import { seal } from "./seal";
 
 export function isAllowedUrl(value: string) {
