@@ -30,13 +30,10 @@ export async function projectAccess(bot: BotIdentity) {
   const [projects, grants] = await Promise.all([
     admin
       .from("projects")
-      .select("id, name, deliver_to_default, threads(id)")
+      .select("id, name, repository, deliver_to_default")
       .eq("owner_id", bot.ownerId)
-      .not("repository", "is", null)
-      .eq("threads.client_id", bot.id)
-      .limit(1, { referencedTable: "threads" })
       .order("name")
-      .returns<{ id: string; name: string; deliver_to_default: boolean; threads: { id: string }[] }[]>(),
+      .returns<{ id: string; name: string; repository: string | null; deliver_to_default: boolean }[]>(),
     admin
       .from("repository_write_grants")
       .select("project_id, expires_at")
@@ -48,14 +45,14 @@ export async function projectAccess(bot: BotIdentity) {
   if (failure) throw new Error(`Loading project access failed: ${failure.code}`);
 
   const active = (grants.data ?? []).filter(unexpired);
-  return (projects.data ?? []).flatMap(({ id, name, deliver_to_default, threads }) => {
+  return (projects.data ?? []).map(({ id, name, repository, deliver_to_default }) => {
     const grant = active.find(({ project_id }) => project_id === id);
-    if (!grant && !threads.length) return [];
     return {
       project: name,
-      write: grant !== undefined,
-      writeUntil: grant?.expires_at ?? null,
-      deliverToDefault: deliver_to_default,
+      repository,
+      write_access: grant !== undefined,
+      write_access_until: grant?.expires_at ?? null,
+      deliver_to_default,
     };
   });
 }
