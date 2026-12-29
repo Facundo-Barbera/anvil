@@ -1,7 +1,6 @@
-export interface RepositoryGrant {
-  cloneUrl: string;
-  token: string;
-  expiresAt: string;
+import type { WorkspaceToken } from "./publisher.js";
+
+export interface RepositoryGrant extends WorkspaceToken {
   access: "read" | "write";
 }
 

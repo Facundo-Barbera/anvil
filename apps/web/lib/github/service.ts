@@ -1,13 +1,9 @@
 import type { ThreadRepositoryStore } from "@/lib/contracts/pr11";
 import type { ThreadState } from "@/lib/threads/types";
-import type { WorkspaceToken } from "@anvil/protocol";
+import type { RepositoryGrant } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 import { effectiveAccess } from "./policy";
 import type { WriteAccess } from "./write-access";
-
-export interface WorkspaceGrant extends WorkspaceToken {
-  access: "read" | "write";
-}
 
 export type DeliveryResult =
   | { status: "kept"; commit: string }
@@ -42,7 +38,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       return response.text();
     },
 
-    async grant(threadId: string): Promise<WorkspaceGrant> {
+    async grant(threadId: string): Promise<RepositoryGrant> {
       const thread = await loadThread(threadId, ["queued", "running"]);
       const access = effectiveAccess(thread);
       if (!thread.repository || access === "none") {
