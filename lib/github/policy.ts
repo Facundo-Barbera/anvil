@@ -1,6 +1,7 @@
-import type { AccessMode, ThreadRepository } from "@/lib/contracts/pr11";
+import type { ThreadRepository } from "@/lib/contracts/pr11";
+import type { ThreadAccess } from "@/lib/threads/types";
 
-export function effectiveAccess(thread: ThreadRepository): AccessMode {
+export function effectiveAccess(thread: ThreadRepository): ThreadAccess {
   if (!thread.repository) return "none";
   if (thread.access !== "write" || !thread.askFirst) return thread.access;
 

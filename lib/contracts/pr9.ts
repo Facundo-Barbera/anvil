@@ -22,7 +22,12 @@ export interface ThreadQueue {
   start(threadId: string, stateVersion: number): Promise<RunningThread | null>;
   startSave(threadId: string, stateVersion: number, codeHash: string): Promise<{ turnId: string } | null>;
   heartbeat(threadId: string, stateVersion: number): Promise<boolean>;
-  finish(threadId: string, stateVersion: number, response: string): Promise<boolean>;
+  finish(
+    threadId: string,
+    stateVersion: number,
+    response: string,
+    outputs: Record<string, unknown>,
+  ): Promise<boolean>;
   fail(threadId: string, stateVersion: number, failure: Failure): Promise<boolean>;
   failLost(): Promise<void>;
 }

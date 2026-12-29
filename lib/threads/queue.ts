@@ -94,11 +94,12 @@ export function threadQueue(changed: () => void): ThreadQueue {
     heartbeat: (threadId, stateVersion) =>
       call("beat_turn", { p_thread_id: threadId, p_state_version: stateVersion }),
 
-    finish: (threadId, stateVersion, response) =>
+    finish: (threadId, stateVersion, response, outputs) =>
       changing("finish_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_response: response,
+        p_outputs: outputs,
       }),
 
     fail: (threadId, stateVersion, failure) =>

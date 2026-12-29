@@ -1,27 +1,41 @@
 import { dirname } from "node:path";
 import type { RepositoryGrant } from "../contracts/pr11.js";
-import { git } from "./git.js";
+import { gitToFile } from "../lifecycle/run-as.js";
+import { git, type Identity } from "./git.js";
 
 const AUTHOR = ["-c", "user.name=anvil", "-c", "user.email=noreply@anvil.bixku.dev"];
 
-export async function checkout(grant: RepositoryGrant, directory: string, ref?: string) {
-  await git(
-    dirname(directory),
-    ["clone", "--quiet", ...(ref ? ["--branch", ref] : []), "--", grant.cloneUrl, directory],
-    grant.token,
+export async function checkout(grant: RepositoryGrant, directory: string, user: Identity, base?: string) {
+  await git(dirname(directory), ["clone", "--quiet", "--", grant.cloneUrl, directory], user, grant.token);
+  await git(directory, ["remote", "set-url", "--push", "origin", "anvil-delivers-the-commits"], user);
+  if (!base) return git(directory, ["rev-parse", "HEAD"], user);
+
+  const present = await git(directory, ["cat-file", "-e", `${base}^{commit}`], user).then(
+    () => true,
+    () => false,
   );
-  await git(directory, ["remote", "set-url", "--push", "origin", "anvil-delivers-the-commits"]);
-  return { base: await git(directory, ["rev-parse", "HEAD"]) };
+  if (!present) await git(directory, ["fetch", "--quiet", "origin", base], user, grant.token);
+  return base;
 }
 
-export async function saveCommits(directory: string, base: string, message: string, bundle: string) {
-  if (await git(directory, ["status", "--porcelain"])) {
-    await git(directory, ["add", "--all"]);
-    await git(directory, [...AUTHOR, "commit", "--quiet", "--no-verify", "-m", message]);
+export async function saveCommits(
+  directory: string,
+  base: string,
+  message: string,
+  bundle: string,
+  user: Identity,
+) {
+  if (await git(directory, ["status", "--porcelain"], user)) {
+    await git(directory, ["add", "--all"], user);
+    await git(directory, [...AUTHOR, "commit", "--quiet", "--no-verify", "-m", message], user);
   }
-  const commit = await git(directory, ["rev-parse", "HEAD"]);
+  const commit = await git(directory, ["rev-parse", "HEAD"], user);
   if (commit === base) return null;
 
-  await git(directory, ["bundle", "create", "--quiet", "--version=2", bundle, "HEAD", `^${base}`]);
-  return { commit, bundle };
+  await gitToFile(
+    { dir: directory, user },
+    ["bundle", "create", "--quiet", "--version=2", "-", "HEAD", `^${base}`],
+    bundle,
+  );
+  return commit;
 }

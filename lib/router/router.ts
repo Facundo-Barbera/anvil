@@ -9,7 +9,9 @@ import type {
   ThreadQueue,
   ThreadStorageAccess,
 } from "@/lib/contracts/pr9";
-import type { Failure, FailureCode, FinishReport, SaveGrant, TurnGrant } from "@/worker/src/protocol";
+import { RepositoryError } from "@/lib/github/errors";
+import type { RepositoryAccess } from "@/lib/github/service";
+import type { Delivery, Failure, FailureCode, FinishReport, SaveGrant, TurnGrant } from "@/worker/src/protocol";
 import { BOOT_WINDOW, MINUTE, RUNNING_LIMIT, TIME_LIMITS } from "./limits";
 import { ticketOffice, type TicketKind } from "./tickets";
 
@@ -26,6 +28,7 @@ type RouterOptions = {
   storage: ThreadStorageAccess;
   boots: BootData;
   lifecycle: ThreadMachines;
+  repositories: RepositoryAccess | null;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["boot_failed", "agent_error", "time_limit", "rate_limited"]);
@@ -40,12 +43,24 @@ const bearer = (request: Request) =>
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
+function readDelivery(value: unknown): Delivery | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { commit, error } = value as { commit?: unknown; error?: unknown };
+  if (typeof commit === "string") return { commit };
+  return typeof error === "string" ? { error: error.slice(0, 2000) } : undefined;
+}
+
 function readReport(value: unknown): FinishReport | null {
   if (typeof value !== "object" || value === null) return null;
-  const report = value as Partial<{ outcome: string; response: unknown; failure: Partial<Failure> }>;
+  const report = value as Partial<{
+    outcome: string;
+    response: unknown;
+    delivery: unknown;
+    failure: Partial<Failure>;
+  }>;
   if (report.outcome === "done") {
     return typeof report.response === "string" && report.response.trim()
-      ? { outcome: "done", response: report.response }
+      ? { outcome: "done", response: report.response, delivery: readDelivery(report.delivery) }
       : null;
   }
   const { code, message, resetsAt } = report.failure ?? {};
@@ -70,13 +85,14 @@ export function createRouter({
   storage,
   boots,
   lifecycle,
+  repositories,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
   const ticketFrom = (request: Request, kind: TicketKind) => tickets.read(kind, bearer(request));
 
   const refusal = (thread: RoutedThread): Failure | null => {
-    if (thread.access !== "none") {
+    if (thread.access !== "none" && !repositories) {
       return { code: "access_unavailable", message: "Repository access is not available yet" };
     }
     if (thread.needsApproval) {
@@ -129,7 +145,45 @@ export function createRouter({
 
   const files = { bucket: storage.bucket, region: storage.region };
 
+  async function repositoryFor(thread: RunningThread) {
+    if (thread.access === "none") return null;
+    if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
+    return repositories.grant(thread.id);
+  }
+
+  async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined) {
+    if (!delivery || !(await queue.heartbeat(threadId, stateVersion))) return {};
+    if ("error" in delivery) return { delivery: { status: "failed", message: delivery.error } };
+    try {
+      if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
+      const result = await repositories.deliver(threadId, delivery.commit);
+      if (result.status === "kept") return { delivery: result };
+      const { pullRequestUrl, ...published } = result;
+      return { delivery: { ...published, pull_request_url: pullRequestUrl } };
+    } catch (error) {
+      const known = error instanceof RepositoryError;
+      if (!known) console.error("Delivery failed", error instanceof Error ? error.message : "unknown");
+      return {
+        delivery: {
+          status: "failed",
+          commit: delivery.commit,
+          message: known ? error.message : "The commits could not be delivered",
+        },
+      };
+    }
+  }
+
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
+    let repository: TurnGrant["repository"];
+    try {
+      repository = await repositoryFor(thread);
+    } catch (error) {
+      await queue.fail(thread.id, thread.stateVersion, {
+        code: "access_unavailable",
+        message: error instanceof RepositoryError ? error.message : "The repository could not be reached",
+      });
+      return null;
+    }
     try {
       const [limitMs, credentials] = await Promise.all([
         lifecycle.remainingMs(thread.id, TIME_LIMITS[thread.profile]),
@@ -143,6 +197,7 @@ export function createRouter({
         prompt: thread.prompt,
         model: thread.model,
         limitMs,
+        repository,
         workerToken: tickets.issue("worker", ticket, after(limitMs + AFTER_TURN)),
         storage: files,
         claude: { secretId: claude.secretId, region: claude.region, credentials },
@@ -223,7 +278,9 @@ export function createRouter({
     if (!worker && !refusedToStart) return unauthorized();
 
     if (report.outcome === "done") {
-      await queue.finish(ticket.threadId, ticket.stateVersion, report.response);
+      const { threadId, stateVersion } = ticket;
+      const outputs = await deliver(threadId, stateVersion, report.delivery);
+      await queue.finish(threadId, stateVersion, report.response, outputs);
     } else {
       if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));
       await queue.fail(ticket.threadId, ticket.stateVersion, report.failure);

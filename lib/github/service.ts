@@ -1,4 +1,5 @@
-import type { ThreadRepositoryStore, ThreadState } from "@/lib/contracts/pr11";
+import type { ThreadRepositoryStore } from "@/lib/contracts/pr11";
+import type { ThreadState } from "@/lib/threads/types";
 import type { WorkspaceToken } from "./action/protocol";
 import { RepositoryError } from "./errors";
 import { effectiveAccess } from "./policy";
@@ -57,8 +58,9 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
             }
           : null,
       });
-      await store.saveDelivery(threadId, { commit, ...published });
       return { status: "published", commit, ...published };
     },
   };
 }
+
+export type RepositoryAccess = ReturnType<typeof repositoryAccess>;

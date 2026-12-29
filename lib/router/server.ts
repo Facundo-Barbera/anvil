@@ -4,6 +4,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import { ec2Fleet, s3SavedTurns } from "@/app/api/internal/aws";
 import { createLifecycle, everyBoot } from "@/app/api/internal/lifecycle";
+import { gitHubRepositories } from "@/lib/github/server";
 import { ORIGIN } from "@/lib/mcp/links";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
@@ -12,6 +13,7 @@ import { claudeSecretAccess, ec2Launcher, threadStorageAccess } from "./aws";
 import { createBootData } from "./boot-data";
 import { createRouter } from "./router";
 
+const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
 const REGION = "us-east-1";
 
 const VARIABLES = {
@@ -63,6 +65,11 @@ function connect(settings: Settings) {
     boots,
     now: () => new Date(),
   });
+  const storage = threadStorageAccess(access, {
+    roleArn: settings.storageRole,
+    bucket: settings.bucket,
+  });
+  const functionName = process.env[GITHUB_ACTION]?.trim();
   const router = createRouter({
     ticketKey: settings.ticketKey,
     queue,
@@ -74,9 +81,10 @@ function connect(settings: Settings) {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
-    storage: threadStorageAccess(access, { roleArn: settings.storageRole, bucket: settings.bucket }),
+    storage,
     boots,
     lifecycle,
+    repositories: functionName ? gitHubRepositories(access, { functionName, storage }) : null,
   });
   return { queue, lifecycle, router };
 }

@@ -1,4 +1,5 @@
-import type { AccessMode, BundleStore, InvokeAction } from "@/lib/contracts/pr11";
+import type { BundleStore, InvokeAction } from "@/lib/contracts/pr11";
+import type { ThreadAccess } from "@/lib/threads/types";
 import type { ActionRequest, ActionResponse, Published, WorkspaceToken } from "./action/protocol";
 import { RepositoryError } from "./errors";
 
@@ -11,7 +12,7 @@ export interface PublishInput {
 }
 
 export interface WriteAccess {
-  workspaceToken(repository: string, access: Exclude<AccessMode, "none">): Promise<WorkspaceToken>;
+  workspaceToken(repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
   publish(input: PublishInput): Promise<Published>;
 }
 

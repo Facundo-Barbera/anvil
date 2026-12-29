@@ -1,15 +1,16 @@
 import type { BootGrant, FinishReport, HeartbeatReply, NextReply, StorageReply } from "./protocol.js";
 
 const TIMEOUT = 20_000;
+const FINISH_TIMEOUT = 290_000;
 const ATTEMPTS = 6;
 
 export class Refused extends Error {}
 
-async function post(url: URL, token: string, body?: unknown) {
+async function post(url: URL, token: string, body?: unknown, timeout = TIMEOUT) {
   const response = await fetch(url, {
     method: "POST",
     redirect: "error",
-    signal: AbortSignal.timeout(TIMEOUT),
+    signal: AbortSignal.timeout(timeout),
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -40,7 +41,7 @@ export function anvilClient(address: string) {
     async finish(workerToken: string, report: FinishReport) {
       for (let attempt = 1; ; attempt++) {
         try {
-          await post(endpoint("finish"), workerToken, report);
+          await post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT);
           return;
         } catch (error) {
           if (error instanceof Refused || attempt === ATTEMPTS) throw error;

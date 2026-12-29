@@ -39,4 +39,4 @@ A GitHub App gives threads access to chosen repositories. The machine only ever 
 
 1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
 2. Install it on the chosen repositories only.
-3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the `AppSecret` secret.
+3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, and set `ANVIL_AWS_GITHUB_ACTION_NAME` in Vercel to the `GitHubActionName` output. Until then, threads that ask for repository access fail.

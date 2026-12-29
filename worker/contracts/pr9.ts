@@ -1,4 +1,5 @@
 import type { SDKMessage, SessionStore } from "@anthropic-ai/claude-agent-sdk";
+import type { RepositoryGrant } from "./pr11.js";
 
 export interface StorageAccess {
   bucket: string;
@@ -17,6 +18,7 @@ export interface ThreadSession {
   beforeStart(environment: Record<string, string | undefined>): void;
   observe(message: SDKMessage): Promise<void>;
   save(turnId: string): Promise<unknown>;
+  saveCommits(): Promise<string | null>;
 }
 
 export type OpenSession = (input: {
@@ -24,4 +26,5 @@ export type OpenSession = (input: {
   cwd: string;
   user: { uid: number; gid: number };
   storage: StorageAccess;
+  repository: RepositoryGrant | null;
 }) => Promise<ThreadSession>;

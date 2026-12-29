@@ -12,7 +12,7 @@ import {
   type AgentUser,
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
-import type { FinishReport, TurnGrant } from "./protocol.js";
+import type { Delivery, FinishReport, TurnGrant } from "./protocol.js";
 import { redactor } from "./redact.js";
 import { openSession } from "./session.js";
 
@@ -52,7 +52,7 @@ type Turn = {
   user: AgentUser;
   grant: TurnGrant;
   anvil: ReturnType<typeof anvilClient>;
-  open: () => Promise<ThreadSession>;
+  open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
 };
 
 async function runTurn({ user, grant, anvil, open }: Turn) {
@@ -80,9 +80,9 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
   let report: FinishReport;
   try {
     await prepare(user);
-    session = await open();
+    session = await open(grant.repository);
     const claudeToken = await readClaudeToken(grant.claude);
-    clean = redactor([claudeToken, grant.workerToken]);
+    clean = redactor([claudeToken, grant.workerToken, ...(grant.repository ? [grant.repository.token] : [])]);
     report = await runAgent({
       user,
       claudeToken,
@@ -102,6 +102,13 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
     clearTimeout(limit);
   }
 
+  if (session && report.outcome === "done" && grant.repository?.access === "write") {
+    const delivery = await session.saveCommits().then(
+      (commit): Delivery | null => commit === null ? null : { commit },
+      (error): Delivery => ({ error: clean(describe(error)) }),
+    );
+    if (delivery) report = { ...report, delivery };
+  }
   await session
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
@@ -111,7 +118,7 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
   await anvil.finish(
     grant.workerToken,
     report.outcome === "done"
-      ? { outcome: "done", response: clean(report.response) }
+      ? { ...report, response: clean(report.response) }
       : { outcome: "failed", failure: { ...report.failure, message: clean(report.failure.message) } },
   );
   return true;
@@ -144,18 +151,19 @@ try {
   const first = await anvil.boot(code);
   let workerToken = first.workerToken;
   let session: ThreadSession | null = null;
-  const open = async () => {
+  const open = async (repository: TurnGrant["repository"]) => {
     session ??= await openSession({
       threadId: first.threadId,
       cwd: user.workspace,
       user: { uid: user.uid, gid: user.gid },
       storage: { ...first.storage, credentials: () => anvil.storage(workerToken) },
+      repository,
     });
     return session;
   };
 
   if (first.purpose === "save") {
-    await (await open()).save(first.turnId);
+    await (await open(null)).save(first.turnId);
   } else {
     let grant: TurnGrant | null = first;
     while (grant) {

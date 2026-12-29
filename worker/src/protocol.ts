@@ -1,3 +1,5 @@
+import type { RepositoryGrant } from "../contracts/pr11.js";
+
 export type Profile = "code" | "devserver";
 export type Model = "sonnet" | "opus";
 
@@ -19,6 +21,7 @@ export type TurnGrant = Grant & {
   prompt: string;
   model: Model;
   limitMs: number;
+  repository: RepositoryGrant | null;
   claude: {
     secretId: string;
     region: string;
@@ -49,8 +52,13 @@ export type Failure = {
   resetsAt?: string;
 };
 
+export type Delivery = { commit: string } | { error: string };
+
 export type FinishReport =
-  | { outcome: "done"; response: string }
+  | { outcome: "done"; response: string; delivery?: Delivery }
   | { outcome: "failed"; failure: Failure };
 
 export type HeartbeatReply = { continue: boolean };
+
+export const deliveryKey = (threadId: string, commit: string) =>
+  `sessions/${threadId}/deliveries/${commit}.bundle`;
