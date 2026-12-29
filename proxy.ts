@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isSweeper, TICK_PATH } from "@/app/api/internal/sweeper";
 import { readAccess, type Access } from "@/lib/access";
 import { supabaseConfig } from "@/lib/supabase/config";
 
@@ -12,6 +13,9 @@ function redirectFor(pathname: string, access: Access) {
 
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname === "/api/mcp") return NextResponse.next();
+  if (request.nextUrl.pathname === TICK_PATH && isSweeper(request.headers)) {
+    return NextResponse.next({ request });
+  }
 
   const { url, key } = supabaseConfig();
   let response = NextResponse.next({ request });

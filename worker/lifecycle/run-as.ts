@@ -1,0 +1,85 @@
+import { execFile, spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
+
+const execute = promisify(execFile);
+
+export type AgentUser = { uid: number; gid: number };
+export type Repo = { dir: string; gitDir?: string; user?: AgentUser };
+
+const SAFE_CONFIG = [
+  "core.fsmonitor=false",
+  "core.hooksPath=/dev/null",
+  "core.autocrlf=false",
+  "gc.auto=0",
+].flatMap((setting) => ["-c", setting]);
+
+const ENVIRONMENT = {
+  HOME: "/nonexistent",
+  LC_ALL: "C",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_AUTHOR_NAME: "anvil",
+  GIT_AUTHOR_EMAIL: "checkpoint@anvil.invalid",
+  GIT_COMMITTER_NAME: "anvil",
+  GIT_COMMITTER_EMAIL: "checkpoint@anvil.invalid",
+};
+
+const settings = (repo: Repo, index?: string) => ({
+  ...repo.user,
+  cwd: repo.dir,
+  env: {
+    PATH: process.env.PATH,
+    ...ENVIRONMENT,
+    ...(index ? { GIT_INDEX_FILE: index } : {}),
+  },
+});
+
+const gitArguments = (repo: Repo, args: string[]) => [
+  ...SAFE_CONFIG,
+  ...(repo.gitDir
+    ? [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.dir}`]
+    : []),
+  ...args,
+];
+
+export async function shell(repo: Repo, script: string, ...args: string[]) {
+  const { stdout } = await execute(
+    "/bin/sh",
+    ["-ec", script, "sh", ...args],
+    settings(repo),
+  );
+  return stdout;
+}
+
+export async function git(repo: Repo, args: string[], index?: string) {
+  const { stdout } = await execute("git", gitArguments(repo, args), {
+    ...settings(repo, index),
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+export async function gitLine(repo: Repo, args: string[], index?: string) {
+  return (await git(repo, args, index)).trim();
+}
+
+export async function tryGit(repo: Repo, args: string[]) {
+  return gitLine(repo, args).catch(() => null);
+}
+
+export async function gitToFile(repo: Repo, args: string[], path: string) {
+  const child = spawn("git", gitArguments(repo, args), {
+    ...settings(repo),
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const ended = new Promise<void>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) =>
+      code === 0 ? resolve() : reject(new Error(`git ${args[0]} exited with ${code}`)),
+    );
+  });
+  await Promise.all([pipeline(child.stdout, createWriteStream(path)), ended]);
+}
