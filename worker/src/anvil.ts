@@ -1,4 +1,4 @@
-import type { BootGrant, FinishReport, HeartbeatReply } from "./protocol.js";
+import type { BootGrant, FinishReport, HeartbeatReply, NextReply, StorageReply } from "./protocol.js";
 
 const TIMEOUT = 20_000;
 const ATTEMPTS = 6;
@@ -29,6 +29,13 @@ export function anvilClient(address: string) {
     },
     async heartbeat(workerToken: string) {
       return (await (await post(endpoint("heartbeat"), workerToken)).json()) as HeartbeatReply;
+    },
+    async next(workerToken: string) {
+      return (await (await post(endpoint("next"), workerToken)).json()) as NextReply;
+    },
+    async storage(workerToken: string) {
+      const reply = (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply;
+      return { ...reply, expiration: new Date(reply.expiration) };
     },
     async finish(workerToken: string, report: FinishReport) {
       for (let attempt = 1; ; attempt++) {

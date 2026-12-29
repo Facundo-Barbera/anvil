@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export type TicketKind = "boot" | "worker";
+export type TicketKind = "boot" | "save" | "worker";
 export type Ticket = { threadId: string; stateVersion: number };
 
 const sign = (key: string, kind: TicketKind, body: string) =>

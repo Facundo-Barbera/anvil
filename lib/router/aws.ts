@@ -1,11 +1,12 @@
 import { EC2Client, RunInstancesCommand } from "@aws-sdk/client-ec2";
-import { AssumeRoleCommand, STSClient, type STSClientConfig } from "@aws-sdk/client-sts";
+import { AssumeRoleCommand, STSClient, type Credentials, type STSClientConfig } from "@aws-sdk/client-sts";
 import { createHash } from "node:crypto";
-import type { ClaudeSecretAccess, MachineLauncher } from "@/lib/contracts/pr9";
+import type { ClaudeSecretAccess, MachineLauncher, ThreadStorageAccess } from "@/lib/contracts/pr9";
 import type { Profile } from "@/worker/src/protocol";
 import { TIME_LIMITS } from "./limits";
 
 const SHORTEST_SESSION = 900;
+const CHAINED_SESSION = 3600;
 
 type AwsAccess = { region: string; credentials: STSClientConfig["credentials"] };
 
@@ -37,7 +38,6 @@ export function ec2Launcher(access: AwsAccess, { launchTemplates, subnetIds }: M
               MinCount: 1,
               MaxCount: 1,
               ClientToken: createHash("sha256").update(`${subnetId}\n${userData}`).digest("hex"),
-              InstanceInitiatedShutdownBehavior: "terminate",
               UserData: Buffer.from(userData).toString("base64"),
               TagSpecifications: [
                 { ResourceType: "instance", Tags: Object.entries(tags).map(([Key, Value]) => ({ Key, Value })) },
@@ -54,6 +54,19 @@ export function ec2Launcher(access: AwsAccess, { launchTemplates, subnetIds }: M
   };
 }
 
+const sessionName = (threadId: string) => `thread-${threadId.replace(/[^\w=,.@-]/g, "-")}`.slice(0, 64);
+
+function issued(credentials: Credentials | undefined) {
+  if (!credentials?.AccessKeyId || !credentials.SecretAccessKey || !credentials.SessionToken) {
+    throw new Error("STS returned no credentials");
+  }
+  return {
+    accessKeyId: credentials.AccessKeyId,
+    secretAccessKey: credentials.SecretAccessKey,
+    sessionToken: credentials.SessionToken,
+  };
+}
+
 export function claudeSecretAccess(
   access: AwsAccess,
   { roleArn, secretArn }: { roleArn: string; secretArn: string },
@@ -67,7 +80,7 @@ export function claudeSecretAccess(
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
-          RoleSessionName: `thread-${threadId.replace(/[^\w=,.@-]/g, "-")}`.slice(0, 64),
+          RoleSessionName: sessionName(threadId),
           DurationSeconds: SHORTEST_SESSION,
           Policy: JSON.stringify({
             Version: "2012-10-17",
@@ -75,14 +88,31 @@ export function claudeSecretAccess(
           }),
         }),
       );
-      if (!Credentials?.AccessKeyId || !Credentials.SecretAccessKey || !Credentials.SessionToken) {
-        throw new Error("STS returned no credentials");
-      }
-      return {
-        accessKeyId: Credentials.AccessKeyId,
-        secretAccessKey: Credentials.SecretAccessKey,
-        sessionToken: Credentials.SessionToken,
-      };
+      return issued(Credentials);
+    },
+  };
+}
+
+export function threadStorageAccess(
+  access: AwsAccess,
+  { roleArn, bucket }: { roleArn: string; bucket: string },
+): ThreadStorageAccess {
+  const sts = new STSClient(access);
+
+  return {
+    bucket,
+    region: access.region,
+    async issue(threadId) {
+      const { Credentials } = await sts.send(
+        new AssumeRoleCommand({
+          RoleArn: roleArn,
+          RoleSessionName: sessionName(threadId),
+          DurationSeconds: CHAINED_SESSION,
+          Tags: [{ Key: "thread_id", Value: threadId }],
+        }),
+      );
+      if (!Credentials?.Expiration) throw new Error("STS returned no expiration");
+      return { ...issued(Credentials), expiration: Credentials.Expiration.toISOString() };
     },
   };
 }

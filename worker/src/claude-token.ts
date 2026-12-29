@@ -1,7 +1,7 @@
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import type { BootGrant } from "./protocol.js";
+import type { TurnGrant } from "./protocol.js";
 
-export async function readClaudeToken({ secretId, region, credentials }: BootGrant["claude"]) {
+export async function readClaudeToken({ secretId, region, credentials }: TurnGrant["claude"]) {
   const client = new SecretsManagerClient({ region, credentials });
   try {
     const { SecretString } = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
