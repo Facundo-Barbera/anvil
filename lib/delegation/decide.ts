@@ -1,0 +1,78 @@
+import "server-only";
+import { ownerEmail } from "@/lib/access";
+import type { Named, PlanComment, ThreadState } from "@/lib/contracts/pr7";
+import { adminClient } from "./admin";
+
+const decisionErrors = [
+  "invalid_input",
+  "not_found",
+  "not_delegated",
+  "invalid_state",
+  "stale_plan",
+  "revision_limit",
+] as const;
+
+export type DecisionError = (typeof decisionErrors)[number];
+
+export type Decision = {
+  actor: { kind: "owner" } | { kind: "bot"; bot: Named };
+  threadId: string;
+  planVersion: number;
+  planSha256: string;
+} & (
+  | { decision: "approved"; note?: string }
+  | { decision: "changes_requested"; comments: PlanComment[] }
+);
+
+export type DecisionResult =
+  | {
+      ok: true;
+      state: ThreadState;
+      stateVersion: number;
+      decidedBy: string;
+      onBehalfOf: string | null;
+      delegationId: string | null;
+    }
+  | { ok: false; code: DecisionError };
+
+export async function decidePlan(input: Decision): Promise<DecisionResult> {
+  const owner = ownerEmail();
+  if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
+
+  const validPlan =
+    Number.isInteger(input.planVersion) &&
+    input.planVersion > 0 &&
+    /^[0-9a-f]{64}$/.test(input.planSha256);
+  const validComments =
+    input.decision === "approved" ||
+    (input.comments.length > 0 && input.comments.every(({ text }) => text.trim()));
+  if (!validPlan || !validComments) return { ok: false, code: "invalid_input" };
+
+  const bot = input.actor.kind === "bot" ? input.actor.bot : null;
+  const { data, error } = await adminClient().rpc("decide_plan", {
+    p_owner: owner,
+    p_client_id: bot?.id ?? null,
+    p_client_name: bot?.name ?? null,
+    p_thread_id: input.threadId,
+    p_plan_version: input.planVersion,
+    p_plan_sha256: input.planSha256,
+    p_decision: input.decision,
+    p_note: input.decision === "approved" ? input.note?.trim() || null : null,
+    p_comments: input.decision === "changes_requested" ? input.comments : null,
+  });
+
+  if (error) {
+    const code = decisionErrors.find((known) => known === error.message);
+    if (code) return { ok: false, code };
+    throw new Error(`Plan decision failed: ${error.code}`);
+  }
+
+  return {
+    ok: true,
+    state: data.state,
+    stateVersion: data.state_version,
+    decidedBy: bot?.name ?? owner,
+    onBehalfOf: bot ? owner : null,
+    delegationId: data.delegation_id,
+  };
+}

@@ -1,0 +1,111 @@
+import Link from "next/link";
+import { AuditList } from "@/app/threads/audit-list";
+import { Nav } from "@/app/threads/nav";
+import styles from "@/app/threads/review.module.css";
+import { When } from "@/app/threads/when";
+import { listAudit } from "@/lib/audit/log";
+import { delegationStatus, listDelegations, type Delegation } from "@/lib/delegation/delegations";
+import { directory } from "@/lib/delegation/sources";
+import { requireAccess } from "@/lib/session";
+import { revoke } from "./actions";
+import { DelegateForm } from "./delegate-form";
+
+function DelegationItem({ item }: { item: Delegation }) {
+  const status = delegationStatus(item);
+  return (
+    <li>
+      <div>
+        <strong>{item.client_name}</strong> for {item.project_name}
+        <p className="soft">
+          Since <When at={item.created_at} />
+          {status === "revoked" && item.revoked_at && (
+            <>
+              . Revoked <When at={item.revoked_at} />
+            </>
+          )}
+          {status !== "revoked" && item.expires_at && (
+            <>
+              . {status === "expired" ? "Ended" : "Ends"} <When at={item.expires_at} />
+            </>
+          )}
+          {status === "active" && !item.expires_at && ". No end date"}
+        </p>
+        <p className={styles.hash}>Delegation {item.id}</p>
+      </div>
+      {status === "active" && (
+        <form action={revoke}>
+          <input type="hidden" name="id" value={item.id} />
+          <button type="submit" aria-label={`Revoke ${item.client_name} for ${item.project_name}`}>
+            Revoke
+          </button>
+        </form>
+      )}
+    </li>
+  );
+}
+
+export default async function Delegations({ searchParams }: PageProps<"/delegations">) {
+  await requireAccess("passkey");
+  const before = Number((await searchParams).before);
+  const [items, audit, bots, projects] = await Promise.all([
+    listDelegations(),
+    listAudit({ before: Number.isSafeInteger(before) && before > 0 ? before : undefined }),
+    directory.bots(),
+    directory.projects(),
+  ]);
+  const active = items.filter((item) => delegationStatus(item) === "active");
+  const past = items.filter((item) => delegationStatus(item) !== "active");
+
+  return (
+    <div className={styles.wide}>
+      <Nav />
+      <h1>Delegations</h1>
+      <section className={styles.section}>
+        <h2>Bots that can approve for you</h2>
+        {active.length === 0 ? (
+          <p className="soft">None. Only you can approve plans.</p>
+        ) : (
+          <ul className={styles.list}>
+            {active.map((item) => (
+              <DelegationItem key={item.id} item={item} />
+            ))}
+          </ul>
+        )}
+        <p className="soft">
+          Revoking works from the bot&apos;s next call. It does not undo earlier approvals.
+        </p>
+      </section>
+      <section className={styles.section}>
+        <h2>Let a bot approve</h2>
+        {bots.length > 0 && projects.length > 0 ? (
+          <DelegateForm bots={bots} projects={projects} />
+        ) : (
+          <p className="soft">You need at least one bot and one project first.</p>
+        )}
+      </section>
+      {past.length > 0 && (
+        <details>
+          <summary>Past delegations ({past.length})</summary>
+          <ul className={styles.list}>
+            {past.map((item) => (
+              <DelegationItem key={item.id} item={item} />
+            ))}
+          </ul>
+        </details>
+      )}
+      <section className={styles.section}>
+        <h2>Audit log</h2>
+        {audit.entries.length === 0 ? (
+          <p className="soft">Nothing recorded yet.</p>
+        ) : (
+          <AuditList entries={audit.entries} linkThreads />
+        )}
+        {audit.next && (
+          <p>
+            <Link href={`/delegations?before=${audit.next}`}>Older entries</Link>
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}

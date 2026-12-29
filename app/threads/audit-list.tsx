@@ -1,0 +1,40 @@
+import Link from "next/link";
+import { describeAudit, type AuditEntry } from "@/lib/audit/log";
+import styles from "./review.module.css";
+import { When } from "./when";
+
+export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {
+  return (
+    <ul className={styles.list}>
+      {entries.map((entry) => (
+        <li key={entry.id}>
+          <div>
+            <strong>{describeAudit(entry)}</strong>
+            <p className="soft">
+              <When at={entry.occurred_at} />
+              {entry.on_behalf_of && `, on behalf of ${entry.on_behalf_of}`}
+              {entry.thread_id && entry.project_name && `, project ${entry.project_name}`}
+              {entry.actor_kind === "bot" &&
+                entry.actor_id === entry.thread_client_id &&
+                ". The same bot created this thread"}
+            </p>
+            {entry.note && <p className={styles.text}>{entry.note}</p>}
+            {linkThreads && entry.thread_id && (
+              <p>
+                <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`}>
+                  Thread {entry.thread_id}
+                </Link>
+              </p>
+            )}
+            {entry.plan_sha256 && (
+              <p className={styles.hash}>
+                Plan version {entry.plan_version}, sha256 {entry.plan_sha256}
+              </p>
+            )}
+            {entry.delegation_id && <p className={styles.hash}>Delegation {entry.delegation_id}</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
