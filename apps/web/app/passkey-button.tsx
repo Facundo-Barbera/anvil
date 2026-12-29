@@ -1,11 +1,12 @@
 "use client";
 
+import { Button } from "@anvil/ui/button";
+import { Notice } from "@anvil/ui/notice";
+import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { passkeyError } from "@/lib/passkey-error";
 import { browserClient } from "@/lib/supabase/browser";
-import { Icon } from "./icons";
-import { Notice } from "./notice";
 
 export function PasskeyButton() {
   const router = useRouter();
@@ -30,11 +31,11 @@ export function PasskeyButton() {
 
   return (
     <>
-      <button type="button" className="primary" onClick={signIn} disabled={pending}>
-        <Icon name="key" />
+      <Button variant="default" onClick={signIn} disabled={pending}>
+        <KeyRound aria-hidden />
         {pending ? "Waiting for your passkey" : "Sign in with passkey"}
-      </button>
-      {error && <Notice kind="error">{error}</Notice>}
+      </Button>
+      {error && <Notice kind="error" title={error} />}
     </>
   );
 }

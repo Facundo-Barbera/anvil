@@ -4,8 +4,9 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { Activity, Ban, Clock, Monitor, MonitorOff, Pause, Play, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ActionDialog, type ActionResult } from "../action-dialog";
+import { duration, usd } from "../threads/format";
 import { When } from "../threads/when";
-import { isOn, usd, type Machine, type MachineAction } from "./types";
+import { isOn, type Machine, type MachineAction } from "./types";
 
 const SILENT_MS = 2 * 60_000;
 
@@ -17,12 +18,6 @@ type Props = Handlers & { label: string; machines: Machine[]; now: number };
 
 const isSilent = (machine: Machine, now: number) =>
   machine.state === "running" && now - Date.parse(machine.last_answer_at ?? machine.started_at) > SILENT_MS;
-
-function span(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 function MachineBadge({ machine, now }: { machine: Machine; now: number }) {
   if (machine.can_delete) return <StatusBadge icon={Ban} tone="problem">Stopped, not saved</StatusBadge>;
@@ -130,7 +125,7 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
               header: "Up",
               cell: ({ uptime_seconds, started_at }) => (
                 <>
-                  <strong>{span(uptime_seconds)}</strong>
+                  <strong>{duration(uptime_seconds * 1000)}</strong>
                   <p className="text-sm text-muted-foreground">
                     Since <When at={started_at} />
                   </p>

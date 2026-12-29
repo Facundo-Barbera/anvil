@@ -1,9 +1,14 @@
+import { Button } from "@anvil/ui/button";
+import { Card } from "@anvil/ui/card";
+import { Item, ItemList } from "@anvil/ui/item-list";
+import { Notice } from "@anvil/ui/notice";
+import { PageHeader } from "@anvil/ui/page-header";
+import { ArrowLeft, KeyRound, LogOut, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { When } from "@/app/(app)/threads/when";
+import { signOut } from "@/app/actions";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
-import { signOut } from "@/app/actions";
-import { Icon } from "@/app/icons";
-import { Notice } from "@/app/notice";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
 
@@ -14,50 +19,57 @@ export default async function Passkey() {
 
   return (
     <>
-      <h1>Your passkeys</h1>
-      <div className="stack panel">
+      <PageHeader title="Your passkeys" />
+      <Card>
         <p>{email}</p>
-        {error && <Notice kind="error">Your passkeys could not be loaded.</Notice>}
-        {passkeys?.length === 0 && <p className="soft">You have no passkeys yet.</p>}
+        {error && <Notice kind="error" title="Your passkeys could not be loaded" />}
+        {passkeys?.length === 0 && <p className="text-sm text-muted-foreground">You have no passkeys yet.</p>}
         {passkeys && passkeys.length > 0 && (
-          <ul className="passkeys">
+          <ItemList>
             {passkeys.map(({ id, friendly_name, created_at }) => (
-              <li key={id}>
-                <Icon name="key" />
-                <span>
-                  {friendly_name || "Passkey"}
-                  <small>Added {created_at.slice(0, 10)}</small>
-                </span>
-                {passkeys.length > 1 && (
-                  <form action={removePasskey}>
-                    <input type="hidden" name="id" value={id} />
-                    <button type="submit" aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}>
-                      <Icon name="remove" />
-                      Remove
-                    </button>
-                  </form>
-                )}
-              </li>
+              <Item
+                key={id}
+                icon={KeyRound}
+                title={friendly_name || "Passkey"}
+                action={
+                  passkeys.length > 1 && (
+                    <form action={removePasskey}>
+                      <input type="hidden" name="id" value={id} />
+                      <Button
+                        type="submit"
+                        aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}
+                      >
+                        <Trash2 aria-hidden />
+                        Remove
+                      </Button>
+                    </form>
+                  )
+                }
+              >
+                <p className="text-sm text-muted-foreground">
+                  Added <When at={created_at} day />
+                </p>
+              </Item>
             ))}
-          </ul>
+          </ItemList>
         )}
         <EnrollPasskey />
         {access === "passkey" ? (
-          <p>
-            <Link href="/" className="icon-link">
-              <Icon name="back" />
-              Back to home
+          <Button asChild>
+            <Link href="/">
+              <ArrowLeft aria-hidden />
+              Back to threads
             </Link>
-          </p>
+          </Button>
         ) : (
           <form action={signOut}>
-            <button type="submit">
-              <Icon name="leave" />
+            <Button type="submit">
+              <LogOut aria-hidden />
               Cancel and sign out
-            </button>
+            </Button>
           </form>
         )}
-      </div>
+      </Card>
     </>
   );
 }

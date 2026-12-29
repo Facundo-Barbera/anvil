@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import tokens from "@anvil/ui/brand/tokens.json";
 import "@anvil/ui/styles.css";
-import "./globals.css";
 
 export const metadata: Metadata = {
   title: "anvil",

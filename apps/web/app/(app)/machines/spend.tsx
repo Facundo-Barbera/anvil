@@ -3,7 +3,8 @@ import { DataTable } from "@anvil/ui/data-table";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { DotColumns } from "@anvil/ui/dot-columns";
 import { Meter } from "@anvil/ui/meter";
-import { usd, type Snapshot } from "./types";
+import { usd } from "../threads/format";
+import type { Snapshot } from "./types";
 
 const UNITS = [0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25];
 const TALLEST = 12;

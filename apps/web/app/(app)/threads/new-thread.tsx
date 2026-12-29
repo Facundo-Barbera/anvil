@@ -1,12 +1,14 @@
+"use client";
+
 import { Checkbox, Field, Select, Textarea } from "@anvil/ui/field";
 import { Plus } from "lucide-react";
 import type { Named } from "@/lib/contracts/pr7";
 import { ActionDialog } from "../action-dialog";
 import { startThread } from "./thread-actions";
 
-type Props = { projects: Named[]; primary?: boolean };
+type Props = { projects: Named[]; primary?: boolean; onStarted?: () => Promise<void> };
 
-export function NewThread({ projects, primary }: Props) {
+export function NewThread({ projects, primary, onStarted }: Props) {
   return (
     <ActionDialog
       trigger="New thread"
@@ -14,7 +16,11 @@ export function NewThread({ projects, primary }: Props) {
       primary={primary}
       title="Start a thread"
       confirm="Start thread"
-      action={startThread}
+      action={async (form) => {
+        const result = await startThread(form);
+        if (!result.error) await onStarted?.();
+        return result;
+      }}
     >
       <Field label="What result do you want?" note="required">
         <Textarea name="prompt" required maxLength={100_000} />

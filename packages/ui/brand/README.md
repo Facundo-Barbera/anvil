@@ -22,4 +22,4 @@ To update, copy the files again from one bixku commit, change the commit above, 
 - Use only the token variables. Layout widths are multiples of `--space-8`.
 - Controls take a `--color-muted` border, so they reach 3:1. Panels and dividers take `--color-border`.
 - Every state has words and an icon, never color alone.
-- Icons come from `apps/web/app/icons.tsx`. No emojis.
+- Icons come from Lucide. No emojis.

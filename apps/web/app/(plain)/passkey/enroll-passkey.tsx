@@ -1,11 +1,12 @@
 "use client";
 
+import { Button } from "@anvil/ui/button";
+import { Notice } from "@anvil/ui/notice";
+import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { passkeyError } from "@/lib/passkey-error";
 import { browserClient } from "@/lib/supabase/browser";
-import { Icon } from "@/app/icons";
-import { Notice } from "@/app/notice";
 import { PasskeyButton } from "@/app/passkey-button";
 
 export function EnrollPasskey() {
@@ -35,16 +36,18 @@ export function EnrollPasskey() {
     <>
       {step === "saved" ? (
         <>
-          <Notice kind="success">Passkey saved. Sign in with it now to check that it works.</Notice>
+          <Notice kind="info" title="Passkey saved">
+            Sign in with it now to check that it works.
+          </Notice>
           <PasskeyButton />
         </>
       ) : (
-        <button type="button" className="primary" onClick={enroll} disabled={step === "pending"}>
-          <Icon name="key" />
+        <Button variant="default" onClick={enroll} disabled={step === "pending"}>
+          <KeyRound aria-hidden />
           {step === "pending" ? "Waiting for your passkey" : "Create passkey"}
-        </button>
+        </Button>
       )}
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && <Notice kind="error" title={error} />}
     </>
   );
 }

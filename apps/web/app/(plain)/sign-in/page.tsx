@@ -1,13 +1,15 @@
+import { Card } from "@anvil/ui/card";
+import { PageHeader } from "@anvil/ui/page-header";
 import { PasskeyButton } from "@/app/passkey-button";
 import { RecoveryForm } from "./recovery-form";
 
 export default function SignIn() {
   return (
     <>
-      <h1>Sign in to anvil</h1>
-      <div className="stack panel">
+      <PageHeader title="Sign in to anvil" />
+      <Card>
         <PasskeyButton />
-      </div>
+      </Card>
       <RecoveryForm />
     </>
   );

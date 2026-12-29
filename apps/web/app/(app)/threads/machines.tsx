@@ -4,6 +4,7 @@ import { Clock, Play } from "lucide-react";
 import Link from "next/link";
 import type { ThreadSummary } from "@/lib/contracts/pr7";
 import type { listMachines } from "@/lib/machines/owner";
+import { isOn } from "../machines/types";
 import { duration, usd } from "./format";
 import { Section } from "./section";
 
@@ -11,7 +12,7 @@ type Props = Pick<Awaited<ReturnType<typeof listMachines>>, "machines" | "spend"
 
 export function Machines({ threads, machines, spend }: Props) {
   const working = threads.filter(({ state }) => state === "running" || state === "queued");
-  const on = machines.filter(({ state }) => state === "starting" || state === "running");
+  const on = machines.filter(isOn);
   const costOf = (list: typeof machines) => list.reduce((total, { estimated_cost_usd }) => total + estimated_cost_usd, 0);
   return (
     <Section title="Machines">
