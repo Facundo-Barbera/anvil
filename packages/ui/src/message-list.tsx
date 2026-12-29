@@ -125,7 +125,7 @@ export function MessageList({ messages, status, assistant, waiting = `Waiting fo
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) =>
           setAtEnd(scrollHeight - scrollTop - clientHeight < 48)
         }
-        className="grid min-h-0 content-start gap-6 overflow-y-auto p-4"
+        className="relative grid min-h-0 content-start gap-6 overflow-y-auto p-4"
       >
         {messages
           .filter(({ role }) => role !== "system")
