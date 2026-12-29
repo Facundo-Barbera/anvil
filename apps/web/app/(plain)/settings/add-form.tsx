@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState, type ReactNode } from "react";
-import { Icon } from "../icons";
-import { Notice } from "../notice";
+import { Icon } from "@/app/icons";
+import { Notice } from "@/app/notice";
 import type { FormState } from "./actions";
 
 type Props = {

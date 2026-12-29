@@ -3,11 +3,6 @@
   gap: var(--space-4);
 }
 
-:global(main):has(> .wide) {
-  width: min(100%, calc(var(--space-8) * 15));
-  padding-top: var(--space-3);
-}
-
 .wide > * {
   min-width: 0;
 }

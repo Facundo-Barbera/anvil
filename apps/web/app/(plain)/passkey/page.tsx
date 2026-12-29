@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
-import { signOut } from "../actions";
-import { Icon } from "../icons";
-import { Notice } from "../notice";
+import { signOut } from "@/app/actions";
+import { Icon } from "@/app/icons";
+import { Notice } from "@/app/notice";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
 

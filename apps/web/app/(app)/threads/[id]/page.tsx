@@ -6,7 +6,6 @@ import { listAudit } from "@/lib/audit/log";
 import { threads } from "@/lib/delegation/sources";
 import { requireAccess } from "@/lib/session";
 import { AuditList } from "../audit-list";
-import { Nav } from "../nav";
 import styles from "../review.module.css";
 import { StateLabel } from "../state-label";
 import { When } from "../when";
@@ -34,7 +33,6 @@ export default async function Thread({ params, searchParams }: PageProps<"/threa
 
   return (
     <div className={styles.wide}>
-      <Nav current="/threads" inside />
       <h1>{thread.title}</h1>
       <div className={styles.section}>
         <p>

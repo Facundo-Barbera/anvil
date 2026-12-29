@@ -2,7 +2,6 @@ import Link from "next/link";
 import type { ThreadSummary } from "@/lib/contracts/pr7";
 import { threads } from "@/lib/delegation/sources";
 import { requireAccess } from "@/lib/session";
-import { Nav } from "./nav";
 import styles from "./review.module.css";
 import { StateLabel } from "./state-label";
 import { When } from "./when";
@@ -34,7 +33,6 @@ export default async function Threads() {
 
   return (
     <div className={styles.wide}>
-      <Nav current="/threads" />
       <h1>Threads</h1>
       {all.length === 0 && <p className="soft">There are no threads yet.</p>}
       {waiting.length > 0 && (

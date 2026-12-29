@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { Field } from "../field";
-import { Icon } from "../icons";
-import { Notice } from "../notice";
+import { Field } from "@/app/field";
+import { Icon } from "@/app/icons";
+import { Notice } from "@/app/notice";
 import { recover, type RecoveryState } from "./actions";
 
 const start: RecoveryState = { step: "email", email: "" };

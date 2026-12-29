@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { Icon } from "@/app/icons";
 import { Tag } from "@/app/tag";
-import { AuditList } from "@/app/threads/audit-list";
-import { Nav } from "@/app/threads/nav";
-import styles from "@/app/threads/review.module.css";
-import { When } from "@/app/threads/when";
+import { AuditList } from "@/app/(app)/threads/audit-list";
+import { Nav } from "@/app/(app)/threads/nav";
+import styles from "@/app/(app)/threads/review.module.css";
+import { When } from "@/app/(app)/threads/when";
 import { listAudit } from "@/lib/audit/log";
 import { delegationStatus, listDelegations, type Delegation } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";

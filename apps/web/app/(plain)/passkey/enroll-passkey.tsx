@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { passkeyError } from "@/lib/passkey-error";
 import { browserClient } from "@/lib/supabase/browser";
-import { Icon } from "../icons";
-import { Notice } from "../notice";
-import { PasskeyButton } from "../passkey-button";
+import { Icon } from "@/app/icons";
+import { Notice } from "@/app/notice";
+import { PasskeyButton } from "@/app/passkey-button";
 
 export function EnrollPasskey() {
   const router = useRouter();

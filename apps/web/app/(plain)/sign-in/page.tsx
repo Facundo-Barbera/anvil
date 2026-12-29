@@ -1,4 +1,4 @@
-import { PasskeyButton } from "../passkey-button";
+import { PasskeyButton } from "@/app/passkey-button";
 import { RecoveryForm } from "./recovery-form";
 
 export default function SignIn() {

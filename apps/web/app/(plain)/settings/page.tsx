@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
-import { Field } from "../field";
-import { Tag } from "../tag";
-import { Nav } from "../threads/nav";
-import review from "../threads/review.module.css";
+import { Field } from "@/app/field";
+import { Tag } from "@/app/tag";
+import { Nav } from "@/app/(app)/threads/nav";
+import review from "@/app/(app)/threads/review.module.css";
 import { addBot, addProject } from "./actions";
 import { AddForm } from "./add-form";
 import styles from "./settings.module.css";

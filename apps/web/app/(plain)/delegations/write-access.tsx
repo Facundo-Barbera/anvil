@@ -1,7 +1,7 @@
 import { Icon } from "@/app/icons";
 import { Tag } from "@/app/tag";
-import styles from "@/app/threads/review.module.css";
-import { When } from "@/app/threads/when";
+import styles from "@/app/(app)/threads/review.module.css";
+import { When } from "@/app/(app)/threads/when";
 import type { Named } from "@/lib/contracts/pr7";
 import type { RepositoryProject, WriteGrant } from "@/lib/github/write-grants";
 import { revokeWriteAccess } from "./write-actions";

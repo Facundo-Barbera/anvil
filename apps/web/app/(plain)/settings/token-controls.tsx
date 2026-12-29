@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { passkeyError } from "@/lib/passkey-error";
 import { browserClient } from "@/lib/supabase/browser";
-import { Icon } from "../icons";
-import { Notice } from "../notice";
+import { Icon } from "@/app/icons";
+import { Notice } from "@/app/notice";
 import { issueToken, revokeToken } from "./actions";
 import styles from "./settings.module.css";
 
