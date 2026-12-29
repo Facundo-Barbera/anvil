@@ -10,4 +10,6 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 
 `npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
+`npm run e2e:threads` checks the thread core against a throwaway Postgres and PostgREST. It needs Docker and removes both when it ends.
+
 Pushing never deploys. `npm run deploy` does.
