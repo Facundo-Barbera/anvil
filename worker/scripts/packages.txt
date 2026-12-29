@@ -1,0 +1,7 @@
+bubblewrap
+git-core
+iptables-nft
+nodejs22
+shadow-utils
+socat
+util-linux

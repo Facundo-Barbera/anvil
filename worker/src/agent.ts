@@ -1,0 +1,82 @@
+import { spawn } from "node:child_process";
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import { agentEnvironment, type AgentUser } from "./environment.js";
+import type { FinishReport, Model } from "./protocol.js";
+
+type AgentRun = {
+  user: AgentUser;
+  claudeToken: string;
+  prompt: string;
+  model: Model;
+  abort: AbortController;
+};
+
+const ALLOWED_TOOLS = [
+  "Agent",
+  "Bash",
+  "Edit",
+  "Glob",
+  "Grep",
+  "NotebookEdit",
+  "Read",
+  "Skill",
+  "WebFetch",
+  "WebSearch",
+  "Write",
+];
+const DISALLOWED_TOOLS = ["AskUserQuestion", "Workflow"];
+
+export async function runAgent({ user, claudeToken, prompt, model, abort }: AgentRun): Promise<FinishReport> {
+  let rejectedUntil: number | undefined;
+  let rejected = false;
+
+  const messages = query({
+    prompt,
+    options: {
+      abortController: abort,
+      cwd: user.workspace,
+      env: agentEnvironment(user, claudeToken),
+      model,
+      settingSources: [],
+      strictMcpConfig: true,
+      systemPrompt: { type: "preset", preset: "claude_code" },
+      permissionMode: "default",
+      allowedTools: ALLOWED_TOOLS,
+      disallowedTools: DISALLOWED_TOOLS,
+      spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) =>
+        spawn(command, args, {
+          cwd,
+          env,
+          signal,
+          uid: user.uid,
+          gid: user.gid,
+          stdio: ["pipe", "pipe", "ignore"],
+        }),
+    },
+  });
+
+  for await (const message of messages) {
+    if (message.type === "rate_limit_event") {
+      rejected = message.rate_limit_info.status === "rejected";
+      rejectedUntil = message.rate_limit_info.resetsAt;
+    }
+    if (message.type !== "result") continue;
+
+    if (message.subtype === "success" && !message.is_error && message.result.trim()) {
+      return { outcome: "done", response: message.result };
+    }
+
+    const limited = rejected || ("api_error_status" in message && message.api_error_status === 429);
+    const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
+    return {
+      outcome: "failed",
+      failure: {
+        code: limited ? "rate_limited" : "agent_error",
+        message: detail || "The agent ended without a response",
+        ...(limited && rejectedUntil ? { resetsAt: new Date(rejectedUntil * 1000).toISOString() } : {}),
+      },
+    };
+  }
+
+  throw new Error("The agent stopped without a result");
+}

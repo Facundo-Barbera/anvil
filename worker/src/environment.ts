@@ -1,0 +1,77 @@
+import { execFile } from "node:child_process";
+import { readdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { OUTRANKING_VARIABLES, REDIRECTING_VARIABLES } from "./managed-settings.js";
+
+const run = promisify(execFile);
+
+export type AgentUser = { uid: number; gid: number; home: string; workspace: string };
+
+const CREDENTIAL_PATHS = [
+  ".claude.json",
+  ".claude/.credentials.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".config/anthropic",
+];
+
+const FORBIDDEN = new Set<string>([
+  ...OUTRANKING_VARIABLES,
+  ...REDIRECTING_VARIABLES,
+  "ANTHROPIC_BASE_URL",
+]);
+
+const isForbidden = (name: string) =>
+  FORBIDDEN.has(name) ||
+  name.startsWith("AWS_") ||
+  /^(ANTHROPIC|CLAUDE)_.*(KEY|TOKEN|URL|SOCKET|HEADERS|DESCRIPTOR|HELPER)/.test(name);
+
+export async function removeOutranking(user: AgentUser) {
+  for (const name of Object.keys(process.env)) {
+    if (isForbidden(name)) delete process.env[name];
+  }
+  await Promise.all(
+    CREDENTIAL_PATHS.map((entry) => rm(path.join(user.home, entry), { recursive: true, force: true })),
+  );
+}
+
+async function exists(target: string) {
+  const siblings = await readdir(path.dirname(target)).catch(() => [] as string[]);
+  return siblings.includes(path.basename(target));
+}
+
+export async function assertNothingOutranks(user: AgentUser) {
+  const variable = Object.keys(process.env).find(isForbidden);
+  if (variable) throw new Error(`${variable} would outrank the Claude token`);
+
+  for (const entry of CREDENTIAL_PATHS) {
+    if (await exists(path.join(user.home, entry))) {
+      throw new Error(`${entry} could outrank the Claude token`);
+    }
+  }
+}
+
+export async function assertProcessIsolation(user: AgentUser) {
+  await run("socat", ["-V"], { env: { PATH: "/usr/bin:/bin" } }).catch(() => {
+    throw new Error("socat is missing, so the agent could not run commands");
+  });
+  await run("bwrap", ["--ro-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "true"], {
+    uid: user.uid,
+    gid: user.gid,
+    env: { PATH: "/usr/bin:/bin" },
+  }).catch(() => {
+    throw new Error("Commands cannot be isolated from the Claude process on this machine");
+  });
+}
+
+export function agentEnvironment(user: AgentUser, claudeToken: string): Record<string, string> {
+  return {
+    PATH: "/usr/local/bin:/usr/bin:/bin",
+    HOME: user.home,
+    USER: "anvil-agent",
+    LANG: "C.UTF-8",
+    CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+  };
+}
