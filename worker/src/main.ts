@@ -52,7 +52,7 @@ type Turn = {
   user: AgentUser;
   grant: TurnGrant;
   anvil: ReturnType<typeof anvilClient>;
-  open: () => Promise<ThreadSession | null>;
+  open: () => Promise<ThreadSession>;
 };
 
 async function runTurn({ user, grant, anvil, open }: Turn) {
@@ -145,7 +145,6 @@ try {
   let workerToken = first.workerToken;
   let session: ThreadSession | null = null;
   const open = async () => {
-    if (!openSession) return null;
     session ??= await openSession({
       threadId: first.threadId,
       cwd: user.workspace,
@@ -156,7 +155,7 @@ try {
   };
 
   if (first.purpose === "save") {
-    await (await open())?.save(first.turnId);
+    await (await open()).save(first.turnId);
   } else {
     let grant: TurnGrant | null = first;
     while (grant) {

@@ -17,7 +17,7 @@ The checks in step 2 run again before every turn, because the agent could have c
 
 ## Saved sessions
 
-`src/session.ts` is where the saved session is connected. While it is `null`, a conversation is not kept between turns. When it is set, the worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
+`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
 ## Where model calls can go
 
