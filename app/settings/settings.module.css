@@ -1,0 +1,31 @@
+.section {
+  display: grid;
+  gap: 16px;
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.list {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--sheet);
+  overflow-wrap: anywhere;
+}
+
+.token {
+  padding: 12px 14px;
+  border: 1px dashed var(--soft);
+  user-select: all;
+  overflow-wrap: anywhere;
+}
