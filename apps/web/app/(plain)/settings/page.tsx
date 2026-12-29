@@ -5,6 +5,7 @@ import { Field } from "@/app/field";
 import { Tag } from "@/app/tag";
 import { Nav } from "@/app/(app)/threads/nav";
 import review from "@/app/(app)/threads/review.module.css";
+import { When } from "@/app/(app)/threads/when";
 import { addBot, addProject } from "./actions";
 import { AddForm } from "./add-form";
 import styles from "./settings.module.css";
@@ -18,9 +19,6 @@ type Token = {
   revoked_at: string | null;
   last_used_at: string | null;
 };
-
-const day = (value: string) =>
-  new Date(value).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 
 function TokenStatus({ token, now }: { token: Token | undefined; now: Date }) {
   if (!token) return <Tag icon="key" tone="closed">No token yet</Tag>;
@@ -36,12 +34,17 @@ function TokenStatus({ token, now }: { token: Token | undefined; now: Date }) {
       )}
       <span>
         Token ending {token.hint},{" "}
-        {token.revoked_at
-          ? `revoked ${day(token.revoked_at)}`
-          : `${expired ? "expired" : "expires"} ${day(token.expires_at)}`}
+        {token.revoked_at ? "revoked" : expired ? "expired" : "expires"}{" "}
+        <When at={token.revoked_at ?? token.expires_at} day />
       </span>
       <span className="soft">
-        {token.last_used_at ? `Last used ${day(token.last_used_at)}` : "Never used"}
+        {token.last_used_at ? (
+          <>
+            Last used <When at={token.last_used_at} day />
+          </>
+        ) : (
+          "Never used"
+        )}
       </span>
     </>
   );
