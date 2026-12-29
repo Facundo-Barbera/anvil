@@ -69,7 +69,7 @@ export type Transition =
 export type HistoryEntry = {
   thread_id: string;
   state_version: number;
-  action: "create" | "propose" | Transition["action"];
+  action: "create" | "propose" | "requeue" | Transition["action"];
   from_state: ThreadState | null;
   to_state: ThreadState;
   actor_kind: Actor["kind"];

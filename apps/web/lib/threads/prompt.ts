@@ -39,7 +39,10 @@ function instruction(entry: Entry, prompt: string): string | null {
 export function pendingEntries(history: Entry[]) {
   const lastTurn = history.findLastIndex(
     ({ action, detail }, index) =>
-      action === "start" && !("never_ran" in detail) && index < history.length - 1,
+      action === "start" &&
+      !("never_ran" in detail) &&
+      index < history.length - 1 &&
+      history[index + 1].action !== "requeue",
   );
   const pending = history.slice(lastTurn + 1);
   const lastProposal = pending.findLastIndex(({ action }) => action === "propose");

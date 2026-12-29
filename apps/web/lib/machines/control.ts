@@ -3,12 +3,13 @@ import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import type { Boot, MachinesReply, MachinesRequest, RunsOn } from "@anvil/protocol";
 import type { AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
+import type { ThreadQueue } from "@/lib/threads/queue";
 
 const ALIVE_WITHIN = 60_000;
 
 export class MachineRefused extends Error {}
 
-export function machinesControl(access: AwsAccess, functionName: string) {
+export function machinesControl(access: AwsAccess, functionName: string, queue: Pick<ThreadQueue, "recordStop">) {
   const lambda = new LambdaClient(access);
 
   async function ask(request: MachinesRequest) {
@@ -46,7 +47,10 @@ export function machinesControl(access: AwsAccess, functionName: string) {
       const { outcome } = await ask({ action: "start", threadId, runsOn, alive: await isAlive(threadId), boot });
       return outcome;
     },
-    stop: (threadId: string) => ask({ action: "stop", threadId }),
+    async stop(threadId: string) {
+      const { machine } = await ask({ action: "stop", threadId });
+      if (machine) await queue.recordStop(machine.id, threadId);
+    },
     delete: (threadId: string) => ask({ action: "delete", threadId }),
     async desktop(threadId: string) {
       const { desktop } = await ask({ action: "desktop", threadId });

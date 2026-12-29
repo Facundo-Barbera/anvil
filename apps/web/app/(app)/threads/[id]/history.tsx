@@ -33,6 +33,7 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [CircleX, "Failed"],
+  requeue: [Clock, "The machine was being stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };
 

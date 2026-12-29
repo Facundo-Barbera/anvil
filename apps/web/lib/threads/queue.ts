@@ -159,6 +159,9 @@ export function threadQueue(changed: () => void) {
         p_outputs: outputs,
       }),
 
+    recordStop: (machineId: string, threadId: string) =>
+      changing("record_stop", { p_machine_id: machineId, p_thread_id: threadId }),
+
     fail: (threadId: string, stateVersion: number, failure: Failure) =>
       changing("fail_turn", {
         p_thread_id: threadId,

@@ -47,7 +47,7 @@ function connect(settings: Settings) {
     }),
   };
   const queue = threadQueue(threadChanged);
-  const machines = machinesControl(access, settings.machines);
+  const machines = machinesControl(access, settings.machines, queue);
   const artifacts = artifactStore(access, settings.bucket);
   const storage = threadStorageAccess(access, {
     roleArn: settings.storageRole,

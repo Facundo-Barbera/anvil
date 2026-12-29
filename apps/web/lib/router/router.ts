@@ -336,7 +336,7 @@ export function createRouter({
       });
     }
     await machines.stop(threadId);
-    if (current?.state === "queued") {
+    if (current?.state === "queued" && current.stateVersion === stateVersion) {
       const reason = said ?? "The machine left before the work started";
       await queue.postpone(threadId, current.stateVersion, after(MINUTE), reason);
     }
