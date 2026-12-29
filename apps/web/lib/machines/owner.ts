@@ -120,7 +120,21 @@ export async function listMachines() {
   };
 }
 
-export type Launch = Pick<NewThread, "prompt" | "title" | "project_id" | "access" | "ask_first" | "model"> & {
+export async function threadCost(threadId: string) {
+  const { data, error } = await adminClient()
+    .from("machines")
+    .select(COST_COLUMNS)
+    .eq("thread_id", threadId)
+    .returns<CostRow[]>();
+  if (error) throw new Error(`The cost could not be loaded: ${error.code}`);
+  const now = Date.now();
+  return data.reduce((total, row) => total + costOf(row, now), 0);
+}
+
+export type Launch = Pick<
+  NewThread,
+  "prompt" | "title" | "project_id" | "access" | "ask_first" | "model" | "delivery"
+> & {
   thread_id?: string;
 };
 

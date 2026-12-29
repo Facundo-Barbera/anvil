@@ -1,21 +1,75 @@
 import "server-only";
-import type { Directory, Named, Project, ThreadDetail, ThreadSource, ThreadSummary } from "@/lib/contracts/pr7";
+import type {
+  DeliveryOutput,
+  Directory,
+  Named,
+  Project,
+  ThreadDetail,
+  ThreadSource,
+  ThreadSummary,
+  Turn,
+} from "@/lib/contracts/pr7";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import type { Actor, Thread } from "@/lib/threads/types";
+import type { Actor, HistoryEntry, Thread } from "@/lib/threads/types";
 
 const SUMMARY =
-  "id, title, state, waiting_for, updated_at, client_id, project:projects(name), client:clients(name)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version, dismissed_at)";
+const DETAIL =
+  "prompt, repository, access, ask_first, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
+const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
+
+const SILENT_AFTER = 2 * 60_000;
+
+type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
 
 type SummaryRow = Pick<
   Thread,
-  "id" | "title" | "state" | "waiting_for" | "updated_at" | "client_id"
-> & { project: { name: string } | null; client: { name: string } | null };
+  | "id"
+  | "title"
+  | "state"
+  | "state_version"
+  | "waiting_for"
+  | "updated_at"
+  | "client_id"
+  | "latest_plan_version"
+  | "approved_plan_version"
+> & {
+  delivered: DeliveryOutput | null;
+  project: { name: string } | null;
+  client: { name: string } | null;
+  machines: { seen_at: string | null }[];
+  notices: { kind: string; state_version: number; dismissed_at: string | null }[];
+  thread_history: Step[];
+};
 
-type DetailRow = SummaryRow & Pick<Thread, "prompt" | "question" | "response" | "failure">;
+type DetailRow = Omit<SummaryRow, "thread_history"> &
+  Pick<
+    Thread,
+    | "prompt"
+    | "repository"
+    | "access"
+    | "ask_first"
+    | "delivery"
+    | "model"
+    | "latest_plan_sha256"
+    | "failure"
+  > & { runs_on: string | null; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+
+function turnsOf(steps: Step[], now: number): Turn[] {
+  return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
+    if (action !== "start" || never_ran) return [];
+    const end = steps[index + 1]?.created_at;
+    const ms = Math.max(0, (end ? Date.parse(end) : now) - Date.parse(created_at));
+    return [{ version: state_version, ms, live: !end }];
+  });
+}
 
 function summary(row: SummaryRow): ThreadSummary {
+  const now = Date.now();
+  const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
+  const silentMs = seen.length ? now - Math.max(...seen) : 0;
   return {
     id: row.id,
     title: row.title,
@@ -24,6 +78,15 @@ function summary(row: SummaryRow): ThreadSummary {
     projectName: row.project?.name ?? null,
     createdByName: row.client_id === null ? "you" : (row.client?.name ?? "an unknown bot"),
     updatedAt: row.updated_at,
+    latestPlan: row.latest_plan_version,
+    planApproved: row.latest_plan_version !== null && row.approved_plan_version === row.latest_plan_version,
+    notPushed: row.delivered?.status === "failed",
+    turns: turnsOf(row.thread_history, now),
+    silentMs: silentMs > SILENT_AFTER ? silentMs : null,
+    longTask: row.notices.some(
+      ({ kind, state_version, dismissed_at }) =>
+        kind === "long_task" && state_version === row.state_version && !dismissed_at,
+    ),
   };
 }
 
@@ -33,29 +96,46 @@ export const threads: ThreadSource = {
   async list() {
     const { data, error } = await adminClient()
       .from("threads")
-      .select(SUMMARY)
+      .select(`${SUMMARY}, thread_history(${STEP})`)
       .order("updated_at", { ascending: false })
+      .order("state_version", { referencedTable: "thread_history" })
       .returns<SummaryRow[]>();
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
     return data.map(summary);
   },
 
   async get(threadId): Promise<ThreadDetail | null> {
-    const { data, error } = await adminClient()
-      .from("threads")
-      .select(`${SUMMARY}, prompt, question, response, failure`)
-      .eq("id", threadId)
-      .maybeSingle<DetailRow>();
+    const [{ data, error }, bots] = await Promise.all([
+      adminClient()
+        .from("threads")
+        .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
+        .eq("id", threadId)
+        .order("state_version", { referencedTable: "thread_history" })
+        .maybeSingle<DetailRow>(),
+      directory.bots(),
+    ]);
     if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
-    return (
-      data && {
-        ...summary(data),
-        prompt: data.prompt,
-        question: data.question,
-        response: data.response,
-        failure: data.failure?.message ?? null,
-      }
-    );
+    if (!data) return null;
+
+    const nameOf = ({ actor_kind, actor_id }: DetailRow["thread_history"][number]) => {
+      if (actor_kind === "system") return null;
+      return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
+    };
+    return {
+      ...summary(data),
+      prompt: data.prompt,
+      runsOn: data.runs_on,
+      repository: data.repository,
+      access: data.access,
+      ask_first: data.ask_first,
+      delivery: data.delivery,
+      model: data.model,
+      state_version: data.state_version,
+      latest_plan_sha256: data.latest_plan_sha256,
+      failure: data.failure,
+      pushed: data.delivered,
+      history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
+    };
   },
 
   async planVersions(threadId) {

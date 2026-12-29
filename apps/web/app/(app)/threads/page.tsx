@@ -1,52 +1,57 @@
+import { Button } from "@anvil/ui/button";
+import { EmptyState } from "@anvil/ui/empty-state";
+import { PageHeader } from "@anvil/ui/page-header";
+import { Bot } from "lucide-react";
 import Link from "next/link";
-import type { ThreadSummary } from "@/lib/contracts/pr7";
-import { threads } from "@/lib/delegation/sources";
+import { directory, threads } from "@/lib/delegation/sources";
+import { listMachines } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
-import styles from "./review.module.css";
-import { StateLabel } from "./state-label";
-import { When } from "./when";
-
-function ThreadList({ items }: { items: ThreadSummary[] }) {
-  return (
-    <ul className={styles.list}>
-      {items.map((thread) => (
-        <li key={thread.id}>
-          <div>
-            <Link href={`/threads/${encodeURIComponent(thread.id)}`}>{thread.title}</Link>
-            <p className="soft">
-              {thread.projectName ?? "No project"}, created by {thread.createdByName}, updated{" "}
-              <When at={thread.updatedAt} />
-            </p>
-          </div>
-          <StateLabel thread={thread} />
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { Attention } from "./attention";
+import { Machines } from "./machines";
+import { NewThread } from "./new-thread";
+import { Refresh } from "./refresh";
+import { Section } from "./section";
+import { ThreadTable } from "./thread-table";
 
 export default async function Threads() {
   await requireAccess("passkey");
-  const all = await threads.list();
-  const waiting = all.filter(({ state }) => state === "waiting");
-  const others = all.filter(({ state }) => state !== "waiting");
+  const [all, projects, { machines, spend }] = await Promise.all([
+    threads.list(),
+    directory.projects(),
+    listMachines(),
+  ]);
 
+  if (!all.length) {
+    return (
+      <>
+        <PageHeader title="Threads" />
+        <EmptyState
+          title="No threads yet"
+          description="A thread is an agent working on its own machine. Start one here, or give a bot a token so it can start them for you."
+        >
+          <NewThread projects={projects} primary />
+          <Button asChild>
+            <Link href="/bots">
+              <Bot aria-hidden />
+              Set up a bot
+            </Link>
+          </Button>
+        </EmptyState>
+        <Machines threads={all} machines={machines} spend={spend} />
+      </>
+    );
+  }
   return (
-    <div className={styles.wide}>
-      <h1>Threads</h1>
-      {all.length === 0 && <p className="soft">There are no threads yet.</p>}
-      {waiting.length > 0 && (
-        <section className={styles.section}>
-          <h2>Waiting</h2>
-          <ThreadList items={waiting} />
-        </section>
-      )}
-      {others.length > 0 && (
-        <section className={styles.section}>
-          <h2>{waiting.length > 0 ? "Everything else" : "All threads"}</h2>
-          <ThreadList items={others} />
-        </section>
-      )}
-    </div>
+    <>
+      <PageHeader title="Threads" status={<NewThread projects={projects} />} />
+      <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <Attention threads={all} />
+        <Machines threads={all} machines={machines} spend={spend} />
+      </div>
+      <Section title="All threads">
+        <ThreadTable threads={all} />
+      </Section>
+      <Refresh />
+    </>
   );
 }

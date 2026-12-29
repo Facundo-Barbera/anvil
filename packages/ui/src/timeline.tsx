@@ -5,11 +5,11 @@ export function Timeline({ children }: { children: ReactNode }) {
   return <ol>{children}</ol>;
 }
 
-type TimelineItemProps = { time: string; icon: LucideIcon; title: string; children?: ReactNode };
+type TimelineItemProps = { time: ReactNode; icon: LucideIcon; title: string; children?: ReactNode };
 
 export function TimelineItem({ time, icon: Icon, title, children }: TimelineItemProps) {
   return (
-    <li className="group grid grid-cols-[3rem_1rem_minmax(0,1fr)] gap-3">
+    <li className="group grid grid-cols-[6rem_1rem_minmax(0,1fr)] gap-3">
       <span className="text-muted-foreground">{time}</span>
       <span className="flex flex-col items-center gap-1 pt-0.5">
         <Icon aria-hidden className="size-4 shrink-0" />

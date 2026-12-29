@@ -1,0 +1,121 @@
+import { Timeline, TimelineItem } from "@anvil/ui/timeline";
+import {
+  Activity,
+  Ban,
+  Check,
+  CircleX,
+  Clock,
+  FileCheck,
+  MessageCircleQuestionMark,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Send,
+  Upload,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { describeAudit, type AuditEntry } from "@/lib/audit/log";
+import type { HistoryItem, ThreadDetail } from "@/lib/contracts/pr7";
+import { duration } from "../format";
+import { Section } from "../section";
+import { When } from "../when";
+
+const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
+  create: [Plus, "created the thread"],
+  start: [Play, "Work started"],
+  propose: [FileCheck, "Plan proposed"],
+  request_changes: [Pencil, "asked for changes"],
+  approve: [Check, "approved the plan"],
+  ask: [MessageCircleQuestionMark, "Question asked"],
+  reply: [Send, "replied"],
+  finish: [Check, "Done"],
+  fail: [CircleX, "Failed"],
+  cancel: [Ban, "canceled the thread"],
+};
+
+function noteOf({ action, detail }: HistoryItem) {
+  if (action === "approve") return detail.note;
+  if (action === "cancel") return detail.reason;
+  if (action === "fail") return (detail.failure as { message?: string } | undefined)?.message;
+  if (action === "request_changes") {
+    return ((detail.comments ?? []) as { text: string }[]).map(({ text }) => text).join("\n");
+  }
+}
+
+function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }) {
+  if (entry.action === "start") {
+    const index = thread.turns.findIndex(({ version }) => version === entry.state_version);
+    const { ms, live } = thread.turns[index];
+    return (
+      <p className="text-sm text-muted-foreground">
+        Turn {index + 1}. {duration(ms)}
+        {live && " so far"}
+      </p>
+    );
+  }
+  if (entry.action === "propose") {
+    const version = Number(entry.detail.plan_version);
+    return <Link href={`/plans/${thread.id}?version=${version}`}>Plan version {version}</Link>;
+  }
+  const note = noteOf(entry);
+  return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
+}
+
+function Now({ thread: { state, silentMs } }: { thread: ThreadDetail }) {
+  if (state === "running") {
+    return silentMs === null ? (
+      <TimelineItem time="Now" icon={Play} title="Working" />
+    ) : (
+      <TimelineItem time="Now" icon={Activity} title={`No answer for ${duration(silentMs)}`} />
+    );
+  }
+  if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for you" />;
+  if (state !== "queued") return null;
+  return (
+    <TimelineItem time="Now" icon={Clock} title="Starting a machine">
+      <p className="text-sm text-muted-foreground">A start that fails is tried up to 3 times.</p>
+    </TimelineItem>
+  );
+}
+
+type Row = { key: string; at: string; icon: LucideIcon; title: string; children?: ReactNode };
+
+export function History({ thread, pushes }: { thread: ThreadDetail; pushes: AuditEntry[] }) {
+  const ran = new Set(thread.turns.map(({ version }) => version));
+  const rows: Row[] = [
+    ...thread.history
+      .filter(({ action, state_version }) => action !== "start" || ran.has(state_version))
+      .map((entry) => {
+        const [icon, words] = steps[entry.action];
+        return {
+          key: `step-${entry.state_version}`,
+          at: entry.created_at,
+          icon,
+          title: entry.by ? `${entry.by} ${words}` : words,
+          children: <Details entry={entry} thread={thread} />,
+        };
+      }),
+    ...pushes.map((entry) => ({
+      key: `push-${entry.id}`,
+      at: entry.occurred_at,
+      icon: Upload,
+      title: describeAudit(entry),
+    })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+  return (
+    <Section title="Timeline">
+      <Timeline>
+        {rows.map(({ key, at, icon, title, children }) => (
+          <TimelineItem key={key} time={<When at={at} />} icon={icon} title={title}>
+            {children}
+          </TimelineItem>
+        ))}
+        <Now thread={thread} />
+      </Timeline>
+    </Section>
+  );
+}

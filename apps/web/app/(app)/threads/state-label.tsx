@@ -1,30 +1,29 @@
+import { StatusBadge } from "@anvil/ui/status-badge";
+import { Activity, Ban, Check, CircleX, Clock, Pause, Play } from "lucide-react";
 import type { ComponentProps } from "react";
-import { Tag } from "@/app/tag";
 import type { ThreadSummary } from "@/lib/contracts/pr7";
 
-type Look = { word: string } & Pick<ComponentProps<typeof Tag>, "icon" | "tone">;
+type Look = { word: string } & Pick<ComponentProps<typeof StatusBadge>, "icon" | "tone">;
 
 const looks: Record<ThreadSummary["state"], Look> = {
-  queued: { word: "Queued", icon: "queued" },
-  running: { word: "Running", icon: "running" },
-  waiting: { word: "Waiting", icon: "waiting" },
-  done: { word: "Done", icon: "check" },
-  failed: { word: "Failed", icon: "failed", tone: "problem" },
-  canceled: { word: "Canceled", icon: "stopped", tone: "closed" },
+  queued: { word: "Starting", icon: Clock, tone: "pending" },
+  running: { word: "Running", icon: Play },
+  waiting: { word: "Waiting", icon: Pause, tone: "attention" },
+  done: { word: "Done", icon: Check },
+  failed: { word: "Failed", icon: CircleX, tone: "problem" },
+  canceled: { word: "Canceled", icon: Ban, tone: "closed" },
 };
 
+function lookOf({ state, waitingFor, silentMs }: ThreadSummary): Look {
+  if (silentMs !== null) return { word: "Running, no answer", icon: Activity, tone: "problem" };
+  return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
+}
+
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
-  const { word, icon, tone } = looks[thread.state];
-  if (thread.state === "waiting" && thread.waitingFor) {
-    return (
-      <Tag icon={icon} tone="attention">
-        Waiting for {thread.waitingFor}
-      </Tag>
-    );
-  }
+  const { word, icon, tone } = lookOf(thread);
   return (
-    <Tag icon={icon} tone={tone}>
+    <StatusBadge icon={icon} tone={tone}>
       {word}
-    </Tag>
+    </StatusBadge>
   );
 }

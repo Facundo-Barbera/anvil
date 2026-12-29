@@ -4,7 +4,7 @@
     "apps/web/lib/webhooks/endpoints.ts": [
       "exports"
     ],
-    "packages/ui/src/{before-after,composer,message-list,timeline}.tsx": [
+    "packages/ui/src/before-after.tsx": [
       "exports"
     ]
   },

@@ -1,4 +1,4 @@
-import type { ThreadState } from "@/lib/threads/types";
+import type { HistoryEntry, Thread, ThreadState } from "@/lib/threads/types";
 
 export type ThreadSummary = {
   id: string;
@@ -8,13 +8,45 @@ export type ThreadSummary = {
   projectName: string | null;
   createdByName: string;
   updatedAt: string;
+  latestPlan: number | null;
+  planApproved: boolean;
+  notPushed: boolean;
+  turns: Turn[];
+  silentMs: number | null;
+  longTask: boolean;
 };
 
-export type ThreadDetail = ThreadSummary & {
-  prompt: string;
-  question: string | null;
-  response: string | null;
-  failure: string | null;
+export type Turn = { version: number; ms: number; live: boolean };
+
+export type HistoryItem = Pick<HistoryEntry, "state_version" | "action" | "detail" | "created_at"> & {
+  by: string | null;
+};
+
+export type ThreadDetail = ThreadSummary &
+  Pick<
+    Thread,
+    | "prompt"
+    | "repository"
+    | "access"
+    | "ask_first"
+    | "delivery"
+    | "model"
+    | "state_version"
+    | "latest_plan_sha256"
+    | "failure"
+  > & {
+    pushed: DeliveryOutput | null;
+    runsOn: string | null;
+    history: HistoryItem[];
+  };
+
+export type DeliveryOutput = {
+  status: "kept" | "published" | "failed";
+  commit?: string;
+  branch?: string;
+  code?: string;
+  message?: string;
+  pull_request_url?: string | null;
 };
 
 type PlanVersion = {

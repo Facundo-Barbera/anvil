@@ -96,7 +96,7 @@ function MessagePart({ part, live }: { part: Part; live: boolean }) {
 }
 
 type MessageListProps = {
-  messages: UIMessage[];
+  messages: UIMessage<{ author?: string } | undefined>[];
   status: ChatStatus;
   assistant: string;
   error?: string;
@@ -128,7 +128,7 @@ export function MessageList({ messages, status, assistant, error, onRetry, class
       >
         {messages
           .filter(({ role }) => role !== "system")
-          .map(({ id, role, parts }) => {
+          .map(({ id, role, parts, metadata }) => {
             const mine = role === "user";
             const Icon = mine ? User : Bot;
             const streaming = status === "streaming" && id === messages.at(-1)?.id;
@@ -136,7 +136,7 @@ export function MessageList({ messages, status, assistant, error, onRetry, class
               <article key={id} className={cn("grid gap-2 *:min-w-0", mine && "rounded-lg border border-input bg-card p-4")}>
                 <strong className="flex items-center gap-2">
                   <Icon aria-hidden className="size-4 shrink-0" />
-                  {mine ? "You" : assistant}
+                  {mine ? (metadata?.author ?? "You") : assistant}
                 </strong>
                 {parts.map((part, index) => (
                   <MessagePart key={index} part={part} live={streaming && index === parts.length - 1} />
