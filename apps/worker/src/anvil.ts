@@ -1,0 +1,56 @@
+import type { BootGrant, FinishReport, HeartbeatReply, NextReply, PlanCheck, StorageReply } from "@anvil/protocol";
+
+const TIMEOUT = 20_000;
+const FINISH_TIMEOUT = 290_000;
+const ATTEMPTS = 6;
+
+export class Refused extends Error {}
+
+async function post(url: URL, token: string, body?: unknown, timeout = TIMEOUT) {
+  const response = await fetch(url, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(timeout),
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (response.ok) return response;
+  const message = `anvil answered ${response.status} to ${url.pathname}`;
+  throw response.status < 500 ? new Refused(message) : new Error(message);
+}
+
+export function anvilClient(address: string) {
+  const base = new URL(address);
+  if (base.protocol !== "https:") throw new Error("anvil must be reached over HTTPS");
+  const endpoint = (name: string) => new URL(`/api/worker/${name}`, base);
+
+  return {
+    async boot(code: string) {
+      return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
+    },
+    async heartbeat(workerToken: string) {
+      return (await (await post(endpoint("heartbeat"), workerToken)).json()) as HeartbeatReply;
+    },
+    async next(workerToken: string) {
+      return (await (await post(endpoint("next"), workerToken)).json()) as NextReply;
+    },
+    async storage(workerToken: string) {
+      const reply = (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply;
+      return { ...reply, expiration: new Date(reply.expiration) };
+    },
+    async checkPlan(workerToken: string, plan: Record<string, unknown>) {
+      return (await (await post(endpoint("plan"), workerToken, plan)).json()) as PlanCheck;
+    },
+    async finish(workerToken: string, report: FinishReport) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT);
+          return;
+        } catch (error) {
+          if (error instanceof Refused || attempt === ATTEMPTS) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
+    },
+  };
+}

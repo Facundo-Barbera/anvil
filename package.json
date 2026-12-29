@@ -2,42 +2,26 @@
   "name": "anvil",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@11.21.3",
   "engines": {
     "node": ">=22"
   },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "infra"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint . --max-warnings=0",
-    "typecheck": "next typegen && tsc --noEmit",
-    "check": "npm run typecheck && npm run lint && npm run build"
-  },
-  "dependencies": {
-    "@aws-sdk/client-ec2": "3.1198.0",
-    "@aws-sdk/client-lambda": "3.1198.0",
-    "@aws-sdk/client-s3": "3.1198.0",
-    "@aws-sdk/client-secrets-manager": "3.1198.0",
-    "@aws-sdk/client-sts": "3.1198.0",
-    "@aws-sdk/s3-request-presigner": "3.1198.0",
-    "@fontsource/jetbrains-mono": "5.3.1",
-    "@modelcontextprotocol/server": "2.6.0",
-    "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.121.0",
-    "@vercel/oidc-aws-credentials-provider": "4.0.8",
-    "next": "16.5.3",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "server-only": "0.0.1",
-    "zod": "4.6.7"
+    "dev": "turbo run dev --filter=web",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "knip": "knip",
+    "size": "node scripts/size.mjs",
+    "check": "turbo run typecheck lint build && knip && npm run size"
   },
   "devDependencies": {
-    "@types/node": "22.20.8",
-    "@types/react": "19.3.4",
-    "@types/react-dom": "19.3.0",
-    "esbuild": "0.28.2",
-    "eslint": "9.39.5",
-    "eslint-config-next": "16.5.3",
-    "typescript": "6.0.3"
+    "knip": "6.58.0",
+    "turbo": "2.11.17"
   }
 }

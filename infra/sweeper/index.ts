@@ -6,7 +6,7 @@ import {
   type Instance,
 } from "@aws-sdk/client-ec2";
 import { GetParameterCommand, ParameterNotFound, SSMClient } from "@aws-sdk/client-ssm";
-import { machineTags, type SweeperTick, type SweptMachine } from "../contracts/pr8";
+import { machineTags, type SweeperTick, type SweptMachine } from "@anvil/protocol";
 import { decide } from "./policy";
 
 const ec2 = new EC2Client();

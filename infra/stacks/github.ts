@@ -7,7 +7,7 @@ import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import type { GitHubActionProps } from "../contracts/pr11";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const PUBLISHER = fileURLToPath(new URL("../../apps/publisher", import.meta.url));
 
 export class GitHubAction extends Construct {
   readonly action: DockerImageFunction;
@@ -23,10 +23,9 @@ export class GitHubAction extends Construct {
 
     this.action = new DockerImageFunction(this, "Action", {
       description: "The only holder of GitHub write access",
-      code: DockerImageCode.fromImageAsset(ROOT, {
-        file: "lib/github/action/Dockerfile",
+      code: DockerImageCode.fromImageAsset(PUBLISHER, {
         platform: Platform.LINUX_ARM64,
-        exclude: ["*", "!package.json", "!package-lock.json", "!tsconfig.json", "!lib", "lib/*", "!lib/github"],
+        exclude: ["*", "!Dockerfile", "!dist"],
       }),
       architecture: Architecture.ARM_64,
       memorySize: 1024,

@@ -1,4 +1,4 @@
-import { machineTags, type SweepAction, type SweepReason } from "../contracts/pr8";
+import { machineTags, type SweepAction, type SweepReason } from "@anvil/protocol";
 
 const minute = 60_000;
 const idleStop = 10 * minute;

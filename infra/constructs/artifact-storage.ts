@@ -1,7 +1,7 @@
 import { PolicyStatement, type IGrantable } from "aws-cdk-lib/aws-iam";
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { ArtifactStorage, ArtifactStorageChoice } from "../contracts/artifact-storage";
-import { threadSessionTag } from "../contracts/pr8";
+import { threadSessionTag } from "@anvil/protocol";
 
 class S3ArtifactStorage implements ArtifactStorage {
   readonly choice = "s3";

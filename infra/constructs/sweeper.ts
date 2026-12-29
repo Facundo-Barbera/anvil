@@ -7,7 +7,7 @@ import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Schedule, ScheduleExpression } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { machineTags, sweeperTickPath } from "../contracts/pr8";
+import { machineTags, sweeperTickPath } from "@anvil/protocol";
 
 const tokenParameter = "/anvil/sweeper-token";
 

@@ -13,7 +13,7 @@ import {
 } from "aws-cdk-lib/aws-ec2";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
-import { machineTags } from "../contracts/pr8";
+import { machineTags } from "@anvil/protocol";
 
 export interface WorkerTemplateOptions {
   readonly instanceType: InstanceType;

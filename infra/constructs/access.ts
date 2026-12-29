@@ -13,7 +13,7 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import type { ArtifactStorage } from "../contracts/artifact-storage";
-import { machineTags, threadSessionTag } from "../contracts/pr8";
+import { machineTags, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
   readonly vercelTeam: string;

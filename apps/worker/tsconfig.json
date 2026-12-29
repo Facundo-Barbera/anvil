@@ -1,0 +1,22 @@
+{
+  "extends": "@anvil/config/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": [
+      "es2023"
+    ],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": [
+      "node"
+    ],
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "contracts/**/*.ts",
+    "lifecycle/**/*.ts",
+    "repo/**/*.ts",
+    "devserver/**/*.ts"
+  ]
+}
