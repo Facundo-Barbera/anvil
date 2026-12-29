@@ -1,3 +1,5 @@
+export const COMMITTER = ["-c", "user.name=anvil", "-c", "user.email=noreply@anvil.bixku.dev"];
+
 export const gitEnvironment = (token?: string) => ({
   LC_ALL: "C",
   GIT_CONFIG_NOSYSTEM: "1",

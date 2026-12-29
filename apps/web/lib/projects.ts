@@ -4,7 +4,7 @@ import { GITHUB_APP_URL } from "@/lib/mcp/links";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 
-type Registered = { id: string; name: string; repository: string };
+type Registered = { id: string; name: string; repository: string; deliver_to_default: boolean };
 
 export class ProjectError extends Error {}
 
@@ -22,7 +22,7 @@ async function visible(): Promise<AvailableRepository[]> {
 async function registered(ownerId: string) {
   const { data, error } = await adminClient()
     .from("projects")
-    .select("id, name, repository")
+    .select("id, name, repository, deliver_to_default")
     .eq("owner_id", ownerId)
     .not("repository", "is", null)
     .returns<Registered[]>();
@@ -53,7 +53,7 @@ export async function registerProject(ownerId: string, repository: string): Prom
     const { data, error } = await adminClient()
       .from("projects")
       .insert({ owner_id: ownerId, name, repository: found.repository })
-      .select("id, name, repository")
+      .select("id, name, repository, deliver_to_default")
       .single<Registered>();
     if (!error) return data;
     if (error.code !== "23505") throw new Error(`Registering the project failed: ${error.code}`);

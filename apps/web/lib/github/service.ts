@@ -1,5 +1,5 @@
 import type { ThreadState } from "@/lib/threads/types";
-import type { RepositoryGrant } from "@anvil/protocol";
+import type { Published, RepositoryGrant } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 import { effectiveAccess, type ThreadRepository } from "./policy";
 import type { WriteAccess } from "./write-access";
@@ -8,7 +8,7 @@ export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepo
 
 export type DeliveryResult =
   | { status: "kept"; commit: string }
-  | { status: "published"; commit: string; branch: string; pullRequestUrl: string | null };
+  | ({ status: "published" } & Published);
 
 export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess) {
   async function loadThread(threadId: string, states: ThreadState[]) {
@@ -60,7 +60,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       }
       if (!thread.delivery) return { status: "kept", commit };
 
-      const { branch = `anvil/${threadId}`, pullRequest } = thread.delivery;
+      const ownBranch = `anvil/${threadId}`;
+      const { branch = ownBranch, pullRequest } = thread.delivery;
       const published = await writeAccess.publish({
         threadId,
         repository: thread.repository,
@@ -74,8 +75,9 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
               draft: pullRequest.draft ?? false,
             }
           : null,
+        toDefault: thread.deliverToDefault ? { fallbackBranch: ownBranch } : null,
       });
-      return { status: "published", commit, ...published };
+      return { status: "published", ...published };
     },
   };
 }

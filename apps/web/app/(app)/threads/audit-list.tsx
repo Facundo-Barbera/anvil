@@ -16,6 +16,8 @@ const icons: Record<AuditEntry["action"], LucideIcon> = {
   write_revoked: Ban,
   write_started: Play,
   write_published: Send,
+  default_branch_allowed: KeyRound,
+  default_branch_blocked: Ban,
   machine_delete_requested: Trash2,
 };
 

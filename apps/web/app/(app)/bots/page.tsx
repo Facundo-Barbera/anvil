@@ -119,7 +119,7 @@ export default async function Bots({ searchParams }: PageProps<"/bots">) {
               <div className={intro}>
                 <p className="max-w-[72ch]">
                   With write access, a bot&apos;s threads can push branches and open pull requests. It is off until you
-                  turn it on with your passkey. No thread can push to the default branch.
+                  turn it on with your passkey. Threads can push to the default branch only in the projects where you allow it.
                 </p>
                 <AddProject />
               </div>

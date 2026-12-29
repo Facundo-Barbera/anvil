@@ -1,9 +1,8 @@
 import { dirname } from "node:path";
+import { COMMITTER } from "@anvil/git";
 import type { RepositoryGrant } from "@anvil/protocol";
 import { gitToFile } from "../lifecycle/run-as.js";
 import { git, type Identity } from "./git.js";
-
-const AUTHOR = ["-c", "user.name=anvil", "-c", "user.email=noreply@anvil.bixku.dev"];
 
 export async function checkout(grant: RepositoryGrant, directory: string, user: Identity, base?: string) {
   await git(dirname(directory), ["clone", "--quiet", "--", grant.cloneUrl, directory], user, grant.token);
@@ -27,7 +26,7 @@ export async function saveCommits(
 ) {
   if (await git(directory, ["status", "--porcelain"], user)) {
     await git(directory, ["add", "--all"], user);
-    await git(directory, [...AUTHOR, "commit", "--quiet", "--no-verify", "-m", message], user);
+    await git(directory, [...COMMITTER, "commit", "--quiet", "--no-verify", "-m", message], user);
   }
   const commit = await git(directory, ["rev-parse", "HEAD"], user);
   if (commit === base) return null;

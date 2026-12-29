@@ -27,7 +27,10 @@ export interface WorkspaceToken {
 
 export interface Published {
   branch: string;
+  commit: string;
   pullRequestUrl: string | null;
+  code?: "rebase_conflict";
+  message?: string;
 }
 
 export type AvailableRepository = { repository: string; private: boolean };
@@ -39,6 +42,8 @@ export interface PublishRequest {
   branch: string;
   bundleUrl: string;
   pullRequest: { title: string; body: string; base?: string; draft: boolean } | null;
+  // Set only when the owner lets the project's threads push to its default branch.
+  toDefault: { fallbackBranch: string } | null;
 }
 
 export type ActionRequest =

@@ -2,7 +2,13 @@ import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 
 type TokenAction = "token_issued" | "token_revoked";
-type WriteAction = "write_granted" | "write_revoked" | "write_started" | "write_published";
+type WriteAction =
+  | "write_granted"
+  | "write_revoked"
+  | "write_started"
+  | "write_published"
+  | "default_branch_allowed"
+  | "default_branch_blocked";
 
 export type AuditEntry = {
   id: number;
@@ -72,6 +78,10 @@ export function describeAudit(entry: AuditEntry): string {
       return `You turned on write access for ${entry.client_name} on ${project}`;
     case "write_revoked":
       return `You turned off write access for ${entry.client_name} on ${project}`;
+    case "default_branch_allowed":
+      return `You let threads push to the default branch of ${project}`;
+    case "default_branch_blocked":
+      return `You stopped pushes to the default branch of ${project}`;
     case "machine_delete_requested":
       return "You asked to delete the machine and its disk, with work that was not saved";
     case "write_started":

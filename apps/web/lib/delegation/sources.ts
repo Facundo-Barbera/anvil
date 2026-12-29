@@ -19,7 +19,7 @@ type Turn = { version: number; ms: number; live: boolean };
 
 export type Named = { id: string; name: string };
 
-export type Project = Named & { repository: string | null };
+export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
@@ -184,6 +184,6 @@ async function named<Row>(table: "projects" | "clients", columns: string) {
 }
 
 export const directory = {
-  projects: () => named<Project>("projects", "id, name, repository"),
+  projects: () => named<Project>("projects", "id, name, repository, deliver_to_default"),
   bots: () => named<Named>("clients", "id, name"),
 };

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
-import { grantWrite, revokeWrite, type GrantWriteError } from "@/lib/github/write-grants";
+import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { createToken } from "@/lib/tokens/token";
@@ -94,6 +94,13 @@ export async function revokeWriteAccess(grantId: string) {
   return change("Revoking write access", async () => {
     await revokeWrite(grantId);
     return {};
+  });
+}
+
+export async function deliverToDefault(projectId: string, allowed: boolean) {
+  return change("Changing pushes to the default branch", async () => {
+    const failure = await setDeliverToDefault(projectId, allowed);
+    return failure ? { error: writeErrors[failure] } : {};
   });
 }
 

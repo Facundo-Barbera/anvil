@@ -16,6 +16,8 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `project`: the project to work on, see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
 - `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
+- `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `status` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/bots?tab=write. If it is false, the delivery fails with `branch_not_allowed`.
+- If the default branch moved, anvil puts the commits on top of it first, so `outputs.delivery.commit` can differ from the thread's commit. If that conflicts, the commits go to `anvil/<thread id>` and `outputs.delivery` has `code` "rebase_conflict", the real `branch` and a `message`. Tell Facundo that they are not on the default branch.
 - What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread.
 - It starts and finishes on its own. It waits for a decision only if the project declares an `approval` step, see below.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.

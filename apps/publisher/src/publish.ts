@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
+import { COMMITTER } from "@anvil/git";
 import { RepositoryError } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
 import { git } from "./git";
 import type { Published, PublishRequest } from "@anvil/protocol";
 
 const HEADER_LIMIT = 64 * 1024;
+const PUSH_ATTEMPTS = 3;
+const LATEST = "refs/latest/default";
 
 async function download(url: string, file: string) {
   const response = await fetch(url);
@@ -45,7 +48,13 @@ async function requireBranchName(branch: string) {
   return ref;
 }
 
-async function push(app: GitHubApp, request: PublishRequest, ref: string, token: string) {
+type Push = { app: GitHubApp; request: PublishRequest; token: string };
+
+async function withCommits<T>(
+  { app, request, token }: Push,
+  history: string[],
+  task: (repository: string, remote: string) => Promise<T>,
+) {
   const directory = await mkdtemp(join(tmpdir(), "publish-"));
   try {
     const bundle = join(directory, "commits.bundle");
@@ -56,7 +65,7 @@ async function push(app: GitHubApp, request: PublishRequest, ref: string, token:
     const needed = await prerequisites(bundle);
     await git(directory, ["init", "--quiet", "--bare", repository]);
     if (needed.length > 0) {
-      await git(repository, ["fetch", "--quiet", "--no-tags", "--depth=1", remote, ...needed], token);
+      await git(repository, ["fetch", "--quiet", "--no-tags", ...history, remote, ...needed], token);
     }
     await git(repository, ["fetch", "--quiet", "--no-tags", bundle, "+HEAD:refs/bundle/head"]);
 
@@ -64,33 +73,102 @@ async function push(app: GitHubApp, request: PublishRequest, ref: string, token:
     if (included !== "commit") {
       throw new RepositoryError("invalid_input", "The commit is not in the saved commits");
     }
-    await git(repository, ["push", "--quiet", remote, `${request.commit}:${ref}`], token).catch(() => {
-      throw new RepositoryError("push_rejected", "GitHub refused the push. Existing history is never overwritten");
-    });
+    return await task(repository, remote);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
 }
 
+const rejected = () =>
+  new RepositoryError("push_rejected", "GitHub refused the push. Existing history is never overwritten");
+
+async function pushBranch(push: Push, ref: string) {
+  const { commit, branch } = push.request;
+  return withCommits(push, ["--depth=1"], async (repository, remote) => {
+    await git(repository, ["push", "--quiet", remote, `${commit}:${ref}`], push.token).catch(() => {
+      throw rejected();
+    });
+    return { branch, commit };
+  });
+}
+
+const succeeds = (work: Promise<unknown>) =>
+  work.then(
+    () => true,
+    () => false,
+  );
+
+// Returns why the commits cannot go on top of the latest default branch, or null when they now do.
+async function rebase(worktree: string): Promise<string | null> {
+  if (await succeeds(git(worktree, ["merge-base", "--is-ancestor", LATEST, "HEAD"]))) return null;
+  // A rebase drops merge commits, and with them what was resolved there.
+  if (await git(worktree, ["rev-list", "--merges", "--max-count=1", `${LATEST}..HEAD`])) {
+    return "the commits include a merge";
+  }
+  try {
+    await git(worktree, [...COMMITTER, "rebase", "--quiet", LATEST]);
+    return null;
+  } catch (error) {
+    const files = await git(worktree, ["diff", "--name-only", "--diff-filter=U"]);
+    if (!files) throw error;
+    return `conflicts in ${files.split("\n").join(", ")}`;
+  }
+}
+
+async function pushDefault(push: Push, ref: string, fallbackBranch: string): Promise<Omit<Published, "pullRequestUrl">> {
+  const { token, request } = push;
+  const { commit, branch } = request;
+  const fallback = await requireBranchName(fallbackBranch);
+  return withCommits(push, [], async (repository, remote) => {
+    const worktree = `${repository}.work`;
+    await git(repository, ["worktree", "add", "--quiet", "--detach", worktree, commit]);
+
+    for (let attempt = 0; attempt < PUSH_ATTEMPTS; attempt++) {
+      await git(repository, ["fetch", "--quiet", "--no-tags", remote, `+${ref}:${LATEST}`], token);
+      const problem = await rebase(worktree);
+      if (problem) {
+        if (!(await succeeds(git(repository, ["push", "--quiet", remote, `${commit}:${fallback}`], token)))) throw rejected();
+        return {
+          branch: fallbackBranch,
+          commit,
+          code: "rebase_conflict",
+          message: `Not pushed to ${branch}, which moved: ${problem}. The commits are on ${fallbackBranch} instead`,
+        };
+      }
+      const rebased = await git(worktree, ["rev-parse", "HEAD"]);
+      if (await succeeds(git(repository, ["push", "--quiet", remote, `${rebased}:${ref}`], token))) {
+        return { branch, commit: rebased };
+      }
+    }
+    throw rejected();
+  });
+}
+
 export async function publish(app: GitHubApp, request: PublishRequest): Promise<Published> {
-  const { repository, branch, pullRequest } = request;
+  const { repository, branch, pullRequest, toDefault } = request;
   const ref = await requireBranchName(branch);
 
-  const base = await app.withToken(repository, { contents: "write" }, async (token) => {
+  const { base, ...pushed } = await app.withToken(repository, { contents: "write" }, async (token) => {
     const defaultBranch = await app.defaultBranch(repository, token);
-    const target = pullRequest?.base ?? defaultBranch;
-    if (branch === defaultBranch || (pullRequest && branch === target)) {
-      throw new RepositoryError("branch_not_allowed", "Work is never pushed to the default or base branch");
+    const base = pullRequest?.base ?? defaultBranch;
+    const push = { app, request, token };
+    if (branch === defaultBranch && toDefault && !pullRequest) {
+      return { base, ...(await pushDefault(push, ref, toDefault.fallbackBranch)) };
     }
-    await push(app, request, ref, token);
-    return target;
+    if (branch === defaultBranch || (pullRequest && branch === base)) {
+      throw new RepositoryError(
+        "branch_not_allowed",
+        "Work is pushed to the default branch only without a pull request and if the project's owner allows it, and never to a base branch",
+      );
+    }
+    return { base, ...(await pushBranch(push, ref)) };
   });
-  if (!pullRequest) return { branch, pullRequestUrl: null };
+  if (!pullRequest) return { ...pushed, pullRequestUrl: null };
 
   const pullRequestUrl = await app.withToken(
     repository,
     { contents: "read", pull_requests: "write" },
     (token) => app.openPullRequest(repository, token, { ...pullRequest, head: branch, base }),
   );
-  return { branch, pullRequestUrl };
+  return { ...pushed, pullRequestUrl };
 }

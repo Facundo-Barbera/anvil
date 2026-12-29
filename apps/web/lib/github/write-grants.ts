@@ -30,13 +30,13 @@ export async function projectAccess(bot: BotIdentity) {
   const [projects, grants] = await Promise.all([
     admin
       .from("projects")
-      .select("id, name, threads(id)")
+      .select("id, name, deliver_to_default, threads(id)")
       .eq("owner_id", bot.ownerId)
       .not("repository", "is", null)
       .eq("threads.client_id", bot.id)
       .limit(1, { referencedTable: "threads" })
       .order("name")
-      .returns<{ id: string; name: string; threads: { id: string }[] }[]>(),
+      .returns<{ id: string; name: string; deliver_to_default: boolean; threads: { id: string }[] }[]>(),
     admin
       .from("repository_write_grants")
       .select("project_id, expires_at")
@@ -48,10 +48,15 @@ export async function projectAccess(bot: BotIdentity) {
   if (failure) throw new Error(`Loading project access failed: ${failure.code}`);
 
   const active = (grants.data ?? []).filter(unexpired);
-  return (projects.data ?? []).flatMap(({ id, name, threads }) => {
+  return (projects.data ?? []).flatMap(({ id, name, deliver_to_default, threads }) => {
     const grant = active.find(({ project_id }) => project_id === id);
     if (!grant && !threads.length) return [];
-    return { project: name, write: grant !== undefined, writeUntil: grant?.expires_at ?? null };
+    return {
+      project: name,
+      write: grant !== undefined,
+      writeUntil: grant?.expires_at ?? null,
+      deliverToDefault: deliver_to_default,
+    };
   });
 }
 
@@ -77,10 +82,11 @@ export const writeLog: WriteLog = {
     return data as number;
   },
 
-  async finish(writeId, pullRequestUrl) {
+  async finish(writeId, { branch, pullRequestUrl }) {
     const { error } = await adminClient().rpc("finish_repository_write", {
       p_write_id: writeId,
       p_pull_request_url: pullRequestUrl,
+      p_branch: branch,
     });
     if (error) throw new Error(`Recording the published write failed: ${error.code}`);
   },
@@ -120,6 +126,18 @@ export async function grantWrite(input: {
   const known = grantErrors.find((code) => code === error.message);
   if (known) return known;
   throw new Error(`Write access could not be granted: ${error.code}`);
+}
+
+export async function setDeliverToDefault(projectId: string, allowed: boolean): Promise<GrantWriteError | null> {
+  const { error } = await (await serverClient()).rpc("set_deliver_to_default", {
+    target_project: projectId,
+    allowed,
+  });
+  if (!error) return null;
+
+  const known = grantErrors.find((code) => code === error.message);
+  if (known) return known;
+  throw new Error(`Pushing to the default branch could not be changed: ${error.code}`);
 }
 
 export async function revokeWrite(grantId: string): Promise<boolean> {

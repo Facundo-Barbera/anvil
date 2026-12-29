@@ -7,7 +7,7 @@ import type { WriteGrant } from "@/lib/github/write-grants";
 import { ActionButton } from "../action-button";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
-import { grantWriteAccess, revokeWriteAccess } from "./actions";
+import { deliverToDefault, grantWriteAccess, revokeWriteAccess } from "./actions";
 
 type Props = { bots: Named[]; projects: Project[]; grants: WriteGrant[] };
 
@@ -58,6 +58,39 @@ function Access({ bot, project, grant }: { bot: Named; project: Project; grant?:
   );
 }
 
+function DefaultBranch({ project: { id, name, repository, deliver_to_default: allowed } }: { project: Project }) {
+  if (!repository) return <span className="text-sm text-muted-foreground">Needs a repository</span>;
+  const about = `pushes to the default branch of ${name}`;
+  return (
+    <div className="grid justify-items-start gap-2">
+      {allowed ? (
+        <>
+          <StatusBadge icon={CircleCheck}>Allowed</StatusBadge>
+          <ActionButton
+            label="Stop"
+            about={about}
+            icon={<Ban aria-hidden />}
+            action={deliverToDefault.bind(null, id, false)}
+          />
+        </>
+      ) : (
+        <>
+          <StatusBadge icon={Ban} tone="closed">Not allowed</StatusBadge>
+          <ActionDialog
+            trigger="Allow"
+            about={about}
+            icon={<KeyRound aria-hidden />}
+            title="Allow pushes to the default branch"
+            description={`Threads that can write to ${repository} will be able to push to its default branch without a pull request, when whoever starts them asks for it. This is recorded in the audit log.`}
+            passkey
+            action={deliverToDefault.bind(null, id, true)}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
 export function WriteAccess({ bots, projects, grants }: Props) {
   return (
     <DataTable
@@ -76,6 +109,7 @@ export function WriteAccess({ bots, projects, grants }: Props) {
             </>
           ),
         },
+        { header: "Default branch", cell: (project) => <DefaultBranch project={project} /> },
         ...bots.map((bot) => ({
           header: bot.name,
           cell: (project: Project) => (

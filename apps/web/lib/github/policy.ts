@@ -11,6 +11,7 @@ export type ThreadRepository = {
   latestPlan: PlanReference | null;
   approvedPlan: PlanReference | null;
   delivery: DeliveryRequest | null;
+  deliverToDefault: boolean;
 };
 
 export function effectiveAccess(thread: ThreadRepository): ThreadAccess {

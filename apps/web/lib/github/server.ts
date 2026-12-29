@@ -19,9 +19,9 @@ const threadRepositories: ThreadRepositoryStore = {
   async load(threadId) {
     const { data, error } = await adminClient()
       .from("threads")
-      .select("*")
+      .select("*, project:projects(deliver_to_default)")
       .eq("id", threadId)
-      .maybeSingle<Thread>();
+      .maybeSingle<Thread & { project: { deliver_to_default: boolean } | null }>();
     if (error) throw new Error(`Loading the thread failed: ${error.code}`);
     return (
       data && {
@@ -33,6 +33,7 @@ const threadRepositories: ThreadRepositoryStore = {
         latestPlan: plan(data.latest_plan_version, data.latest_plan_sha256),
         approvedPlan: plan(data.approved_plan_version, data.approved_plan_sha256),
         delivery: data.delivery,
+        deliverToDefault: data.project?.deliver_to_default ?? false,
       }
     );
   },
