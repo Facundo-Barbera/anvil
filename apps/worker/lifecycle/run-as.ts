@@ -30,6 +30,7 @@ const ENVIRONMENT = {
 const settings = (repo: Repo, index?: string) => ({
   ...repo.user,
   cwd: repo.dir,
+  maxBuffer: Infinity,
   env: {
     PATH: process.env.PATH,
     ...ENVIRONMENT,
@@ -55,10 +56,7 @@ export async function shell(repo: Repo, script: string, ...args: string[]) {
 }
 
 export async function git(repo: Repo, args: string[], index?: string) {
-  const { stdout } = await execute("git", gitArguments(repo, args), {
-    ...settings(repo, index),
-    maxBuffer: 256 * 1024 * 1024,
-  });
+  const { stdout } = await execute("git", gitArguments(repo, args), settings(repo, index));
   return stdout;
 }
 

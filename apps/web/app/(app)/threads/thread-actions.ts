@@ -9,10 +9,9 @@ import { threadCore } from "@/lib/threads/server";
 import type { ActionResult } from "../action-dialog";
 
 const newThread = z.object({
-  prompt: z.string().trim().min(1).max(100_000),
+  prompt: z.string().trim().min(1),
   project_id: z.union([z.uuid(), z.literal("").transform(() => undefined)]),
   access: z.enum(["none", "read", "write"]),
-  ask_first: z.literal("on").optional(),
 });
 
 async function perform(work: () => Promise<unknown>): Promise<ActionResult> {
@@ -34,13 +33,8 @@ async function perform(work: () => Promise<unknown>): Promise<ActionResult> {
 export async function startThread(form: FormData) {
   return perform(async () => {
     const input = newThread.safeParse(Object.fromEntries(form));
-    if (!input.success) throw new OwnerError("Write what you want, in up to 100,000 characters.");
-    const { ask_first, ...task } = input.data;
-    await launchMachine({
-      ...task,
-      ask_first: ask_first === "on",
-      delivery: task.access === "write" ? {} : undefined,
-    });
+    if (!input.success) throw new OwnerError("Write what you want.");
+    await launchMachine({ ...input.data, delivery: input.data.access === "write" ? {} : undefined });
   });
 }
 
@@ -52,7 +46,7 @@ export async function cancelThread(threadId: string, form: FormData) {
   return perform(() =>
     threadCore().transition(
       threadId,
-      { action: "cancel", reason: String(form.get("reason") ?? "").trim().slice(0, 2000) || undefined },
+      { action: "cancel", reason: String(form.get("reason") ?? "").trim() || undefined },
       { kind: "owner" },
     ),
   );

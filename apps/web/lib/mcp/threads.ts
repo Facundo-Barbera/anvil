@@ -24,7 +24,6 @@ const messages: Partial<Record<ErrorCode, string>> = {
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
   approval_pending: "The thread is waiting for approval, not for a reply.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
-  revision_limit: "This thread has reached its limit of revisions.",
   own_plan: "You submitted this proposal, so only the owner can decide it. Send them review_url.",
   not_delegated: "Only the owner can decide this. Send them review_url.",
 };
@@ -58,7 +57,6 @@ function present(thread: StoredThread): Thread {
     state: thread.state,
     stateVersion: thread.state_version,
     waitingFor: thread.waiting_for,
-    question: thread.question,
     response: thread.response,
     outputs: thread.outputs,
     machine: null,
@@ -154,7 +152,6 @@ export function botThreads(): ThreadCore {
             project_id: project?.id,
             repository: project?.repository ?? undefined,
             access: input.access,
-            ask_first: input.askFirst,
             model: input.model,
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
@@ -192,6 +189,7 @@ export function botThreads(): ThreadCore {
 
     async submitPlan(bot, threadId, { content, baseCommit }) {
       const stored = await load(bot, threadId);
+      if (stored.waiting_for !== "approval") throw refusal("invalid_state", stored);
       const result = await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit));
       if (!result.ok) {
         throw new ThreadError(

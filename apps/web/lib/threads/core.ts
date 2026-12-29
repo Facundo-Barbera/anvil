@@ -67,7 +67,6 @@ export function createThreadCore(client: SupabaseClient) {
         p_project_id: input.project_id,
         p_title: input.title,
         p_access: input.access,
-        p_ask_first: input.ask_first,
         p_model: input.model,
         p_idempotency_key: input.idempotency_key,
         p_repository: input.repository,

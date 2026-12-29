@@ -12,11 +12,11 @@ function write({ kind, thread_id: threadId, thread }: Notice) {
   return kind === "long_task"
     ? {
         subject: `Still working after 4 hours: ${title}`,
-        text: `"${title}" has been working for 4 hours. It keeps running until it ends or you stop it.\n\n${threadUrl(threadId)}`,
+        text: `"${title}" has been working for 4 hours. It keeps running by itself and there is nothing you need to do.\n\n${threadUrl(threadId)}`,
       }
     : {
         subject: `Work not saved: ${title}`,
-        text: `anvil tried 3 times to save the work of "${title}" and stopped trying. The machine is off and its disk is kept.\n\n${ORIGIN}/machines`,
+        text: `anvil tried 3 times to save the work of "${title}" and stopped trying. The machine is off and its disk is kept, so nothing is lost and there is nothing you need to do. Continue the thread to pick the work up again.\n\n${ORIGIN}/machines`,
       };
 }
 
@@ -27,10 +27,8 @@ export async function emailNotices() {
     .select("id, thread_id, kind, thread:threads(title)")
     .in("kind", ["long_task", "save_failed"])
     .is("emailed_at", null)
-    .is("dismissed_at", null)
     .gt("created_at", new Date(Date.now() - RETRY_WINDOW).toISOString())
     .order("id")
-    .limit(20)
     .returns<Notice[]>();
   if (error) throw new Error(`Loading the notices to email failed: ${error.code}`);
   if (!data.length) return;

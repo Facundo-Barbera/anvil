@@ -13,7 +13,7 @@ const SHOWN_INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gi
 
 const newArtifact = z.strictObject({
   id: z.uuid(),
-  name: z.string().min(1).max(255).regex(/^\P{Cc}+$/u),
+  name: z.string().min(1).regex(/^\P{Cc}+$/u),
   type: z.string().regex(/^[\w.+-]{1,100}\/[\w.+-]{1,100}$/),
   size: z.int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),

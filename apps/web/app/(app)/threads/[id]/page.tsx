@@ -7,11 +7,13 @@ import { ArrowLeft, Ban, CircleStop, FileCheck, GitPullRequest } from "lucide-re
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listAudit } from "@/lib/audit/log";
+import type { ArtifactPage } from "@/lib/contracts/pr4";
 import type { ThreadDetail } from "@/lib/contracts/pr7";
 import { threads } from "@/lib/delegation/sources";
 import { threadCost } from "@/lib/machines/owner";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
+import { ActionButton } from "../../action-button";
 import { ActionDialog } from "../../action-dialog";
 import { duration } from "../format";
 import { Refresh } from "../refresh";
@@ -44,12 +46,9 @@ function Actions({ thread }: { thread: ThreadDetail }) {
         </Button>
       )}
       {["queued", "running"].includes(thread.state) && (
-        <ActionDialog
-          trigger="Stop machine"
+        <ActionButton
+          label="Stop machine"
           icon={<CircleStop aria-hidden />}
-          title="Stop this machine?"
-          description="It stops now, and work since the last save may be lost. The thread is kept, and you can continue it later."
-          cancel="Keep it running"
           action={stopThread.bind(null, thread.id)}
         />
       )}
@@ -63,7 +62,7 @@ function Actions({ thread }: { thread: ThreadDetail }) {
           action={cancelThread.bind(null, thread.id)}
         >
           <Field label="Reason" note="optional">
-            <Textarea name="reason" maxLength={2000} />
+            <Textarea name="reason" />
           </Field>
         </ActionDialog>
       )}
@@ -91,7 +90,7 @@ function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: T
       )}
       {longTask && (
         <Notice kind="info" title={`This task has been running for ${duration(turns.at(-1)?.ms ?? 0)}`}>
-          <p>It keeps going. Stop the machine if you do not need it.</p>
+          <p>It keeps going by itself.</p>
         </Notice>
       )}
       {failure && (
@@ -107,9 +106,21 @@ function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: T
   );
 }
 
-function replyTo({ state, waitingFor }: ThreadDetail) {
-  if (waitingFor === "reply") return { label: "Your answer", send: "Send answer" };
+function replyTo({ state }: ThreadDetail) {
   if (state === "done" || state === "failed") return { label: "What should it do next?", send: "Continue thread" };
+}
+
+async function filesOf(id: string) {
+  const store = connection()?.artifacts;
+  if (!store) return null;
+  const files: ArtifactPage["items"] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await store.list(id, { cursor });
+    files.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return files;
 }
 
 export default async function Thread({ params }: PageProps<"/threads/[id]">) {
@@ -120,9 +131,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
   const [audit, cost, files] = await Promise.all([
     listAudit({ threadId: id }),
     threadCost(id),
-    connection()
-      ?.artifacts.list(id, {})
-      .catch(() => null) ?? null,
+    filesOf(id).catch(() => null),
   ]);
 
   const working = thread.state === "queued" || thread.state === "running";
@@ -144,7 +153,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
           <Notices thread={thread} />
           <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
           {thread.pushed && <Outputs pushed={thread.pushed} />}
-          <Files page={files} />
+          <Files files={files} />
           <Section id="conversation" title="Conversation">
             <Conversation
               key={thread.state_version}

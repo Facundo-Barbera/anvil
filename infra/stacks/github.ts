@@ -29,8 +29,8 @@ export class GitHubAction extends Construct {
       }),
       architecture: Architecture.ARM_64,
       memorySize: 1024,
-      ephemeralStorageSize: Size.gibibytes(4),
-      timeout: Duration.minutes(10),
+      ephemeralStorageSize: Size.gibibytes(10),
+      timeout: Duration.minutes(15),
       retryAttempts: 0,
       environment: { GITHUB_APP_SECRET_ARN: this.appSecret.secretArn },
       logGroup: new LogGroup(this, "Logs", {

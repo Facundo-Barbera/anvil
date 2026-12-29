@@ -10,8 +10,7 @@ export async function git(cwd: string, args: string[], user: Identity, token?: s
     cwd,
     uid: user.uid,
     gid: user.gid,
-    timeout: 600_000,
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: Infinity,
     env: {
       NODE_ENV: process.env.NODE_ENV,
       PATH: process.env.PATH,

@@ -8,7 +8,6 @@ export function messagesOf({ history, prompt }: ThreadDetail): ThreadMessage[] {
     const texts: Partial<Record<typeof action, unknown>> = {
       create: prompt,
       reply: detail.message,
-      ask: detail.question,
       finish: detail.response,
     };
     const text = texts[action];

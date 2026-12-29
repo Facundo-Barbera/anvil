@@ -109,7 +109,6 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
               <Field label="What should change?">
                 <Textarea
                   name={`comment:${id}`}
-                  maxLength={4000}
                   value={comments[id] ?? ""}
                   onChange={(event) => setComments({ ...comments, [id]: event.target.value })}
                 />
@@ -128,7 +127,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
           <span className="text-sm text-muted-foreground">You decide on the whole version</span>
         </CardHeader>
         <Field label={wanted > 0 ? "Comment on the whole plan" : "Note or comment on the whole plan"} note="optional">
-          <Textarea name="note" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} />
+          <Textarea name="note" value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
         {state.error && (
           <Notice kind="error" title="The decision was not saved">

@@ -9,7 +9,7 @@ import { threadCore } from "@/lib/threads/server";
 export const maxDuration = 60;
 
 const body = z.strictObject({
-  message: z.string().trim().min(1).max(100_000),
+  message: z.string().trim().min(1),
   state_version: z.int().positive(),
 });
 
@@ -19,7 +19,7 @@ const refuse = (message: string, status: number) =>
 export async function POST(request: Request, { params }: RouteContext<"/api/threads/[id]/chat">) {
   await requireAccess("passkey");
   const input = body.safeParse(await request.json().catch(() => null));
-  if (!input.success) return refuse("Write a message of up to 100,000 characters.", 400);
+  if (!input.success) return refuse("Write a message.", 400);
 
   const { message, state_version } = input.data;
   try {

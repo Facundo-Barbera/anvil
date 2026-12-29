@@ -13,7 +13,7 @@ import type { Published, PublishRequest } from "@anvil/protocol";
 const HEADER_LIMIT = 64 * 1024;
 
 async function download(url: string, file: string) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+  const response = await fetch(url);
   if (!response.ok || !response.body) {
     throw new RepositoryError("invalid_input", "The saved commits could not be read");
   }

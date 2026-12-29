@@ -20,24 +20,22 @@ stages() {
     jq -r '[(.VersionIdsToStages // {})[][]] | join(" ")'
 }
 
-missing=0
-if [[ "$(stages ClaudeTokenSecret)" != *AWSCURRENT* ]]; then
-  echo "::error::The Claude token is not stored in AWS"
-  missing=1
-fi
-if [ "$(aws ssm describe-parameters --parameter-filters Key=Name,Values=/anvil/sweeper-token \
-  --query 'length(Parameters)' --output text)" != 1 ]; then
-  echo "::error::The sweeper token is not stored in AWS"
-  missing=1
-fi
-if [ "$missing" = 1 ]; then
-  echo "::error::Store it as docs/deploy.md shows, then choose Re-run failed jobs"
-  exit 1
-fi
+missing_secrets() {
+  [[ "$(stages ClaudeTokenSecret)" == *AWSCURRENT* ]] || echo "Claude token"
+  [ "$(aws ssm describe-parameters --parameter-filters Key=Name,Values=/anvil/sweeper-token \
+    --query 'length(Parameters)' --output text)" = 1 ] || echo "sweeper token"
+}
 
-if [[ "$(stages GitHubAppSecret)" == *AWSPREVIOUS* ]]; then
-  echo "repositories=true" >> "$GITHUB_OUTPUT"
-else
-  echo "repositories=false" >> "$GITHUB_OUTPUT"
-  echo "::warning::The GitHub App key is not stored, so anvil goes live without access to repositories"
-fi
+deadline=$((SECONDS + 30 * 60))
+told=""
+while missing="$(missing_secrets | paste -sd , -)" && [ -n "$missing" ]; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "::error::Not stored in AWS after 30 minutes: $missing. Store it as docs/deploy.md shows and run Release again"
+    exit 1
+  fi
+  if [ "$missing" != "$told" ]; then
+    echo "::notice::Waiting up to 30 minutes for: $missing. Store it as docs/deploy.md shows and the release goes on by itself"
+    told="$missing"
+  fi
+  sleep 15
+done

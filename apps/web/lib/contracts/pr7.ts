@@ -4,7 +4,7 @@ export type ThreadSummary = {
   id: string;
   title: string;
   state: ThreadState;
-  waitingFor: "approval" | "reply" | null;
+  waitingFor: "approval" | null;
   projectName: string | null;
   createdByName: string;
   updatedAt: string;
@@ -28,7 +28,6 @@ export type ThreadDetail = ThreadSummary &
     | "prompt"
     | "repository"
     | "access"
-    | "ask_first"
     | "delivery"
     | "model"
     | "state_version"

@@ -9,6 +9,8 @@ import { authenticateClient } from "@/lib/tokens/authenticate";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const VERCEL_BODY_LIMIT = 4.5 * 1024 * 1024;
+
 function refuse(status: number, error: unknown, headers: Record<string, string> = {}) {
   return Response.json(errorBody(error), {
     status,
@@ -38,7 +40,7 @@ async function handle(request: Request) {
             if (worker) after(() => worker.run(threadId));
           },
         }),
-      { maxRequestBodySize: 1024 * 1024, maxSubscriptions: 0 },
+      { maxRequestBodySize: VERCEL_BODY_LIMIT, maxSubscriptions: 0 },
     );
     const response = await handler.fetch(request);
     response.headers.set("Cache-Control", "private, no-store");

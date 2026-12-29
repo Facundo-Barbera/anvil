@@ -14,7 +14,7 @@ type ClaimedEvent = {
   thread_id: string;
   thread_title: string | null;
   thread_state: string;
-  waiting_for: "approval" | "reply" | null;
+  waiting_for: "approval" | null;
   state_version: number;
   attempt: number;
   url: string;
@@ -82,9 +82,9 @@ async function send(event: ClaimedEvent): Promise<Attempt> {
   }
 }
 
-export async function deliverDue(maxEvents = 20) {
+export async function deliverDue() {
   const admin = adminClient();
-  const { data, error } = await admin.rpc("claim_webhooks", { max_events: maxEvents });
+  const { data, error } = await admin.rpc("claim_webhooks", { max_events: null });
   if (error) throw new Error(`Claiming webhooks failed: ${error.code}`);
 
   const outcomes = await Promise.all(
@@ -111,13 +111,12 @@ export async function deliverDue(maxEvents = 20) {
   };
 }
 
-export async function listUndelivered(limit = 50) {
+export async function listUndelivered() {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
     .select("id, bot_id, type, thread_id, occurred_at, attempts, last_status, last_error")
     .eq("delivery", "undelivered")
-    .order("occurred_at", { ascending: false })
-    .limit(limit);
+    .order("occurred_at", { ascending: false });
   if (error) throw new Error(`Listing undelivered webhooks failed: ${error.code}`);
   return data;
 }

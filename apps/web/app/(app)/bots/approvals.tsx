@@ -3,7 +3,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot, CircleCheck, Clock } from "lucide-react";
 import { delegationStatus, type Delegation } from "@/lib/delegation/delegations";
-import { ActionDialog } from "../action-dialog";
+import { ActionButton } from "../action-button";
 import { When } from "../threads/when";
 import { revokeApproval } from "./actions";
 
@@ -38,13 +38,10 @@ export function Approvals({ items }: { items: Delegation[] }) {
               <>
                 {badges[status]}
                 {status === "active" && (
-                  <ActionDialog
-                    trigger="Revoke"
+                  <ActionButton
+                    label="Revoke"
                     about={subject}
                     icon={<Ban aria-hidden />}
-                    title="Stop this bot from approving?"
-                    description={`${item.client_name} cannot approve plans for ${item.project_name} from its next call. Earlier approvals stay.`}
-                    cancel="Keep it"
                     action={revokeApproval.bind(null, item.id)}
                   />
                 )}

@@ -50,9 +50,8 @@ const dependencyGraph = z.strictObject({
   claim: sentence(160),
   nodes: z
     .array(z.strictObject({ id, label: text(60), kind: z.enum(["new", "change", "check"]) }))
-    .min(1)
-    .max(30),
-  edges: z.array(z.tuple([id, id])).max(60),
+    .min(1),
+  edges: z.array(z.tuple([id, id])),
 });
 
 const timeline = z.strictObject({
@@ -73,12 +72,10 @@ const timeline = z.strictObject({
               kind: z.enum(["change", "migrate", "verify"]).default("change"),
             }),
           )
-          .min(1)
-          .max(20),
+          .min(1),
       }),
     )
-    .min(1)
-    .max(12),
+    .min(1),
   gate: z
     .strictObject({ at: z.int().min(0), label: text(60) })
     .nullable()
@@ -88,7 +85,7 @@ const timeline = z.strictObject({
 const architecture = z.strictObject({
   layout: z.literal("architecture"),
   claim: sentence(160),
-  groups: z.array(z.strictObject({ label: text(40), nodes: z.array(id).min(1) })).max(10).default([]),
+  groups: z.array(z.strictObject({ label: text(40), nodes: z.array(id).min(1) })).default([]),
   nodes: z
     .array(
       z.strictObject({
@@ -100,15 +97,13 @@ const architecture = z.strictObject({
         kind: z.enum(["new", "change", "unchanged"]).default("unchanged"),
       }),
     )
-    .min(1)
-    .max(40),
+    .min(1),
   edges: z
     .array(
       z.union([z.tuple([id, id, text(24)]), z.tuple([id, id, text(24), z.literal("new")])], {
         error: 'Write an edge as [from, to, label] or [from, to, label, "new"], with a label of up to 24 characters',
       }),
-    )
-    .max(60),
+    ),
 });
 
 const diagram = z.discriminatedUnion("layout", [dependencyGraph, timeline, architecture]);
@@ -138,17 +133,15 @@ export const planSpec = z.strictObject({
         check: text(400),
       }),
     )
-    .min(1)
-    .max(30),
+    .min(1),
   risks: z
     .array(
       z.strictObject({
         risk: text(400),
         way_back: text(400).nullable().describe("How to undo it, or null when there is no way back"),
       }),
-    )
-    .max(20),
-  questions: z.array(z.strictObject({ question: text(400), recommendation: text(400) })).max(20),
+    ),
+  questions: z.array(z.strictObject({ question: text(400), recommendation: text(400) })),
 });
 
 export const planContent = planSpec.omit({ identity: true });

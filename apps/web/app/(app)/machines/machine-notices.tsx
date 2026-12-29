@@ -1,29 +1,26 @@
-import { Button } from "@anvil/ui/button";
 import { Notice } from "@anvil/ui/notice";
-import { X } from "lucide-react";
 import Link from "next/link";
 import { When } from "../threads/when";
-import type { MachineAction, Snapshot } from "./types";
+import type { Snapshot } from "./types";
 
-const titles: Record<Snapshot["notices"][number]["kind"], string> = {
-  long_task: "This task has been running for 4 hours",
-  start_failed: "The machine did not start after 3 tries",
-  save_failed: "The work on this machine could not be saved, so the machine is kept",
+type Item = Snapshot["notices"][number];
+
+const words: Record<Item["kind"], { title: string; more: string }> = {
+  long_task: { title: "This task has been running for 4 hours", more: "It keeps going by itself." },
+  start_failed: { title: "The machine did not start after 3 tries", more: "Its thread can be continued." },
+  save_failed: {
+    title: "The work on this machine could not be saved, so the machine is kept",
+    more: "Nothing is lost. Continuing the thread picks the work up again.",
+  },
 };
 
-type Props = { notices: Snapshot["notices"]; onRun: (action: MachineAction) => void };
-
-export function MachineNotices({ notices, onRun }: Props) {
-  return notices.map(({ id, kind, thread_id, thread, created_at }) => (
-    <Notice key={id} kind="warning" title={titles[kind]}>
+export function MachineNotices({ notices }: Pick<Snapshot, "notices">) {
+  return notices.map(({ id, kind, thread_id, title, created_at }) => (
+    <Notice key={id} kind="info" title={words[kind].title}>
       <p>
-        <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{thread.title}</Link>,{" "}
-        <When at={created_at} />
+        <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{title}</Link>, <When at={created_at} />.{" "}
+        {words[kind].more}
       </p>
-      <Button onClick={() => onRun({ action: "dismiss", notice_id: id })}>
-        <X aria-hidden />
-        Dismiss
-      </Button>
     </Notice>
   ));
 }

@@ -6,7 +6,7 @@ The layouts drawn so far are `dependency-graph`, `timeline` and `architecture`. 
 
 Each block has an HTML `id` that serves as its `section_id` for comments: `identity`, `goal`, `diagram`, `diagram-2`, `steps`, `risks`, `questions`, and items such as `step-1`, `risk-1` and `question-1`.
 
-`store.ts` saves and reads versions. `submitPlan(thread, content, submitter)` fills in the identity, builds the plan, stores it as the next version and leaves the thread waiting for approval, in one transaction. Any earlier approval is cleared. Stored versions never change. `readPlan` and `listPlanVersions` take a Supabase client: the owner's session, which row level security limits, or the admin client after the caller has checked that the bot owns the thread.
+`store.ts` saves and reads versions. `submitPlan(thread, content, submitter)` fills in the identity, builds the plan, stores it as the next version and leaves the thread waiting for approval, in one transaction. Only a step declared as `approval` and a bot that replaces a waiting proposal use it. Any earlier approval is cleared. Stored versions never change. `readPlan` and `listPlanVersions` take a Supabase client: the owner's session, which row level security limits, or the admin client after the caller has checked that the bot owns the thread.
 
 `turns.ts` is what a worker uses. `check` finds errors in a draft without storing it. `submit` stores the proposal of the turn that is still running, and does nothing if that turn is over.
 

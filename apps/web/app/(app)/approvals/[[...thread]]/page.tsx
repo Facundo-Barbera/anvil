@@ -1,7 +1,7 @@
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, Bot, FileCheck, Layers, MessagesSquare } from "lucide-react";
+import { ArrowLeft, FileCheck, Layers, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listPlannedThreads, type PlannedThread } from "@/lib/plans/threads";
@@ -12,7 +12,7 @@ import { PlanReview } from "../plan-review";
 function decided({ state, approved_plan_version, latest_plan_version }: PlannedThread) {
   if (approved_plan_version === latest_plan_version) return `Version ${latest_plan_version} is approved`;
   if (state === "canceled") return "This thread was canceled";
-  return `Version ${latest_plan_version} is not waiting for you`;
+  return `Version ${latest_plan_version} is not waiting for approval`;
 }
 
 export default async function Approvals({ params, searchParams }: PageProps<"/approvals/[[...thread]]">) {
@@ -32,15 +32,8 @@ export default async function Approvals({ params, searchParams }: PageProps<"/ap
         <PageHeader title="Approvals" />
         <EmptyState
           title="No plans to review"
-          description="When a thread wants to change something, its plan waits here for you. Bots you trust can also approve for you, one project at a time."
-        >
-          <Button asChild>
-            <Link href="/bots">
-              <Bot aria-hidden />
-              Choose who can approve
-            </Link>
-          </Button>
-        </EmptyState>
+          description="Threads start on their own. A plan waits here only when the project has an approval step in its .anvil/workflow.yml."
+        />
       </>
     );
 

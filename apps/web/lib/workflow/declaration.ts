@@ -15,7 +15,7 @@ export type Workflow = {
 
 export class WorkflowError extends Error {}
 
-const text = z.string().trim().max(10_000);
+const text = z.string().trim();
 const words = text.nullable().transform((value) => value ?? "");
 
 const step = z.union(
@@ -29,7 +29,6 @@ const step = z.union(
 
 const artifactPath = z
   .string()
-  .max(255)
   .refine((path) => /^[^/~\\\0]/.test(path) && !path.split("/").includes(".."), {
     error: "artifacts must be paths inside the repository",
   });
@@ -41,11 +40,10 @@ const declaration = z
     desktop: z.boolean().default(false),
     steps: z
       .array(step)
-      .max(50)
       .refine((steps) => steps.some((item) => "agent" in item), { error: "steps need at least one agent step" })
       .refine((steps) => !("approval" in (steps.at(-1) ?? {})), { error: "an approval cannot be the last step" })
       .default([{ agent: "" }]),
-    artifacts: z.array(artifactPath).max(50).default([]),
+    artifacts: z.array(artifactPath).default([]),
   })
   .transform(({ "runs-on": runsOn, ...rest }): Workflow => ({ runsOn, ...rest }));
 

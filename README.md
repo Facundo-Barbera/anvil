@@ -39,11 +39,11 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 | `ANVIL_AWS_MACHINES_NAME` | `MachinesName` |
 | `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | The `worker.tgz` of the GitHub Release, and the hash in its `.sha256` file |
 
-Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice.
+Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit; the only ceiling is the EC2 vCPU quota of the AWS account. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice, and so does a machine whose work could not be saved.
 
-That notice, and the one left when anvil stops trying to save a machine, also go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
+Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `stop`, `delete`, `desktop`, `watch` and `dismiss`. Both need the owner's passkey.
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both need the owner's passkey.
 
 `delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
 
@@ -57,10 +57,12 @@ Every machine has the worker, Git, Node.js and Claude. A project can declare the
 
 ## Plans and approval
 
-A thread created with `ask_first` starts with a planning turn. The agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn. This also applies to a thread without `ask_first` whose latest plan is not approved.
+Threads start and finish on their own. A thread waits for a decision only at an `approval` step that its project declares in `.anvil/workflow.yml`. At that step the agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn.
 
 - A bot can only see and act on the threads it created. Its token belongs to the bot, not to a project.
 - Every plan needs an owner, taken from the bot or the project of its thread. A thread with neither cannot store a plan.
+- The owner can let a bot decide for one project, under "Approving for you" on `/bots`.
+- A bot can replace the proposal of a thread that is waiting, but cannot make a thread wait.
 - A bot can never decide a plan it submitted itself, even with a delegation. The refusal is `own_plan` and is not logged as a decision.
 
 ## Webhooks and the skill
@@ -77,4 +79,4 @@ Write access is off by default and belongs to one bot on one project. The owner 
 
 1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
 2. Install it on the chosen repositories only.
-3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail.
+3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail. Afterwards it works without another release.

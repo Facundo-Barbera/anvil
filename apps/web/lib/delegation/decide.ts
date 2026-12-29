@@ -12,7 +12,6 @@ const decisionErrors = [
   "own_plan",
   "invalid_state",
   "stale_plan",
-  "revision_limit",
 ] as const;
 
 export type DecisionError = (typeof decisionErrors)[number] | "unknown_section";

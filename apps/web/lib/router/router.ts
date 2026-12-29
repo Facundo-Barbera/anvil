@@ -30,7 +30,6 @@ const MINUTE = 60_000;
 const BOOT_WINDOW = 10 * MINUTE;
 const WORKER_TOKEN_LIFE = 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
-const BODY_LIMIT = 1024 * 1024;
 
 type RouterOptions = {
   ticketKey: string;
@@ -72,15 +71,7 @@ function readArtifacts(value: unknown): SavedArtifacts | undefined {
   return { saved: value.saved, problems: value.problems.map((problem) => String(problem).slice(0, 500)) };
 }
 
-async function readBody(request: Request) {
-  const text = await request.text();
-  if (Buffer.byteLength(text) > BODY_LIMIT) return { tooLarge: true, value: null };
-  try {
-    return { tooLarge: false, value: JSON.parse(text) as unknown };
-  } catch {
-    return { tooLarge: false, value: null };
-  }
-}
+const readBody = (request: Request): Promise<unknown> => request.json().catch(() => null);
 
 function readReport(value: unknown): FinishReport | null {
   if (typeof value !== "object" || value === null) return null;
@@ -312,7 +303,7 @@ export function createRouter({
   async function heartbeat(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    const { value } = await readBody(request);
+    const value = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const { working, desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step);
     const reply: HeartbeatReply = { continue: working, desktop, controlled, workerToken: workerToken(ticket) };
@@ -322,7 +313,7 @@ export function createRouter({
   async function artifact(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    const { value } = await readBody(request);
+    const value = await readBody(request);
     const stored = await artifacts.record(ticket.threadId, value);
     return stored ? answer({ ok: true }) : answer({ code: "invalid_input" }, 400);
   }
@@ -330,7 +321,7 @@ export function createRouter({
   async function leave(request: Request) {
     const ticket = tickets.readAny(bearer(request));
     if (!ticket) return unauthorized();
-    const { value } = await readBody(request);
+    const value = await readBody(request);
     const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;
     const { threadId, stateVersion } = ticket;
     const current = await queue.current(threadId);
@@ -352,8 +343,7 @@ export function createRouter({
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
     if (!(await queue.heartbeat(ticket.threadId, ticket.stateVersion)).working) return unauthorized();
-    const { tooLarge, value } = await readBody(request);
-    if (tooLarge) return answer({ code: "invalid_input" }, 413);
+    const value = await readBody(request);
     if (!isRecord(value)) return answer({ code: "invalid_input" }, 400);
     return answer({ errors: plans.check(ticket.threadId, value) });
   }
@@ -361,8 +351,7 @@ export function createRouter({
   async function finish(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    const { tooLarge, value } = await readBody(request);
-    if (tooLarge) return answer({ code: "invalid_input" }, 413);
+    const value = await readBody(request);
     const report = readReport(value);
     if (!report) return answer({ code: "invalid_input" }, 400);
 

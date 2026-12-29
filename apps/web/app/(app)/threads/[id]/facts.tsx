@@ -76,7 +76,6 @@ export function Details({ thread }: { thread: ThreadDetail }) {
             { label: "Created by", value: thread.createdByName },
             { label: "Repository", value: thread.repository ?? "None" },
             { label: "Access", value: access[thread.access] },
-            { label: "Asks first", value: thread.ask_first ? "Yes, waits for approval" : "No" },
             {
               label: "Delivery",
               value: delivery ? (delivery.pullRequest ? "Pull request" : "Branch") : "Nothing is pushed",
@@ -119,12 +118,12 @@ export function Outputs({ pushed }: { pushed: DeliveryOutput }) {
   );
 }
 
-export function Files({ page }: { page: ArtifactPage | null }) {
-  if (!page?.items.length) {
+export function Files({ files }: { files: ArtifactPage["items"] | null }) {
+  if (!files?.length) {
     return (
       <Section title="Files">
         <p className="text-sm text-muted-foreground">
-          {page ? "This thread has not saved any files." : "Files are not available right now."}
+          {files ? "This thread has not saved any files." : "Files are not available right now."}
         </p>
       </Section>
     );
@@ -132,7 +131,7 @@ export function Files({ page }: { page: ArtifactPage | null }) {
   return (
     <Section title="Files">
       <ItemList>
-        {page.items.map(({ name, type, size, url }) => (
+        {files.map(({ name, type, size, url }) => (
           <Item
             key={url}
             icon={File}
@@ -152,7 +151,7 @@ export function Files({ page }: { page: ArtifactPage | null }) {
         ))}
       </ItemList>
       <p className="text-sm text-muted-foreground">
-        Links last 5 minutes. Reload the page for new ones.{page.nextCursor && " Only the first 50 files are shown."}
+        Links last 5 minutes. Reload the page for new ones.
       </p>
     </Section>
   );

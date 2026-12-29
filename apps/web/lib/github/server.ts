@@ -31,7 +31,6 @@ const threadRepositories: ThreadRepositoryStore = {
         state: data.state,
         repository: data.repository,
         access: data.access,
-        askFirst: data.ask_first,
         latestPlan: plan(data.latest_plan_version, data.latest_plan_sha256),
         approvedPlan: plan(data.approved_plan_version, data.approved_plan_sha256),
         delivery: data.delivery,

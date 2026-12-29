@@ -5,7 +5,6 @@ export type Machine = Snapshot["machines"][number];
 
 export type MachineAction =
   | { action: "stop" | "delete"; thread_id: string }
-  | { action: "desktop"; thread_id: string; open: boolean }
-  | { action: "dismiss"; notice_id: number };
+  | { action: "desktop"; thread_id: string; open: boolean };
 
 export const isOn = ({ state }: Machine) => state === "starting" || state === "running";

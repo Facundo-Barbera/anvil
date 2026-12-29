@@ -9,12 +9,9 @@ import type { Thread } from "./types";
 
 const DEFAULT_MODEL = "sonnet";
 
-type Approvable = Pick<Thread, "ask_first" | "latest_plan_version" | "approved_plan_version">;
+type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
 
-const needsApproval = (thread: Approvable) =>
-  thread.latest_plan_version === null
-    ? thread.ask_first
-    : thread.approved_plan_version !== thread.latest_plan_version;
+const needsApproval = (thread: Approvable) => thread.approved_plan_version !== thread.latest_plan_version;
 
 const queued = (thread: Thread): QueuedThread => ({
   id: thread.id,
@@ -75,9 +72,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
     async current(threadId) {
       const { data, error } = await admin
         .from("threads")
-        .select(
-          "state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step",
-        )
+        .select("state, state_version, latest_plan_version, approved_plan_version, workflow, workflow_step")
         .eq("id", threadId)
         .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow" | "workflow_step"> & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);

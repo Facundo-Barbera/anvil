@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, Field, Select, Textarea } from "@anvil/ui/field";
+import { Field, Select, Textarea } from "@anvil/ui/field";
 import { Plus } from "lucide-react";
 import type { Named } from "@/lib/contracts/pr7";
 import { ActionDialog } from "../action-dialog";
@@ -23,7 +23,7 @@ export function NewThread({ projects, primary, onStarted }: Props) {
       }}
     >
       <Field label="What result do you want?" note="required">
-        <Textarea name="prompt" required maxLength={100_000} />
+        <Textarea name="prompt" required />
       </Field>
       <Field label="Project" note="optional">
         <Select name="project_id">
@@ -42,7 +42,6 @@ export function NewThread({ projects, primary, onStarted }: Props) {
           <option value="write">Write: push the work to a new branch</option>
         </Select>
       </Field>
-      <Checkbox name="ask_first" label="Show me a plan before changing anything" />
       <p className="text-sm text-muted-foreground">Do not put passwords or keys in the text.</p>
     </ActionDialog>
   );

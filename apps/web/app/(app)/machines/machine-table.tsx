@@ -50,20 +50,14 @@ function Status({ machine, now }: { machine: Machine; now: number }) {
   );
 }
 
-function RunningActions({ machine, onAction, onRun }: Handlers & { machine: Machine }) {
+function RunningActions({ machine, onRun }: Pick<Handlers, "onRun"> & { machine: Machine }) {
   const { id, thread_id, title, desktop } = machine;
   return (
     <div className="flex flex-wrap gap-2 *:whitespace-nowrap">
-      <ActionDialog
-        trigger="Stop"
-        about={title}
-        icon={<Ban aria-hidden />}
-        title="Stop this machine?"
-        description={`The machine of “${title}” stops now. Work since the last save may be lost. The thread is kept, and you can continue it later.`}
-        confirm="Stop machine"
-        cancel="Keep it running"
-        action={() => onAction({ action: "stop", thread_id })}
-      />
+      <Button aria-label={`Stop: ${title}`} onClick={() => onRun({ action: "stop", thread_id })}>
+        <Ban aria-hidden />
+        Stop
+      </Button>
       {desktop && (
         <Button asChild>
           <Link href={`/machines/${id}/desktop`} prefetch={false} aria-label={`Open desktop: ${title}`}>
@@ -146,7 +140,7 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
                 onSmall: "plain" as const,
                 cell: (machine: Machine) =>
                   on ? (
-                    <RunningActions machine={machine} onAction={onAction} onRun={onRun} />
+                    <RunningActions machine={machine} onRun={onRun} />
                   ) : (
                     machine.can_delete && <Delete machine={machine} onAction={onAction} />
                   ),

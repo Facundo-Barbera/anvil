@@ -6,8 +6,7 @@ const run = promisify(execFile);
 export async function git(cwd: string, args: string[], token?: string) {
   const { stdout } = await run("git", args, {
     cwd,
-    timeout: 240_000,
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: Infinity,
     env: {
       NODE_ENV: process.env.NODE_ENV,
       PATH: process.env.PATH,

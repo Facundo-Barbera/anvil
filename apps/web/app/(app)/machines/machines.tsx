@@ -74,7 +74,7 @@ export function Machines({ projects, initial, loadedAt }: Props) {
         </Notice>
       )}
       {failure && <Notice kind="error" title={failure} />}
-      <MachineNotices notices={snapshot.notices} onRun={run} />
+      <MachineNotices notices={snapshot.notices} />
       <section className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <h2>Running now</h2>

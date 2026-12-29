@@ -13,7 +13,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
 
-A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and choose "Re-run failed jobs". Finished steps change nothing the second time. Only one release runs at a time.
+A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time.
 
 ## Going back
 
@@ -54,7 +54,7 @@ Add these to the environment, not to the repository:
 | `VERCEL_PROJECT_ID` | Vercel project `anvil`, Settings: the Project ID |
 | `vercelTeam` | `bixku-projects` |
 | `vercelProject` | `anvil` |
-| `alertEmail` | Address for the budget alert |
+| `alertEmail` | Address for the budget alert. AWS sends it without a confirmation |
 
 GitHub shows variable names in capitals. Variables are visible in the logs. To keep the address for the budget alert out of them, store `alertEmail` as a secret with the same name instead.
 
@@ -71,9 +71,9 @@ Keep the automatic deploy of Supabase's GitHub integration off, so that migratio
    - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
 4. In Vercel, set the Root Directory to `apps/web`.
 5. In Actions, Release, choose "Run workflow" on `main`.
-6. The release creates the stack and then **stops before web**, because the AWS secrets are empty. Store them as shown below and choose "Re-run failed jobs".
+6. The release creates the stack and then **waits up to 30 minutes** for the AWS secrets that are missing. Store them as shown below and it goes on by itself. If the time runs out, store them and run `Release` again.
 
-The Claude token and the sweeper token are required. Without the GitHub App key the release continues with a warning, and threads that ask for repository access fail. Once it is stored, run `Release` with `force_all` to turn that access on.
+The Claude token and the sweeper token are required. The sweeper token does not depend on the stack, so it can be stored before the first release. The GitHub App key is optional: without it threads that ask for repository access fail, and once it is stored they work without another release.
 
 Step 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once.
 

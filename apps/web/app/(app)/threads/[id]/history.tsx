@@ -6,7 +6,6 @@ import {
   CircleX,
   Clock,
   FileCheck,
-  MessageCircleQuestionMark,
   Pause,
   Pencil,
   Play,
@@ -29,7 +28,6 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   propose: [FileCheck, "Plan proposed"],
   request_changes: [Pencil, "asked for changes"],
   approve: [Check, "approved the plan"],
-  ask: [MessageCircleQuestionMark, "Question asked"],
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [CircleX, "Failed"],
@@ -72,7 +70,7 @@ function Now({ thread: { state, silentMs } }: { thread: ThreadDetail }) {
       <TimelineItem time="Now" icon={Activity} title={`No answer for ${duration(silentMs)}`} />
     );
   }
-  if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for you" />;
+  if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
   if (state !== "queued") return null;
   return (
     <TimelineItem time="Now" icon={Clock} title="Starting a machine">

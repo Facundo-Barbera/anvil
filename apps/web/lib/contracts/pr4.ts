@@ -7,12 +7,10 @@ export type ErrorCode =
   | "unauthorized"
   | "invalid_input"
   | "not_found"
-  | "rate_limited"
   | "internal"
   | "project_not_found"
   | "access_not_allowed"
   | "write_not_granted"
-  | "limit_reached"
   | "idempotency_conflict"
   | "no_plan"
   | "version_not_found"
@@ -20,7 +18,6 @@ export type ErrorCode =
   | "stale_plan"
   | "not_delegated"
   | "own_plan"
-  | "revision_limit"
   | "approval_pending";
 
 export class ThreadError extends Error {
@@ -53,7 +50,6 @@ export interface NewThread {
   title?: string;
   project?: string;
   access: ThreadAccess;
-  askFirst: boolean;
   model?: Model;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
@@ -64,8 +60,7 @@ export interface Thread {
   title: string;
   state: ThreadState;
   stateVersion: number;
-  waitingFor: "approval" | "reply" | null;
-  question: string | null;
+  waitingFor: "approval" | null;
   response: string | null;
   outputs: Record<string, unknown>;
   machine: string | null;

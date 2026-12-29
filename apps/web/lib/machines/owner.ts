@@ -20,6 +20,13 @@ type CostRow = {
   ran_seconds: number;
 };
 
+type Notice = {
+  id: number;
+  kind: "long_task" | "start_failed" | "save_failed";
+  state_version: number;
+  created_at: string;
+};
+
 type MachineRow = CostRow & {
   id: string;
   thread_id: string;
@@ -31,21 +38,13 @@ type MachineRow = CostRow & {
     "title" | "state" | "state_version" | "waiting_for" | "client_id" | "workflow" | "workflow_step"
   > & {
     client: { name: string } | null;
-    notices: { kind: string; state_version: number }[];
+    notices: Notice[];
   };
 };
 
 const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds";
 const COLUMNS =
-  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(kind, state_version))";
-
-type NoticeRow = {
-  id: number;
-  thread_id: string;
-  kind: "long_task" | "start_failed" | "save_failed";
-  created_at: string;
-  thread: { title: string };
-};
+  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))";
 
 function connected() {
   const current = connection();
@@ -76,8 +75,11 @@ function spendPerDay(rows: CostRow[], now: number) {
   return [...days].map(([day, amount]) => ({ day, usd: usd(amount) }));
 }
 
+const currentNotices = ({ thread }: MachineRow) =>
+  thread.notices.filter(({ state_version }) => state_version === thread.state_version);
+
 function present(row: MachineRow, now: number) {
-  const { workflow, notices, state_version: version } = row.thread;
+  const { workflow } = row.thread;
   return {
     id: row.id,
     thread_id: row.thread_id,
@@ -94,9 +96,7 @@ function present(row: MachineRow, now: number) {
     estimated_cost_usd: usd(costOf(row, now)),
     step: workflow && { current: row.thread.workflow_step, steps: workflow.steps },
     desktop: workflow?.desktop ? { open: row.desktop_open } : null,
-    can_delete:
-      row.state === "stopped" &&
-      notices.some((notice) => notice.kind === "save_failed" && notice.state_version === version),
+    can_delete: row.state === "stopped" && currentNotices(row).some(({ kind }) => kind === "save_failed"),
   };
 }
 
@@ -104,26 +104,28 @@ export async function listMachines() {
   const admin = adminClient();
   const now = Date.now();
   const month = `${new Date(now).toISOString().slice(0, 7)}-01T00:00:00Z`;
-  const [machines, notices, spent] = await Promise.all([
+  const [machines, spent] = await Promise.all([
     admin
       .from("machines")
       .select(COLUMNS)
       .neq("state", "destroyed")
       .order("started_at", { ascending: false })
       .returns<MachineRow[]>(),
-    admin
-      .from("notices")
-      .select("id, thread_id, kind, created_at, thread:threads(title)")
-      .is("dismissed_at", null)
-      .order("id", { ascending: false })
-      .returns<NoticeRow[]>(),
     admin.from("machines").select(COST_COLUMNS).gte("created_at", month).order("created_at").returns<CostRow[]>(),
   ]);
-  const error = machines.error ?? notices.error ?? spent.error;
-  if (error || !machines.data || !notices.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
+  const error = machines.error ?? spent.error;
+  if (error || !machines.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
   return {
     machines: machines.data.map((row) => present(row, now)),
-    notices: notices.data,
+    notices: machines.data.flatMap((row) =>
+      currentNotices(row).map(({ id, kind, created_at }) => ({
+        id,
+        kind,
+        created_at,
+        thread_id: row.thread_id,
+        title: row.thread.title,
+      })),
+    ),
     spend: spendPerDay(spent.data, now),
   };
 }
@@ -139,7 +141,7 @@ export async function threadCost(threadId: string) {
   return data.reduce((total, row) => total + costOf(row, now), 0);
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "access" | "ask_first" | "delivery">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "access" | "delivery">;
 
 export async function launchMachine(task: Launch) {
   const { router } = connected();
@@ -228,13 +230,4 @@ export async function watchDesktop(threadId: string, control?: "take" | "keep" |
   const { data, error } = await seen.select("id");
   if (error) throw new Error(`The desktop signal was not stored: ${error.code}`);
   return data.length > 0;
-}
-
-export async function dismissNotice(id: number) {
-  const { error } = await adminClient()
-    .from("notices")
-    .update({ dismissed_at: new Date().toISOString() })
-    .eq("id", id)
-    .is("dismissed_at", null);
-  if (error) throw new Error(`The notice was not dismissed: ${error.code}`);
 }

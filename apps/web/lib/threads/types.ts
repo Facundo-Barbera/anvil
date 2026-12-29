@@ -21,14 +21,12 @@ export type Thread = {
   prompt: string;
   repository: string | null;
   access: ThreadAccess;
-  ask_first: boolean;
   delivery: DeliveryRequest | null;
   model: string | null;
   idempotency_key: string | null;
   state: ThreadState;
   state_version: number;
-  waiting_for: "approval" | "reply" | null;
-  question: string | null;
+  waiting_for: "approval" | null;
   latest_plan_version: number | null;
   latest_plan_sha256: string | null;
   approved_plan_version: number | null;
@@ -48,7 +46,6 @@ export type NewThread = {
   project_id?: string;
   repository?: string;
   access?: ThreadAccess;
-  ask_first?: boolean;
   delivery?: DeliveryRequest;
   model?: string;
   idempotency_key?: string;
@@ -59,7 +56,6 @@ type Decision = PlanReference & { delegation_id?: string };
 
 export type Transition =
   | { action: "start" }
-  | { action: "ask"; question: string }
   | { action: "finish"; response: string; outputs?: Outputs }
   | { action: "fail"; failure: Failure }
   | { action: "reply"; message: string }

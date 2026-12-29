@@ -27,12 +27,3 @@ export function Select({ className, ...props }: ComponentProps<"select">) {
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
   return <textarea className={cn(control, "field-sizing-content max-h-64 min-h-16 resize-y p-2", className)} {...props} />;
 }
-
-export function Checkbox({ label, ...props }: Omit<ComponentProps<"input">, "type" | "className"> & { label: string }) {
-  return (
-    <label className="flex min-h-8 items-center gap-2 text-sm max-md:min-h-11">
-      <input type="checkbox" className="size-4 shrink-0 accent-foreground" {...props} />
-      {label}
-    </label>
-  );
-}

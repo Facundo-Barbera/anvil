@@ -15,7 +15,7 @@ export function PlanStatus({ thread, version = thread.latest_plan_version }: Pro
   if (thread.waiting_for === "approval")
     return (
       <StatusBadge icon={Clock} tone="attention">
-        Version {version} waits for you
+        Version {version} waits for approval
       </StatusBadge>
     );
   return (

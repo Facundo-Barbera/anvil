@@ -6,10 +6,11 @@ import { publish } from "./publish";
 const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 
 export async function runAction(
-  app: GitHubApp,
+  loading: Promise<GitHubApp>,
   request: ActionRequest,
 ): Promise<ActionResponse<WorkspaceToken | Published>> {
   try {
+    const app = await loading;
     if (!REPOSITORY.test(request.repository)) {
       throw new RepositoryError("invalid_input", "The repository must be written as owner/name");
     }

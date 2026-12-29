@@ -4,6 +4,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, CircleCheck, KeyRound } from "lucide-react";
 import type { Named, Project } from "@/lib/contracts/pr7";
 import type { WriteGrant } from "@/lib/github/write-grants";
+import { ActionButton } from "../action-button";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
 import { grantWriteAccess, revokeWriteAccess } from "./actions";
@@ -28,14 +29,10 @@ function Access({ bot, project, grant }: { bot: Named; project: Project; grant?:
               "No end date"
             )}
           </span>
-          <ActionDialog
-            key="off"
-            trigger="Turn off"
+          <ActionButton
+            label="Turn off"
             about={about}
             icon={<Ban aria-hidden />}
-            title="Turn off write access?"
-            description={`${bot.name} cannot push to ${project.name} from now on. Threads that are running finish, but their commits are not pushed.`}
-            cancel="Keep it on"
             action={revokeWriteAccess.bind(null, grant.id)}
           />
         </>
@@ -43,7 +40,6 @@ function Access({ bot, project, grant }: { bot: Named; project: Project; grant?:
         <>
           <StatusBadge icon={Ban} tone="closed">Off</StatusBadge>
           <ActionDialog
-            key="on"
             trigger="Turn on"
             about={about}
             icon={<KeyRound aria-hidden />}

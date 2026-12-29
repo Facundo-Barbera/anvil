@@ -156,7 +156,8 @@ export default async function Bots({ searchParams }: PageProps<"/bots">) {
           {ready && (
             <div className={intro}>
               <p className="max-w-[72ch]">
-                These bots can approve plans for you in one project. A bot can never approve a plan it wrote itself.
+                Only projects with an approval step in .anvil/workflow.yml wait for a decision. These bots can take it for
+                you. A bot can never approve a plan it wrote itself.
               </p>
               <ActionDialog
                 trigger="Let a bot approve"
@@ -178,8 +179,8 @@ export default async function Bots({ searchParams }: PageProps<"/bots">) {
             <Approvals items={delegations} />
           ) : (
             <EmptyState
-              title="Only you can approve plans"
-              description="You can let a bot approve for you, one project at a time. You need a bot and a project first."
+              title="No bot approves for you"
+              description="Threads start on their own, so you only need this for projects with an approval step in .anvil/workflow.yml."
             />
           )}
         </TabsContent>

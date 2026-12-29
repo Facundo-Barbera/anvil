@@ -2,7 +2,6 @@ import { z } from "zod";
 import { MachineRefused } from "@/lib/machines/control";
 import {
   deleteMachine,
-  dismissNotice,
   listMachines,
   OwnerError,
   showDesktop,
@@ -25,7 +24,6 @@ const request = z.discriminatedUnion("action", [
     thread_id: threadId,
     control: z.enum(["take", "keep", "release"]).optional(),
   }),
-  z.strictObject({ action: z.literal("dismiss"), notice_id: z.int().positive() }),
 ]);
 
 const answer = (body: unknown, status = 200) =>
@@ -43,9 +41,6 @@ async function perform(input: z.output<typeof request>) {
       return { ok: true, connection: await showDesktop(input.thread_id, input.open) };
     case "watch":
       return { ok: true, open: await watchDesktop(input.thread_id, input.control) };
-    case "dismiss":
-      await dismissNotice(input.notice_id);
-      return { ok: true };
   }
 }
 

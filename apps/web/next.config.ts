@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@anvil/ui"],
+  experimental: { serverActions: { bodySizeLimit: "4.5mb" } },
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {
     return [{ source: "/delegations", destination: "/bots?tab=write", permanent: true }];

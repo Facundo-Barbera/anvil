@@ -69,7 +69,7 @@ jobs:
     needs: plan
     if: github.ref == 'refs/heads/main' && needs.plan.outputs.any == 'true'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 120
     environment: production
     permissions:
       contents: write
@@ -232,7 +232,7 @@ jobs:
         run: |
           npx cdk diff Anvil --app cdk.out/release --method template
           npx cdk deploy Anvil --app cdk.out/release --require-approval never --progress events
-      - name: Check the secrets stored in AWS
+      - name: Wait for the secrets stored in AWS
         id: aws
         if: needs.plan.outputs.web == 'true'
         run: scripts/check-secrets.sh
@@ -245,7 +245,6 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           STACK: ${{ steps.aws.outputs.stack }}
-          REPOSITORIES: ${{ steps.aws.outputs.repositories }}
           RELEASE_URL: ${{ steps.worker.outputs.url }}
           RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
         run: |
@@ -257,9 +256,9 @@ jobs:
                 ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: $stack.ClaudeTokenSecret,
                 ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: $stack.ThreadStorageRoleArn,
                 ANVIL_AWS_FILES_BUCKET: $stack.FilesBucket,
-                ANVIL_AWS_MACHINES_NAME: $stack.MachinesName
+                ANVIL_AWS_MACHINES_NAME: $stack.MachinesName,
+                ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName
               }
-            + (if env.REPOSITORIES == "true" then {ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName} else {} end)
             + (if env.RELEASE_URL != "" then
                 {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}
               else {} end)

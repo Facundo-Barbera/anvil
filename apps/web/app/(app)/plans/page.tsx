@@ -18,7 +18,7 @@ export default async function Plans() {
       {planned.length === 0 ? (
         <EmptyState
           title="No plans yet"
-          description="Threads that ask first write a plan before they change anything. Those plans are kept here."
+          description="A thread writes a plan only when its project has an approval step in .anvil/workflow.yml. Those plans are kept here."
         >
           <Button asChild>
             <Link href="/threads">

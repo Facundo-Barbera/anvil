@@ -5,8 +5,6 @@ import { findEmoji } from "./text";
 
 export type PlanError = { path: string; message: string };
 
-const maxBytes = 256 * 1024;
-
 const findRepeats = (values: string[]) => values.flatMap((value, index) => (values.indexOf(value) === index ? [] : [index]));
 
 const checkNodesAndEdges = (spec: DependencyGraph | Architecture, path: string): PlanError[] => {
@@ -142,6 +140,5 @@ export const checkHtml = (html: string): PlanError[] => {
     }
   }
   if (findEmoji(html)) problems.add("Emojis are not allowed");
-  if (new TextEncoder().encode(html).length >= maxBytes) problems.add("The plan must be under 256 KB. Shorten it");
   return [...problems].map((message) => ({ path: "", message }));
 };

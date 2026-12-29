@@ -11,7 +11,6 @@ export interface ThreadRepository {
   state: ThreadState;
   repository: string | null;
   access: ThreadAccess;
-  askFirst: boolean;
   latestPlan: PlanReference | null;
   approvedPlan: PlanReference | null;
   delivery: DeliveryRequest | null;

@@ -15,9 +15,9 @@ import { serverClient } from "@/lib/supabase/server";
 import type { Actor, HistoryEntry, Thread } from "@/lib/threads/types";
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version, dismissed_at)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version)";
 const DETAIL =
-  "prompt, repository, access, ask_first, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
+  "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 
 const SILENT_AFTER = 2 * 60_000;
@@ -40,7 +40,7 @@ type SummaryRow = Pick<
   project: { name: string } | null;
   client: { name: string } | null;
   machines: { seen_at: string | null }[];
-  notices: { kind: string; state_version: number; dismissed_at: string | null }[];
+  notices: { kind: string; state_version: number }[];
   thread_history: Step[];
 };
 
@@ -50,7 +50,6 @@ type DetailRow = Omit<SummaryRow, "thread_history"> &
     | "prompt"
     | "repository"
     | "access"
-    | "ask_first"
     | "delivery"
     | "model"
     | "latest_plan_sha256"
@@ -84,8 +83,7 @@ function summary(row: SummaryRow): ThreadSummary {
     turns: turnsOf(row.thread_history, now),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
     longTask: row.notices.some(
-      ({ kind, state_version, dismissed_at }) =>
-        kind === "long_task" && state_version === row.state_version && !dismissed_at,
+      ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
   };
 }
@@ -127,7 +125,6 @@ export const threads: ThreadSource = {
       runsOn: data.runs_on,
       repository: data.repository,
       access: data.access,
-      ask_first: data.ask_first,
       delivery: data.delivery,
       model: data.model,
       state_version: data.state_version,
