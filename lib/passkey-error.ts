@@ -1,0 +1,21 @@
+export function passkeyError(error: { code?: string; message: string }) {
+  switch (error.code) {
+    case "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED":
+    case "webauthn_credential_exists":
+      return "This password manager already holds a passkey for anvil. Sign in with that one.";
+    case "ERROR_INVALID_DOMAIN":
+    case "ERROR_INVALID_RP_ID":
+      return "Passkeys only work at anvil.bixku.online.";
+    case "ERROR_CEREMONY_ABORTED":
+    case "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY":
+      return "The passkey prompt was closed or timed out. Try again.";
+    case "webauthn_challenge_expired":
+      return "The passkey request expired. Try again.";
+    case "webauthn_credential_not_found":
+      return "anvil does not recognize that passkey. Use an email code to set up a new one.";
+    case "passkey_disabled":
+      return "Passkeys are turned off in Supabase.";
+    default:
+      return `The passkey did not work. ${error.message}`;
+  }
+}

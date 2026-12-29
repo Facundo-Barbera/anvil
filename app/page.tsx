@@ -1,0 +1,28 @@
+import Link from "next/link";
+import { requireAccess } from "@/lib/session";
+import { signOut } from "./actions";
+import { Icon } from "./icons";
+
+export default async function Home() {
+  const { email } = await requireAccess("passkey");
+
+  return (
+    <>
+      <h1>anvil</h1>
+      <div className="stack">
+        <h2>Signed in with your passkey</h2>
+        <p>{email}</p>
+        <p className="soft">There are no threads yet.</p>
+        <p>
+          <Link href="/passkey">Replace passkey</Link>
+        </p>
+        <form action={signOut}>
+          <button type="submit">
+            <Icon name="leave" />
+            Sign out
+          </button>
+        </form>
+      </div>
+    </>
+  );
+}
