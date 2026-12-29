@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
+import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
 
 export type ReviewState = { done?: string; error?: string };
@@ -46,6 +48,7 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     return { error: "The decision was not saved. Try again." };
   }
 
+  after(() => connection()?.router.dispatch());
   revalidatePath("/threads", "layout");
   return { done: input.decision === "approved" ? "Plan approved." : "Changes requested." };
 }

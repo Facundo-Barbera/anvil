@@ -12,10 +12,23 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 
 Pushing never deploys. `npm run deploy` does.
 
-The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md).
+The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md). The program that runs on each machine is in [worker/](worker/README.md).
+
+Threads stay queued until every variable below is set in Vercel. `ANVIL_WORKER_TICKET_KEY` is a random key of at least 32 bytes.
+
+| Variable | Stack output or source |
+| --- | --- |
+| `ANVIL_AWS_APP_ROLE_ARN` | `AppRoleArn` |
+| `ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN` | `ClaudeTokenRoleArn` |
+| `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
+| `ANVIL_AWS_THREAD_STORAGE_ROLE_ARN` | `ThreadStorageRoleArn` |
+| `ANVIL_AWS_FILES_BUCKET` | `FilesBucket` |
+| `ANVIL_AWS_WORKER_SUBNETS` | `WorkerSubnets` |
+| `ANVIL_AWS_CODE_TEMPLATE_ID` | `CodeWorkerTemplateId` |
+| `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | An HTTPS address for `worker.tgz`, and the hash that `npm run release` prints |
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` protects the retry tick.
+anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the retry tick.
 
 `skill/README.md` explains how to install the skill in a bot.

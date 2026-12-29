@@ -1,4 +1,4 @@
-const ORIGIN = "https://anvil.bixku.dev";
+export const ORIGIN = "https://anvil.bixku.dev";
 
 export function threadUrl(threadId: string) {
   return `${ORIGIN}/threads/${encodeURIComponent(threadId)}`;

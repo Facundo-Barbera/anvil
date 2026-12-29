@@ -39,13 +39,6 @@ const SAVE_RETRY = 60 * MINUTE;
 const LIMIT_GRACE = 10 * MINUTE;
 
 export function createLifecycle({ fleet, saved, turns, boots, now }: LifecycleServices) {
-  async function recordRunning(threadId: string, turn: Turn) {
-    const end = turn.endedAt ?? now();
-    const ms = Math.max(0, end.getTime() - turn.startedAt.getTime());
-    await turns.recordRunning(threadId, turn.turnId, ms);
-    return turns.runningMs(threadId);
-  }
-
   async function settle(machine: Machine, turn: Turn) {
     if (!turn.endedAt) return false;
     const { startedAt } = machine;
@@ -61,7 +54,6 @@ export function createLifecycle({ fleet, saved, turns, boots, now }: LifecycleSe
   async function turnEnded(threadId: string) {
     const turn = await turns.current(threadId);
     if (!turn?.endedAt) return;
-    await recordRunning(threadId, turn);
     const machine = await fleet.ofThread(threadId);
     if (machine) await settle(machine, turn);
   }
@@ -88,7 +80,7 @@ export function createLifecycle({ fleet, saved, turns, boots, now }: LifecycleSe
 
     if (!turn.endedAt) {
       if (machine.state !== "running") return;
-      const used = await recordRunning(threadId, turn);
+      const used = await turns.runningMs(threadId);
       if (used < machine.limitMs + LIMIT_GRACE) return;
       await fleet.stop(machine.id);
       await turns.timeLimitReached(threadId, turn.turnId);
@@ -110,7 +102,6 @@ export function createLifecycle({ fleet, saved, turns, boots, now }: LifecycleSe
           if (action === "keep") return review(threadId);
           const turn = await turns.current(threadId);
           if (reason === "running_limit" && succeeded && turn && !turn.endedAt) {
-            await recordRunning(threadId, turn);
             await turns.timeLimitReached(threadId, turn.turnId);
           }
         }),

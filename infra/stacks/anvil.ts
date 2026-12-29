@@ -13,6 +13,7 @@ import { Sweeper } from "../constructs/sweeper";
 import { createWorkerTemplate, type WorkerTemplateOptions } from "../constructs/worker-template";
 import type { ArtifactStorage, ArtifactStorageChoice } from "../contracts/artifact-storage";
 import type { AnvilBase } from "../contracts/base";
+import { Lifecycle } from "./lifecycle";
 
 export interface AnvilStackProps extends StackProps {
   readonly vercelTeam: string;
@@ -79,6 +80,7 @@ export class AnvilStack extends Stack implements AnvilBase {
     });
 
     this.sweeper = new Sweeper(this, "Sweeper", { appUrl: props.appUrl }).handler;
+    new Lifecycle(this, "Lifecycle", this);
     this.addBudget(props.alertEmail);
 
     new CfnOutput(this, "FilesBucket", { value: this.bucket.bucketName });

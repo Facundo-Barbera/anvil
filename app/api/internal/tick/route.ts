@@ -2,6 +2,8 @@ import type { SweeperTick, SweptMachine } from "@/lib/contracts/pr10";
 import { tickJobs } from "../jobs";
 import { isSweeper } from "../sweeper";
 
+export const maxDuration = 60;
+
 const BODY_LIMIT = 256 * 1024;
 
 const answer = (body: unknown, status = 200) =>
@@ -38,12 +40,12 @@ export async function POST(request: Request) {
   if (Buffer.byteLength(text) > BODY_LIMIT) return answer({ code: "invalid_input" }, 413);
   const tick = readTick(text);
   if (!tick) return answer({ code: "invalid_input" }, 400);
-  if (!tickJobs.length) return answer({ code: "not_connected" }, 503);
 
-  const results = await Promise.allSettled(tickJobs.map((job) => job.run(tick)));
-  const failed = tickJobs.filter((_, index) => results[index]?.status === "rejected");
+  const jobs = tickJobs();
+  const results = await Promise.allSettled(jobs.map((job) => job.run(tick)));
+  const failed = jobs.filter((_, index) => results[index]?.status === "rejected");
   results.forEach((result, index) => {
-    if (result.status === "rejected") console.error(`Tick job ${tickJobs[index]?.name}`, result.reason);
+    if (result.status === "rejected") console.error(`Tick job ${jobs[index]?.name}`, result.reason);
   });
   return failed.length
     ? answer({ code: "internal", failed: failed.map(({ name }) => name) }, 500)

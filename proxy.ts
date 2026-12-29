@@ -4,6 +4,11 @@ import { isSweeper, TICK_PATH } from "@/app/api/internal/sweeper";
 import { readAccess, type Access } from "@/lib/access";
 import { supabaseConfig } from "@/lib/supabase/config";
 
+const TOKEN_PATHS = new Set([
+  "/api/mcp",
+  ...["boot", "next", "storage", "heartbeat", "finish"].map((action) => `/api/worker/${action}`),
+]);
+
 function redirectFor(pathname: string, access: Access) {
   if (pathname === "/sign-in") return access === "passkey" ? "/" : null;
   if (access === "passkey") return null;
@@ -12,7 +17,7 @@ function redirectFor(pathname: string, access: Access) {
 }
 
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === "/api/mcp") return NextResponse.next();
+  if (TOKEN_PATHS.has(request.nextUrl.pathname)) return NextResponse.next();
   if (request.nextUrl.pathname === TICK_PATH && isSweeper(request.headers)) {
     return NextResponse.next({ request });
   }

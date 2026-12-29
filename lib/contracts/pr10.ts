@@ -6,7 +6,6 @@ export type Turn = {
 
 export interface ThreadTurns {
   current(threadId: string): Promise<Turn | null>;
-  recordRunning(threadId: string, turnId: string, ms: number): Promise<void>;
   runningMs(threadId: string): Promise<number>;
   timeLimitReached(threadId: string, turnId: string): Promise<void>;
 }
