@@ -1,3 +1,5 @@
+import { Icon } from "@/app/icons";
+import { Tag } from "@/app/tag";
 import styles from "@/app/threads/review.module.css";
 import { When } from "@/app/threads/when";
 import type { Named } from "@/lib/contracts/pr7";
@@ -28,11 +30,12 @@ function BotAccess({ bot, project, grant }: { bot: Named; project: RepositoryPro
           </>
         )}
       </div>
-      <span className={styles.state}>Write: {grant ? "on" : "off"}</span>
+      {grant ? <Tag icon="check">Write: on</Tag> : <Tag icon="stopped" tone="closed">Write: off</Tag>}
       {grant ? (
         <form action={revokeWriteAccess}>
           <input type="hidden" name="id" value={grant.id} />
           <button type="submit" aria-label={`Turn off write access for ${bot.name} on ${project.name}`}>
+            <Icon name="stopped" />
             Turn off
           </button>
         </form>
@@ -49,7 +52,7 @@ export function WriteAccess({ bots, projects, grants }: Props) {
   }
   return projects.map((project) => (
     <div key={project.id} className={styles.section}>
-      <h3>{project.name}</h3>
+      <h3 className={styles.subject}>{project.name}</h3>
       <p className="soft">{project.repository}</p>
       <ul className={styles.list}>
         {bots.map((bot) => (

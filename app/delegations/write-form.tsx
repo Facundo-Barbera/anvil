@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Field } from "@/app/field";
 import { Icon } from "@/app/icons";
 import { Notice } from "@/app/notice";
 import type { Named } from "@/lib/contracts/pr7";
@@ -35,12 +36,14 @@ export function GrantWriteForm({ bot, project }: { bot: Named; project: Named })
 
   return (
     <details>
-      <summary aria-label={`Turn on write access for ${bot.name} on ${project.name}`}>Turn on</summary>
+      <summary aria-label={`Turn on write access for ${bot.name} on ${project.name}`}>
+        <Icon name="open" />
+        Turn on
+      </summary>
       <form onSubmit={submit} className="stack">
-        <label>
-          Last day (optional)
+        <Field label="Last day" need="optional">
           <input name="until" type="date" />
-        </label>
+        </Field>
         <button type="submit" className="primary" disabled={pending}>
           <Icon name="key" />
           {pending ? "Waiting" : "Confirm with passkey"}

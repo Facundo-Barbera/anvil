@@ -9,6 +9,10 @@ const icons: Record<AuditEntry["action"], IconName> = {
   changes_requested: "edit",
   delegated: "bot",
   revoked: "stopped",
+  write_granted: "key",
+  write_revoked: "stopped",
+  write_started: "running",
+  write_published: "send",
 };
 
 export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {
@@ -44,7 +48,10 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
             {entry.repository && <p className={styles.hash}>Repository {entry.repository}</p>}
             {entry.pull_request_url && (
               <p>
-                <a href={entry.pull_request_url}>Pull request for {entry.branch}</a>
+                <a href={entry.pull_request_url} className="icon-link">
+                  Pull request for {entry.branch}
+                  <Icon name="forward" />
+                </a>
               </p>
             )}
             {entry.write_grant_id && <p className={styles.hash}>Write grant {entry.write_grant_id}</p>}

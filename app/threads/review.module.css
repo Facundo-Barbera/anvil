@@ -65,6 +65,13 @@
   min-width: 0;
 }
 
+.subject {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-sm);
+}
+
 .list {
   margin: 0;
   padding: 0;
