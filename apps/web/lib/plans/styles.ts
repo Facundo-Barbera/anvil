@@ -1,4 +1,4 @@
-import tokens from "@/brand/tokens.json";
+import tokens from "@anvil/ui/brand/tokens.json";
 
 type Palette = typeof tokens.color.light;
 

@@ -1,19 +1,42 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreIssues": {
-    "apps/web/lib/webhooks/{deliver,endpoints}.ts": ["exports"]
+    "apps/web/lib/webhooks/{deliver,endpoints}.ts": [
+      "exports"
+    ],
+    "packages/ui/src/*.tsx": [
+      "exports",
+      "types"
+    ]
   },
   "workspaces": {
-    ".": { "entry": ["scripts/*.mjs"] },
+    ".": {
+      "entry": [
+        "scripts/*.mjs"
+      ]
+    },
     "apps/web": {},
     "apps/worker": {
-      "entry": ["src/main.ts", "devserver/browser/capture.js"],
-      "ignoreDependencies": ["playwright-core"]
+      "entry": [
+        "src/main.ts",
+        "devserver/browser/capture.js"
+      ],
+      "ignoreDependencies": [
+        "playwright-core"
+      ]
     },
     "apps/publisher": {},
     "infra": {
-      "entry": ["sweeper/index.ts"],
-      "ignoreDependencies": ["esbuild", "publisher"]
+      "entry": [
+        "sweeper/index.ts"
+      ],
+      "ignoreDependencies": [
+        "esbuild",
+        "publisher"
+      ]
+    },
+    "packages/ui": {
+      "includeEntryExports": true
     }
   }
 }

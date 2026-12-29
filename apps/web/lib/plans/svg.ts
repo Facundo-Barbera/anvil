@@ -1,4 +1,4 @@
-import tokens from "@/brand/tokens.json";
+import tokens from "@anvil/ui/brand/tokens.json";
 import { escapeHtml, round } from "./text";
 
 export const labelSize = tokens.font.size.sm;

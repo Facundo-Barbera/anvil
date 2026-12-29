@@ -1,12 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import logoOnLight from "@/brand/bixku-logo-claro.svg";
-import logoOnDark from "@/brand/bixku-logo-oscuro.svg";
-import tokens from "@/brand/tokens.json";
-import "@fontsource/jetbrains-mono/400.css";
-import "@fontsource/jetbrains-mono/500.css";
-import "@/brand/tokens.css";
+import logoOnLight from "@anvil/ui/brand/bixku-logo-claro.svg";
+import logoOnDark from "@anvil/ui/brand/bixku-logo-oscuro.svg";
+import tokens from "@anvil/ui/brand/tokens.json";
+import "@anvil/ui/styles.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

@@ -20,6 +20,7 @@ Pushing never deploys. The `Release` workflow does, after approval. See [docs/de
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
+| `packages/ui` | The components, on BiXKU tokens |
 | `packages/config` | TypeScript and lint settings |
 | [`infra`](infra/README.md) | AWS, with CDK |
 | `supabase` | Database migrations |

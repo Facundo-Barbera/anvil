@@ -1,7 +1,7 @@
 import { describeKinds, kinds } from "../kinds";
 import { findGroupBounds } from "../groups";
 import type { Architecture } from "../spec";
-import tokens from "@/brand/tokens.json";
+import tokens from "@anvil/ui/brand/tokens.json";
 import { canvas, label, labelSize, rect, smallSize, type Drawing, type Rect } from "../svg";
 import { round, textWidth, wrap } from "../text";
 
