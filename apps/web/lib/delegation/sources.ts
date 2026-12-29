@@ -1,18 +1,23 @@
 import "server-only";
-import type {
-  DeliveryOutput,
-  Directory,
-  Named,
-  Project,
-  ThreadDetail,
-  ThreadSource,
-  ThreadSummary,
-  Turn,
-} from "@/lib/contracts/pr7";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import type { Actor, HistoryEntry, Thread } from "@/lib/threads/types";
+
+export type DeliveryOutput = {
+  status: "kept" | "published" | "failed";
+  commit?: string;
+  branch?: string;
+  code?: string;
+  message?: string;
+  pull_request_url?: string | null;
+};
+
+type Turn = { version: number; ms: number; live: boolean };
+
+export type Named = { id: string; name: string };
+
+export type Project = Named & { repository: string | null };
 
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version)";
@@ -65,7 +70,7 @@ function turnsOf(steps: Step[], now: number): Turn[] {
   });
 }
 
-function summary(row: SummaryRow): ThreadSummary {
+function summary(row: SummaryRow) {
   const now = Date.now();
   const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
   const silentMs = seen.length ? now - Math.max(...seen) : 0;
@@ -88,9 +93,11 @@ function summary(row: SummaryRow): ThreadSummary {
   };
 }
 
+export type ThreadSummary = ReturnType<typeof summary>;
+
 const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
-export const threads: ThreadSource = {
+export const threads = {
   async list() {
     const { data, error } = await adminClient()
       .from("threads")
@@ -102,7 +109,7 @@ export const threads: ThreadSource = {
     return data.map(summary);
   },
 
-  async get(threadId): Promise<ThreadDetail | null> {
+  async get(threadId: string) {
     const [{ data, error }, bots] = await Promise.all([
       adminClient()
         .from("threads")
@@ -135,7 +142,7 @@ export const threads: ThreadSource = {
     };
   },
 
-  async planVersions(threadId) {
+  async planVersions(threadId: string) {
     const versions = await listPlanVersions(await serverClient(), threadId);
     return versions.map((plan) => ({
       version: plan.version,
@@ -146,13 +153,15 @@ export const threads: ThreadSource = {
   },
 };
 
+export type ThreadDetail = NonNullable<Awaited<ReturnType<typeof threads.get>>>;
+
 async function named<Row>(table: "projects" | "clients", columns: string) {
   const { data, error } = await (await serverClient()).from(table).select(columns).order("name").returns<Row[]>();
   if (error) throw new Error(`Loading ${table} failed: ${error.code}`);
   return data;
 }
 
-export const directory: Directory = {
+export const directory = {
   projects: () => named<Project>("projects", "id, name, repository"),
   bots: () => named<Named>("clients", "id, name"),
 };

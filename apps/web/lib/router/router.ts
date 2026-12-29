@@ -1,17 +1,12 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
 import type { ArtifactStore } from "@/lib/artifacts";
-import type {
-  ClaudeSecretAccess,
-  QueuedThread,
-  RunningThread,
-  ThreadQueue,
-  ThreadStorageAccess,
-  TurnPlans,
-} from "@/lib/contracts/pr9";
 import { RepositoryError } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
+import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, type MachinesControl } from "@/lib/machines/control";
+import type { TurnPlans } from "@/lib/plans/turns";
+import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
 import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
 import type {
   Delivery,
@@ -24,6 +19,7 @@ import type {
   SaveGrant,
   TurnGrant,
 } from "@anvil/protocol";
+import type { ClaudeSecretAccess, ThreadStorageAccess } from "./aws";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
 const MINUTE = 60_000;
@@ -48,23 +44,14 @@ const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rat
 
 const after = (ms: number) => new Date(Date.now() + ms);
 
-const answer = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
-
-const bearer = (request: Request) =>
-  /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
-
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
 function readDelivery(value: unknown): Delivery | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const { commit, error } = value as { commit?: unknown; error?: unknown };
+  if (!isRecord(value)) return undefined;
+  const { commit, error } = value;
   if (typeof commit === "string") return { commit };
   return typeof error === "string" ? { error: error.slice(0, 2000) } : undefined;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function readArtifacts(value: unknown): SavedArtifacts | undefined {
   if (!isRecord(value) || typeof value.saved !== "number" || !Array.isArray(value.problems)) return undefined;
@@ -74,7 +61,7 @@ function readArtifacts(value: unknown): SavedArtifacts | undefined {
 const readBody = (request: Request): Promise<unknown> => request.json().catch(() => null);
 
 function readReport(value: unknown): FinishReport | null {
-  if (typeof value !== "object" || value === null) return null;
+  if (!isRecord(value)) return null;
   const report = value as Partial<{
     outcome: string;
     response: unknown;
@@ -124,7 +111,7 @@ export function createRouter({
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
-  const ticketFrom = (request: Request, kind: TicketKind) => tickets.read(kind, bearer(request));
+  const ticketFrom = (request: Request, kind: TicketKind) => tickets.read(kind, bearer(request.headers));
 
   const bootWith = (kind: "boot" | "save", ticket: Ticket): Boot => ({
     url,
@@ -252,7 +239,7 @@ export function createRouter({
   async function bootToSave(request: Request) {
     const ticket = ticketFrom(request, "save");
     if (!ticket) return unauthorized();
-    const codeHash = createHash("sha256").update(bearer(request)).digest("hex");
+    const codeHash = createHash("sha256").update(bearer(request.headers)).digest("hex");
     const saving = await queue.startSave(ticket.threadId, ticket.stateVersion, codeHash);
     if (!saving) return unauthorized();
     const grant: SaveGrant = {
@@ -319,7 +306,7 @@ export function createRouter({
   }
 
   async function leave(request: Request) {
-    const ticket = tickets.readAny(bearer(request));
+    const ticket = tickets.readAny(bearer(request.headers));
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;

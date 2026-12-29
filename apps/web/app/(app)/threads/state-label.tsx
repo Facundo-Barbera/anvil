@@ -1,7 +1,7 @@
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Activity, Ban, Check, CircleX, Clock, Pause, Play } from "lucide-react";
 import type { ComponentProps } from "react";
-import type { ThreadSummary } from "@/lib/contracts/pr7";
+import type { ThreadSummary } from "@/lib/delegation/sources";
 
 type Look = { word: string } & Pick<ComponentProps<typeof StatusBadge>, "icon" | "tone">;
 

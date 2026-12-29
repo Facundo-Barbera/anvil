@@ -1,7 +1,15 @@
-import type { BundleStore, InvokeAction, WriteLog } from "@/lib/contracts/pr11";
 import type { ThreadAccess } from "@/lib/threads/types";
 import type { ActionRequest, ActionResponse, Published, WorkspaceToken } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
+
+export type BundleStore = { downloadUrl(threadId: string, commit: string): Promise<string> };
+
+export type InvokeAction = (request: ActionRequest) => Promise<unknown>;
+
+export type WriteLog = {
+  start(threadId: string, branch: string): Promise<number>;
+  finish(writeId: number, pullRequestUrl: string | null): Promise<void>;
+};
 
 interface PublishInput {
   threadId: string;

@@ -8,7 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import type { ThreadSummary } from "@/lib/contracts/pr7";
+import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { ThreadState } from "@/lib/threads/types";
 import { duration, totalMs } from "./format";
 import { StateLabel } from "./state-label";

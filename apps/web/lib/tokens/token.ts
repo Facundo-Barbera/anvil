@@ -12,7 +12,4 @@ export function createToken() {
   return { token, hash: hashToken(token), hint: token.slice(-4) };
 }
 
-export function readBearer(authorization: string | null) {
-  const token = authorization?.match(/^Bearer +(\S+)$/i)?.[1];
-  return token && FORMAT.test(token) ? token : null;
-}
+export const isToken = (value: string) => FORMAT.test(value);

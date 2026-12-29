@@ -1,6 +1,6 @@
 import "server-only";
-import type { Named } from "@/lib/contracts/pr7";
 import { adminClient } from "@/lib/supabase/admin";
+import type { Named } from "./sources";
 
 export type Delegation = {
   id: string;

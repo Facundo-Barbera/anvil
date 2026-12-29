@@ -1,18 +1,21 @@
 import "server-only";
-import type { TurnPlans } from "@/lib/contracts/pr9";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError } from "@/lib/threads/core";
 import type { Thread } from "@/lib/threads/types";
-import { planJsonSchema } from "./index";
+import { planJsonSchema, type PlanError } from "./index";
 import { checkPlan, submitPlan } from "./store";
 
-export function turnPlans(changed: () => void): TurnPlans {
+export function turnPlans(changed: () => void) {
   return {
     schema: planJsonSchema,
 
     check: checkPlan,
 
-    async submit(threadId, stateVersion, content) {
+    async submit(
+      threadId: string,
+      stateVersion: number,
+      content: Record<string, unknown>,
+    ): Promise<PlanError[]> {
       const { data, error } = await adminClient()
         .from("threads")
         .select("id, latest_plan_version")
@@ -37,3 +40,5 @@ export function turnPlans(changed: () => void): TurnPlans {
     },
   };
 }
+
+export type TurnPlans = ReturnType<typeof turnPlans>;

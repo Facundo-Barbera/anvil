@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import type { ThreadSession } from "../contracts/pr9.js";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
+import type { ThreadSession } from "./session.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
 type AgentRun = {

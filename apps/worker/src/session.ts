@@ -1,11 +1,11 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { S3Client } from "@aws-sdk/client-s3";
-import type { OpenSession } from "../contracts/pr9.js";
 import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
 import { checkout, saveCommits } from "../repo/workspace.js";
 import { saveArtifacts } from "./artifacts.js";
-import { deliveryKey } from "@anvil/protocol";
+import { deliveryKey, type NewArtifact, type RepositoryGrant } from "@anvil/protocol";
 
 const STATE_DIRECTORY = "/var/lib/anvil";
 const BASE_FILE = path.join(STATE_DIRECTORY, "base");
@@ -19,7 +19,24 @@ async function readBase() {
   }
 }
 
-export const openSession: OpenSession = async ({ threadId, cwd, user, storage, repository: grant }) => {
+type SessionInput = {
+  threadId: string;
+  cwd: string;
+  user: { uid: number; gid: number };
+  storage: {
+    bucket: string;
+    region: string;
+    credentials(): Promise<{
+      accessKeyId: string;
+      secretAccessKey: string;
+      sessionToken: string;
+      expiration: Date;
+    }>;
+  };
+  repository: RepositoryGrant | null;
+};
+
+export async function openSession({ threadId, cwd, user, storage, repository: grant }: SessionInput) {
   await mkdir(STATE_DIRECTORY, { recursive: true });
   const client = new S3Client({ region: storage.region, credentials: storage.credentials });
   const objects = new S3ObjectStore(client, storage.bucket);
@@ -53,13 +70,13 @@ export const openSession: OpenSession = async ({ threadId, cwd, user, storage, r
       return sessionId;
     },
     store: workspace.sessionStore,
-    beforeStart: (environment) => handOverConfig(environment, user),
-    async observe(message) {
+    beforeStart: (environment: Record<string, string | undefined>) => handOverConfig(environment, user),
+    async observe(message: SDKMessage) {
       if ("session_id" in message && message.session_id) sessionId = message.session_id;
       await workspace.observe(message);
     },
-    save: (turnId) => workspace.save(turnId),
-    saveArtifacts: (paths, record) =>
+    save: (turnId: string) => workspace.save(turnId),
+    saveArtifacts: (paths: string[], record: (artifact: NewArtifact) => Promise<void>) =>
       saveArtifacts({ paths, record, threadId, objects, repo: { dir: cwd, user }, stateDir: STATE_DIRECTORY }),
     async saveCommits() {
       if (!repository.base) return null;
@@ -73,4 +90,6 @@ export const openSession: OpenSession = async ({ threadId, cwd, user, storage, r
       }
     },
   };
-};
+}
+
+export type ThreadSession = Awaited<ReturnType<typeof openSession>>;

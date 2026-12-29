@@ -1,7 +1,7 @@
 import "server-only";
 import type { Boot, MachineChange, MachineFacts, ObservedMachine, Tick } from "@anvil/protocol";
-import type { ThreadQueue } from "@/lib/contracts/pr9";
 import { adminClient } from "@/lib/supabase/admin";
+import type { ThreadQueue } from "@/lib/threads/queue";
 
 const RETRY_AFTER_STOP = 60_000;
 

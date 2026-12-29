@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai/ui";
-import type { ThreadDetail } from "@/lib/contracts/pr7";
+import type { ThreadDetail } from "@/lib/delegation/sources";
 
 export type ThreadMessage = UIMessage<{ author?: string } | undefined>;
 

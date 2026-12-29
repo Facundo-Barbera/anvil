@@ -1,11 +1,27 @@
 import "server-only";
-import type { Beat, QueuedThread, ThreadQueue } from "@/lib/contracts/pr9";
+import type { Failure, GrantedStep, Model } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
-import { DEFAULT_WORKFLOW } from "@/lib/workflow/declaration";
+import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
 import { turnSteps } from "@/lib/workflow/turn";
 import { pendingEntries, type Entry } from "./prompt";
-import type { Thread } from "./types";
+import type { Thread, ThreadAccess } from "./types";
+
+export type QueuedThread = {
+  id: string;
+  stateVersion: number;
+  access: ThreadAccess;
+  workflow: Workflow | null;
+};
+
+export type RunningThread = QueuedThread & {
+  workflow: Workflow;
+  turnId: string;
+  steps: GrantedStep[];
+  model: Model;
+};
+
+type Beat = { working: boolean; desktop: boolean; controlled: boolean };
 
 const DEFAULT_MODEL = "sonnet";
 
@@ -20,7 +36,7 @@ const queued = (thread: Thread): QueuedThread => ({
   workflow: thread.workflow,
 });
 
-export function threadQueue(changed: () => void): ThreadQueue {
+export function threadQueue(changed: () => void) {
   const admin = adminClient();
 
   async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -69,7 +85,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
   }
 
   return {
-    async current(threadId) {
+    async current(threadId: string) {
       const { data, error } = await admin
         .from("threads")
         .select("state, state_version, latest_plan_version, approved_plan_version, workflow, workflow_step")
@@ -85,12 +101,12 @@ export function threadQueue(changed: () => void): ThreadQueue {
       };
     },
 
-    async claim(until) {
+    async claim(until: Date) {
       const [thread] = await call<Thread[]>("claim_thread", { p_until: until.toISOString() });
       return thread ? queued(thread) : null;
     },
 
-    async postpone(threadId, stateVersion, until, error) {
+    async postpone(threadId: string, stateVersion: number, until: Date, error: string | null) {
       await changing("postpone_thread", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -99,11 +115,11 @@ export function threadQueue(changed: () => void): ThreadQueue {
       });
     },
 
-    adopt: (threadId, workflow) => call("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
+    adopt: (threadId: string, workflow: Workflow) => call<void>("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
 
-    hold: (until) => call("hold_dispatch", { p_until: until.toISOString() }),
+    hold: (until: Date) => call<void>("hold_dispatch", { p_until: until.toISOString() }),
 
-    async start(threadId, stateVersion) {
+    async start(threadId: string, stateVersion: number): Promise<RunningThread | null> {
       const [thread] = await call<Thread[]>("start_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -120,7 +136,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
       };
     },
 
-    async startSave(threadId, stateVersion, codeHash) {
+    async startSave(threadId: string, stateVersion: number, codeHash: string) {
       const turnId = await call<string | null>("start_save", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -131,7 +147,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
 
     heartbeat: beat,
 
-    finish: (threadId, stateVersion, response, outputs) =>
+    finish: (threadId: string, stateVersion: number, response: string, outputs: Record<string, unknown>) =>
       changing("finish_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -139,7 +155,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
         p_outputs: outputs,
       }),
 
-    fail: (threadId, stateVersion, failure) =>
+    fail: (threadId: string, stateVersion: number, failure: Failure) =>
       changing("fail_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -147,3 +163,5 @@ export function threadQueue(changed: () => void): ThreadQueue {
       }),
   };
 }
+
+export type ThreadQueue = ReturnType<typeof threadQueue>;

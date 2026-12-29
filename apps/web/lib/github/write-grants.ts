@@ -1,10 +1,10 @@
 import "server-only";
 import { ownerEmail } from "@/lib/access";
-import type { WriteLog } from "@/lib/contracts/pr11";
-import type { Bot, ProjectAccess } from "@/lib/contracts/pr4";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
+import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { RepositoryError } from "@anvil/protocol";
+import type { WriteLog } from "./write-access";
 
 export type WriteGrant = {
   id: string;
@@ -26,7 +26,7 @@ export async function hasWriteGrant(projectId: string, clientId: string): Promis
   return data !== null;
 }
 
-export async function projectAccess(bot: Bot): Promise<ProjectAccess[]> {
+export async function projectAccess(bot: BotIdentity) {
   const admin = adminClient();
   const [projects, grants] = await Promise.all([
     admin

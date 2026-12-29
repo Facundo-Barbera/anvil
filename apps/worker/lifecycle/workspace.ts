@@ -12,7 +12,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
-import type { RepositoryWorkspace } from "../contracts/pr10.js";
 import { createCheckpoint, restoreCheckpoint } from "./checkpoint.js";
 import type { ObjectStore } from "./object-store.js";
 import type { AgentUser } from "./run-as.js";
@@ -23,6 +22,11 @@ import {
   threadPrefix,
   type Snapshot,
 } from "./snapshot.js";
+
+type RepositoryWorkspace = {
+  base: string;
+  clone(directory: string, base: string): Promise<void>;
+};
 
 type LocalState = {
   sequence: number;

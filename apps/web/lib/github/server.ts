@@ -2,13 +2,12 @@ import "server-only";
 import { InvokeCommand, LambdaClient, type LambdaClientConfig } from "@aws-sdk/client-lambda";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { BundleStore, InvokeAction, ThreadRepositoryStore } from "@/lib/contracts/pr11";
-import type { ThreadStorageAccess } from "@/lib/contracts/pr9";
+import type { ThreadStorageAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
 import { deliveryKey } from "@anvil/protocol";
-import { repositoryAccess } from "./service";
-import { grantedWriteAccess, trustedActionWriteAccess } from "./write-access";
+import { repositoryAccess, type ThreadRepositoryStore } from "./service";
+import { grantedWriteAccess, trustedActionWriteAccess, type BundleStore, type InvokeAction } from "./write-access";
 import { writeLog } from "./write-grants";
 
 const LINK_SECONDS = 900;

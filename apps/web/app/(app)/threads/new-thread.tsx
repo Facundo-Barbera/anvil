@@ -2,7 +2,7 @@
 
 import { Field, Select, Textarea } from "@anvil/ui/field";
 import { Plus } from "lucide-react";
-import type { Named } from "@/lib/contracts/pr7";
+import type { Named } from "@/lib/delegation/sources";
 import { ActionDialog } from "../action-dialog";
 import { startThread } from "./thread-actions";
 

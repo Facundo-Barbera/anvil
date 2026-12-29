@@ -1,9 +1,10 @@
-import type { ThreadRepositoryStore } from "@/lib/contracts/pr11";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RepositoryGrant } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
-import { effectiveAccess } from "./policy";
+import { effectiveAccess, type ThreadRepository } from "./policy";
 import type { WriteAccess } from "./write-access";
+
+export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepository | null> };
 
 export type DeliveryResult =
   | { status: "kept"; commit: string }

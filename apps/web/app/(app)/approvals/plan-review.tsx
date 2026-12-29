@@ -5,7 +5,7 @@ import { Notice } from "@anvil/ui/notice";
 import { TitleRow } from "@anvil/ui/page-header";
 import { FileText, GitCompare, Pencil } from "lucide-react";
 import Link from "next/link";
-import { WHOLE_PLAN } from "@/lib/contracts/pr7";
+import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { threads } from "@/lib/delegation/sources";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";

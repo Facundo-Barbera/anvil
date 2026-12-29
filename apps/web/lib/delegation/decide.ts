@@ -1,9 +1,10 @@
 import "server-only";
 import { ownerEmail } from "@/lib/access";
-import { WHOLE_PLAN, type Named, type PlanComment } from "@/lib/contracts/pr7";
+import { WHOLE_PLAN, type PlanComment } from "@/lib/plans/outline";
 import { readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadState } from "@/lib/threads/types";
+import type { Named } from "./sources";
 
 const decisionErrors = [
   "invalid_input",

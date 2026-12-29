@@ -7,8 +7,8 @@ import { ArrowLeft, Ban, CircleStop, FileCheck, GitPullRequest } from "lucide-re
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listAudit } from "@/lib/audit/log";
-import type { ArtifactPage } from "@/lib/contracts/pr4";
-import type { ThreadDetail } from "@/lib/contracts/pr7";
+import type { ArtifactPage } from "@/lib/artifacts";
+import type { ThreadDetail } from "@/lib/delegation/sources";
 import { threads } from "@/lib/delegation/sources";
 import { threadCost } from "@/lib/machines/owner";
 import { connection } from "@/lib/router/server";

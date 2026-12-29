@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { WHOLE_PLAN } from "@/lib/contracts/pr7";
+import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";

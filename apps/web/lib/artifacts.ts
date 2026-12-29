@@ -2,7 +2,6 @@ import "server-only";
 import { GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
-import type { ArtifactPage } from "@/lib/contracts/pr4";
 import type { AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import { artifactKey, type NewArtifact } from "@anvil/protocol";
@@ -18,6 +17,11 @@ const newArtifact = z.strictObject({
   size: z.int().nonnegative(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
+
+export type ArtifactPage = {
+  items: (Omit<NewArtifact, "id"> & { url: string; expiresAt: string })[];
+  nextCursor: string | null;
+};
 
 export function artifactStore(access: AwsAccess, bucket: string) {
   const s3 = new S3Client(access);

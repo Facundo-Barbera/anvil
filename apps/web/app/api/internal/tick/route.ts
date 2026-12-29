@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Tick } from "@anvil/protocol";
+import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { connection } from "@/lib/router/server";
 import { deliverDue } from "@/lib/webhooks/deliver";
@@ -32,9 +33,6 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
     ),
   }),
 ]);
-
-const answer = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function POST(request: Request) {
   if (!isMachines(request.headers)) return answer({ code: "unauthorized" }, 401);

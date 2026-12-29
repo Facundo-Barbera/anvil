@@ -7,7 +7,7 @@ import { ArrowRight, CircleCheck, KeyRound, Plus, ScrollText, Send } from "lucid
 import type { Metadata } from "next";
 import Link from "next/link";
 import { listAudit } from "@/lib/audit/log";
-import type { Named } from "@/lib/contracts/pr7";
+import type { Named } from "@/lib/delegation/sources";
 import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";

@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { Bot, Services, Thread } from "@/lib/contracts/pr4";
 import { planContent } from "@/lib/plans";
+import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { reviewUrl, threadUrl } from "./links";
+import type { BotThread, BotThreads } from "./threads";
 
 const state = z.enum(["queued", "running", "waiting", "done", "failed", "canceled"]);
 const stateVersion = z.int().positive();
@@ -27,9 +28,9 @@ const threadStatus = z.object({
 const stateChange = z.object({ thread_id: threadId, state, state_version: stateVersion });
 
 export interface ToolContext {
-  bot: Bot;
-  threads: Services["threads"];
-  wake(threadId: string): void;
+  bot: BotIdentity;
+  threads: BotThreads;
+  wake(): void;
 }
 
 interface Tool<Input extends z.ZodObject = z.ZodObject, Output extends z.ZodObject = z.ZodObject> {
@@ -48,7 +49,7 @@ function tool<Input extends z.ZodObject, Output extends z.ZodObject>(definition:
 const reads = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 const writes = { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
 
-function nextFor(thread: Thread): z.input<typeof nextAction> {
+function nextFor(thread: BotThread): z.input<typeof nextAction> {
   const args = { thread_id: thread.id };
   switch (thread.state) {
     case "queued":
@@ -65,7 +66,7 @@ function nextFor(thread: Thread): z.input<typeof nextAction> {
   }
 }
 
-function statusOf(thread: Thread): z.input<typeof threadStatus> {
+function statusOf(thread: BotThread): z.input<typeof threadStatus> {
   return {
     thread_id: thread.id,
     title: thread.title,
@@ -81,7 +82,7 @@ function statusOf(thread: Thread): z.input<typeof threadStatus> {
   };
 }
 
-function changeOf(thread: Thread): z.input<typeof stateChange> {
+function changeOf(thread: BotThread): z.input<typeof stateChange> {
   return { thread_id: thread.id, state: thread.state, state_version: thread.stateVersion };
 }
 
@@ -127,7 +128,7 @@ export const tools = [
         },
         idempotencyKey: input.idempotency_key,
       });
-      if (thread.state === "queued") wake(thread.id);
+      if (thread.state === "queued") wake();
       return { ...changeOf(thread), url: threadUrl(thread.id) };
     },
   }),
@@ -210,10 +211,7 @@ export const tools = [
     }),
     annotations: writes,
     async run(input, { bot, threads }) {
-      const submitted = await threads.submitPlan(bot, input.thread_id, {
-        content: input.plan,
-        baseCommit: input.base_commit,
-      });
+      const submitted = await threads.submitPlan(bot, input.thread_id, input.plan, input.base_commit);
       return {
         ...changeOf(submitted.thread),
         plan_version: submitted.version,
@@ -239,12 +237,13 @@ export const tools = [
     }),
     annotations: writes,
     async run(input, { bot, threads, wake }) {
-      const approval = await threads.approve(bot, input.thread_id, {
-        version: input.plan_version,
-        sha256: input.plan_sha256,
-        note: input.note,
-      });
-      wake(input.thread_id);
+      const approval = await threads.approve(
+        bot,
+        input.thread_id,
+        { version: input.plan_version, sha256: input.plan_sha256 },
+        input.note,
+      );
+      wake();
       return {
         ...changeOf(approval.thread),
         approved_by: approval.approvedBy,
@@ -266,11 +265,8 @@ export const tools = [
     output: stateChange,
     annotations: writes,
     async run(input, { bot, threads, wake }) {
-      const thread = await threads.requestChanges(bot, input.thread_id, {
-        version: input.plan_version,
-        comments: input.comments.map(({ section_id, text }) => ({ sectionId: section_id, text })),
-      });
-      wake(thread.id);
+      const thread = await threads.requestChanges(bot, input.thread_id, input.plan_version, input.comments);
+      wake();
       return changeOf(thread);
     },
   }),
@@ -282,7 +278,7 @@ export const tools = [
     annotations: writes,
     async run(input, { bot, threads, wake }) {
       const thread = await threads.reply(bot, input.thread_id, input.message);
-      wake(thread.id);
+      wake();
       return changeOf(thread);
     },
   }),

@@ -8,7 +8,7 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 2. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
 3. `npm run dev`
 
-`npm run check` runs the type check, lint and build of every part, and checks unused code and size limits. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
+`npm run check` runs the type check, lint and build of every part, and checks package boundaries, unused code and size limits. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
 Pushing never deploys. The `Release` workflow does, when someone runs it by hand. See [docs/deploy.md](docs/deploy.md). The rules for changing the code are in [AGENTS.md](AGENTS.md).
 
@@ -20,6 +20,7 @@ Pushing never deploys. The `Release` workflow does, when someone runs it by hand
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
+| `packages/git` | How the worker and the publisher run Git |
 | `packages/ui` | The components, on BiXKU tokens |
 | `packages/config` | TypeScript and lint settings |
 | [`infra`](infra/README.md) | AWS, with CDK |
@@ -67,7 +68,7 @@ Threads start and finish on their own. A thread waits for a decision only at an 
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
+anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. No screen stores the URL and key of a routine yet, so a bot without a stored endpoint has to call `status`. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
 
 `skill/README.md` explains how to install the skill in a bot.
 

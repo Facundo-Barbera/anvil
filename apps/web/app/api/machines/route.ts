@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { answer } from "@/lib/http";
 import { MachineRefused } from "@/lib/machines/control";
 import {
   deleteMachine,
@@ -25,9 +26,6 @@ const request = z.discriminatedUnion("action", [
     control: z.enum(["take", "keep", "release"]).optional(),
   }),
 ]);
-
-const answer = (body: unknown, status = 200) =>
-  Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
 async function perform(input: z.output<typeof request>) {
   switch (input.action) {

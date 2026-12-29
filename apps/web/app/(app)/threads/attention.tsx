@@ -2,7 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Activity, FileCheck, Timer, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import type { ThreadSummary } from "@/lib/contracts/pr7";
+import type { ThreadSummary } from "@/lib/delegation/sources";
 import { duration } from "./format";
 import { Section } from "./section";
 import { When } from "./when";

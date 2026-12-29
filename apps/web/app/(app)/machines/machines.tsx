@@ -6,7 +6,7 @@ import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { Named } from "@/lib/contracts/pr7";
+import type { Named } from "@/lib/delegation/sources";
 import type { ActionResult } from "../action-dialog";
 import { usd } from "../threads/format";
 import { NewThread } from "../threads/new-thread";

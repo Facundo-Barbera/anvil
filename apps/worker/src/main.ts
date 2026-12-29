@@ -3,7 +3,6 @@ import { chown, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import type { ThreadSession } from "../contracts/pr9.js";
 import { runAgent } from "./agent.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { readClaudeToken } from "./claude-token.js";
@@ -20,7 +19,7 @@ import { assertManagedSettings, installManagedSettings } from "./managed-setting
 import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant } from "@anvil/protocol";
 import { redactor } from "./redact.js";
-import { openSession } from "./session.js";
+import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";

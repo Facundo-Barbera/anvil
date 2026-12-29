@@ -1,16 +1,44 @@
-import { ThreadError } from "@/lib/contracts/pr4";
+import type { ThreadState } from "@/lib/threads/types";
+
+export type ToolErrorCode =
+  | "unauthorized"
+  | "invalid_input"
+  | "not_found"
+  | "internal"
+  | "project_not_found"
+  | "access_not_allowed"
+  | "write_not_granted"
+  | "idempotency_conflict"
+  | "no_plan"
+  | "version_not_found"
+  | "invalid_state"
+  | "stale_plan"
+  | "not_delegated"
+  | "own_plan"
+  | "approval_pending";
+
+export class ToolError extends Error {
+  constructor(
+    readonly code: ToolErrorCode,
+    message: string,
+    readonly details: { retryable?: boolean; currentState?: ThreadState; reviewUrl?: string } = {},
+  ) {
+    super(message);
+    this.name = "ToolError";
+  }
+}
 
 export function errorBody(error: unknown) {
-  const known =
-    error instanceof ThreadError
+  const { code, message, details } =
+    error instanceof ToolError
       ? error
-      : new ThreadError("internal", "Something went wrong. Try again.", { retryable: true });
+      : new ToolError("internal", "Something went wrong. Try again.", { retryable: true });
 
   return {
-    code: known.code,
-    message: known.message,
-    retryable: known.retryable,
-    current_state: known.currentState,
-    ...(known.reviewUrl ? { review_url: known.reviewUrl } : {}),
+    code,
+    message,
+    retryable: details.retryable ?? false,
+    current_state: details.currentState ?? null,
+    ...(details.reviewUrl ? { review_url: details.reviewUrl } : {}),
   };
 }

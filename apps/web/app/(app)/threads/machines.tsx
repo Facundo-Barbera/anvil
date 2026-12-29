@@ -2,7 +2,7 @@ import { Card } from "@anvil/ui/card";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Clock, Play } from "lucide-react";
 import Link from "next/link";
-import type { ThreadSummary } from "@/lib/contracts/pr7";
+import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { listMachines } from "@/lib/machines/owner";
 import { isOn } from "../machines/types";
 import { duration, usd } from "./format";

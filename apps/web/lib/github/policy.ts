@@ -1,5 +1,17 @@
-import type { ThreadRepository } from "@/lib/contracts/pr11";
-import type { ThreadAccess } from "@/lib/threads/types";
+import type { DeliveryRequest, ThreadAccess, ThreadState } from "@/lib/threads/types";
+
+type PlanReference = { version: number; sha256: string };
+
+export type ThreadRepository = {
+  threadId: string;
+  title: string;
+  state: ThreadState;
+  repository: string | null;
+  access: ThreadAccess;
+  latestPlan: PlanReference | null;
+  approvedPlan: PlanReference | null;
+  delivery: DeliveryRequest | null;
+};
 
 export function effectiveAccess(thread: ThreadRepository): ThreadAccess {
   if (!thread.repository) return "none";

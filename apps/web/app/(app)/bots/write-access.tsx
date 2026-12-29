@@ -2,7 +2,7 @@ import { DataTable } from "@anvil/ui/data-table";
 import { Field, Input } from "@anvil/ui/field";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, CircleCheck, KeyRound } from "lucide-react";
-import type { Named, Project } from "@/lib/contracts/pr7";
+import type { Named, Project } from "@/lib/delegation/sources";
 import type { WriteGrant } from "@/lib/github/write-grants";
 import { ActionButton } from "../action-button";
 import { ActionDialog } from "../action-dialog";

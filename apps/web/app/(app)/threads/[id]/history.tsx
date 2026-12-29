@@ -17,10 +17,12 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { describeAudit, type AuditEntry } from "@/lib/audit/log";
-import type { HistoryItem, ThreadDetail } from "@/lib/contracts/pr7";
+import type { ThreadDetail } from "@/lib/delegation/sources";
 import { duration } from "../format";
 import { Section } from "../section";
 import { When } from "../when";
+
+type HistoryItem = ThreadDetail["history"][number];
 
 const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   create: [Plus, "created the thread"],

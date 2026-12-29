@@ -1,5 +1,5 @@
 import { AssumeRoleCommand, STSClient, type Credentials, type STSClientConfig } from "@aws-sdk/client-sts";
-import type { ClaudeSecretAccess, ThreadStorageAccess } from "@/lib/contracts/pr9";
+import { threadSessionTag, type SecretCredentials, type StorageReply } from "@anvil/protocol";
 
 const SHORTEST_SESSION = 900;
 const CHAINED_SESSION = 3600;
@@ -22,13 +22,13 @@ function issued(credentials: Credentials | undefined) {
 export function claudeSecretAccess(
   access: AwsAccess,
   { roleArn, secretArn }: { roleArn: string; secretArn: string },
-): ClaudeSecretAccess {
+) {
   const sts = new STSClient(access);
 
   return {
     secretId: secretArn,
     region: access.region,
-    async issue(threadId) {
+    async issue(threadId: string): Promise<SecretCredentials> {
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
@@ -45,22 +45,24 @@ export function claudeSecretAccess(
   };
 }
 
+export type ClaudeSecretAccess = ReturnType<typeof claudeSecretAccess>;
+
 export function threadStorageAccess(
   access: AwsAccess,
   { roleArn, bucket }: { roleArn: string; bucket: string },
-): ThreadStorageAccess {
+) {
   const sts = new STSClient(access);
 
   return {
     bucket,
     region: access.region,
-    async issue(threadId) {
+    async issue(threadId: string): Promise<StorageReply> {
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
           RoleSessionName: sessionName(threadId),
           DurationSeconds: CHAINED_SESSION,
-          Tags: [{ Key: "thread_id", Value: threadId }],
+          Tags: [{ Key: threadSessionTag, Value: threadId }],
         }),
       );
       if (!Credentials?.Expiration) throw new Error("STS returned no expiration");
@@ -68,3 +70,5 @@ export function threadStorageAccess(
     },
   };
 }
+
+export type ThreadStorageAccess = ReturnType<typeof threadStorageAccess>;

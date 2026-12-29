@@ -6,8 +6,8 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Check, CircleX, File, Package, Pause } from "lucide-react";
 import Link from "next/link";
-import type { ArtifactPage } from "@/lib/contracts/pr4";
-import type { DeliveryOutput, ThreadDetail } from "@/lib/contracts/pr7";
+import type { ArtifactPage } from "@/lib/artifacts";
+import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import { duration, fileSize, totalMs, usd } from "../format";
 import { Section } from "../section";
 

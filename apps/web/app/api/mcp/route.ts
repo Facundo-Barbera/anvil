@@ -1,44 +1,38 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { after } from "next/server";
-import { ThreadError } from "@/lib/contracts/pr4";
-import { errorBody } from "@/lib/mcp/errors";
+import { answer } from "@/lib/http";
+import { errorBody, ToolError } from "@/lib/mcp/errors";
 import { createServer } from "@/lib/mcp/server";
-import { services } from "@/lib/mcp/services";
-import { authenticateClient } from "@/lib/tokens/authenticate";
+import { botThreads } from "@/lib/mcp/threads";
+import { connection } from "@/lib/router/server";
+import { authenticateBot } from "@/lib/tokens/authenticate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const VERCEL_BODY_LIMIT = 4.5 * 1024 * 1024;
 
-function refuse(status: number, error: unknown, headers: Record<string, string> = {}) {
-  return Response.json(errorBody(error), {
-    status,
-    headers: { "Cache-Control": "private, no-store", ...headers },
-  });
-}
+const refuse = (status: number, error: unknown, headers?: Record<string, string>) =>
+  answer(errorBody(error), status, headers);
 
 async function handle(request: Request) {
   try {
-    const client = await authenticateClient(request.headers.get("authorization"));
-    if (!client) {
-      return refuse(401, new ThreadError("unauthorized", "A valid bot token is required."), {
+    const bot = await authenticateBot(request.headers);
+    if (!bot) {
+      return refuse(401, new ToolError("unauthorized", "A valid bot token is required."), {
         "WWW-Authenticate": "Bearer",
       });
     }
     if (request.method !== "POST") {
-      return refuse(405, new ThreadError("invalid_input", "Use POST."), { Allow: "POST" });
+      return refuse(405, new ToolError("invalid_input", "Use POST."), { Allow: "POST" });
     }
 
-    const { threads, worker } = services();
     const handler = createMcpHandler(
       () =>
         createServer({
-          bot: { id: client.clientId, ownerId: client.ownerId },
-          threads,
-          wake: (threadId) => {
-            if (worker) after(() => worker.run(threadId));
-          },
+          bot,
+          threads: botThreads(),
+          wake: () => after(() => connection()?.router.dispatch()),
         }),
       { maxRequestBodySize: VERCEL_BODY_LIMIT, maxSubscriptions: 0 },
     );

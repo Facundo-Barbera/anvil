@@ -1,8 +1,8 @@
 import "server-only";
-import type { PlanComment } from "@/lib/contracts/pr7";
 import { adminClient } from "@/lib/supabase/admin";
 import type { Actor, Thread } from "@/lib/threads/types";
 import type { PlanSpec } from "./index";
+import type { PlanComment } from "./outline";
 
 export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "waiting_for"> & {
   latest_plan_version: number;

@@ -36,3 +36,7 @@ export const summarize = (spec: PlanSpec) =>
       spec.questions.map(({ question, recommendation }) => `${question} Recommendation: ${recommendation}`),
     ),
   ].join("\n");
+
+export const WHOLE_PLAN = "plan";
+
+export type PlanComment = { section_id: string; text: string };
