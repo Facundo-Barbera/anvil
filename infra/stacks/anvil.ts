@@ -13,6 +13,7 @@ import { Sweeper } from "../constructs/sweeper";
 import { createWorkerTemplate, type WorkerTemplateOptions } from "../constructs/worker-template";
 import type { ArtifactStorage, ArtifactStorageChoice } from "../contracts/artifact-storage";
 import type { AnvilBase } from "../contracts/base";
+import { addDevserverProfile } from "./devserver";
 import { GitHubAction } from "./github";
 import { Lifecycle } from "./lifecycle";
 
@@ -79,6 +80,7 @@ export class AnvilStack extends Stack implements AnvilBase {
       diskGiB: 20,
       limitMinutes: 120,
     });
+    addDevserverProfile(this);
 
     this.sweeper = new Sweeper(this, "Sweeper", { appUrl: props.appUrl }).handler;
     new Lifecycle(this, "Lifecycle", this);
