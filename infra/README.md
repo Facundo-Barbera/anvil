@@ -6,22 +6,9 @@ One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inb
 
 ## Deploy
 
-Only the owner deploys.
-
-```sh
-npx cdk deploy -c vercelTeam=<team slug> -c vercelProject=<project name> -c alertEmail=<address>
-```
+Only the `Release` workflow deploys. See [docs/deploy.md](../docs/deploy.md), which also explains how to store the Claude token, the sweeper token and the GitHub App credentials. [bootstrap/](bootstrap/README.md) gives the workflow its access to AWS.
 
 The Vercel project must use the team OIDC issuer. Only its production environment can use the app role. `-c artifactStorage=s3` or `supabase` selects where artifacts go; until that is decided, no role can reach `artifacts/`.
-
-After the first deploy, store the two values that CDK never sees. Each command waits for the value on standard input:
-
-```sh
-aws secretsmanager put-secret-value --secret-id anvil/claude-token --secret-string file:///dev/stdin
-aws ssm put-parameter --name /anvil/sweeper-token --type SecureString --value file:///dev/stdin
-```
-
-End the input without a newline: paste, then press Ctrl-D twice.
 
 ## Bucket layout
 

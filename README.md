@@ -10,11 +10,11 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 
 `npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
-Pushing never deploys. `npm run deploy` does.
+Pushing never deploys. The `Release` workflow does, after approval. See [docs/deploy.md](docs/deploy.md).
 
 The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md). The program that runs on each machine is in [worker/](worker/README.md).
 
-Threads stay queued until every variable below is set in Vercel. `ANVIL_WORKER_TICKET_KEY` is a random key of at least 32 bytes.
+Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_DEVSERVER_TEMPLATE_ID` and `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY` yourself: a random key of at least 32 bytes.
 
 | Variable | Stack output or source |
 | --- | --- |
@@ -25,7 +25,7 @@ Threads stay queued until every variable below is set in Vercel. `ANVIL_WORKER_T
 | `ANVIL_AWS_FILES_BUCKET` | `FilesBucket` |
 | `ANVIL_AWS_WORKER_SUBNETS` | `WorkerSubnets` |
 | `ANVIL_AWS_CODE_TEMPLATE_ID` | `CodeWorkerTemplateId` |
-| `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | An HTTPS address for `worker.tgz`, and the hash that `npm run release` prints |
+| `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | The `worker.tgz` of the GitHub Release, and the hash in its `.sha256` file |
 
 `ANVIL_AWS_DEVSERVER_TEMPLATE_ID` is optional and comes from `DevserverWorkerTemplateId`. Without it, `devserver` threads fail.
 
@@ -41,4 +41,4 @@ A GitHub App gives threads access to chosen repositories. The machine only ever 
 
 1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
 2. Install it on the chosen repositories only.
-3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, and set `ANVIL_AWS_GITHUB_ACTION_NAME` in Vercel to the `GitHubActionName` output. Until then, threads that ask for repository access fail.
+3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail.

@@ -31,4 +31,4 @@ Project settings are also not loaded at all. Keep it that way when repositories 
 
 ## Release
 
-`npm run release` writes `release/worker.tgz` for Linux ARM and prints its SHA-256. The router needs both to start a machine.
+`npm run release` writes `release/worker.tgz` for Linux ARM and prints its SHA-256. The `Release` workflow runs it and publishes both as a GitHub Release. `ANVIL_WORKER_RELEASE_URL` and `ANVIL_WORKER_RELEASE_SHA256` point there, and the router needs them to start a machine.
