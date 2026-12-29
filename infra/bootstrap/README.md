@@ -59,7 +59,7 @@ Deleting the stack keeps the provider, because other roles may use it.
 
 ## What a deploy can do
 
-The role itself can do almost nothing, but CloudFormation applies the stack with the CDK execution role, which has `AdministratorAccess`. **An approved release can therefore change anything in the account.** The protection is the review, the `main` rule, and who can write to the repository.
+The role itself can do almost nothing, but CloudFormation applies the stack with the CDK execution role, which has `AdministratorAccess`. **A release can therefore change anything in the account.** The protection is the `main` rule and who can write to the repository.
 
 ## Optional: limit the execution role
 

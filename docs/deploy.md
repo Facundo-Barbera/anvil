@@ -2,7 +2,7 @@
 
 Every deploy goes through the `Release` workflow (`.github/workflows/release.yml`). Nobody deploys from a personal machine, and pushing never deploys. The workflow starts only by hand, only on `main`.
 
-It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. `Deploy` waits for **one approval**, and then runs only the steps in that list, in this order:
+It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. `Deploy` starts right after it, **without asking for approval**, and runs only the steps in that list, in this order:
 
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
 
-A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and choose "Re-run failed jobs", which asks for approval again. Finished steps change nothing the second time. Only one release runs at a time.
+A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and choose "Re-run failed jobs". Finished steps change nothing the second time. Only one release runs at a time.
 
 ## Going back
 
@@ -30,11 +30,11 @@ With `worker_version` or `infra_from`, web is built again from the last release,
 
 ## GitHub settings
 
-The repository has to stay public. On the Free, Pro and Team plans, GitHub offers required reviewers only for public repositories, and machines download `worker.tgz` without signing in. Workflow logs, summaries and releases are public too. They show the AWS account id, ARNs and resource ids, but no secret values.
+The repository has to stay public, because machines download `worker.tgz` without signing in. Workflow logs, summaries and releases are public too. They show the AWS account id, ARNs and resource ids, but no secret values.
 
 In Settings, Environments, create `production`:
 
-- Required reviewers: Facundo. Leave "Prevent self-review" off, or nobody can approve.
+- No required reviewers. Whoever can run the workflow on `main` can release.
 - Turn off "Allow administrators to bypass configured protection rules".
 - Deployment branches and tags: "Selected branches and tags", with only the branch `main`.
 
@@ -70,7 +70,7 @@ Keep the automatic deploy of Supabase's GitHub integration off, so that migratio
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
    - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
 4. In Vercel, set the Root Directory to `apps/web`.
-5. In Actions, Release, choose "Run workflow" on `main`, read the list and approve.
+5. In Actions, Release, choose "Run workflow" on `main`.
 6. The release creates the stack and then **stops before web**, because the AWS secrets are empty. Store them as shown below and choose "Re-run failed jobs".
 
 The Claude token and the sweeper token are required. Without the GitHub App key the release continues with a warning, and threads that ask for repository access fail. Once it is stored, run `Release` with `force_all` to turn that access on.
