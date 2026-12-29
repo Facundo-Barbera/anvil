@@ -49,7 +49,8 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
       changedFrom = Infinity;
       try {
         await send({ from, parts: JSON.parse(clean(JSON.stringify(parts.slice(from)))) });
-      } catch {
+      } catch (error) {
+        console.error(`Progress was not sent: ${error instanceof Error ? error.message : "unknown"}`);
         changedFrom = Math.min(changedFrom, from);
       }
     });

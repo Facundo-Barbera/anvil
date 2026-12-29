@@ -1,8 +1,8 @@
 import type { FailureCode } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
+import { ChatPage } from "@anvil/ui/chat-page";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
-import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, Ban, FileCheck, GitPullRequest } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -20,7 +20,7 @@ import { Refresh } from "../refresh";
 import { StateLabel } from "../state-label";
 import { cancelThread } from "../thread-actions";
 import { Conversation } from "./conversation";
-import { Details, Files, Outputs, PlanUsed, TimeAndCost } from "./facts";
+import { Details, Files } from "./facts";
 import { History } from "./history";
 import { messagesOf } from "./messages";
 
@@ -128,7 +128,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
   const working = thread.state === "queued" || thread.state === "running";
   return (
     <>
-      <PageHeader
+      <ChatPage
         title={thread.title}
         back={
           <Link href="/threads" className="inline-flex items-center gap-2">
@@ -136,29 +136,32 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
             Threads
           </Link>
         }
-        status={<StateLabel thread={thread} />}
-        actions={<Actions thread={thread} />}
-      />
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="grid min-w-0 gap-8 *:min-w-0">
-          <Conversation
-            threadId={thread.id}
-            version={thread.state_version}
-            state={thread.state}
-            messages={await messagesOf(thread, parts, connection()?.artifacts)}
-            model={thread.model}
-          />
-          <Notices thread={thread} />
-        </div>
-        <aside className="grid min-w-0 gap-6 *:min-w-0">
-          {thread.pushed && <Outputs pushed={thread.pushed} />}
-          <Files files={files} />
-          {thread.latestPlan && <PlanUsed thread={thread} />}
-          <TimeAndCost state={thread.state} turns={thread.turns} cost={cost} />
-          <Details thread={thread} />
-          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
-        </aside>
-      </div>
+        actions={
+          <>
+            <StateLabel thread={thread} />
+            <Actions thread={thread} />
+          </>
+        }
+        details={
+          <>
+            <Details thread={thread} cost={cost} />
+            <Files files={files} />
+            <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
+          </>
+        }
+      >
+        <Conversation
+          threadId={thread.id}
+          version={thread.state_version}
+          state={thread.state}
+          messages={await messagesOf(thread, parts, connection()?.artifacts)}
+          model={thread.model}
+        >
+          <div className="grid gap-2 px-4 pb-3 empty:hidden">
+            <Notices thread={thread} />
+          </div>
+        </Conversation>
+      </ChatPage>
       {working && <Refresh />}
     </>
   );

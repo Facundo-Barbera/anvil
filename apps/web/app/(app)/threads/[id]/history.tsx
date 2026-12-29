@@ -1,3 +1,4 @@
+import { Disclosure } from "@anvil/ui/disclosure";
 import { Timeline, TimelineItem } from "@anvil/ui/timeline";
 import {
   Activity,
@@ -19,7 +20,6 @@ import type { ReactNode } from "react";
 import { describeAudit, type AuditEntry } from "@/lib/audit/log";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { duration } from "../format";
-import { Section } from "../section";
 import { When } from "../when";
 
 type HistoryItem = ThreadDetail["history"][number];
@@ -107,7 +107,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Audi
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   return (
-    <Section title="Timeline">
+    <Disclosure title="Timeline">
       <Timeline>
         {rows.map(({ key, at, icon, title, children }) => (
           <TimelineItem key={key} time={<When at={at} show="clock" />} icon={icon} title={title}>
@@ -116,6 +116,6 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Audi
         ))}
         <Now thread={thread} />
       </Timeline>
-    </Section>
+    </Disclosure>
   );
 }

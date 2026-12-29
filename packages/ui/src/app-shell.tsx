@@ -59,7 +59,7 @@ export function AppShell({ link: Link, home, product, items, groups, account, ch
   );
 
   return (
-    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-1">
+    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] has-[[data-fill]]:h-dvh max-md:has-[[data-fill]]:grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[14rem_minmax(0,1fr)] md:grid-rows-1">
       <a
         href="#main"
         className="sr-only rounded-md border border-input bg-card p-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30"
@@ -92,8 +92,8 @@ export function AppShell({ link: Link, home, product, items, groups, account, ch
         {brand}
         {account}
       </div>
-      <main id="main" tabIndex={-1} className="min-w-0 outline-none">
-        <div className="grid max-w-288 gap-6 px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-6 md:pt-6 md:pb-16">
+      <main id="main" tabIndex={-1} className="min-h-0 min-w-0 outline-none">
+        <div className="grid max-w-288 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-6 md:pt-6 md:pb-16">
           {children}
         </div>
       </main>

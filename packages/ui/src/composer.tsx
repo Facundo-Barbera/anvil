@@ -9,12 +9,13 @@ import { Notice } from "./notice";
 type ComposerProps = {
   label: string;
   autoFocus?: boolean;
+  docked?: boolean;
   onSend: (text: string, files: File[]) => Promise<{ error?: string }>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function Composer({ label, autoFocus, onSend, onStop, children }: ComposerProps) {
+export function Composer({ label, autoFocus, docked, onSend, onStop, children }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -38,7 +39,7 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
   }
 
   return (
-    <div className="grid gap-2">
+    <div className={cn("grid gap-2", docked && "border-t bg-card p-3")}>
       {error && <Notice kind="error" title={error} />}
       <div
         onDragOver={(event) => {
@@ -51,7 +52,7 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
           setDragging(false);
           attach(event.dataTransfer.files);
         }}
-        className={cn("grid gap-2 rounded-lg border border-input bg-card p-3", dragging && "border-dashed bg-accent")}
+        className={cn("grid gap-2", !docked && "rounded-lg border border-input bg-card p-3", dragging && "bg-accent")}
       >
         {files.length > 0 && (
           <ul className="flex flex-wrap gap-2">

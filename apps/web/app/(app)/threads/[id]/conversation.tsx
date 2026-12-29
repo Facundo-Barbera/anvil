@@ -3,7 +3,7 @@
 import type { Model, ThreadPart } from "@anvil/protocol";
 import { MessageList } from "@anvil/ui/message-list";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ThreadState } from "@/lib/threads/types";
 import { continueWith, stopThread } from "../thread-actions";
 import { ThreadComposer, type Draft } from "../thread-composer";
@@ -17,6 +17,7 @@ type Props = {
   state: ThreadState;
   messages: ThreadMessage[];
   model?: Model;
+  children?: ReactNode;
 };
 
 type Live = { version: number; parts: ThreadPart[] };
@@ -26,7 +27,7 @@ const settledUntil = (parts: ThreadPart[]) => {
   return Math.max(0, Math.min(open === -1 ? Infinity : open, parts.length - 1));
 };
 
-export function Conversation({ threadId, version, state, messages: saved, model }: Props) {
+export function Conversation({ threadId, version, state, messages: saved, model, children }: Props) {
   const router = useRouter();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [sent, setSent] = useState<{ version: number; message: string }>();
@@ -74,22 +75,24 @@ export function Conversation({ threadId, version, state, messages: saved, model 
   }
 
   return (
-    <div className="grid gap-4">
+    <>
       <MessageList
         assistant="Claude"
         waiting={state === "queued" ? "Starting a machine" : undefined}
-        className="max-h-[calc(100dvh-20rem)] min-h-40"
+        className="flex-1"
         messages={messages}
         status={answering ? "streaming" : working || sending ? "submitted" : "ready"}
       />
+      {children}
       {state !== "canceled" && state !== "waiting" && (
         <ThreadComposer
+          docked
           label="Ask for a follow-up"
           model={model}
           onSend={send}
           onStop={working ? () => void stopThread(threadId) : undefined}
         />
       )}
-    </div>
+    </>
   );
 }

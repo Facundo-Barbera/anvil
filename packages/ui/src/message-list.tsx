@@ -107,11 +107,15 @@ export function MessageList({ messages, status, assistant, waiting = `Waiting fo
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight });
 
   useLayoutEffect(() => {
-    if (atEnd || status === "submitted") toEnd();
+    if (atEnd) toEnd();
   }, [messages, status, atEnd]);
 
+  useLayoutEffect(() => {
+    if (status === "submitted") toEnd();
+  }, [status]);
+
   return (
-    <div className={cn("relative grid min-h-0", className)}>
+    <div className={cn("relative grid min-h-0 grid-rows-[minmax(0,1fr)]", className)}>
       <div
         ref={log}
         role="log"
@@ -121,7 +125,7 @@ export function MessageList({ messages, status, assistant, waiting = `Waiting fo
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) =>
           setAtEnd(scrollHeight - scrollTop - clientHeight < 48)
         }
-        className="grid min-h-0 content-start gap-6 overflow-y-auto"
+        className="grid min-h-0 content-start gap-6 overflow-y-auto p-4"
       >
         {messages
           .filter(({ role }) => role !== "system")
