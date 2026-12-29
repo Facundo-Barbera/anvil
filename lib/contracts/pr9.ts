@@ -3,14 +3,15 @@ import type { Failure, Model, Profile, SecretCredentials, StorageReply } from "@
 export interface RoutedThread {
   id: string;
   stateVersion: number;
-  prompt: string;
   profile: Profile;
   access: "none" | "read" | "write";
-  model: Model;
+  needsApproval: boolean;
 }
 
 export interface RunningThread extends RoutedThread {
   turnId: string;
+  prompt: string;
+  model: Model;
 }
 
 export interface ThreadQueue {
@@ -23,6 +24,7 @@ export interface ThreadQueue {
   heartbeat(threadId: string, stateVersion: number): Promise<boolean>;
   finish(threadId: string, stateVersion: number, response: string): Promise<boolean>;
   fail(threadId: string, stateVersion: number, failure: Failure): Promise<boolean>;
+  failLost(): Promise<void>;
 }
 
 export interface MachineLauncher {

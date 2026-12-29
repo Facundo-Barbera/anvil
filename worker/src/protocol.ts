@@ -40,7 +40,8 @@ export type FailureCode =
   | "time_limit"
   | "rate_limited"
   | "profile_unavailable"
-  | "access_unavailable";
+  | "access_unavailable"
+  | "approval_unavailable";
 
 export type Failure = {
   code: FailureCode;

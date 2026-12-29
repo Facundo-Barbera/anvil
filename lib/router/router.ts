@@ -79,6 +79,12 @@ export function createRouter({
     if (thread.access !== "none") {
       return { code: "access_unavailable", message: "Repository access is not available yet" };
     }
+    if (thread.needsApproval) {
+      return {
+        code: "approval_unavailable",
+        message: "This thread asked for approval first, and anvil cannot show proposals yet",
+      };
+    }
     if (!machines.supports(thread.profile)) {
       return { code: "profile_unavailable", message: `The ${thread.profile} profile is not available yet` };
     }
