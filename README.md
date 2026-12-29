@@ -40,5 +40,3 @@ A GitHub App gives threads access to chosen repositories. The machine only ever 
 1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
 2. Install it on the chosen repositories only.
 3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the `AppSecret` secret.
-
-`npm run e2e:repo-access` checks the access rules against a local GitHub stand-in with real git. It needs no account.
