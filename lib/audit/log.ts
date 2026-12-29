@@ -1,5 +1,5 @@
 import "server-only";
-import { adminClient } from "@/lib/delegation/admin";
+import { adminClient } from "@/lib/supabase/admin";
 
 export type AuditEntry = {
   id: number;

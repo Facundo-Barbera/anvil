@@ -40,6 +40,12 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
         <h2>Prompt</h2>
         <p className={styles.text}>{thread.prompt}</p>
       </section>
+      {thread.question && (
+        <section className={styles.section}>
+          <h2>Question</h2>
+          <p className={styles.text}>{thread.question}</p>
+        </section>
+      )}
       {thread.response && (
         <section className={styles.section}>
           <h2>Response</h2>

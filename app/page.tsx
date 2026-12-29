@@ -12,7 +12,9 @@ export default async function Home() {
       <div className="stack">
         <h2>Signed in with your passkey</h2>
         <p>{email}</p>
-        <p className="soft">There are no threads yet.</p>
+        <p>
+          <Link href="/threads">Threads</Link>
+        </p>
         <p>
           <Link href="/settings">Settings</Link>
         </p>

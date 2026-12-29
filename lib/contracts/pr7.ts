@@ -1,4 +1,4 @@
-export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
+import type { ThreadState } from "@/lib/threads/types";
 
 export type ThreadSummary = {
   id: string;
@@ -12,6 +12,7 @@ export type ThreadSummary = {
 
 export type ThreadDetail = ThreadSummary & {
   prompt: string;
+  question: string | null;
   response: string | null;
   failure: string | null;
 };
@@ -39,24 +40,3 @@ export interface Directory {
 export const WHOLE_PLAN = "plan";
 
 export type PlanComment = { section_id: string; text: string };
-
-export type ThreadCoreSql = {
-  threads: { id: string; client_id: string | null; project_id: string | null };
-  transition_thread: {
-    args: {
-      p_thread_id: string;
-      p_action: "approve" | "request_changes";
-      p_actor_kind: "owner" | "bot";
-      p_actor_id: string | null;
-      p_detail: {
-        plan_version: number;
-        plan_sha256: string;
-        delegation_id?: string;
-        note?: string;
-        comments?: PlanComment[];
-      };
-    };
-    returns: { state: ThreadState; state_version: number };
-    raises: "not_found" | "invalid_state" | "stale_plan" | "revision_limit";
-  };
-};

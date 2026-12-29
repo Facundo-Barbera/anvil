@@ -7,6 +7,7 @@ import {
   type Thread,
   type ThreadCore,
 } from "@/lib/contracts/pr4";
+import { decidePlan, type Decision } from "@/lib/delegation/decide";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError as CoreError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
@@ -20,14 +21,15 @@ const messages: Partial<Record<ErrorCode, string>> = {
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
   approval_pending: "The thread is waiting for approval, not for a reply.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
+  revision_limit: "This thread has reached its limit of revisions.",
   not_delegated: "Only the owner can decide this. Send them review_url.",
 };
 
-function refusal(code: ErrorCode, thread?: StoredThread) {
+function refusal(code: ErrorCode, thread: StoredThread) {
   return new ThreadError(code, messages[code] ?? code, {
-    currentState: thread?.state,
+    currentState: thread.state,
     reviewUrl:
-      code === "not_delegated" && thread?.latest_plan_version
+      code === "not_delegated" && thread.latest_plan_version
         ? reviewUrl(thread.id, thread.latest_plan_version)
         : undefined,
   });
@@ -72,6 +74,43 @@ async function findProject(bot: Bot, name: string) {
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new ThreadError("project_not_found", `There is no project named ${name}.`);
   return data;
+}
+
+async function botName(bot: Bot) {
+  const { data, error } = await adminClient()
+    .from("clients")
+    .select("name")
+    .eq("id", bot.id)
+    .single<{ name: string }>();
+  if (error) throw new Error(`Loading the bot failed: ${error.code}`);
+  return data.name;
+}
+
+async function decide(
+  bot: Bot,
+  thread: StoredThread,
+  plan: { version: number; sha256: string },
+  decision:
+    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note">
+    | Pick<Extract<Decision, { decision: "changes_requested" }>, "decision" | "comments">,
+) {
+  const result = await decidePlan({
+    actor: { kind: "bot", bot: { id: bot.id, name: await botName(bot) } },
+    threadId: thread.id,
+    planVersion: plan.version,
+    planSha256: plan.sha256,
+    ...decision,
+  });
+  if (!result.ok) throw refusal(result.code, thread);
+  return {
+    ...result,
+    thread: {
+      ...present(thread),
+      state: result.state,
+      stateVersion: result.stateVersion,
+      waitingFor: null,
+    },
+  };
 }
 
 export function botThreads(): ThreadCore {
@@ -129,12 +168,32 @@ export function botThreads(): ThreadCore {
       });
     },
 
-    async approve(bot, threadId) {
-      throw refusal("not_delegated", await load(bot, threadId));
+    async approve(bot, threadId, { version, sha256, note }) {
+      const stored = await load(bot, threadId);
+      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(
+        bot,
+        stored,
+        { version, sha256 },
+        { decision: "approved", note },
+      );
+      if (!onBehalfOf || !delegationId) throw new Error("A bot approval has no delegation");
+      return { thread, approvedBy: decidedBy, onBehalfOf, delegationId };
     },
 
-    async requestChanges(bot, threadId) {
-      throw refusal("not_delegated", await load(bot, threadId));
+    async requestChanges(bot, threadId, { version, comments }) {
+      const stored = await load(bot, threadId);
+      if (!stored.latest_plan_sha256) throw refusal("invalid_state", stored);
+      if (version !== stored.latest_plan_version) throw refusal("stale_plan", stored);
+      const { thread } = await decide(
+        bot,
+        stored,
+        { version, sha256: stored.latest_plan_sha256 },
+        {
+          decision: "changes_requested",
+          comments: comments.map(({ sectionId, text }) => ({ section_id: sectionId, text })),
+        },
+      );
+      return thread;
     },
 
     async reply(bot, threadId, message) {

@@ -1,7 +1,8 @@
 import "server-only";
 import { ownerEmail } from "@/lib/access";
-import type { Named, PlanComment, ThreadState } from "@/lib/contracts/pr7";
-import { adminClient } from "./admin";
+import type { Named, PlanComment } from "@/lib/contracts/pr7";
+import { adminClient } from "@/lib/supabase/admin";
+import type { ThreadState } from "@/lib/threads/types";
 
 const decisionErrors = [
   "invalid_input",
