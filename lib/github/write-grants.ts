@@ -33,11 +33,13 @@ export async function projectAccess(bot: Bot): Promise<ProjectAccess[]> {
   const [projects, grants] = await Promise.all([
     admin
       .from("projects")
-      .select("id, name")
+      .select("id, name, threads(id)")
       .eq("owner_id", bot.ownerId)
       .not("repository", "is", null)
+      .eq("threads.client_id", bot.id)
+      .limit(1, { referencedTable: "threads" })
       .order("name")
-      .returns<{ id: string; name: string }[]>(),
+      .returns<{ id: string; name: string; threads: { id: string }[] }[]>(),
     admin
       .from("repository_write_grants")
       .select("project_id, expires_at")
@@ -49,8 +51,9 @@ export async function projectAccess(bot: Bot): Promise<ProjectAccess[]> {
   if (failure) throw new Error(`Loading project access failed: ${failure.code}`);
 
   const active = (grants.data ?? []).filter(unexpired);
-  return (projects.data ?? []).map(({ id, name }) => {
+  return (projects.data ?? []).flatMap(({ id, name, threads }) => {
     const grant = active.find(({ project_id }) => project_id === id);
+    if (!grant && !threads.length) return [];
     return { project: name, write: grant !== undefined, writeUntil: grant?.expires_at ?? null };
   });
 }

@@ -22,7 +22,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 # Write access
 
-Write access is per bot and per project, and it is off until Facundo turns it on. `projects` in the `status` result shows `write_access` for each project that has a repository, and `write_access_until` when it ends.
+Write access is per bot and per project, and it is off until Facundo turns it on. `projects` in the `status` result lists the projects with a repository where you have write access or threads. `write_access` says whether it is on, and `write_access_until` when it ends. A project that is not listed has it off.
 
 - Check it before you create a thread with `access` "write". "read" does not need it.
 - If it is off, or a call returns `write_not_granted`, ask Facundo: name the project, say what you want to push and why, and send https://anvil.bixku.dev/delegations. Only Facundo can turn it on, with a passkey. Then stop until Facundo answers. Do not retry before that.

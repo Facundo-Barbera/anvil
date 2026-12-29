@@ -14,8 +14,8 @@ Routine instruction:
 
 A new bot can read the repositories of your projects but cannot push to them. Write access is per bot and per project, and off by default.
 
-1. The bot reads `projects` in the result of `status`. `write_access` says whether it can push to that project now.
-2. When it needs to push and `write_access` is false, it asks Facundo in the chat: which project, what it wants to push and why, with the link `https://anvil.bixku.dev/delegations`.
+1. The bot reads `projects` in the result of `status`. `write_access` says whether it can push to that project now. A project is listed only if the bot has write access to it or has threads in it.
+2. When it needs to push and `write_access` is false or the project is not listed, it asks Facundo in the chat: which project, what it wants to push and why, with the link `https://anvil.bixku.dev/delegations`.
 3. Facundo opens "Repository write access" there, chooses "Turn on" next to the bot, sets a last day if wanted, and confirms with a passkey.
 4. The bot calls `status` again and creates the thread with `access` "write".
 
