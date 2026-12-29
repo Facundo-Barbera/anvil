@@ -1,0 +1,11 @@
+{
+  "app": "tsx bin/anvil.ts",
+  "requireApproval": "any-change",
+  "versionReporting": false,
+  "context": {
+    "@aws-cdk/aws-ec2:restrictDefaultSecurityGroup": false,
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/core:target-partitions": ["aws"]
+  }
+}

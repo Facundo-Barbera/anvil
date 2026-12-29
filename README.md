@@ -12,6 +12,8 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 
 Pushing never deploys. `npm run deploy` does.
 
+The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md).
+
 ## Webhooks and the skill
 
 anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` protects the retry tick.
