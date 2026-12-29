@@ -34,6 +34,14 @@ const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_
 const COLUMNS =
   "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, waiting_for, client_id, workflow, workflow_step, client:clients(name))";
 
+type NoticeRow = {
+  id: number;
+  thread_id: string;
+  kind: "long_task" | "start_failed" | "save_failed";
+  created_at: string;
+  thread: { title: string };
+};
+
 function connected() {
   const current = connection();
   if (!current) throw new OwnerError("Machines are not connected yet.");
@@ -99,11 +107,12 @@ export async function listMachines() {
       .from("notices")
       .select("id, thread_id, kind, created_at, thread:threads(title)")
       .is("dismissed_at", null)
-      .order("id", { ascending: false }),
+      .order("id", { ascending: false })
+      .returns<NoticeRow[]>(),
     admin.from("machines").select(COST_COLUMNS).gte("created_at", month).order("created_at").returns<CostRow[]>(),
   ]);
   const error = machines.error ?? notices.error ?? spent.error;
-  if (error || !machines.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
+  if (error || !machines.data || !notices.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
   return {
     machines: machines.data.map((row) => present(row, now)),
     notices: notices.data,

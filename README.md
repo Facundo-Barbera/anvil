@@ -89,7 +89,7 @@ anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHO
 
 A GitHub App gives threads access to chosen repositories. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It never pushes to the default branch and never overwrites history.
 
-Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Repository write access" on `/delegations`, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log.
+Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Write access" on `/bots`, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log, along with every token issued or revoked.
 
 1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
 2. Install it on the chosen repositories only.

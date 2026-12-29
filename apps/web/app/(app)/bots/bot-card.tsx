@@ -1,0 +1,132 @@
+import { Card, CardFooter, CardHeader, CardTitle } from "@anvil/ui/card";
+import { Disclosure } from "@anvil/ui/disclosure";
+import { Facts } from "@anvil/ui/facts";
+import { Item, ItemList } from "@anvil/ui/item-list";
+import { Meter } from "@anvil/ui/meter";
+import { StatusBadge } from "@anvil/ui/status-badge";
+import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import type { Bot } from "@/lib/tokens/bots";
+import { ActionDialog } from "../action-dialog";
+import { When } from "../threads/when";
+import { issueToken, revokeToken } from "./actions";
+
+const TOKEN_DAYS = 90;
+const SOON = 7;
+
+const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
+
+function TokenBadge({ token }: Pick<Bot, "token">) {
+  if (!token) return <StatusBadge icon={KeyRound} tone="closed">No token yet</StatusBadge>;
+  if (token.state === "revoked") return <StatusBadge icon={Ban} tone="closed">Revoked</StatusBadge>;
+  if (token.state === "expired") return <StatusBadge icon={Clock} tone="problem">Expired</StatusBadge>;
+  if (token.daysLeft <= SOON) {
+    return <StatusBadge icon={TriangleAlert} tone="problem">Expires in {days(token.daysLeft)}</StatusBadge>;
+  }
+  return <StatusBadge icon={CircleCheck}>Active</StatusBadge>;
+}
+
+function Webhook({ webhook }: Pick<Bot, "webhook">) {
+  const failed = webhook?.undelivered.length ?? 0;
+  return (
+    <Disclosure
+      title="Webhook"
+      badge={
+        !webhook ? (
+          <StatusBadge icon={Ban} tone="closed">Not set up</StatusBadge>
+        ) : failed ? (
+          <StatusBadge icon={TriangleAlert} tone="problem">{failed} not delivered</StatusBadge>
+        ) : (
+          <StatusBadge icon={CircleCheck}>Set up</StatusBadge>
+        )
+      }
+    >
+      {webhook ? (
+        <p className="text-sm text-muted-foreground wrap-anywhere">{webhook.url}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          anvil cannot wake this bot when a thread needs it. The bot has to ask for news itself.
+        </p>
+      )}
+      {webhook && failed > 0 && (
+        <ItemList>
+          {webhook.undelivered.map((event) => (
+            <Item key={event.id} icon={CircleX} title={event.type}>
+              <Link href={`/threads/${encodeURIComponent(event.thread_id)}`}>Thread {event.thread_id}</Link>
+              <p className="text-sm text-muted-foreground">
+                <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}
+                {event.attempts === 1 ? "try" : "tries"}
+              </p>
+            </Item>
+          ))}
+        </ItemList>
+      )}
+    </Disclosure>
+  );
+}
+
+export function BotCard({ bot }: { bot: Bot }) {
+  const { token } = bot;
+  const active = token?.state === "active";
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <BotIcon aria-hidden />
+          {bot.name}
+        </CardTitle>
+        <TokenBadge token={token} />
+      </CardHeader>
+      <Facts
+        items={[
+          ...(token
+            ? [
+                { label: "Token", value: `Ends in ${token.hint}` },
+                {
+                  label: token.state === "active" ? "Expires" : token.state === "expired" ? "Expired" : "Revoked",
+                  value: <When at={token.revoked_at ?? token.expires_at} day />,
+                },
+                { label: "Last used", value: token.last_used_at ? <When at={token.last_used_at} /> : "Never" },
+              ]
+            : []),
+          { label: "Threads", value: `${bot.openThreads} open` },
+        ]}
+      />
+      {active && (
+        <Meter
+          label={`Token of ${bot.name}`}
+          valueText={`${token.daysLeft} of ${TOKEN_DAYS} days left`}
+          value={token.daysLeft}
+          max={TOKEN_DAYS}
+          dots={30}
+          perRow={30}
+          legend={{ used: `${days(token.daysLeft)} left, one dot is 3 days` }}
+        />
+      )}
+      <CardFooter>
+        <ActionDialog
+          trigger={active ? "Replace token" : "Issue token"}
+          about={bot.name}
+          icon={<KeyRound aria-hidden />}
+          primary={!active || token.daysLeft <= SOON}
+          title={active ? "Replace token" : "Issue token"}
+          description={`${active ? `The current token of ${bot.name} stops working at once. ` : ""}The new token lasts ${TOKEN_DAYS} days. You see it one time.`}
+          passkey
+          action={issueToken.bind(null, bot.id)}
+        />
+        {active && (
+          <ActionDialog
+            trigger="Revoke token"
+            about={bot.name}
+            icon={<Ban aria-hidden />}
+            title="Revoke token?"
+            description={`${bot.name} loses access from its next call. Its open threads keep running.`}
+            cancel="Keep token"
+            action={revokeToken.bind(null, bot.id)}
+          />
+        )}
+      </CardFooter>
+      <Webhook webhook={bot.webhook} />
+    </Card>
+  );
+}

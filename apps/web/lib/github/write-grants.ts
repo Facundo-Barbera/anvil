@@ -14,8 +14,6 @@ export type WriteGrant = {
   expires_at: string | null;
 };
 
-export type RepositoryProject = { id: string; name: string; repository: string };
-
 const unexpired = ({ expires_at }: Pick<WriteGrant, "expires_at">) =>
   expires_at === null || Date.parse(expires_at) > Date.now();
 
@@ -85,17 +83,6 @@ export const writeLog: WriteLog = {
     if (error) throw new Error(`Recording the published write failed: ${error.code}`);
   },
 };
-
-export async function listRepositoryProjects(): Promise<RepositoryProject[]> {
-  const { data, error } = await (await serverClient())
-    .from("projects")
-    .select("id, name, repository")
-    .not("repository", "is", null)
-    .order("name")
-    .returns<RepositoryProject[]>();
-  if (error) throw new Error(`Loading projects failed: ${error.code}`);
-  return data;
-}
 
 export async function listActiveWriteGrants(): Promise<WriteGrant[]> {
   const { data, error } = await (await serverClient())

@@ -19,6 +19,8 @@ export const computeTypes = {
 
 export const diskGiBHourlyUsd = 0.08 / 730;
 
+export const monthlyBudgetUsd = 40;
+
 export type RunsOn = keyof typeof computeTypes;
 
 export type Boot = { url: string; code: string; release: { url: string; sha256: string } };

@@ -1,12 +1,13 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 
+type TokenAction = "token_issued" | "token_revoked";
 type WriteAction = "write_granted" | "write_revoked" | "write_started" | "write_published";
 
 export type AuditEntry = {
   id: number;
   occurred_at: string;
-  action: "approved" | "changes_requested" | "delegated" | "revoked" | WriteAction;
+  action: "approved" | "changes_requested" | "delegated" | "revoked" | TokenAction | WriteAction;
   actor_kind: "owner" | "bot";
   actor_id: string;
   actor_name: string;
@@ -62,6 +63,10 @@ export function describeAudit(entry: AuditEntry): string {
       return `You let ${entry.client_name} approve for ${project}`;
     case "revoked":
       return `You revoked ${entry.client_name} for ${project}`;
+    case "token_issued":
+      return `You issued a token for ${entry.client_name}`;
+    case "token_revoked":
+      return `You revoked the token of ${entry.client_name}`;
     case "write_granted":
       return `You turned on write access for ${entry.client_name} on ${project}`;
     case "write_revoked":

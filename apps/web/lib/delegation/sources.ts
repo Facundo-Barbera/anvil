@@ -1,5 +1,5 @@
 import "server-only";
-import type { Directory, Named, ThreadDetail, ThreadSource, ThreadSummary } from "@/lib/contracts/pr7";
+import type { Directory, Named, Project, ThreadDetail, ThreadSource, ThreadSummary } from "@/lib/contracts/pr7";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -69,13 +69,13 @@ export const threads: ThreadSource = {
   },
 };
 
-async function named(table: "projects" | "clients"): Promise<Named[]> {
-  const { data, error } = await (await serverClient()).from(table).select("id, name").order("name");
+async function named<Row>(table: "projects" | "clients", columns: string) {
+  const { data, error } = await (await serverClient()).from(table).select(columns).order("name").returns<Row[]>();
   if (error) throw new Error(`Loading ${table} failed: ${error.code}`);
   return data;
 }
 
 export const directory: Directory = {
-  projects: () => named("projects"),
-  bots: () => named("clients"),
+  projects: () => named<Project>("projects", "id, name, repository"),
+  bots: () => named<Named>("clients", "id, name"),
 };

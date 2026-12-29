@@ -37,3 +37,9 @@ export async function removeEndpoint(botId: string) {
   const { error } = await adminClient().from("webhook_endpoints").delete().eq("bot_id", botId);
   if (error) throw new Error(`Removing the webhook endpoint failed: ${error.code}`);
 }
+
+export async function listEndpoints() {
+  const { data, error } = await adminClient().from("webhook_endpoints").select("bot_id, url");
+  if (error) throw new Error(`Loading the webhook endpoints failed: ${error.code}`);
+  return data;
+}

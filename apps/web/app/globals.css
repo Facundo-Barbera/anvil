@@ -68,10 +68,6 @@
     text-decoration-thickness: var(--border-focus);
   }
 
-  code {
-    font: inherit;
-  }
-
   .stack {
     display: grid;
     gap: var(--space-2);
@@ -119,9 +115,7 @@
     font-weight: var(--font-weight-regular);
   }
 
-  input,
-  select,
-  textarea {
+  input {
     width: 100%;
     min-height: var(--space-4);
     padding: var(--space-0_5) var(--space-1);
@@ -132,18 +126,7 @@
     font: var(--font-weight-regular) var(--font-size-sm) / var(--line-height-sm) var(--font-mono);
   }
 
-  textarea {
-    min-height: var(--space-8);
-    padding: var(--space-1);
-    resize: vertical;
-  }
-
-  ::placeholder {
-    color: var(--color-muted);
-    opacity: 1;
-  }
-
-  :is(input, select, textarea):user-invalid {
+  input:user-invalid {
     border-style: dashed;
     border-color: var(--color-text);
   }
@@ -191,43 +174,6 @@
     background: var(--color-surface);
     color: var(--color-muted);
     cursor: progress;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-  }
-
-  summary {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: var(--space-4);
-    border-radius: var(--radius-control);
-    font-weight: var(--font-weight-medium);
-    list-style: none;
-    cursor: pointer;
-  }
-
-  summary::-webkit-details-marker {
-    display: none;
-  }
-
-  summary:hover {
-    text-decoration: underline;
-  }
-
-  summary > .icon:first-child {
-    color: var(--color-accent);
-  }
-
-  details[open] > summary {
-    margin-bottom: var(--space-1_5);
-  }
-
-  details[open] > summary > .icon:first-child {
-    transform: rotate(90deg);
   }
 
   .notice {
@@ -316,9 +262,7 @@
 
   @media (pointer: coarse) {
     input,
-    select,
-    button,
-    summary {
+    button {
       min-height: var(--space-6);
     }
   }

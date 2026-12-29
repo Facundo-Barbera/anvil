@@ -32,8 +32,10 @@ export interface ThreadSource {
 
 export type Named = { id: string; name: string };
 
+export type Project = Named & { repository: string | null };
+
 export interface Directory {
-  projects(): Promise<Named[]>;
+  projects(): Promise<Project[]>;
   bots(): Promise<Named[]>;
 }
 

@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@anvil/ui"],
   turbopack: { root: path.join(import.meta.dirname, "../..") },
+  async redirects() {
+    return [{ source: "/delegations", destination: "/bots?tab=write", permanent: true }];
+  },
   async headers() {
     return [
       {

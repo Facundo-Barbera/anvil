@@ -1,0 +1,137 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { ownerEmail } from "@/lib/access";
+import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
+import { passkeyTime } from "@/lib/delegation/passkey-time";
+import { directory } from "@/lib/delegation/sources";
+import { grantWrite, revokeWrite, type GrantWriteError } from "@/lib/github/write-grants";
+import { requireAccess } from "@/lib/session";
+import { serverClient } from "@/lib/supabase/server";
+import { createToken } from "@/lib/tokens/token";
+import type { ActionResult } from "../action-dialog";
+
+const NOT_SAVED = "anvil could not save that. Try again.";
+const OLD_PASSKEY = "Your passkey check is older than 5 minutes. Try again.";
+const PAST_DATE = "The last day must be in the future.";
+
+const delegationErrors: Record<CreateDelegationError, string> = {
+  passkey_not_fresh: OLD_PASSKEY,
+  already_delegated: "This bot can already approve for that project. Revoke it first to change the last day.",
+  invalid_input: PAST_DATE,
+};
+
+const writeErrors: Record<GrantWriteError, string> = {
+  passkey_required: OLD_PASSKEY,
+  already_granted: "This bot already has write access to that project. Turn it off first to change the last day.",
+  invalid_input: PAST_DATE,
+  no_repository: "That project has no repository.",
+  not_found: "That bot or project no longer exists.",
+};
+
+async function change(name: string, work: () => Promise<ActionResult>): Promise<ActionResult> {
+  await requireAccess("passkey");
+  try {
+    const result = await work();
+    if (!result.error) revalidatePath("/bots");
+    return result;
+  } catch (error) {
+    console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
+    return { error: NOT_SAVED };
+  }
+}
+
+function insertResult(kind: string, error: { code: string } | null): ActionResult {
+  if (!error) return {};
+  if (error.code === "23505") return { error: `A ${kind} with that name already exists.` };
+  if (error.code === "23514") return { error: "That name or repository is not valid." };
+  throw new Error(error.code);
+}
+
+function lastDay(form: FormData) {
+  const until = form.get("until");
+  return until ? new Date(String(until)) : null;
+}
+
+function owner() {
+  const email = ownerEmail();
+  if (!email) throw new Error("ANVIL_OWNER_EMAIL is missing");
+  return email;
+}
+
+export async function addBot(form: FormData) {
+  return change("Adding a bot", async () => {
+    const { error } = await (await serverClient())
+      .from("clients")
+      .insert({ name: String(form.get("name") ?? "").trim() });
+    return insertResult("bot", error);
+  });
+}
+
+export async function addProject(form: FormData) {
+  return change("Adding a project", async () => {
+    const { error } = await (await serverClient()).from("projects").insert({
+      name: String(form.get("name") ?? "").trim(),
+      repository: String(form.get("repository") ?? "").trim() || null,
+    });
+    return insertResult("project", error);
+  });
+}
+
+export async function issueToken(clientId: string) {
+  return change("Issuing a token", async () => {
+    const { token, hash, hint } = createToken();
+    const { error } = await (await serverClient()).rpc("issue_client_token", {
+      target_client: clientId,
+      new_hash: hash,
+      new_hint: hint,
+    });
+    if (error?.message === "passkey_required") return { error: OLD_PASSKEY };
+    if (error) throw new Error(error.code);
+    return { token };
+  });
+}
+
+export async function revokeToken(clientId: string) {
+  return change("Revoking a token", async () => {
+    const { error } = await (await serverClient()).rpc("revoke_client_token", { target_client: clientId });
+    if (error) throw new Error(error.code);
+    return {};
+  });
+}
+
+export async function grantWriteAccess(projectId: string, clientId: string, form: FormData) {
+  return change("Granting write access", async () => {
+    const failure = await grantWrite({ projectId, clientId, expiresAt: lastDay(form) });
+    return failure ? { error: writeErrors[failure] } : {};
+  });
+}
+
+export async function revokeWriteAccess(grantId: string) {
+  return change("Revoking write access", async () => {
+    await revokeWrite(grantId);
+    return {};
+  });
+}
+
+export async function delegate(form: FormData) {
+  return change("Delegating", async () => {
+    const [bots, projects, passkeyAt] = await Promise.all([
+      directory.bots(),
+      directory.projects(),
+      passkeyTime(),
+    ]);
+    const bot = bots.find(({ id }) => id === form.get("bot"));
+    const project = projects.find(({ id }) => id === form.get("project"));
+    if (!bot || !project) return { error: "Choose a bot and a project." };
+    const failure = await createDelegation({ owner: owner(), project, bot, expiresAt: lastDay(form), passkeyAt });
+    return failure ? { error: delegationErrors[failure] } : {};
+  });
+}
+
+export async function revokeApproval(delegationId: string) {
+  return change("Revoking a delegation", async () => {
+    await revokeDelegation(owner(), delegationId);
+    return {};
+  });
+}

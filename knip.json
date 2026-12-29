@@ -1,10 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreIssues": {
-    "apps/web/lib/webhooks/{deliver,endpoints}.ts": [
+    "apps/web/lib/webhooks/endpoints.ts": [
       "exports"
     ],
-    "packages/ui/src/{before-after,composer,data-table,dialog,field,message-list,meter,timeline}.tsx": [
+    "packages/ui/src/{before-after,composer,message-list,timeline}.tsx": [
       "exports"
     ]
   },
