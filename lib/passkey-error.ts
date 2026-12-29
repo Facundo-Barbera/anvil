@@ -5,7 +5,7 @@ export function passkeyError(error: { code?: string; message: string }) {
       return "This password manager already holds a passkey for anvil. Sign in with that one.";
     case "ERROR_INVALID_DOMAIN":
     case "ERROR_INVALID_RP_ID":
-      return "Passkeys only work at anvil.bixku.online.";
+      return "Passkeys only work at anvil.bixku.dev.";
     case "ERROR_CEREMONY_ABORTED":
     case "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY":
       return "The passkey prompt was closed or timed out. Try again.";

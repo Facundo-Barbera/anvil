@@ -8,6 +8,6 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 2. Copy `.env.example` to `.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
 3. `npm run dev`
 
-`npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.online` and do not work on localhost with the production Supabase project.
+`npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
 Pushing never deploys. `npm run deploy` does.
