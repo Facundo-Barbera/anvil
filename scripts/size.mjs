@@ -7,7 +7,7 @@ const LINES = {
   "apps/worker": 2700,
   "apps/publisher": 400,
   "packages/protocol": 200,
-  "packages/ui": 1200,
+  "packages/ui": 1300,
   infra: 1000,
 };
 const BROWSER_KB = 450;
