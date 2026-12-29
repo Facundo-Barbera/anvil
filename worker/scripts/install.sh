@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+
+mapfile -t packages < "$(dirname "$0")/packages.txt"
+dnf install -y -q "${packages[@]}"
+id anvil-agent > /dev/null 2>&1 || useradd --create-home anvil-agent
+chown -R root:root /opt/anvil
+chmod -R u=rwX,go=rX /opt/anvil
+
+cat > /etc/systemd/system/anvil-worker.service <<'UNIT'
+[Unit]
+Description=anvil worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStartPre=/usr/sbin/iptables -I OUTPUT -d 169.254.169.254 -m owner --uid-owner anvil-agent -j REJECT
+ExecStart=/usr/bin/node /opt/anvil/dist/main.js
+ExecStopPost=/usr/sbin/shutdown -h now
+Restart=no
+LimitCORE=0
+UNIT
+
+systemctl daemon-reload

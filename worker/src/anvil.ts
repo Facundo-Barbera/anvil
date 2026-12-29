@@ -1,0 +1,45 @@
+import type { BootGrant, FinishReport, HeartbeatReply } from "./protocol.js";
+
+const TIMEOUT = 20_000;
+const ATTEMPTS = 6;
+
+export class Refused extends Error {}
+
+async function post(url: URL, token: string, body?: unknown) {
+  const response = await fetch(url, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(TIMEOUT),
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (response.ok) return response;
+  const message = `anvil answered ${response.status} to ${url.pathname}`;
+  throw response.status < 500 ? new Refused(message) : new Error(message);
+}
+
+export function anvilClient(address: string) {
+  const base = new URL(address);
+  if (base.protocol !== "https:") throw new Error("anvil must be reached over HTTPS");
+  const endpoint = (name: string) => new URL(`/api/worker/${name}`, base);
+
+  return {
+    async boot(code: string) {
+      return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
+    },
+    async heartbeat(workerToken: string) {
+      return (await (await post(endpoint("heartbeat"), workerToken)).json()) as HeartbeatReply;
+    },
+    async finish(workerToken: string, report: FinishReport) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await post(endpoint("finish"), workerToken, report);
+          return;
+        } catch (error) {
+          if (error instanceof Refused || attempt === ATTEMPTS) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+        }
+      }
+    },
+  };
+}

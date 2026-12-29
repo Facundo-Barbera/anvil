@@ -1,0 +1,24 @@
+# anvil worker
+
+Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, reports the response, and shuts the machine down.
+
+`npm install`, then `npm run check` runs the type check, lint and build. The lint uses the ESLint of the root package, so install that first.
+
+## Boot
+
+1. The user data of the machine holds a single-use boot code that expires in 10 minutes. The worker reads it from `/run/anvil/boot.json` and deletes the file.
+2. Credentials that outrank the Claude token are removed, the managed settings are written, and both are checked. If a check fails, the worker reports `boot_failed` and never asks for the token.
+3. The boot code is exchanged at `/api/worker/boot` for the prompt, a token for this thread, and 15-minute STS credentials that can read one secret.
+4. The Claude token is read once, kept in memory, and given to the official binary as `CLAUDE_CODE_OAUTH_TOKEN`.
+
+The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the instance metadata.
+
+## Where model calls can go
+
+`src/managed-settings.ts` is written to `/etc/claude-code`. It allows only Anthropic's own API, pins the endpoint, proxy and certificate variables, and blanks every setting that runs a helper command. `allowedProviders` alone is not enough: a project `apiKeyHelper` runs with the token in its environment, and a proxy is not checked.
+
+Project settings are also not loaded at all. Keep it that way when repositories arrive.
+
+## Release
+
+`npm run release` writes `release/worker.tgz` for Linux ARM and prints its SHA-256. The router needs both to start a machine.

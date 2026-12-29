@@ -1,0 +1,24 @@
+{
+  "name": "anvil-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "cd .. && npx eslint worker --max-warnings=0",
+    "check": "npm run typecheck && npm run lint && npm run build",
+    "release": "bash scripts/release.sh"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.358",
+    "@aws-sdk/client-secrets-manager": "3.1198.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "6.0.3"
+  }
+}
