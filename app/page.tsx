@@ -14,7 +14,7 @@ export default async function Home() {
         <p>{email}</p>
         <p className="soft">There are no threads yet.</p>
         <p>
-          <Link href="/passkey">Replace passkey</Link>
+          <Link href="/passkey">Manage passkeys</Link>
         </p>
         <form action={signOut}>
           <button type="submit">
