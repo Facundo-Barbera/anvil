@@ -42,13 +42,13 @@ Add these to the environment, not to the repository:
 
 | Secret | Source |
 | --- | --- |
-| `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens |
 | `SUPABASE_DB_PASSWORD` | Supabase project, Database settings. It can only be reset, not read. |
 | `VERCEL_TOKEN` | vercel.com/account/tokens, limited to the team `bixku-projects`, with an expiry date |
 
 | Variable | Value |
 | --- | --- |
 | `SUPABASE_PROJECT_REF` | Supabase project, General settings: the project ID |
+| `SUPABASE_POOLER_HOST` | Supabase project, Connect, Session pooler: the host. GitHub cannot reach the direct address, which is IPv6 only |
 | `AWS_DEPLOY_ROLE_ARN` | Output of [infra/bootstrap](../infra/bootstrap/README.md) |
 | `VERCEL_ORG_ID` | Vercel team `bixku-projects`, Settings: the Team ID |
 | `VERCEL_PROJECT_ID` | Vercel project `anvil`, Settings: the Project ID |

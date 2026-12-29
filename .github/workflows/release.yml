@@ -84,10 +84,10 @@ jobs:
     steps:
       - name: Check that every setting exists
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN != '' }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD != '' }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF != '' }}
+          SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST != '' }}
           AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
           VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID != '' }}
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID != '' }}
@@ -96,7 +96,7 @@ jobs:
           alertEmail: ${{ secrets.alertEmail != '' || vars.alertEmail != '' }}
         run: |
           missing=0
-          for name in SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD VERCEL_TOKEN SUPABASE_PROJECT_REF \
+          for name in SUPABASE_DB_PASSWORD VERCEL_TOKEN SUPABASE_PROJECT_REF SUPABASE_POOLER_HOST \
             AWS_DEPLOY_ROLE_ARN VERCEL_ORG_ID VERCEL_PROJECT_ID vercelTeam vercelProject alertEmail; do
             if [ "${!name}" != true ]; then
               echo "::error::$name is not set in the production environment"
@@ -153,13 +153,16 @@ jobs:
       - name: 1. Migrations
         if: needs.plan.outputs.migrations == 'true'
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
         run: |
-          supabase link --project-ref "$PROJECT_REF"
-          supabase migration list --remote
-          supabase db push --remote --yes
+          password="$(jq -rn 'env.SUPABASE_DB_PASSWORD | @uri')"
+          echo "::add-mask::$password"
+          url="postgresql://postgres.$PROJECT_REF:$password@$POOLER_HOST:5432/postgres?sslmode=require"
+          echo "::add-mask::$url"
+          supabase migration list --db-url "$url"
+          supabase db push --db-url "$url" --yes
 
       - name: Build the worker
         if: needs.plan.outputs.worker == 'true'
