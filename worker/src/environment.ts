@@ -10,6 +10,7 @@ export type AgentUser = { uid: number; gid: number; home: string; workspace: str
 
 const CREDENTIAL_PATHS = [
   ".claude.json",
+  ".claude/.claude.json",
   ".claude/.credentials.json",
   ".claude/settings.json",
   ".claude/settings.local.json",
@@ -69,6 +70,7 @@ export function agentEnvironment(user: AgentUser, claudeToken: string): Record<s
   return {
     PATH: "/usr/local/bin:/usr/bin:/bin",
     HOME: user.home,
+    CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     USER: "anvil-agent",
     LANG: "C.UTF-8",
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,

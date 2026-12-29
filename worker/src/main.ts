@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chown, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import type { ThreadSession } from "../contracts/pr9.js";
 import { runAgent } from "./agent.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { readClaudeToken } from "./claude-token.js";
@@ -11,12 +12,15 @@ import {
   type AgentUser,
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
-import type { BootGrant, FinishReport } from "./protocol.js";
+import type { FinishReport, TurnGrant } from "./protocol.js";
 import { redactor } from "./redact.js";
+import { openSession } from "./session.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const HEARTBEAT = 30_000;
+const NEXT_TURN_POLL = 10_000;
+const LONGEST_IDLE = 20 * 60_000;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -44,7 +48,14 @@ async function prepare(user: AgentUser) {
   await assertProcessIsolation(user);
 }
 
-async function work(user: AgentUser, grant: BootGrant, anvil: ReturnType<typeof anvilClient>) {
+type Turn = {
+  user: AgentUser;
+  grant: TurnGrant;
+  anvil: ReturnType<typeof anvilClient>;
+  open: () => Promise<ThreadSession | null>;
+};
+
+async function runTurn({ user, grant, anvil, open }: Turn) {
   const abort = new AbortController();
   let expired = false;
   let canceled = false;
@@ -65,11 +76,21 @@ async function work(user: AgentUser, grant: BootGrant, anvil: ReturnType<typeof 
   }, HEARTBEAT);
 
   let clean = redactor([]);
+  let session: ThreadSession | null = null;
   let report: FinishReport;
   try {
+    await prepare(user);
+    session = await open();
     const claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken]);
-    report = await runAgent({ user, claudeToken, prompt: grant.prompt, model: grant.model, abort });
+    report = await runAgent({
+      user,
+      claudeToken,
+      prompt: grant.prompt,
+      model: grant.model,
+      abort,
+      session,
+    });
   } catch (error) {
     report = {
       outcome: "failed",
@@ -79,16 +100,35 @@ async function work(user: AgentUser, grant: BootGrant, anvil: ReturnType<typeof 
     };
   } finally {
     clearTimeout(limit);
-    clearInterval(beat);
   }
 
-  if (canceled) return;
+  await session
+    ?.save(grant.turnId)
+    .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
+  clearInterval(beat);
+  if (canceled) return false;
+
   await anvil.finish(
     grant.workerToken,
     report.outcome === "done"
       ? { outcome: "done", response: clean(report.response) }
       : { outcome: "failed", failure: { ...report.failure, message: clean(report.failure.message) } },
   );
+  return true;
+}
+
+async function nextTurn(workerToken: string, anvil: ReturnType<typeof anvilClient>) {
+  const deadline = Date.now() + LONGEST_IDLE;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, NEXT_TURN_POLL));
+    try {
+      const { turn } = await anvil.next(workerToken);
+      if (turn) return turn;
+    } catch (error) {
+      if (error instanceof Refused) return null;
+    }
+  }
+  return null;
 }
 
 try {
@@ -96,16 +136,37 @@ try {
   const { url, code } = await takeBootFile();
   const anvil = anvilClient(url);
   await prepare(user).catch(async (error) => {
-    await anvil.finish(code, {
-      outcome: "failed",
-      failure: { code: "boot_failed", message: describe(error) },
-    });
+    const failure = { code: "boot_failed", message: describe(error) } as const;
+    await anvil.finish(code, { outcome: "failed", failure }).catch(() => {});
     throw error;
   });
-  const grant = await anvil.boot(code);
-  console.log(`Thread ${grant.threadId} started`);
-  await work(user, grant, anvil);
-  console.log(`Thread ${grant.threadId} ended`);
+
+  const first = await anvil.boot(code);
+  let workerToken = first.workerToken;
+  let session: ThreadSession | null = null;
+  const open = async () => {
+    if (!openSession) return null;
+    session ??= await openSession({
+      threadId: first.threadId,
+      cwd: user.workspace,
+      user: { uid: user.uid, gid: user.gid },
+      storage: { ...first.storage, credentials: () => anvil.storage(workerToken) },
+    });
+    return session;
+  };
+
+  if (first.purpose === "save") {
+    await (await open())?.save(first.turnId);
+  } else {
+    let grant: TurnGrant | null = first;
+    while (grant) {
+      workerToken = grant.workerToken;
+      console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
+      const finished = await runTurn({ user, grant, anvil, open });
+      console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
+      grant = finished ? await nextTurn(workerToken, anvil) : null;
+    }
+  }
 } catch (error) {
   console.error(redactor([])(describe(error)));
   process.exitCode = 1;

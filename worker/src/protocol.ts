@@ -7,18 +7,32 @@ export type SecretCredentials = {
   sessionToken: string;
 };
 
-export type BootGrant = {
+type Grant = {
   threadId: string;
+  turnId: string;
+  workerToken: string;
+  storage: { bucket: string; region: string };
+};
+
+export type TurnGrant = Grant & {
+  purpose: "turn";
   prompt: string;
   model: Model;
   limitMs: number;
-  workerToken: string;
   claude: {
     secretId: string;
     region: string;
     credentials: SecretCredentials;
   };
 };
+
+export type SaveGrant = Grant & { purpose: "save" };
+
+export type BootGrant = TurnGrant | SaveGrant;
+
+export type NextReply = { turn: TurnGrant | null };
+
+export type StorageReply = SecretCredentials & { expiration: string };
 
 export type FailureCode =
   | "boot_failed"

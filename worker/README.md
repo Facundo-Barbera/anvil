@@ -1,6 +1,6 @@
 # anvil worker
 
-Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, reports the response, and shuts the machine down.
+Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, reports the response, and waits up to 20 minutes for a reply before it shuts the machine down.
 
 `npm install`, then `npm run check` runs the type check, lint and build. The lint uses the ESLint of the root package, so install that first.
 
@@ -12,6 +12,12 @@ Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, 
 4. The Claude token is read once, kept in memory, and given to the official binary as `CLAUDE_CODE_OAUTH_TOKEN`.
 
 The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the instance metadata.
+
+The checks in step 2 run again before every turn, because the agent could have changed files in between.
+
+## Saved sessions
+
+`src/session.ts` is where the saved session is connected. While it is `null`, a conversation is not kept between turns. When it is set, the worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
 ## Where model calls can go
 

@@ -1,27 +1,31 @@
+import { createHash } from "node:crypto";
 import type {
+  BootData,
   ClaudeSecretAccess,
   MachineLauncher,
   RoutedThread,
+  RunningThread,
+  ThreadMachines,
   ThreadQueue,
-  WorkerRelease,
+  ThreadStorageAccess,
 } from "@/lib/contracts/pr9";
-import type { BootGrant, Failure, FailureCode, FinishReport } from "@/worker/src/protocol";
-import { MINUTE, RUNNING_LIMIT, TIME_LIMITS } from "./limits";
+import type { Failure, FailureCode, FinishReport, SaveGrant, TurnGrant } from "@/worker/src/protocol";
+import { BOOT_WINDOW, MINUTE, RUNNING_LIMIT, TIME_LIMITS } from "./limits";
 import { ticketOffice, type TicketKind } from "./tickets";
-import { userData } from "./user-data";
 
-const BOOT_WINDOW = 10 * MINUTE;
-const REPORT_GRACE = 10 * MINUTE;
+const AFTER_TURN = 40 * MINUTE;
+const SAVE_WINDOW = 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
 const BODY_LIMIT = 1024 * 1024;
 
 type RouterOptions = {
-  url: string;
   ticketKey: string;
   queue: ThreadQueue;
   machines: MachineLauncher;
   claude: ClaudeSecretAccess;
-  release: WorkerRelease;
+  storage: ThreadStorageAccess;
+  boots: BootData;
+  lifecycle: ThreadMachines;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["boot_failed", "agent_error", "time_limit", "rate_limited"]);
@@ -30,6 +34,9 @@ const after = (ms: number) => new Date(Date.now() + ms);
 
 const answer = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+const bearer = (request: Request) =>
+  /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
@@ -55,13 +62,18 @@ function pauseEnd(resetsAt: string | undefined) {
   return reset > Date.now() ? new Date(reset) : after(RATE_LIMIT_PAUSE);
 }
 
-export function createRouter({ url, ticketKey, queue, machines, claude, release }: RouterOptions) {
+export function createRouter({
+  ticketKey,
+  queue,
+  machines,
+  claude,
+  storage,
+  boots,
+  lifecycle,
+}: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
-  const ticketFrom = (request: Request, kind: TicketKind) => {
-    const token = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
-    return token ? tickets.read(kind, token) : null;
-  };
+  const ticketFrom = (request: Request, kind: TicketKind) => tickets.read(kind, bearer(request));
 
   const refusal = (thread: RoutedThread): Failure | null => {
     if (thread.access !== "none") {
@@ -85,17 +97,23 @@ export function createRouter({ url, ticketKey, queue, machines, claude, release 
         continue;
       }
 
-      const ticket = { threadId: thread.id, stateVersion: thread.stateVersion };
       try {
-        await machines.launch({
-          ...ticket,
-          profile: thread.profile,
-          userData: userData({
-            url,
-            code: tickets.issue("boot", ticket, until),
-            release: await release.current(),
-          }),
-        });
+        const { outcome } = await lifecycle.resume(thread.id, TIME_LIMITS[thread.profile]);
+        if (outcome === "launch") {
+          await machines.launch({
+            threadId: thread.id,
+            profile: thread.profile,
+            userData: await boots.issue(thread.id, "turn"),
+          });
+        } else if (outcome === "time_limit") {
+          await queue.fail(thread.id, thread.stateVersion, {
+            code: "time_limit",
+            message: "The thread has used all its running time",
+          });
+        } else if (outcome === "wait") {
+          await queue.release(thread.id, thread.stateVersion);
+          return;
+        }
       } catch (error) {
         await queue.release(thread.id, thread.stateVersion);
         throw error;
@@ -103,38 +121,76 @@ export function createRouter({ url, ticketKey, queue, machines, claude, release 
     }
   }
 
-  async function boot(request: Request) {
-    const ticket = ticketFrom(request, "boot");
-    if (!ticket) return unauthorized();
-    const thread = await queue.start(ticket.threadId, ticket.stateVersion);
-    if (!thread) return unauthorized();
+  const files = { bucket: storage.bucket, region: storage.region };
 
-    const limitMs = TIME_LIMITS[thread.profile];
+  async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
     try {
-      const grant: BootGrant = {
+      const [limitMs, credentials] = await Promise.all([
+        lifecycle.remainingMs(thread.id, TIME_LIMITS[thread.profile]),
+        claude.issue(thread.id),
+      ]);
+      const ticket = { threadId: thread.id, stateVersion: thread.stateVersion };
+      return {
+        purpose: "turn",
         threadId: thread.id,
+        turnId: thread.turnId,
         prompt: thread.prompt,
         model: thread.model,
         limitMs,
-        workerToken: tickets.issue(
-          "worker",
-          { threadId: thread.id, stateVersion: thread.stateVersion },
-          after(limitMs + REPORT_GRACE),
-        ),
-        claude: {
-          secretId: claude.secretId,
-          region: claude.region,
-          credentials: await claude.issue(thread.id),
-        },
+        workerToken: tickets.issue("worker", ticket, after(limitMs + AFTER_TURN)),
+        storage: files,
+        claude: { secretId: claude.secretId, region: claude.region, credentials },
       };
-      return answer(grant);
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
         message: "The machine could not get access to the Claude token",
       });
-      return answer({ code: "internal" }, 409);
+      return null;
     }
+  }
+
+  async function bootToSave(request: Request) {
+    const ticket = ticketFrom(request, "save");
+    if (!ticket) return unauthorized();
+    const codeHash = createHash("sha256").update(bearer(request)).digest("hex");
+    const saving = await queue.startSave(ticket.threadId, ticket.stateVersion, codeHash);
+    if (!saving) return unauthorized();
+    const grant: SaveGrant = {
+      purpose: "save",
+      threadId: ticket.threadId,
+      turnId: saving.turnId,
+      workerToken: tickets.issue("worker", ticket, after(SAVE_WINDOW)),
+      storage: files,
+    };
+    return answer(grant);
+  }
+
+  async function boot(request: Request) {
+    const ticket = ticketFrom(request, "boot");
+    if (!ticket) return bootToSave(request);
+    const thread = await queue.start(ticket.threadId, ticket.stateVersion);
+    if (!thread) return unauthorized();
+    const grant = await grantTurn(thread);
+    return grant ? answer(grant) : answer({ code: "internal" }, 409);
+  }
+
+  async function next(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    const current = await queue.current(ticket.threadId);
+    if (!current) return unauthorized();
+    const thread =
+      current.stateVersion > ticket.stateVersion
+        ? await queue.start(ticket.threadId, current.stateVersion)
+        : null;
+    return answer({ turn: thread ? await grantTurn(thread) : null });
+  }
+
+  async function threadStorage(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    return answer(await storage.issue(ticket.threadId));
   }
 
   async function heartbeat(request: Request) {
@@ -166,9 +222,14 @@ export function createRouter({ url, ticketKey, queue, machines, claude, release 
       if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));
       await queue.fail(ticket.threadId, ticket.stateVersion, report.failure);
     }
+    await lifecycle
+      .turnEnded(ticket.threadId)
+      .catch(() => console.error("The machine was not marked as idle"));
     await dispatch().catch(() => console.error("A machine could not be started"));
     return answer({ ok: true });
   }
 
-  return { dispatch, boot, heartbeat, finish };
+  const job = { name: "dispatch", run: () => dispatch() };
+
+  return { dispatch, job, boot, next, storage: threadStorage, heartbeat, finish };
 }

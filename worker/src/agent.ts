@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import type { ThreadSession } from "../contracts/pr9.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "./protocol.js";
 
@@ -9,6 +10,7 @@ type AgentRun = {
   prompt: string;
   model: Model;
   abort: AbortController;
+  session: ThreadSession | null;
 };
 
 const ALLOWED_TOOLS = [
@@ -26,7 +28,14 @@ const ALLOWED_TOOLS = [
 ];
 const DISALLOWED_TOOLS = ["AskUserQuestion", "Workflow"];
 
-export async function runAgent({ user, claudeToken, prompt, model, abort }: AgentRun): Promise<FinishReport> {
+export async function runAgent({
+  user,
+  claudeToken,
+  prompt,
+  model,
+  abort,
+  session,
+}: AgentRun): Promise<FinishReport> {
   let rejectedUntil: number | undefined;
   let rejected = false;
 
@@ -37,46 +46,58 @@ export async function runAgent({ user, claudeToken, prompt, model, abort }: Agen
       cwd: user.workspace,
       env: agentEnvironment(user, claudeToken),
       model,
+      ...(session ? { sessionStore: session.store } : {}),
+      ...(session?.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       permissionMode: "default",
       allowedTools: ALLOWED_TOOLS,
       disallowedTools: DISALLOWED_TOOLS,
-      spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) =>
-        spawn(command, args, {
+      spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
+        session?.beforeStart(env);
+        return spawn(command, args, {
           cwd,
           env,
           signal,
           uid: user.uid,
           gid: user.gid,
           stdio: ["pipe", "pipe", "ignore"],
-        }),
+        });
+      },
     },
   });
 
-  for await (const message of messages) {
-    if (message.type === "rate_limit_event") {
-      rejected = message.rate_limit_info.status === "rejected";
-      rejectedUntil = message.rate_limit_info.resetsAt;
-    }
-    if (message.type !== "result") continue;
+  let report: FinishReport | null = null;
+  try {
+    for await (const message of messages) {
+      await session?.observe(message);
+      if (message.type === "rate_limit_event") {
+        rejected = message.rate_limit_info.status === "rejected";
+        rejectedUntil = message.rate_limit_info.resetsAt;
+      }
+      if (message.type !== "result" || report) continue;
 
-    if (message.subtype === "success" && !message.is_error && message.result.trim()) {
-      return { outcome: "done", response: message.result };
-    }
+      if (message.subtype === "success" && !message.is_error && message.result.trim()) {
+        report = { outcome: "done", response: message.result };
+        continue;
+      }
 
-    const limited = rejected || ("api_error_status" in message && message.api_error_status === 429);
-    const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
-    return {
-      outcome: "failed",
-      failure: {
-        code: limited ? "rate_limited" : "agent_error",
-        message: detail || "The agent ended without a response",
-        ...(limited && rejectedUntil ? { resetsAt: new Date(rejectedUntil * 1000).toISOString() } : {}),
-      },
-    };
+      const limited = rejected || ("api_error_status" in message && message.api_error_status === 429);
+      const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
+      report = {
+        outcome: "failed",
+        failure: {
+          code: limited ? "rate_limited" : "agent_error",
+          message: detail || "The agent ended without a response",
+          ...(limited && rejectedUntil ? { resetsAt: new Date(rejectedUntil * 1000).toISOString() } : {}),
+        },
+      };
+    }
+  } catch (error) {
+    if (!report || abort.signal.aborted) throw error;
   }
 
-  throw new Error("The agent stopped without a result");
+  if (!report) throw new Error("The agent stopped without a result");
+  return report;
 }

@@ -1,4 +1,4 @@
-import type { Failure, Model, Profile, SecretCredentials } from "@/worker/src/protocol";
+import type { Failure, Model, Profile, SecretCredentials, StorageReply } from "@/worker/src/protocol";
 
 export interface RoutedThread {
   id: string;
@@ -9,11 +9,17 @@ export interface RoutedThread {
   model: Model;
 }
 
+export interface RunningThread extends RoutedThread {
+  turnId: string;
+}
+
 export interface ThreadQueue {
+  current(threadId: string): Promise<{ stateVersion: number } | null>;
   reserve(options: { limit: number; until: Date }): Promise<RoutedThread | null>;
   release(threadId: string, stateVersion: number): Promise<void>;
   hold(until: Date): Promise<void>;
-  start(threadId: string, stateVersion: number): Promise<RoutedThread | null>;
+  start(threadId: string, stateVersion: number): Promise<RunningThread | null>;
+  startSave(threadId: string, stateVersion: number, codeHash: string): Promise<{ turnId: string } | null>;
   heartbeat(threadId: string, stateVersion: number): Promise<boolean>;
   finish(threadId: string, stateVersion: number, response: string): Promise<boolean>;
   fail(threadId: string, stateVersion: number, failure: Failure): Promise<boolean>;
@@ -23,7 +29,6 @@ export interface MachineLauncher {
   supports(profile: Profile): boolean;
   launch(request: {
     threadId: string;
-    stateVersion: number;
     profile: Profile;
     userData: string;
   }): Promise<void>;
@@ -33,6 +38,25 @@ export interface ClaudeSecretAccess {
   secretId: string;
   region: string;
   issue(threadId: string): Promise<SecretCredentials>;
+}
+
+export interface ThreadStorageAccess {
+  bucket: string;
+  region: string;
+  issue(threadId: string): Promise<StorageReply>;
+}
+
+export interface BootData {
+  issue(threadId: string, purpose: "turn" | "save"): Promise<string>;
+}
+
+export interface ThreadMachines {
+  remainingMs(threadId: string, limitMs: number): Promise<number>;
+  resume(
+    threadId: string,
+    limitMs: number,
+  ): Promise<{ outcome: "running" | "started" | "launch" | "wait" | "time_limit" }>;
+  turnEnded(threadId: string): Promise<void>;
 }
 
 export interface WorkerRelease {
