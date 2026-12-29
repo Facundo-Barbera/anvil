@@ -1,12 +1,12 @@
 import "server-only";
 import { computeTypes, diskGiBHourlyUsd, type RunsOn } from "@anvil/protocol";
+import { ownerEmail } from "@/lib/access";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { threadCore } from "@/lib/threads/server";
 import type { NewThread, Thread } from "@/lib/threads/types";
 
 const HOUR = 3_600_000;
-const DESKTOP_PORT = 5901;
 
 export class OwnerError extends Error {}
 
@@ -25,14 +25,18 @@ type MachineRow = CostRow & {
   stopped_at: string | null;
   seen_at: string | null;
   desktop_open: boolean;
-  thread: Pick<Thread, "title" | "state" | "waiting_for" | "client_id" | "workflow" | "workflow_step"> & {
+  thread: Pick<
+    Thread,
+    "title" | "state" | "state_version" | "waiting_for" | "client_id" | "workflow" | "workflow_step"
+  > & {
     client: { name: string } | null;
+    notices: { kind: string; state_version: number }[];
   };
 };
 
 const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds";
 const COLUMNS =
-  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, waiting_for, client_id, workflow, workflow_step, client:clients(name))";
+  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(kind, state_version))";
 
 type NoticeRow = {
   id: number;
@@ -72,7 +76,7 @@ function spendPerDay(rows: CostRow[], now: number) {
 }
 
 function present(row: MachineRow, now: number) {
-  const { workflow } = row.thread;
+  const { workflow, notices, state_version: version } = row.thread;
   return {
     id: row.id,
     thread_id: row.thread_id,
@@ -88,7 +92,10 @@ function present(row: MachineRow, now: number) {
     uptime_seconds: Math.floor(upMs(row, now) / 1000),
     estimated_cost_usd: usd(costOf(row, now)),
     step: workflow && { current: row.thread.workflow_step, steps: workflow.steps },
-    desktop: workflow?.desktop ? { open: row.desktop_open, port: DESKTOP_PORT } : null,
+    desktop: workflow?.desktop ? { open: row.desktop_open } : null,
+    can_delete:
+      row.state === "stopped" &&
+      notices.some((notice) => notice.kind === "save_failed" && notice.state_version === version),
   };
 }
 
@@ -176,7 +183,21 @@ export async function stopMachine(threadId: string) {
   await machines.stop(threadId);
 }
 
+export async function deleteMachine(threadId: string) {
+  const { machines } = connected();
+  const owner = ownerEmail();
+  if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
+  const admin = adminClient();
+  const { data: id, error } = await admin.rpc("request_machine_delete", { p_owner: owner, p_thread_id: threadId });
+  if (error) throw new Error(`The delete was not recorded: ${error.code}`);
+  if (!id) throw new OwnerError("Only a stopped machine whose saves failed 3 times can be deleted.");
+  await machines.delete(threadId);
+  const forgotten = await admin.rpc("forget_machine", { p_id: id });
+  if (forgotten.error) console.error("The deleted machine was not recorded", forgotten.error.code);
+}
+
 export async function showDesktop(threadId: string, open: boolean) {
+  const { machines } = connected();
   const { data: thread, error } = await adminClient()
     .from("threads")
     .select("workflow")
@@ -192,7 +213,9 @@ export async function showDesktop(threadId: string, open: boolean) {
     .in("state", ["starting", "running"])
     .select("id");
   if (changed.error) throw new Error(`Changing the desktop failed: ${changed.error.code}`);
-  if (open && !changed.data.length) throw new OwnerError("The machine is off. Send it a task to start it.");
+  if (!open) return null;
+  if (!changed.data.length) throw new OwnerError("The machine is off. Send it a task to start it.");
+  return machines.desktop(threadId);
 }
 
 export async function dismissNotice(id: number) {

@@ -26,7 +26,7 @@ export function machinesControl(access: AwsAccess, functionName: string) {
       });
       if (error) console.error("The machine was not recorded", error.code);
     }
-    return reply.outcome;
+    return reply;
   }
 
   async function isAlive(threadId: string) {
@@ -43,9 +43,15 @@ export function machinesControl(access: AwsAccess, functionName: string) {
 
   return {
     async start(threadId: string, runsOn: RunsOn, boot: Boot) {
-      return ask({ action: "start", threadId, runsOn, alive: await isAlive(threadId), boot });
+      const { outcome } = await ask({ action: "start", threadId, runsOn, alive: await isAlive(threadId), boot });
+      return outcome;
     },
     stop: (threadId: string) => ask({ action: "stop", threadId }),
+    delete: (threadId: string) => ask({ action: "delete", threadId }),
+    async desktop(threadId: string) {
+      const { desktop } = await ask({ action: "desktop", threadId });
+      return desktop ?? null;
+    },
   };
 }
 

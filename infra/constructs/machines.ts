@@ -13,6 +13,7 @@ import { computeTypes, machineTags, tickPath, type RunsOn } from "@anvil/protoco
 import { createWorkerTemplate } from "./worker-template";
 
 const tokenParameter = "/anvil/sweeper-token";
+const desktopDocument = "AWS-StartSSHSession";
 
 interface MachinesProps {
   readonly appUrl: string;
@@ -46,6 +47,7 @@ export class Machines extends Construct {
       environment: {
         TICK_URL: new URL(tickPath, props.appUrl).toString(),
         TOKEN_PARAMETER: tokenParameter,
+        DESKTOP_DOCUMENT: desktopDocument,
         BUCKET: props.bucket.bucketName,
         SUBNETS: props.vpc.publicSubnets.map(({ subnetId }) => subnetId).join(","),
         TEMPLATES: Stack.of(this).toJsonString(
@@ -113,6 +115,18 @@ export class Machines extends Construct {
         ],
         resources: [this.arn("ec2", "instance")],
         conditions: managed,
+      }),
+      new PolicyStatement({
+        actions: ["ssm:StartSession"],
+        resources: [this.arn("ec2", "instance")],
+        conditions: {
+          StringEquals: { [`ssm:resourceTag/${machineTags.managed}`]: "true" },
+          BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" },
+        },
+      }),
+      new PolicyStatement({
+        actions: ["ssm:StartSession"],
+        resources: [this.arn("ssm", "document", desktopDocument, "")],
       }),
       new PolicyStatement({
         actions: ["iam:PassRole"],

@@ -2,7 +2,7 @@ const minute = 60_000;
 const idleLimit = 10 * minute;
 const silentLimit = 10 * minute;
 const offLimit = 4 * 60 * minute;
-const saveLimit = 3;
+export const saveLimit = 3;
 const saveSpacing = 10 * minute;
 
 export interface Situation {

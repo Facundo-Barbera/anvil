@@ -2,11 +2,12 @@ import { execFile } from "node:child_process";
 import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { desktopPort } from "@anvil/protocol";
 import { OUTRANKING_VARIABLES, REDIRECTING_VARIABLES } from "./managed-settings.js";
 
 const run = promisify(execFile);
 
-export const DISPLAY = ":1";
+export const DISPLAY = `:${desktopPort - 5900}`;
 
 export type AgentUser = { uid: number; gid: number; home: string; workspace: string };
 

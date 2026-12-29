@@ -41,35 +41,17 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 
 Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `launch`, `stop`, `desktop` and `dismiss`. Both need the owner's passkey.
+That notice, and the one left when anvil stops trying to save a machine, also go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
+
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `launch`, `stop`, `delete`, `desktop` and `dismiss`. Both need the owner's passkey.
+
+`delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
+
+`/machines/<id>/desktop` shows the screen of a machine whose project declares `desktop: true`. Opening it turns the screen on, and it stays on until the owner closes it. The browser connects through AWS Session Manager with a token that `machines` creates for that one connection, so no port is open.
 
 ## What runs on a machine
 
-Every machine has the worker, Git, Node.js and Claude. The rest comes from `.anvil/workflow.yml` on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
-
-```yaml
-runs-on: ec2-large
-setup: [docker]
-desktop: true
-steps:
-  - run: npm ci
-  - run: npm run dev
-    background: true
-  - approval: Propose the change first
-  - agent: Make the change and test it in the browser
-  - run: npm run screenshots
-artifacts: [screenshots/]
-```
-
-| Key | Meaning |
-| --- | --- |
-| `runs-on` | `ec2-small` (2 vCPU, 4 GB) or `ec2-large` (4 vCPU, 16 GB) |
-| `setup` | What needs root to install. Only `docker` for now |
-| `desktop` | Allows a remote screen. It stays off until the owner opens it |
-| `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
-| `artifacts` | Files or folders kept after each turn |
-
-A new message runs the steps again from the first one. An approval continues with the next one. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.
+Every machine has the worker, Git, Node.js and Claude. A project can declare the rest in `.anvil/workflow.yml`. See [docs/workflow.md](docs/workflow.md).
 
 ## Plans and approval
 

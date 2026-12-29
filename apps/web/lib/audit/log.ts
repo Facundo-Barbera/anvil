@@ -7,7 +7,7 @@ type WriteAction = "write_granted" | "write_revoked" | "write_started" | "write_
 export type AuditEntry = {
   id: number;
   occurred_at: string;
-  action: "approved" | "changes_requested" | "delegated" | "revoked" | TokenAction | WriteAction;
+  action: "approved" | "changes_requested" | "delegated" | "revoked" | "machine_delete_requested" | TokenAction | WriteAction;
   actor_kind: "owner" | "bot";
   actor_id: string;
   actor_name: string;
@@ -71,6 +71,8 @@ export function describeAudit(entry: AuditEntry): string {
       return `You turned on write access for ${entry.client_name} on ${project}`;
     case "write_revoked":
       return `You turned off write access for ${entry.client_name} on ${project}`;
+    case "machine_delete_requested":
+      return "You asked to delete the machine and its disk, with work that was not saved";
     case "write_started":
       return `${writer(entry)} started a push to branch ${entry.branch}`;
     case "write_published":

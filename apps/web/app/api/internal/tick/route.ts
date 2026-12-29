@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Tick } from "@anvil/protocol";
+import { emailNotices } from "@/lib/machines/notice-email";
 import { connection } from "@/lib/router/server";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { isMachines } from "../caller";
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
   const results = await Promise.allSettled([
     connected?.cleanup(message.data).then(() => connected.router.dispatch()),
     deliverDue(),
+    emailNotices(),
   ]);
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   failures.forEach((reason) => console.error("Tick failed", reason));

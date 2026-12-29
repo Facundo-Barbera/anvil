@@ -1,5 +1,5 @@
 import { Item, ItemList } from "@anvil/ui/item-list";
-import { Ban, Bot, CircleCheck, KeyRound, Pencil, Play, Send, type LucideIcon } from "lucide-react";
+import { Ban, Bot, CircleCheck, KeyRound, Pencil, Play, Send, Trash2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { describeAudit, type AuditEntry } from "@/lib/audit/log";
 import { When } from "./when";
@@ -15,6 +15,7 @@ const icons: Record<AuditEntry["action"], LucideIcon> = {
   write_revoked: Ban,
   write_started: Play,
   write_published: Send,
+  machine_delete_requested: Trash2,
 };
 
 export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {

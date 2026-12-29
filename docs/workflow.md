@@ -1,0 +1,27 @@
+# .anvil/workflow.yml
+
+Every machine has the worker, Git, Node.js and Claude. The rest comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
+
+```yaml
+runs-on: ec2-large
+setup: [docker]
+desktop: true
+steps:
+  - run: npm ci
+  - run: npm run dev
+    background: true
+  - approval: Propose the change first
+  - agent: Make the change and test it in the browser
+  - run: npm run screenshots
+artifacts: [screenshots/]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `runs-on` | `ec2-small` (2 vCPU, 4 GB) or `ec2-large` (4 vCPU, 16 GB) |
+| `setup` | What needs root to install. Only `docker` for now |
+| `desktop` | Allows a remote screen. It stays off until the owner opens it |
+| `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
+| `artifacts` | Files or folders kept after each turn |
+
+A new message runs the steps again from the first one. An approval continues with the next one. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.

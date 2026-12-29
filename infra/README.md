@@ -20,15 +20,17 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 ## Machines
 
-`machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start or stop the machine of a thread. A schedule invokes it every minute to clean up:
+`machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
 
 | Machine | Action |
 | --- | --- |
 | Running with nothing to do for 10 minutes | Stop |
 | Running, and its worker silent for 10 minutes | Stop. Web marks the turn as failed |
-| Stopped with work that is not saved | Start it to save, at most 3 times, 10 minutes apart. Then leave a notice and keep the disk |
+| Stopped with work that is not saved | Start it to save, at most 3 times, 10 minutes apart. Then leave a notice and keep the disk until the owner deletes it |
 | Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
 
-Each minute it sends what it sees to `/api/internal/tick`, and web answers with the state of each thread. The saved turn comes from `sessions/<thread>/snapshot.json`. If web does not answer, idle machines still stop, but nothing is destroyed. Without a stored sweeper token no machine starts, because nothing could clean it up.
+Each minute it sends what it sees to `/api/internal/tick`, and web answers with the state of each thread. The saved turn comes from `sessions/<thread>/snapshot.json`. If web does not answer, idle machines still stop, but nothing is destroyed. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web.
+
+Without a stored sweeper token no machine starts, because nothing could clean it up.
 
 The types that `runs-on` accepts, with their prices, are in `packages/protocol/src/machines.ts`.

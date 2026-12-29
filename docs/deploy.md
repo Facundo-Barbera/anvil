@@ -68,7 +68,7 @@ Keep the automatic deploy of Supabase's GitHub integration off, so that migratio
 2. Set up the GitHub environment as above.
 3. In Vercel, set the production variables that the release does not set:
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
-   - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, and the webhook variables if they are used. See the [README](../README.md).
+   - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
 4. In Vercel, set the Root Directory to `apps/web`.
 5. In Actions, Release, choose "Run workflow" on `main`, read the list and approve.
 6. The release creates the stack and then **stops before web**, because the AWS secrets are empty. Store them as shown below and choose "Re-run failed jobs".

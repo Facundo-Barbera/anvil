@@ -21,6 +21,7 @@
     "@aws-sdk/client-sts": "3.1198.0",
     "@aws-sdk/s3-request-presigner": "3.1198.0",
     "@modelcontextprotocol/server": "2.6.0",
+    "@novnc/novnc": "1.7.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.121.0",
     "@vercel/oidc-aws-credentials-provider": "4.0.8",
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@anvil/config": "*",
     "@types/node": "22.20.8",
+    "@types/novnc__novnc": "1.7.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",

@@ -1,7 +1,7 @@
 import type { listMachines } from "@/lib/machines/owner";
 
 export type Snapshot = Awaited<ReturnType<typeof listMachines>>;
-export type Machine = Snapshot["machines"][number] & { can_delete?: boolean };
+export type Machine = Snapshot["machines"][number];
 
 export type MachineAction =
   | { action: "stop" | "delete"; thread_id: string }

@@ -11,6 +11,7 @@ export const machineTags = {
 export const threadSessionTag = "thread_id";
 
 export const tickPath = "/api/internal/tick";
+export const desktopPort = 5901;
 
 export const computeTypes = {
   "ec2-small": { instanceType: "t4g.medium", diskGiB: 20, hourlyUsd: 0.0386 },
@@ -35,14 +36,15 @@ export interface ObservedMachine {
 
 export type MachinesRequest =
   | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot }
-  | { action: "stop"; threadId: string }
+  | { action: "stop" | "delete" | "desktop"; threadId: string }
   | { action: "clean" };
 
 export type MachinesReply =
   | {
       ok: true;
-      outcome: "started" | "running" | "wait" | "stopped" | "none";
+      outcome: "started" | "running" | "wait" | "stopped" | "deleted" | "none";
       machine: ObservedMachine | null;
+      desktop?: { url: string; token: string };
       observedAt: string;
     }
   | { ok: false; message: string };

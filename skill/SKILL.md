@@ -15,10 +15,32 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - Say what result you want in the prompt, in plain words.
 - `access`: "none" for questions, "read" to study code, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
-- What the machine installs and runs comes from `.anvil/workflow.yml` in the project's repository, and only applies with `access` "read" or "write". You cannot choose it.
+- What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread.
 - `ask_first`: true when Facundo wants to see a proposal before anything changes.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.
+
+# What a project declares
+
+A repository may have `.anvil/workflow.yml` on its default branch. It is optional, every key is optional, and it only applies with `access` "read" or "write". Without it, a thread is one agent step on a small machine.
+
+```yaml
+runs-on: ec2-large
+setup: [docker]
+desktop: true
+steps:
+  - run: npm ci
+  - run: npm run dev
+    background: true
+  - approval: Propose the change first
+  - agent: Make the change and test it in the browser
+artifacts: [screenshots/]
+```
+
+- `runs-on`: `ec2-small` (default) or `ec2-large`. `setup`: only `docker`. `desktop`: lets Facundo open the machine's screen.
+- `steps` run in order. Each has exactly one of `run`, `agent` or `approval`. At least one is `agent`, and `approval` is never last. A `run` that fails fails the thread.
+- `artifacts`: files or folders inside the repository, kept after each turn.
+- It is read once, when the first machine of a thread starts. A change applies to new threads. If the file is not valid, the thread fails and the reason says what to fix.
 
 # Write access
 
