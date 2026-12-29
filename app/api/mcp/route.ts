@@ -1,0 +1,51 @@
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { after } from "next/server";
+import { ThreadError } from "@/lib/contracts/pr4";
+import { errorBody } from "@/lib/mcp/errors";
+import { createServer } from "@/lib/mcp/server";
+import { services } from "@/lib/mcp/services";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+function refuse(status: number, error: unknown, headers: Record<string, string> = {}) {
+  return Response.json(errorBody(error), {
+    status,
+    headers: { "Cache-Control": "private, no-store", ...headers },
+  });
+}
+
+async function handle(request: Request) {
+  try {
+    const available = services();
+    const token = /^Bearer (\S{1,512})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+    const bot = available && token ? await available.tokens.verify(token) : null;
+
+    if (!available || !bot) {
+      return refuse(401, new ThreadError("unauthorized", "A valid bot token is required."), {
+        "WWW-Authenticate": "Bearer",
+      });
+    }
+    if (request.method !== "POST") {
+      return refuse(405, new ThreadError("invalid_input", "Use POST."), { Allow: "POST" });
+    }
+
+    const handler = createMcpHandler(
+      () =>
+        createServer({
+          bot,
+          threads: available.threads,
+          wake: (threadId) => after(() => available.worker.run(threadId)),
+        }),
+      { maxRequestBodySize: 1024 * 1024, maxSubscriptions: 0 },
+    );
+    const response = await handler.fetch(request);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  } catch (error) {
+    console.error("mcp request failed", error instanceof Error ? error.name : "unknown");
+    return refuse(500, error);
+  }
+}
+
+export { handle as GET, handle as POST, handle as DELETE };

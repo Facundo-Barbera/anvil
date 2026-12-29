@@ -11,6 +11,8 @@ function redirectFor(pathname: string, access: Access) {
 }
 
 export async function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname === "/api/mcp") return NextResponse.next();
+
   const { url, key } = supabaseConfig();
   let response = NextResponse.next({ request });
 
