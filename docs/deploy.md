@@ -78,14 +78,14 @@ Keep the automatic deploy of Supabase's GitHub integration off, so that migratio
 2. Set up the GitHub environment as above.
 3. In Vercel, set the production variables that the release does not set:
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
-   - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email. See the [README](../README.md).
+   - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
 4. In Vercel, set the Root Directory to `apps/web`.
 5. In Actions, Release, choose "Run workflow" on `main`.
 6. The release creates the stack and then **waits up to 30 minutes** for the AWS secrets that are missing. Store them as shown below and it goes on by itself. If the time runs out, store them and run `Release` again.
 
 The Claude token and the sweeper token are required. The sweeper token does not depend on the stack, so it can be stored before the first release. The GitHub App key is optional: without it threads that ask for repository access fail, and once it is stored they work without another release.
 
-Step 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once. It also adds `ANVIL_WEBHOOK_HOSTS` and a random `ANVIL_WEBHOOK_SEALING_KEY` if they do not exist, and never changes them.
+Step 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once.
 
 ## AWS secrets
 
