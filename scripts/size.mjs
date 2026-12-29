@@ -10,7 +10,7 @@ const LINES = {
   "packages/ui": 1200,
   infra: 1000,
 };
-const BROWSER_KB = 500;
+const BROWSER_KB = 450;
 
 const lines = (folder) =>
   execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { encoding: "utf8" })
