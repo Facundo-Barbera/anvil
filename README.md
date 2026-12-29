@@ -16,4 +16,4 @@ Pushing never deploys. `npm run deploy` does.
 
 anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` protects the retry tick.
 
-`npm run e2e:webhooks` needs Docker and `openssl`. It uses its own temporary database and removes it afterwards. `skill/README.md` explains how to install the skill in a bot.
+`skill/README.md` explains how to install the skill in a bot.
