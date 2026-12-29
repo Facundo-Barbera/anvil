@@ -12,6 +12,8 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm run build",
+    "plan": "tsx lib/plans/cli.ts",
+    "e2e:plan": "tsx --test lib/plans/e2e/plan.test.ts",
     "deploy": "npx vercel deploy --prod"
   },
   "dependencies": {
@@ -30,6 +32,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
+    "tsx": "4.23.16",
     "typescript": "6.0.3"
   }
 }
