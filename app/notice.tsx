@@ -1,12 +1,20 @@
 import type { ReactNode } from "react";
 import { Icon } from "./icons";
 
-export function Notice({ kind, children }: { kind: "error" | "info"; children: ReactNode }) {
+const kinds = {
+  info: { icon: "info", word: "Note" },
+  success: { icon: "check", word: "Done" },
+  warning: { icon: "alert", word: "Important" },
+  error: { icon: "failed", word: "Problem" },
+} as const;
+
+export function Notice({ kind, children }: { kind: keyof typeof kinds; children: ReactNode }) {
+  const { icon, word } = kinds[kind];
   return (
     <p className="notice" data-kind={kind} role={kind === "error" ? "alert" : "status"}>
-      <Icon name={kind === "error" ? "alert" : "check"} />
+      <Icon name={icon} />
       <span>
-        {kind === "error" && <strong>Problem: </strong>}
+        <strong>{word}: </strong>
         {children}
       </span>
     </p>

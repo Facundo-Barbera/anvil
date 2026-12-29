@@ -16,12 +16,7 @@ export const endSentence = (value: string) => (/[.!?]$/.test(value) ? value : `$
 export const round = (value: number) => Math.round(value * 10) / 10;
 
 const charWidth = (char: string) => {
-  if (char.codePointAt(0)! >= 0x2e80) return 1.05;
-  if (/[iljI.,:;'|!]/.test(char)) return 0.32;
-  if (/[ftr()[\]\- /]/.test(char)) return 0.4;
-  if (/[mwMW@%]/.test(char)) return 0.96;
-  if (/\p{Lu}/u.test(char)) return 0.74;
-  return 0.61;
+  return char.codePointAt(0)! >= 0x2e80 ? 1.05 : 0.61;
 };
 
 export const textWidth = (value: string, size: number) =>

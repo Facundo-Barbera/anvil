@@ -1,13 +1,22 @@
 import Link from "next/link";
+import { Icon, type IconName } from "@/app/icons";
 import { describeAudit, type AuditEntry } from "@/lib/audit/log";
 import styles from "./review.module.css";
 import { When } from "./when";
+
+const icons: Record<AuditEntry["action"], IconName> = {
+  approved: "check",
+  changes_requested: "edit",
+  delegated: "bot",
+  revoked: "stopped",
+};
 
 export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {
   return (
     <ul className={styles.list}>
       {entries.map((entry) => (
         <li key={entry.id}>
+          <Icon name={icons[entry.action]} />
           <div>
             <strong>{describeAudit(entry)}</strong>
             <p className="soft">

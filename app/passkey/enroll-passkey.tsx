@@ -35,7 +35,7 @@ export function EnrollPasskey() {
     <>
       {step === "saved" ? (
         <>
-          <Notice kind="info">Passkey saved. Sign in with it now to check that it works.</Notice>
+          <Notice kind="success">Passkey saved. Sign in with it now to check that it works.</Notice>
           <PasskeyButton />
         </>
       ) : (

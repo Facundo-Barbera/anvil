@@ -1,10 +1,11 @@
 import { describeKinds, kinds } from "../kinds";
 import { findGroupBounds } from "../groups";
 import type { Architecture } from "../spec";
-import { canvas, label, rect, type Drawing, type Rect } from "../svg";
+import tokens from "@/brand/tokens.json";
+import { canvas, label, labelSize, rect, smallSize, type Drawing, type Rect } from "../svg";
 import { round, textWidth, wrap } from "../text";
 
-const boxWidth = 160;
+const boxWidth = 176;
 const trackGap = 10;
 const groupPadding = 12;
 const groupTitle = 20;
@@ -117,7 +118,7 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 const grow = (area: Rect, by: number): Rect => ({ x: area.x - by, y: area.y - by, w: area.w + 2 * by, h: area.h + 2 * by });
 
 const placeLabel = (text: string, segments: Rect[], solid: Rect[], lines: Rect[]) => {
-  const w = textWidth(text, 12);
+  const w = textWidth(text, smallSize);
   const h = 15;
   const options = [...segments]
     .sort((a, b) => b.w - a.w || b.h - a.h)
@@ -137,7 +138,7 @@ const placeLabel = (text: string, segments: Rect[], solid: Rect[], lines: Rect[]
 export const drawArchitecture = (spec: Architecture, describedBy: string): Drawing => {
   const nodes = new Map(spec.nodes.map((node) => [node.id, node]));
   const taken = new Set(spec.nodes.map((node) => `${node.col},${node.row}`));
-  const labels = new Map(spec.nodes.map((node) => [node.id, wrap(node.label, boxWidth - 52, 13)]));
+  const labels = new Map(spec.nodes.map((node) => [node.id, wrap(node.label, boxWidth - 52, labelSize)]));
   const boxHeight = 40 + 17 * Math.max(...[...labels.values()].map((lines) => lines.length));
   const groups = findGroupBounds(spec);
   const depth = Math.max(0, ...groups.map((group) => group.level));
@@ -152,7 +153,7 @@ export const drawArchitecture = (spec: Architecture, describedBy: string): Drawi
   const channelTracks = assignTracks(routes.map((route, index) => (bends[index] ? route.channels : [])));
   const gutterTracks = assignTracks(routes.map((route, index) => (bends[index] && route.gutter !== undefined ? [route.gutter] : [])));
 
-  const widestLabel = Math.max(0, ...spec.edges.map((edge) => textWidth(edge[2], 12)));
+  const widestLabel = Math.max(0, ...spec.edges.map((edge) => textWidth(edge[2], smallSize)));
   const columnGap = Math.max(60, widestLabel + 28, 2 * groupPadding * depth + 24 + trackGap * channelTracks.most);
   const above = (groupPadding + groupTitle) * depth;
   const below = groupPadding * depth;
@@ -184,7 +185,7 @@ export const drawArchitecture = (spec: Architecture, describedBy: string): Drawi
     const pad = groupPadding * group.level;
     const title = groupTitle * group.level;
     const area = { x: first.x - pad, y: first.y - pad - title, w: last.x + last.w - first.x + 2 * pad, h: last.y + last.h - first.y + 2 * pad + title };
-    return { label: group.label, area, title: { x: area.x + 10, y: area.y + 4, w: textWidth(group.label, 12), h: 16 } };
+    return { label: group.label, area, title: { x: area.x + 10, y: area.y + 4, w: textWidth(group.label, smallSize), h: 16 } };
   });
 
   const segments = paths.map(toSegments);
@@ -207,7 +208,7 @@ export const drawArchitecture = (spec: Architecture, describedBy: string): Drawi
   };
 
   const body = [
-    ...frames.map(({ area }) => rect(area, "group", 6)),
+    ...frames.map(({ area }) => rect(area, "group", tokens.radius.surface)),
     ...paths.map((points, index) => {
       const path = points.map(([x, y]) => `${round(x)} ${round(y)}`).join("L");
       return `<path d="M${path}" class="${spec.edges[index][3] ? "line line-new" : "line"}" marker-end="url(#arrow)"/>`;

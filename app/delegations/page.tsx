@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Icon } from "@/app/icons";
+import { Tag } from "@/app/tag";
 import { AuditList } from "@/app/threads/audit-list";
 import { Nav } from "@/app/threads/nav";
 import styles from "@/app/threads/review.module.css";
@@ -10,12 +12,20 @@ import { requireAccess } from "@/lib/session";
 import { revoke } from "./actions";
 import { DelegateForm } from "./delegate-form";
 
+const statusTags = {
+  active: <Tag icon="check">Active</Tag>,
+  expired: <Tag icon="queued" tone="closed">Expired</Tag>,
+  revoked: <Tag icon="stopped" tone="closed">Revoked</Tag>,
+};
+
 function DelegationItem({ item }: { item: Delegation }) {
   const status = delegationStatus(item);
   return (
     <li>
       <div>
-        <strong>{item.client_name}</strong> for {item.project_name}
+        <p>
+          <strong>{item.client_name}</strong> for {item.project_name}
+        </p>
         <p className="soft">
           Since <When at={item.created_at} />
           {status === "revoked" && item.revoked_at && (
@@ -32,10 +42,12 @@ function DelegationItem({ item }: { item: Delegation }) {
         </p>
         <p className={styles.hash}>Delegation {item.id}</p>
       </div>
+      {statusTags[status]}
       {status === "active" && (
         <form action={revoke}>
           <input type="hidden" name="id" value={item.id} />
           <button type="submit" aria-label={`Revoke ${item.client_name} for ${item.project_name}`}>
+            <Icon name="stopped" />
             Revoke
           </button>
         </form>
@@ -58,7 +70,7 @@ export default async function Delegations({ searchParams }: PageProps<"/delegati
 
   return (
     <div className={styles.wide}>
-      <Nav />
+      <Nav current="/delegations" />
       <h1>Delegations</h1>
       <section className={styles.section}>
         <h2>Bots that can approve for you</h2>
@@ -85,7 +97,10 @@ export default async function Delegations({ searchParams }: PageProps<"/delegati
       </section>
       {past.length > 0 && (
         <details>
-          <summary>Past delegations ({past.length})</summary>
+          <summary>
+            <Icon name="open" />
+            Past delegations ({past.length})
+          </summary>
           <ul className={styles.list}>
             {past.map((item) => (
               <DelegationItem key={item.id} item={item} />
@@ -102,7 +117,10 @@ export default async function Delegations({ searchParams }: PageProps<"/delegati
         )}
         {audit.next && (
           <p>
-            <Link href={`/delegations?before=${audit.next}`}>Older entries</Link>
+            <Link href={`/delegations?before=${audit.next}`} className="icon-link">
+              Older entries
+              <Icon name="forward" />
+            </Link>
           </p>
         )}
       </section>

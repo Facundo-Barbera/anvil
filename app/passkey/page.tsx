@@ -14,9 +14,8 @@ export default async function Passkey() {
 
   return (
     <>
-      <h1>anvil</h1>
-      <div className="stack">
-        <h2>Your passkeys</h2>
+      <h1>Your passkeys</h1>
+      <div className="stack panel">
         <p>{email}</p>
         {error && <Notice kind="error">Your passkeys could not be loaded.</Notice>}
         {passkeys?.length === 0 && <p className="soft">You have no passkeys yet.</p>}
@@ -33,6 +32,7 @@ export default async function Passkey() {
                   <form action={removePasskey}>
                     <input type="hidden" name="id" value={id} />
                     <button type="submit" aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}>
+                      <Icon name="remove" />
                       Remove
                     </button>
                   </form>
@@ -44,11 +44,17 @@ export default async function Passkey() {
         <EnrollPasskey />
         {access === "passkey" ? (
           <p>
-            <Link href="/">Back</Link>
+            <Link href="/" className="icon-link">
+              <Icon name="back" />
+              Back to home
+            </Link>
           </p>
         ) : (
           <form action={signOut}>
-            <button type="submit">Cancel and sign out</button>
+            <button type="submit">
+              <Icon name="leave" />
+              Cancel and sign out
+            </button>
           </form>
         )}
       </div>

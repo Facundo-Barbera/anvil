@@ -24,7 +24,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
 
   return (
     <div className={styles.wide}>
-      <Nav />
+      <Nav current="/threads" inside />
       <h1>{thread.title}</h1>
       <div className={styles.section}>
         <p>
@@ -38,18 +38,18 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
       </div>
       <section className={styles.section}>
         <h2>Prompt</h2>
-        <p className={styles.text}>{thread.prompt}</p>
+        <p className={`${styles.text} panel`}>{thread.prompt}</p>
       </section>
       {thread.question && (
         <section className={styles.section}>
           <h2>Question</h2>
-          <p className={styles.text}>{thread.question}</p>
+          <p className={`${styles.text} panel`}>{thread.question}</p>
         </section>
       )}
       {thread.response && (
         <section className={styles.section}>
           <h2>Response</h2>
-          <p className={styles.text}>{thread.response}</p>
+          <p className={`${styles.text} panel`}>{thread.response}</p>
         </section>
       )}
       {plan && (

@@ -34,7 +34,7 @@ export default async function Threads() {
 
   return (
     <div className={styles.wide}>
-      <Nav />
+      <Nav current="/threads" />
       <h1>Threads</h1>
       {all.length === 0 && <p className="soft">There are no threads yet.</p>}
       {waiting.length > 0 && (

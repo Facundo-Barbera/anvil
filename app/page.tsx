@@ -2,24 +2,24 @@ import Link from "next/link";
 import { requireAccess } from "@/lib/session";
 import { signOut } from "./actions";
 import { Icon } from "./icons";
+import { Nav } from "./threads/nav";
+import styles from "./threads/review.module.css";
 
 export default async function Home() {
   const { email } = await requireAccess("passkey");
 
   return (
-    <>
-      <h1>anvil</h1>
-      <div className="stack">
+    <div className={styles.wide}>
+      <Nav current="/" />
+      <h1>Home</h1>
+      <div className="stack panel">
         <h2>Signed in with your passkey</h2>
         <p>{email}</p>
         <p>
-          <Link href="/threads">Threads</Link>
-        </p>
-        <p>
-          <Link href="/settings">Settings</Link>
-        </p>
-        <p>
-          <Link href="/passkey">Manage passkeys</Link>
+          <Link href="/passkey" className="icon-link">
+            <Icon name="key" />
+            Manage passkeys
+          </Link>
         </p>
         <form action={signOut}>
           <button type="submit">
@@ -28,6 +28,6 @@ export default async function Home() {
           </button>
         </form>
       </div>
-    </>
+    </div>
   );
 }

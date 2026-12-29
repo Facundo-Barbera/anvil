@@ -44,19 +44,22 @@ export function TokenControls({ clientId, active }: { clientId: string; active: 
     <>
       {token && (
         <>
-          <Notice kind="info">Copy this token now. anvil will not show it again.</Notice>
+          <Notice kind="warning">Copy this token now. anvil will not show it again.</Notice>
           <code className={styles.token}>{token}</code>
         </>
       )}
-      <button type="button" onClick={issue} disabled={pending !== null}>
-        <Icon name="key" />
-        {pending === "issue" ? "Waiting for your passkey" : active ? "Replace token" : "Issue token"}
-      </button>
-      {active && (
-        <button type="button" onClick={revoke} disabled={pending !== null}>
-          {pending === "revoke" ? "Revoking" : "Revoke token"}
+      <div className="actions">
+        <button type="button" onClick={issue} disabled={pending !== null}>
+          <Icon name="key" />
+          {pending === "issue" ? "Waiting for your passkey" : active ? "Replace token" : "Issue token"}
         </button>
-      )}
+        {active && (
+          <button type="button" onClick={revoke} disabled={pending !== null}>
+            <Icon name="stopped" />
+            {pending === "revoke" ? "Revoking" : "Revoke token"}
+          </button>
+        )}
+      </div>
       {error && <Notice kind="error">{error}</Notice>}
     </>
   );

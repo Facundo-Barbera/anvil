@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Field } from "@/app/field";
 import { Icon } from "@/app/icons";
 import { Notice } from "@/app/notice";
 import type { Named } from "@/lib/contracts/pr7";
@@ -36,9 +37,8 @@ export function DelegateForm({ bots, projects }: { bots: Named[]; projects: Name
   }
 
   return (
-    <form onSubmit={submit} className="stack">
-      <label>
-        Bot
+    <form onSubmit={submit} className="stack panel">
+      <Field label="Bot" need="required">
         <select name="bot" required defaultValue="">
           <option value="" disabled>
             Choose a bot
@@ -49,9 +49,8 @@ export function DelegateForm({ bots, projects }: { bots: Named[]; projects: Name
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Project
+      </Field>
+      <Field label="Project" need="required">
         <select name="project" required defaultValue="">
           <option value="" disabled>
             Choose a project
@@ -62,16 +61,15 @@ export function DelegateForm({ bots, projects }: { bots: Named[]; projects: Name
             </option>
           ))}
         </select>
-      </label>
-      <label>
-        Last day (optional)
+      </Field>
+      <Field label="Last day" need="optional">
         <input name="until" type="date" />
-      </label>
+      </Field>
       <button type="submit" className="primary" disabled={pending}>
         <Icon name="key" />
         {pending ? "Waiting" : "Confirm with passkey"}
       </button>
-      {result.done && <Notice kind="info">{result.done}</Notice>}
+      {result.done && <Notice kind="success">{result.done}</Notice>}
       {result.error && <Notice kind="error">{result.error}</Notice>}
     </form>
   );

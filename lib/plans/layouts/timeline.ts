@@ -1,6 +1,6 @@
 import { describeKinds, kinds } from "../kinds";
 import type { Timeline } from "../spec";
-import { canvas, label, rect, type Drawing } from "../svg";
+import { canvas, label, labelSize, rect, smallSize, type Drawing } from "../svg";
 import { endSentence, round, textWidth, wrap } from "../text";
 
 const nameWidth = 130;
@@ -26,11 +26,11 @@ const findUnitWidth = (spec: Timeline) => {
   const needed = spec.lanes.flatMap((lane) =>
     lane.bars.map((bar) => {
       const words = [...bar.label.split(/\s+/), kinds[`bar-${bar.kind}`].label];
-      const widest = Math.min(longestPart, Math.max(...words.map((word) => textWidth(word, 13))));
+      const widest = Math.min(longestPart, Math.max(...words.map((word) => textWidth(word, labelSize))));
       return (widest + 2 * (inset + padding)) / (bar.to - bar.from);
     }),
   );
-  return Math.ceil(Math.max(590 / spec.length, textWidth(`${spec.unit} ${spec.length}`, 12) + 12, ...needed));
+  return Math.ceil(Math.max(590 / spec.length, textWidth(`${spec.unit} ${spec.length}`, smallSize) + 12, ...needed));
 };
 
 export const drawTimeline = (spec: Timeline, describedBy: string): Drawing => {
@@ -45,14 +45,14 @@ export const drawTimeline = (spec: Timeline, describedBy: string): Drawing => {
     const stacked = stack(lane.bars).map(({ bar, row }) => ({
       bar,
       row,
-      lines: wrap(bar.label, (bar.to - bar.from) * unit - 2 * (inset + padding), 13),
+      lines: wrap(bar.label, (bar.to - bar.from) * unit - 2 * (inset + padding), labelSize),
     }));
     const rows = Math.max(...stacked.map(({ row }) => row)) + 1;
     const heights = Array.from({ length: rows }, (_, row) =>
       28 + 16 * Math.max(...stacked.filter((item) => item.row === row).map(({ lines }) => lines.length)),
     );
     const tops = heights.map((_, row) => y + heights.slice(0, row).reduce((sum, height) => sum + height + 6, 0));
-    const title = wrap(lane.name, nameWidth - 16, 13);
+    const title = wrap(lane.name, nameWidth - 16, labelSize);
     title.forEach((line, index) => names.push(label(line, 4, y + 20 + index * 16, "strong")));
 
     for (const { bar, row, lines } of stacked) {
@@ -79,7 +79,7 @@ export const drawTimeline = (spec: Timeline, describedBy: string): Drawing => {
   if (spec.gate) {
     const x = at(spec.gate.at);
     const leftSide = x > width / 2;
-    const size = textWidth(spec.gate.label, 13) + 14;
+    const size = textWidth(spec.gate.label, labelSize) + 14;
     left = leftSide ? Math.min(0, x - size) : 0;
     right = leftSide ? width : Math.max(width, x + size);
     gate = `<path d="M${x} ${top - 2}V${y + 2}" class="gate"/><path d="M${x} ${y}l7 7-7 7-7-7z" class="mark"/>${label(spec.gate.label, leftSide ? x - 13 : x + 13, y + 12, "strong", leftSide ? "end" : "start")}`;

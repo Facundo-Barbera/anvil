@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
+import { Field } from "../field";
+import { Tag } from "../tag";
+import { Nav } from "../threads/nav";
+import review from "../threads/review.module.css";
 import { addBot, addProject } from "./actions";
 import { AddForm } from "./add-form";
 import styles from "./settings.module.css";
@@ -19,11 +22,29 @@ type Token = {
 const day = (value: string) =>
   new Date(value).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 
-function describe(token: Token | undefined, now: Date) {
-  if (!token) return "No token yet";
-  if (token.revoked_at) return `Token ending ${token.hint}: revoked ${day(token.revoked_at)}`;
+function TokenStatus({ token, now }: { token: Token | undefined; now: Date }) {
+  if (!token) return <Tag icon="key" tone="closed">No token yet</Tag>;
   const expired = new Date(token.expires_at) <= now;
-  return `Token ending ${token.hint}: ${expired ? "expired" : "active, expires"} ${day(token.expires_at)}`;
+  return (
+    <>
+      {token.revoked_at ? (
+        <Tag icon="stopped" tone="closed">Revoked</Tag>
+      ) : expired ? (
+        <Tag icon="queued" tone="problem">Expired</Tag>
+      ) : (
+        <Tag icon="check">Active</Tag>
+      )}
+      <span>
+        Token ending {token.hint},{" "}
+        {token.revoked_at
+          ? `revoked ${day(token.revoked_at)}`
+          : `${expired ? "expired" : "expires"} ${day(token.expires_at)}`}
+      </span>
+      <span className="soft">
+        {token.last_used_at ? `Last used ${day(token.last_used_at)}` : "Never used"}
+      </span>
+    </>
+  );
 }
 
 export default async function Settings() {
@@ -43,11 +64,11 @@ export default async function Settings() {
   const now = new Date();
 
   return (
-    <>
+    <div className={review.wide}>
+      <Nav current="/settings" />
       <h1>Settings</h1>
-      <Link href="/">Back</Link>
 
-      <section className={styles.section}>
+      <section className={review.section}>
         <h2>Bots</h2>
         <p className="soft">
           Each bot has one token, valid for 90 days. Issuing one asks for your passkey and revokes the
@@ -60,26 +81,20 @@ export default async function Settings() {
             return (
               <li key={bot.id} className={styles.item}>
                 <strong>{bot.name}</strong>
-                <span>{describe(token, now)}</span>
-                {token && (
-                  <span className="soft">
-                    {token.last_used_at ? `Last used ${day(token.last_used_at)}` : "Never used"}
-                  </span>
-                )}
+                <TokenStatus token={token} now={now} />
                 <TokenControls clientId={bot.id} active={active} />
               </li>
             );
           })}
         </ul>
         <AddForm action={addBot} label="Add bot">
-          <label>
-            Bot name
+          <Field label="Bot name" need="required">
             <input name="name" maxLength={60} required />
-          </label>
+          </Field>
         </AddForm>
       </section>
 
-      <section className={styles.section}>
+      <section className={review.section}>
         <h2>Projects</h2>
         <ul className={styles.list}>
           {projects.data?.map((project) => (
@@ -90,21 +105,19 @@ export default async function Settings() {
           ))}
         </ul>
         <AddForm action={addProject} label="Add project">
-          <label>
-            Project name
+          <Field label="Project name" need="required" hint="Lowercase letters, digits and hyphens">
             <input
               name="name"
               pattern="[a-z0-9][a-z0-9\-]{0,62}"
               title="Lowercase letters, digits and hyphens"
               required
             />
-          </label>
-          <label>
-            Repository (optional)
-            <input name="repository" placeholder="owner/name" />
-          </label>
+          </Field>
+          <Field label="Repository" need="optional" hint="owner/name">
+            <input name="repository" />
+          </Field>
         </AddForm>
       </section>
-    </>
+    </div>
   );
 }

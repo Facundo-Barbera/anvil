@@ -1,20 +1,30 @@
+import type { ComponentProps } from "react";
+import { Tag } from "@/app/tag";
 import type { ThreadSummary } from "@/lib/contracts/pr7";
-import styles from "./review.module.css";
 
-const words = {
-  queued: "Queued",
-  running: "Running",
-  waiting: "Waiting",
-  done: "Done",
-  failed: "Failed",
-  canceled: "Canceled",
+type Look = { word: string } & Pick<ComponentProps<typeof Tag>, "icon" | "tone">;
+
+const looks: Record<ThreadSummary["state"], Look> = {
+  queued: { word: "Queued", icon: "queued" },
+  running: { word: "Running", icon: "running" },
+  waiting: { word: "Waiting", icon: "waiting" },
+  done: { word: "Done", icon: "check" },
+  failed: { word: "Failed", icon: "failed", tone: "problem" },
+  canceled: { word: "Canceled", icon: "stopped", tone: "closed" },
 };
 
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
-  const waiting = thread.state === "waiting" && thread.waitingFor;
+  const { word, icon, tone } = looks[thread.state];
+  if (thread.state === "waiting" && thread.waitingFor) {
+    return (
+      <Tag icon={icon} tone="attention">
+        Waiting for {thread.waitingFor}
+      </Tag>
+    );
+  }
   return (
-    <span className={styles.state} data-attention={Boolean(waiting)}>
-      {waiting ? `Waiting for ${thread.waitingFor}` : words[thread.state]}
-    </span>
+    <Tag icon={icon} tone={tone}>
+      {word}
+    </Tag>
   );
 }

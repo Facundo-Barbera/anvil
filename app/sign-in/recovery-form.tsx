@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { Field } from "../field";
 import { Icon } from "../icons";
 import { Notice } from "../notice";
 import { recover, type RecoveryState } from "./actions";
@@ -11,15 +12,14 @@ export function RecoveryForm() {
   const [state, action, pending] = useActionState(recover, start);
 
   return (
-    <form action={action} className="stack recovery">
+    <form action={action} className="stack panel recovery">
       <h2>First time, or lost your passkey?</h2>
       {state.step === "email" ? (
         <>
           <p className="soft">Get a one-time code by email, then set up a passkey.</p>
-          <label>
-            Email
+          <Field label="Email" need="required">
             <input name="email" type="email" autoComplete="email" required />
-          </label>
+          </Field>
           <button type="submit" disabled={pending}>
             <Icon name="mail" />
             {pending ? "Sending" : "Email me a code"}
@@ -32,8 +32,7 @@ export function RecoveryForm() {
               If {state.email} is allowed here, a code is on its way. The limit is 3 codes an hour.
             </Notice>
           )}
-          <label>
-            Code
+          <Field label="Code" need="required" hint="The digits from the email">
             <input
               key="code"
               name="code"
@@ -43,12 +42,13 @@ export function RecoveryForm() {
               title="The digits from the email"
               required
             />
-          </label>
+          </Field>
           <button type="submit" disabled={pending}>
             <Icon name="check" />
             {pending ? "Checking" : "Continue"}
           </button>
           <button type="submit" name="intent" value="restart" formNoValidate disabled={pending}>
+            <Icon name="retry" />
             Start again
           </button>
         </>

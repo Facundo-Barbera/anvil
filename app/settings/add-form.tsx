@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, type ReactNode } from "react";
+import { Icon } from "../icons";
 import { Notice } from "../notice";
 import type { FormState } from "./actions";
 
@@ -17,6 +18,7 @@ export function AddForm({ action, label, children }: Props) {
     <form action={submit} className="stack">
       {children}
       <button type="submit" disabled={pending}>
+        <Icon name="plus" />
         {pending ? "Saving" : label}
       </button>
       {state.error && <Notice kind="error">{state.error}</Notice>}

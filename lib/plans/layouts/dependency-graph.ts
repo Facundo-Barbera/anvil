@@ -1,9 +1,9 @@
 import { describeKinds, kinds } from "../kinds";
 import type { DependencyGraph } from "../spec";
-import { canvas, label, rect, type Drawing } from "../svg";
+import { canvas, label, labelSize, rect, type Drawing } from "../svg";
 import { round, wrap } from "../text";
 
-const boxWidth = 170;
+const boxWidth = 208;
 const columnGap = 60;
 const rowGap = 22;
 const passHeight = 14;
@@ -91,7 +91,7 @@ export const drawDependencyGraph = (spec: DependencyGraph, describedBy: string):
     return chain;
   });
 
-  const labels = new Map(spec.nodes.map((node) => [node.id, wrap(node.label, boxWidth - 20, 13)]));
+  const labels = new Map(spec.nodes.map((node) => [node.id, wrap(node.label, boxWidth - 20, labelSize)]));
   const boxHeight = 34 + 17 * Math.max(...[...labels.values()].map((lines) => lines.length));
   const slotHeight = (slot: Slot) => (slot.real ? boxHeight : passHeight);
   const columnHeight = (column: Slot[]) => column.reduce((sum, slot) => sum + slotHeight(slot) + rowGap, -rowGap);

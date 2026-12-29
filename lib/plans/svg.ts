@@ -1,10 +1,14 @@
+import tokens from "@/brand/tokens.json";
 import { escapeHtml, round } from "./text";
+
+export const labelSize = tokens.font.size.sm;
+export const smallSize = tokens.font.size.xs;
 
 export type Drawing = { svg: string; key: string; description: string[] };
 
 export type Rect = { x: number; y: number; w: number; h: number };
 
-export const rect = (area: Rect, style: string, radius = 4) =>
+export const rect = (area: Rect, style: string, radius = tokens.radius.control) =>
   `<rect x="${round(area.x)}" y="${round(area.y)}" width="${round(area.w)}" height="${round(area.h)}" rx="${radius}" class="${style}"/>`;
 
 export const label = (value: string, x: number, y: number, style = "", anchor: "start" | "middle" | "end" = "start") =>
