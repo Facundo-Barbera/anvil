@@ -21,6 +21,8 @@ The checks in step 2 run again before every agent step, because the agent could 
 
 `lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
+While a command runs, the sandbox of Claude Code holds the place of protected files that do not exist, such as `.bashrc` or `.mcp.json`, with empty read-only files. A crash can leave them on the disk. `removeSandboxLeftovers` in `repo/workspace.ts` deletes them when a session opens, before commits are delivered and before a save. It only deletes a changed file with one of those names that is empty and read-only, and logs what it deleted.
+
 ## Planning turns
 
 When the grant has a `plan`, the turn must end with a proposal. The agent loses the editing tools and gets `submit_plan`, which asks `/api/worker/plan` to check the draft so the agent can correct it. The accepted proposal is stored when the worker reports the turn, after the session is saved. A planning turn without a proposal fails.
