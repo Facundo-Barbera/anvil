@@ -13,6 +13,7 @@ import { Sweeper } from "../constructs/sweeper";
 import { createWorkerTemplate, type WorkerTemplateOptions } from "../constructs/worker-template";
 import type { ArtifactStorage, ArtifactStorageChoice } from "../contracts/artifact-storage";
 import type { AnvilBase } from "../contracts/base";
+import { GitHubAction } from "./github";
 import { Lifecycle } from "./lifecycle";
 
 export interface AnvilStackProps extends StackProps {
@@ -81,6 +82,7 @@ export class AnvilStack extends Stack implements AnvilBase {
 
     this.sweeper = new Sweeper(this, "Sweeper", { appUrl: props.appUrl }).handler;
     new Lifecycle(this, "Lifecycle", this);
+    const gitHub = new GitHubAction(this, "GitHub", { caller: this.appRole });
     this.addBudget(props.alertEmail);
 
     new CfnOutput(this, "FilesBucket", { value: this.bucket.bucketName });
@@ -88,6 +90,8 @@ export class AnvilStack extends Stack implements AnvilBase {
     new CfnOutput(this, "AppRoleArn", { value: this.appRole.roleArn });
     new CfnOutput(this, "ClaudeTokenRoleArn", { value: this.claudeTokenRole.roleArn });
     new CfnOutput(this, "ThreadStorageRoleArn", { value: this.threadStorageRole.roleArn });
+    new CfnOutput(this, "GitHubActionName", { value: gitHub.action.functionName });
+    new CfnOutput(this, "GitHubAppSecret", { value: gitHub.appSecret.secretArn });
     new CfnOutput(this, "WorkerSubnets", {
       value: this.vpc.publicSubnets.map((subnet) => subnet.subnetId).join(","),
     });
