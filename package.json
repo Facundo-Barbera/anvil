@@ -12,7 +12,6 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm run build",
-    "e2e:repo-access": "tsx lib/github/e2e/repo-access.ts",
     "deploy": "npx vercel deploy --prod"
   },
   "dependencies": {
@@ -31,7 +30,6 @@
     "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
-    "tsx": "4.23.16",
     "typescript": "6.0.3"
   }
 }

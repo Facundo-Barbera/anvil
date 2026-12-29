@@ -17,11 +17,7 @@ async function loadApp() {
   const secret = await new SecretsManagerClient().send(
     new GetSecretValueCommand({ SecretId: process.env.GITHUB_APP_SECRET_ARN }),
   );
-  return gitHubApp({
-    ...readCredentials(secret.SecretString),
-    apiUrl: "https://api.github.com",
-    gitUrl: "https://github.com",
-  });
+  return gitHubApp(readCredentials(secret.SecretString));
 }
 
 export async function handler(request: ActionRequest) {

@@ -4,8 +4,6 @@ import { RepositoryError } from "../errors";
 export interface AppConfig {
   appId: string;
   privateKey: string;
-  apiUrl: string;
-  gitUrl: string;
 }
 
 export interface InstallationToken {
@@ -30,7 +28,7 @@ export function gitHubApp(config: AppConfig) {
   }
 
   async function api(method: string, path: string, token: string, body?: unknown) {
-    const response = await fetch(`${config.apiUrl}${path}`, {
+    const response = await fetch(`https://api.github.com${path}`, {
       method,
       headers: {
         Accept: "application/vnd.github+json",
@@ -71,7 +69,7 @@ export function gitHubApp(config: AppConfig) {
   }
 
   return {
-    cloneUrl: (repository: string) => `${config.gitUrl}/${repository}.git`,
+    cloneUrl: (repository: string) => `https://github.com/${repository}.git`,
 
     readToken: (repository: string) => createToken(repository, { contents: "read" }),
 
