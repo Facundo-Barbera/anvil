@@ -21,12 +21,32 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-function Waiting({ count, className }: { count: number; className: string }) {
+type NavProps = Pick<AppShellProps, "link" | "items"> & { className: string; itemClass: string; waitingClass: string };
+
+function Nav({ link: Link, items, className, itemClass, waitingClass }: NavProps) {
   return (
-    <span className={cn("min-w-5 rounded-md border border-current px-1 text-center text-xs", className)}>
-      {count}
-      <span className="sr-only"> waiting</span>
-    </span>
+    <nav aria-label="Main" className={className}>
+      {items.map(({ href, label, icon: Icon, active, waiting }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "rounded-md text-sm text-foreground no-underline aria-[current]:bg-primary aria-[current]:font-medium aria-[current]:text-primary-foreground",
+            itemClass,
+          )}
+        >
+          <Icon aria-hidden className="size-4 shrink-0" />
+          {label}
+          {!!waiting && (
+            <span className={cn("min-w-5 rounded-md border border-current px-1 text-center text-xs", waitingClass)}>
+              {waiting}
+              <span className="sr-only"> waiting</span>
+            </span>
+          )}
+        </Link>
+      ))}
+    </nav>
   );
 }
 
@@ -52,20 +72,13 @@ export function AppShell({ link: Link, home, product, items, account, children }
       </a>
       <div className="sticky top-0 flex h-dvh flex-col gap-6 overflow-y-auto border-r bg-card px-3 py-4 max-md:hidden">
         {brand}
-        <nav aria-label="Main" className="grid gap-1">
-          {items.map(({ href, label, icon: Icon, active, waiting }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-sm text-foreground no-underline hover:bg-accent aria-[current]:bg-primary aria-[current]:font-medium aria-[current]:text-primary-foreground"
-            >
-              <Icon aria-hidden className="size-4 shrink-0" />
-              {label}
-              {!!waiting && <Waiting count={waiting} className="ml-auto" />}
-            </Link>
-          ))}
-        </nav>
+        <Nav
+          link={Link}
+          items={items}
+          className="grid gap-1"
+          itemClass="flex min-h-8 items-center gap-2 px-2 py-1 hover:bg-accent"
+          waitingClass="ml-auto"
+        />
         <div className="mt-auto grid gap-2">{account}</div>
       </div>
       <div className="flex items-center justify-between gap-2 border-b bg-card px-4 py-2 md:hidden">
@@ -77,25 +90,13 @@ export function AppShell({ link: Link, home, product, items, account, children }
           {children}
         </div>
       </main>
-      <nav
-        aria-label="Main"
+      <Nav
+        link={Link}
+        items={items}
         className="sticky bottom-0 z-20 grid auto-cols-fr grid-flow-col gap-1 border-t bg-card p-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] md:hidden"
-      >
-        {items.map(({ href, label, icon: Icon, active, waiting }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className="relative grid min-h-12 min-w-0 content-center justify-items-center gap-1 rounded-md text-sm text-foreground no-underline aria-[current]:bg-primary aria-[current]:font-medium aria-[current]:text-primary-foreground"
-          >
-            <Icon aria-hidden className="size-4" />
-            {label}
-            {!!waiting && (
-              <Waiting count={waiting} className="absolute top-0.5 left-[calc(50%+0.625rem)] bg-card text-foreground" />
-            )}
-          </Link>
-        ))}
-      </nav>
+        itemClass="relative grid min-h-12 min-w-0 content-center justify-items-center gap-1"
+        waitingClass="absolute top-0.5 left-[calc(50%+0.625rem)] bg-card text-foreground"
+      />
     </div>
   );
 }
