@@ -12,6 +12,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm run build",
+    "e2e:webhooks": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --conditions=react-server lib/webhooks/e2e/run.ts",
     "deploy": "npx vercel deploy --prod"
   },
   "dependencies": {
