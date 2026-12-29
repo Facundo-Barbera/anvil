@@ -6,7 +6,7 @@ import { supabaseConfig } from "@/lib/supabase/config";
 
 const TOKEN_PATHS = new Set([
   "/api/mcp",
-  ...["boot", "next", "storage", "heartbeat", "finish"].map((action) => `/api/worker/${action}`),
+  ...["boot", "next", "storage", "heartbeat", "plan", "finish"].map((action) => `/api/worker/${action}`),
 ]);
 
 function redirectFor(pathname: string, access: Access) {
