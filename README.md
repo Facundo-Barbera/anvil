@@ -5,14 +5,26 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 ## Run
 
 1. `npm install`
-2. Copy `.env.example` to `.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
+2. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
 3. `npm run dev`
 
-`npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
+`npm run check` runs the type check, lint and build of every part, and checks unused code and size limits. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
-Pushing never deploys. The `Release` workflow does, after approval. See [docs/deploy.md](docs/deploy.md).
+Pushing never deploys. The `Release` workflow does, after approval. See [docs/deploy.md](docs/deploy.md). The rules for changing the code are in [AGENTS.md](AGENTS.md).
 
-The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md). The program that runs on each machine is in [worker/](worker/README.md).
+## Layout
+
+| Folder | What it is |
+| --- | --- |
+| `apps/web` | The website, the MCP server and the webhooks, on Vercel |
+| [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
+| `apps/publisher` | The Lambda that pushes to GitHub |
+| `packages/protocol` | The messages and names those parts agree on |
+| `packages/config` | TypeScript and lint settings |
+| [`infra`](infra/README.md) | AWS, with CDK |
+| `supabase` | Database migrations |
+
+## Machines
 
 Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_DEVSERVER_TEMPLATE_ID` and `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY` yourself: a random key of at least 32 bytes.
 
@@ -45,7 +57,7 @@ anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHO
 
 ## Repository access
 
-A GitHub App gives threads access to chosen repositories. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`lib/github/action`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It never pushes to the default branch and never overwrites history.
+A GitHub App gives threads access to chosen repositories. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It never pushes to the default branch and never overwrites history.
 
 Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Repository write access" on `/delegations`, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log.
 

@@ -1,0 +1,26 @@
+# Working in anvil
+
+## Rules
+- One way to do each thing. Use the pattern that exists. If you
+  replace it, remove the old one in the same commit.
+- Delete before adding. Look for what the change makes unnecessary.
+- No abstraction until two real callers need it.
+- No code for later. Git remembers what you delete.
+- No duplication between apps. If two need it, it goes in a package.
+- Apps import packages. Packages never import apps. Apps never
+  import each other.
+- Screens use packages/ui. No Radix, shadcn or own copies in web.
+
+## Where code goes
+- apps/web: pages, useChat, MCP tools, webhooks, anything that reads Supabase
+- apps/worker: what runs on a machine
+- apps/publisher: the only code that writes to GitHub
+- packages/protocol: messages and names two parts must agree on
+- packages/ui: every component (shadcn/ui on BiXKU tokens). Never
+  edit tokens here. No data loading
+- packages/config: TypeScript and lint settings
+- infra: AWS resources. supabase: migrations, never edited once applied
+
+## Before pushing
+- npm run check: types, lint, build, knip and size budgets
+- No test suites. No secrets. No deploys outside the Release workflow
