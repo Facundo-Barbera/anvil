@@ -1,0 +1,92 @@
+/* BiXKU · tokens de marca. Generado por brand/scripts/build.py desde tokens.json: no editar a mano. */
+/* Oscuro por defecto; claro con prefers-color-scheme o [data-theme="light"]. */
+
+:root {
+  color-scheme: dark;
+  --color-desktop: #070C11;
+  --color-page: #070C11;
+  --color-surface: #0E1620;
+  --color-border: #243444;
+  --color-text: #E6EEF2;
+  --color-muted: #7E96A6;
+  --color-key: #7DDCFF;
+  --color-kw: #C7B6FF;
+  --color-accent: #3DDCBF;
+  --color-accent-text: #3DDCBF;
+  --color-dot-off: #40505C;
+
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 14px;
+  --font-size-lg: 20px;
+  --line-height-xs: 16px;
+  --line-height-sm: 16px;
+  --line-height-md: 20px;
+  --line-height-lg: 28px;
+  --radius-control: 3px;
+  --radius-surface: 8px;
+  --radius-edge: 0;
+  --radius-app-icon: 22%;
+  --border-width: 1px;
+  --border-focus: 2px;
+  --shadow: none;
+  --space-0: 0;
+  --space-0_5: 4px;
+  --space-1: 8px;
+  --space-1_5: 12px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-6: 48px;
+  --space-8: 64px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --color-desktop: #ECEFF2;
+    --color-page: #F6F8FA;
+    --color-surface: #FFFFFF; /* derivado */
+    --color-border: #C0CCD4; /* derivado */
+    --color-text: #1C2830;
+    --color-muted: #4A5E6B; /* derivado */
+    --color-key: #0B5F8A;
+    --color-kw: #6B4FBB; /* derivado */
+    --color-accent: #0C7C6C;
+    --color-accent-text: #0A7466; /* derivado */
+    --color-dot-off: #C0CCD4;
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-desktop: #ECEFF2;
+  --color-page: #F6F8FA;
+  --color-surface: #FFFFFF; /* derivado */
+  --color-border: #C0CCD4; /* derivado */
+  --color-text: #1C2830;
+  --color-muted: #4A5E6B; /* derivado */
+  --color-key: #0B5F8A;
+  --color-kw: #6B4FBB; /* derivado */
+  --color-accent: #0C7C6C;
+  --color-accent-text: #0A7466; /* derivado */
+  --color-dot-off: #C0CCD4;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-desktop: #070C11;
+  --color-page: #070C11;
+  --color-surface: #0E1620;
+  --color-border: #243444;
+  --color-text: #E6EEF2;
+  --color-muted: #7E96A6;
+  --color-key: #7DDCFF;
+  --color-kw: #C7B6FF;
+  --color-accent: #3DDCBF;
+  --color-accent-text: #3DDCBF;
+  --color-dot-off: #40505C;
+}

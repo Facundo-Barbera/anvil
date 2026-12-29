@@ -1,0 +1,117 @@
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "../brand/tokens.css";
+@import "tailwindcss";
+@source "./";
+
+:root {
+  --background: var(--color-page);
+  --foreground: var(--color-text);
+  --card: var(--color-surface);
+  --card-foreground: var(--color-text);
+  --primary: var(--color-text);
+  --primary-foreground: var(--color-page);
+  --secondary: var(--color-surface);
+  --secondary-foreground: var(--color-text);
+  --muted: var(--color-surface);
+  --muted-foreground: var(--color-muted);
+  --accent: var(--color-border);
+  --accent-foreground: var(--color-text);
+  --border: var(--color-border);
+  --input: var(--color-muted);
+  --ring: var(--color-accent);
+  --link: var(--color-accent-text);
+}
+
+@theme inline reference {
+  --color-*: initial;
+  --font-*: initial;
+  --font-weight-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+
+  --font-sans: var(--font-mono);
+  --font-mono: var(--font-mono);
+  --font-weight-normal: var(--font-weight-regular);
+  --font-weight-medium: var(--font-weight-medium);
+  --text-xs: var(--font-size-xs);
+  --text-xs--line-height: var(--line-height-xs);
+  --text-sm: var(--font-size-sm);
+  --text-sm--line-height: var(--line-height-sm);
+  --text-base: var(--font-size-md);
+  --text-base--line-height: var(--line-height-md);
+  --text-lg: var(--font-size-lg);
+  --text-lg--line-height: var(--line-height-lg);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-surface);
+  --spacing: var(--space-0_5);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background font-sans text-base font-normal text-foreground;
+  }
+
+  h1,
+  h2,
+  h3,
+  strong,
+  th {
+    @apply font-medium;
+  }
+
+  a {
+    @apply text-link underline underline-offset-4;
+  }
+
+  button,
+  summary {
+    @apply cursor-pointer;
+  }
+
+  ::selection {
+    @apply bg-primary text-primary-foreground;
+  }
+
+  :focus-visible {
+    outline: var(--border-focus) solid var(--ring);
+    outline-offset: var(--border-focus);
+  }
+}
+
+@utility logo {
+  aspect-ratio: 180.23 / 56;
+  background: url("../brand/bixku-logo-oscuro.svg") center / contain no-repeat;
+
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) & {
+      background-image: url("../brand/bixku-logo-claro.svg");
+    }
+  }
+
+  :root[data-theme="light"] & {
+    background-image: url("../brand/bixku-logo-claro.svg");
+  }
+}
