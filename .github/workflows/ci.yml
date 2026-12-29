@@ -11,6 +11,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -25,14 +28,12 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
       - name: Install
-        run: |
-          npm ci --no-audit --no-fund
-          npm ci --no-audit --no-fund --prefix infra
-          npm ci --no-audit --no-fund --prefix worker
-      - name: Check the app
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Types, lint, build, unused code and sizes
         run: npm run check
-      - name: Check the infrastructure
-        run: npm run check --prefix infra
-      - name: Check the worker
-        run: npm run check --prefix worker

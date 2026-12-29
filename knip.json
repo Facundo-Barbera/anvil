@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreIssues": {
+    "apps/web/lib/webhooks/{deliver,endpoints}.ts": ["exports"]
+  },
+  "workspaces": {
+    ".": { "entry": ["scripts/*.mjs"] },
+    "apps/web": {},
+    "apps/worker": {
+      "entry": ["src/main.ts", "devserver/browser/capture.js"],
+      "ignoreDependencies": ["playwright-core"]
+    },
+    "apps/publisher": {},
+    "infra": {
+      "entry": ["sweeper/index.ts"],
+      "ignoreDependencies": ["esbuild", "publisher"]
+    }
+  }
+}
