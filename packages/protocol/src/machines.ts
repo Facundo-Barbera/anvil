@@ -54,6 +54,7 @@ export interface MachineFacts {
   idle_since: string;
   seen_at: string | null;
   turn_id: string | null;
+  watched: boolean;
   save_boot: Boot | null;
 }
 

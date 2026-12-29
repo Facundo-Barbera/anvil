@@ -34,18 +34,16 @@ export type TurnGrant = Grant & {
   model: Model;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
-  claude: {
-    secretId: string;
-    region: string;
-    credentials: SecretCredentials;
-  };
+  claude: { secretId: string; region: string; credentials: SecretCredentials };
 };
 
 export type SaveGrant = Grant & { purpose: "save" };
 
 export type BootGrant = TurnGrant | SaveGrant;
 
-export type NextReply = { turn: TurnGrant | null; leave: boolean; desktop: boolean; workerToken: string };
+type DesktopState = { desktop: boolean; controlled: boolean };
+
+export type NextReply = DesktopState & { turn: TurnGrant | null; leave: boolean; workerToken: string };
 
 export type StorageReply = SecretCredentials & { expiration: string };
 
@@ -79,7 +77,7 @@ export type FinishReport =
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 
-export type HeartbeatReply = { continue: boolean; desktop: boolean; workerToken: string };
+export type HeartbeatReply = DesktopState & { continue: boolean; workerToken: string };
 
 export const artifactKey = (threadId: string, id: string) => `artifacts/${threadId}/${id}`;
 

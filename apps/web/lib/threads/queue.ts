@@ -1,5 +1,5 @@
 import "server-only";
-import type { QueuedThread, ThreadQueue } from "@/lib/contracts/pr9";
+import type { Beat, QueuedThread, ThreadQueue } from "@/lib/contracts/pr9";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW } from "@/lib/workflow/declaration";
@@ -39,12 +39,12 @@ export function threadQueue(changed: () => void): ThreadQueue {
   }
 
   async function beat(threadId: string, stateVersion: number, step?: number) {
-    const [reply] = await call<{ working: boolean; desktop: boolean }[]>("beat_worker", {
+    const [reply] = await call<Beat[]>("beat_worker", {
       p_thread_id: threadId,
       p_state_version: stateVersion,
       p_step: step ?? null,
     });
-    return reply ?? { working: false, desktop: false };
+    return reply ?? { working: false, desktop: false, controlled: false };
   }
 
   async function stepsOf(thread: Thread) {

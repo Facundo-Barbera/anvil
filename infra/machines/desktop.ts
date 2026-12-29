@@ -1,7 +1,14 @@
-import { SSMClient, StartSessionCommand, TargetNotConnected } from "@aws-sdk/client-ssm";
+import {
+  DescribeSessionsCommand,
+  SSMClient,
+  StartSessionCommand,
+  TargetNotConnected,
+  TerminateSessionCommand,
+} from "@aws-sdk/client-ssm";
 import { desktopPort } from "@anvil/protocol";
 
 const ssm = new SSMClient();
+const connectLimit = 60_000;
 
 export async function openDesktop(id: string) {
   try {
@@ -18,4 +25,15 @@ export async function openDesktop(id: string) {
     if (error instanceof TargetNotConnected) return null;
     throw error;
   }
+}
+
+export async function endUnusedSessions(isWatched: (id: string) => boolean, now: number) {
+  const { Sessions = [] } = await ssm.send(new DescribeSessionsCommand({ State: "Active" }));
+  const unused = Sessions.filter(
+    ({ SessionId, StartDate, Status, Target }) =>
+      SessionId?.startsWith(`${process.env.AWS_LAMBDA_FUNCTION_NAME}-`) &&
+      now - StartDate!.getTime() >= connectLimit &&
+      (Status !== "Connected" || !isWatched(Target!)),
+  );
+  await Promise.all(unused.map(({ SessionId }) => ssm.send(new TerminateSessionCommand({ SessionId }))));
 }

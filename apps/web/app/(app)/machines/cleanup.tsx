@@ -31,7 +31,7 @@ export function Cleanup() {
       <ItemList>
         <Item icon={Pause} title="Idle">
           <p className="text-sm text-muted-foreground">
-            A machine with nothing to do for 10 minutes stops. Once its work is saved, it is removed after 4 hours.
+            A machine with nothing to do for 10 minutes stops. An open desktop counts as something to do. Once its work is saved, it is removed after 4 hours.
           </p>
         </Item>
         <Item icon={Activity} title="Abandoned">

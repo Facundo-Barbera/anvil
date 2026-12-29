@@ -7,6 +7,7 @@ import {
   OwnerError,
   showDesktop,
   stopMachine,
+  watchDesktop,
 } from "@/lib/machines/owner";
 import { ORIGIN } from "@/lib/mcp/links";
 import { requireAccess } from "@/lib/session";
@@ -19,6 +20,11 @@ const request = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("stop"), thread_id: threadId }),
   z.strictObject({ action: z.literal("delete"), thread_id: threadId }),
   z.strictObject({ action: z.literal("desktop"), thread_id: threadId, open: z.boolean() }),
+  z.strictObject({
+    action: z.literal("watch"),
+    thread_id: threadId,
+    control: z.enum(["take", "keep", "release"]).optional(),
+  }),
   z.strictObject({ action: z.literal("dismiss"), notice_id: z.int().positive() }),
 ]);
 
@@ -35,6 +41,8 @@ async function perform(input: z.output<typeof request>) {
       return { ok: true };
     case "desktop":
       return { ok: true, connection: await showDesktop(input.thread_id, input.open) };
+    case "watch":
+      return { ok: true, open: await watchDesktop(input.thread_id, input.control) };
     case "dismiss":
       await dismissNotice(input.notice_id);
       return { ok: true };

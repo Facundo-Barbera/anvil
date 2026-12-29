@@ -11,21 +11,24 @@ const OPENING_LIMIT = 180_000;
 const ATTEMPT_LIMIT = 20_000;
 const RETRY_AFTER = 5_000;
 const ESCAPE_WINDOW = 800;
+const HEARTBEAT = 20_000;
 
 type Status = "opening" | "connected" | "disconnected" | "closed";
-type Reply = { connection?: { url: string; token: string } | null; message?: string };
+type Reply = { connection?: { url: string; token: string } | null; open?: boolean; message?: string };
+type Signal = { action: "desktop"; open: boolean } | { action: "watch"; control?: "take" | "keep" | "release" };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function ask(threadId: string, open: boolean) {
+async function send(threadId: string, signal: Signal) {
   const response = await fetch("/api/machines", {
     method: "POST",
+    keepalive: true,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action: "desktop", thread_id: threadId, open }),
+    body: JSON.stringify({ ...signal, thread_id: threadId }),
   });
   const reply = (await response.json().catch(() => ({}))) as Reply;
   if (!response.ok) throw new Error(reply.message ?? "anvil did not answer. Try again.");
-  return reply.connection ?? null;
+  return reply;
 }
 
 export function DesktopViewer({ threadId }: { threadId: string }) {
@@ -42,13 +45,36 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
 
   useEffect(() => {
     let left = false;
-    leave.current = () => {
-      left = true;
+    let stopWatching = () => {};
+    const disconnect = () => {
+      stopWatching();
       viewer.current?.disconnect();
     };
+    leave.current = () => {
+      left = true;
+      window.removeEventListener("pagehide", disconnect);
+      disconnect();
+    };
+    window.addEventListener("pagehide", disconnect);
+
+    function watch(rfb: RFB) {
+      const beating = setInterval(async () => {
+        if (rfb.viewOnly) return void send(threadId, { action: "watch" }).catch(() => {});
+        const reply = await send(threadId, { action: "watch", control: "keep" }).catch(() => null);
+        if (!reply || reply.open || rfb.viewOnly) return;
+        rfb.viewOnly = true;
+        rfb.blur();
+        setControlling(false);
+      }, HEARTBEAT);
+      stopWatching = () => {
+        stopWatching = () => {};
+        clearInterval(beating);
+        void send(threadId, { action: "watch", control: rfb.viewOnly ? undefined : "release" }).catch(() => {});
+      };
+    }
 
     async function connect() {
-      const connection = await ask(threadId, true);
+      const { connection } = await send(threadId, { action: "desktop", open: true });
       if (left || !connection || !screen.current) return false;
       const { default: Viewer } = await import("@novnc/novnc");
       if (left || !screen.current) return false;
@@ -64,10 +90,13 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
         rfb.addEventListener("connect", () => {
           connected = true;
           clearTimeout(giveUp);
-          if (!left) setStatus("connected");
+          if (left) return;
+          watch(rfb);
+          setStatus("connected");
         });
         rfb.addEventListener("disconnect", () => {
           clearTimeout(giveUp);
+          stopWatching();
           if (viewer.current === rfb) viewer.current = null;
           resolve(connected);
         });
@@ -93,12 +122,29 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
     return leave.current;
   }, [threadId, attempt]);
 
-  function control(next: boolean) {
-    setControlling(next);
-    if (!viewer.current) return;
-    viewer.current.viewOnly = !next;
-    if (next) viewer.current.focus({ preventScroll: true });
-    else viewer.current.blur();
+  async function control(next: boolean) {
+    const rfb = viewer.current;
+    if (!rfb) return;
+    setChanging(true);
+    setProblem(null);
+    if (!next) {
+      rfb.viewOnly = true;
+      rfb.blur();
+      setControlling(false);
+    }
+    try {
+      const { open } = await send(threadId, { action: "watch", control: next ? "take" : "release" });
+      if (next && !open) throw new Error("The desktop is not open anymore.");
+      if (next && viewer.current !== rfb) await send(threadId, { action: "watch", control: "release" });
+      else if (next) {
+        rfb.viewOnly = false;
+        rfb.focus({ preventScroll: true });
+        setControlling(true);
+      }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Control could not be changed.");
+    }
+    setChanging(false);
   }
 
   function releaseKeyboard(event: KeyboardEvent) {
@@ -122,7 +168,7 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
     setControlling(false);
     leave.current();
     try {
-      await ask(threadId, false);
+      await send(threadId, { action: "desktop", open: false });
       setStatus("closed");
     } catch (error) {
       setStatus("disconnected");
@@ -144,7 +190,7 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
           </Button>
         ) : (
           <>
-            <Button variant="default" onClick={() => control(!controlling)} disabled={!connected}>
+            <Button variant="default" onClick={() => void control(!controlling)} disabled={!connected || changing}>
               {controlling ? <Undo2 aria-hidden /> : <Hand aria-hidden />}
               {controlling ? "Stop controlling" : "Take control"}
             </Button>
@@ -165,7 +211,7 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
       <p role="status">
         {status === "opening" && "Starting the desktop. The first time can take a minute."}
         {connected && !controlling && "You are watching. The agent keeps working."}
-        {connected && controlling && "You have control. The agent keeps working. Press Esc twice to free the keyboard."}
+        {connected && controlling && "You have control. The agent pauses within seconds and continues when you stop controlling. Press Esc twice to free the keyboard."}
         {status === "disconnected" && "The desktop is not connected."}
         {status === "closed" && "The desktop is closed."}
       </p>

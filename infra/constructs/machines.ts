@@ -82,7 +82,7 @@ export class Machines extends Construct {
     const { idleSince, savedTurn, stoppedAt, saveAttempts } = machineTags;
 
     const statements = [
-      new PolicyStatement({ actions: ["ec2:DescribeInstances"], resources: ["*"] }),
+      new PolicyStatement({ actions: ["ec2:DescribeInstances", "ssm:DescribeSessions"], resources: ["*"] }),
       new PolicyStatement({
         actions: ["ec2:RunInstances"],
         resources: [
@@ -127,6 +127,11 @@ export class Machines extends Construct {
       new PolicyStatement({
         actions: ["ssm:StartSession"],
         resources: [this.arn("ssm", "document", desktopDocument, "")],
+      }),
+      new PolicyStatement({
+        actions: ["ssm:TerminateSession"],
+        resources: [this.arn("ssm", "session")],
+        conditions: { StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}" } },
       }),
       new PolicyStatement({
         actions: ["iam:PassRole"],

@@ -7,6 +7,7 @@ import { threadCore } from "@/lib/threads/server";
 import type { NewThread, Thread } from "@/lib/threads/types";
 
 const HOUR = 3_600_000;
+const CONTROL_LEASE = 90_000;
 
 export class OwnerError extends Error {}
 
@@ -198,7 +199,11 @@ export async function showDesktop(threadId: string, open: boolean) {
 
   const changed = await adminClient()
     .from("machines")
-    .update({ desktop_open: open })
+    .update({
+      desktop_open: open,
+      desktop_seen_at: new Date().toISOString(),
+      ...(open ? {} : { desktop_control_until: null }),
+    })
     .eq("thread_id", threadId)
     .in("state", ["starting", "running"])
     .select("id");
@@ -206,6 +211,23 @@ export async function showDesktop(threadId: string, open: boolean) {
   if (!open) return null;
   if (!changed.data.length) throw new OwnerError("The machine is off. Send it a task to start it.");
   return machines.desktop(threadId);
+}
+
+export async function watchDesktop(threadId: string, control?: "take" | "keep" | "release") {
+  const now = Date.now();
+  const until = control === "release" ? null : new Date(now + CONTROL_LEASE).toISOString();
+  const seen = adminClient()
+    .from("machines")
+    .update({
+      desktop_seen_at: new Date(now).toISOString(),
+      ...(control ? { desktop_control_until: until } : {}),
+    })
+    .eq("thread_id", threadId)
+    .eq("desktop_open", true);
+  if (control === "keep") seen.gt("desktop_control_until", new Date(now).toISOString());
+  const { data, error } = await seen.select("id");
+  if (error) throw new Error(`The desktop signal was not stored: ${error.code}`);
+  return data.length > 0;
 }
 
 export async function dismissNotice(id: number) {

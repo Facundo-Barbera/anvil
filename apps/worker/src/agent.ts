@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { ThreadSession } from "../contracts/pr9.js";
+import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
@@ -11,11 +12,14 @@ type AgentRun = {
   desktop: boolean;
   prompt: string;
   model: Model;
-  abort: AbortController;
-  session: ThreadSession | null;
+  taken: AbortSignal;
+  signal: AbortSignal;
+  session: ThreadSession;
   tools: WorkerTool[];
   planning: boolean;
 };
+
+const INTERRUPT_LIMIT = 5_000;
 
 const ALLOWED_TOOLS = [
   "Agent",
@@ -34,16 +38,40 @@ const DISALLOWED_TOOLS = ["AskUserQuestion", "Workflow"];
 const EDITING_TOOLS = ["Edit", "NotebookEdit", "Write"];
 
 export async function runAgent({
+  prompt,
+  control,
+  prepare,
+  ...run
+}: Omit<AgentRun, "taken"> & { control: OwnerControl; prepare: () => Promise<void> }): Promise<FinishReport> {
+  let task: string | null = prompt;
+  for (;;) {
+    await control.released(run.signal);
+    await prepare();
+    run.signal.throwIfAborted();
+    const taken = control.taken();
+    if (taken.aborted) continue;
+    const text = [control.takeNote(), task].filter(Boolean).join("\n\n");
+    const { report, started } = await runUntilTaken({ ...run, prompt: text, taken });
+    if (report) return report;
+    if (started) task = null;
+  }
+}
+
+async function runUntilTaken({
   user,
   claudeToken,
   desktop,
   prompt,
   model,
-  abort,
+  taken,
+  signal,
   session,
   tools,
   planning,
-}: AgentRun): Promise<FinishReport> {
+}: AgentRun): Promise<{ report: FinishReport | null; started: boolean }> {
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  let started = false;
   let rejectedUntil: number | undefined;
   let rejected = false;
 
@@ -54,8 +82,8 @@ export async function runAgent({
       cwd: user.workspace,
       env: agentEnvironment(user, desktop, claudeToken),
       model,
-      ...(session ? { sessionStore: session.store } : {}),
-      ...(session?.sessionId ? { resume: session.sessionId } : {}),
+      sessionStore: session.store,
+      ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
@@ -67,7 +95,7 @@ export async function runAgent({
       ],
       disallowedTools: planning ? [...DISALLOWED_TOOLS, ...EDITING_TOOLS] : DISALLOWED_TOOLS,
       spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
-        session?.beforeStart(env);
+        session.beforeStart(env);
         return spawn(command, args, {
           cwd,
           env,
@@ -80,10 +108,19 @@ export async function runAgent({
     },
   });
 
+  let limit: NodeJS.Timeout | undefined;
+  const interrupt = () => {
+    limit = setTimeout(stop, INTERRUPT_LIMIT);
+    messages.interrupt().catch(stop);
+  };
+  signal.addEventListener("abort", stop);
+  taken.addEventListener("abort", interrupt);
+
   let report: FinishReport | null = null;
   try {
     for await (const message of messages) {
-      await session?.observe(message);
+      await session.observe(message);
+      if (message.type === "assistant") started = true;
       if (message.type === "rate_limit_event") {
         rejected = message.rate_limit_info.status === "rejected";
         rejectedUntil = message.rate_limit_info.resetsAt;
@@ -107,9 +144,14 @@ export async function runAgent({
       };
     }
   } catch (error) {
-    if (!report || abort.signal.aborted) throw error;
+    if (signal.aborted || (!report && !taken.aborted)) throw error;
+  } finally {
+    clearTimeout(limit);
+    signal.removeEventListener("abort", stop);
+    taken.removeEventListener("abort", interrupt);
   }
 
+  if (taken.aborted && report?.outcome !== "done") return { report: null, started };
   if (!report) throw new Error("The agent stopped without a result");
-  return report;
+  return { report, started };
 }

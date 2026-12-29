@@ -7,6 +7,7 @@ import type { ThreadSession } from "../contracts/pr9.js";
 import { runAgent } from "./agent.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { readClaudeToken } from "./claude-token.js";
+import { ownerControl, type OwnerControl } from "./control.js";
 import { desktopOf } from "./desktop.js";
 import {
   assertNothingOutranks,
@@ -26,6 +27,7 @@ const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
 const HEARTBEAT = 30_000;
+const DESKTOP_HEARTBEAT = 3_000;
 const NEXT_TURN_POLL = 10_000;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
@@ -56,15 +58,25 @@ async function prepare(user: AgentUser) {
 
 type Anvil = ReturnType<typeof anvilClient>;
 
-function connect(anvil: Anvil, firstToken: string, showDesktop: (open: boolean) => Promise<void>) {
+type Desktop = { show: ReturnType<typeof desktopOf>; control: OwnerControl };
+
+function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   let token = firstToken;
+  let watchful = false;
+  const follow = ({ desktop, controlled }: { desktop: boolean; controlled: boolean }) => {
+    watchful = desktop;
+    control.change(controlled);
+    void show(desktop);
+  };
   return {
+    control,
     token: () => token,
+    pause: () => (watchful ? DESKTOP_HEARTBEAT : HEARTBEAT),
     async beat(step: number) {
       try {
         const reply = await anvil.heartbeat(token, step);
         token = reply.workerToken;
-        void showDesktop(reply.desktop);
+        follow(reply);
         return reply.continue;
       } catch (error) {
         return !(error instanceof Refused);
@@ -76,7 +88,7 @@ function connect(anvil: Anvil, firstToken: string, showDesktop: (open: boolean) 
         try {
           const reply = await anvil.next(token);
           token = reply.turn?.workerToken ?? reply.workerToken;
-          void showDesktop(reply.desktop);
+          follow(reply);
           if (reply.turn || reply.leave) return reply.turn;
         } catch (error) {
           if (error instanceof Refused) throw error;
@@ -109,12 +121,17 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   const abort = new AbortController();
   let step = grant.steps[0]?.index ?? 0;
   let canceled = false;
+  let over = false;
+  let nextBeat: NodeJS.Timeout | undefined;
   const beat = async () => {
-    if (await link.beat(step)) return;
-    canceled = true;
-    abort.abort();
+    if (!(await link.beat(step))) {
+      canceled = true;
+      abort.abort();
+    }
+    clearTimeout(nextBeat);
+    if (!over) nextBeat = setTimeout(beat, link.pause());
   };
-  const beating = setInterval(beat, HEARTBEAT);
+  void beat();
 
   let clean = redactor([]);
   let session: ThreadSession | null = null;
@@ -137,7 +154,6 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
         void beat();
       },
       async askAgent(prompt, planning) {
-        await prepare(user);
         let proposal: Record<string, unknown> | null = null;
         const answer = await runAgent({
           user,
@@ -145,7 +161,9 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
           desktop: grant.desktop,
           prompt,
           model: grant.model,
-          abort,
+          signal: abort.signal,
+          control: link.control,
+          prepare: () => prepare(user),
           session: opened,
           planning,
           tools:
@@ -188,7 +206,8 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   await session
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
-  clearInterval(beating);
+  over = true;
+  clearTimeout(nextBeat);
   if (canceled) return false;
 
   await anvil.finish(link.token(), cleaned(report, clean));
@@ -198,7 +217,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
 async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (token: () => string) => void) {
   await prepare(user);
   const first = await anvil.boot(code);
-  const link = connect(anvil, first.workerToken, desktopOf(user));
+  const link = connect(anvil, first.workerToken, { show: desktopOf(user), control: ownerControl() });
   holdToken(link.token);
 
   let session: ThreadSession | null = null;

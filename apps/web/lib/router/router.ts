@@ -292,11 +292,12 @@ export function createRouter({
       current.stateVersion > ticket.stateVersion
         ? await queue.start(ticket.threadId, current.stateVersion)
         : null;
-    const { desktop } = await queue.heartbeat(ticket.threadId, thread?.stateVersion ?? ticket.stateVersion);
+    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, thread?.stateVersion ?? ticket.stateVersion);
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
       leave: current.state === "canceled",
       desktop,
+      controlled,
       workerToken: workerToken(ticket),
     };
     return answer(reply);
@@ -313,8 +314,8 @@ export function createRouter({
     if (!ticket) return unauthorized();
     const { value } = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
-    const { working, desktop } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step);
-    const reply: HeartbeatReply = { continue: working, desktop, workerToken: workerToken(ticket) };
+    const { working, desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step);
+    const reply: HeartbeatReply = { continue: working, desktop, controlled, workerToken: workerToken(ticket) };
     return answer(reply);
   }
 

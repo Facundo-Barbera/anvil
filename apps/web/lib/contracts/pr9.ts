@@ -23,6 +23,8 @@ export interface RunningThread extends QueuedThread {
   model: Model;
 }
 
+export type Beat = { working: boolean; desktop: boolean; controlled: boolean };
+
 export interface ThreadQueue {
   current(threadId: string): Promise<{ state: ThreadState; stateVersion: number; needsApproval: boolean } | null>;
   claim(until: Date): Promise<QueuedThread | null>;
@@ -31,7 +33,7 @@ export interface ThreadQueue {
   hold(until: Date): Promise<void>;
   start(threadId: string, stateVersion: number): Promise<RunningThread | null>;
   startSave(threadId: string, stateVersion: number, codeHash: string): Promise<{ turnId: string } | null>;
-  heartbeat(threadId: string, stateVersion: number, step?: number): Promise<{ working: boolean; desktop: boolean }>;
+  heartbeat(threadId: string, stateVersion: number, step?: number): Promise<Beat>;
   finish(
     threadId: string,
     stateVersion: number,

@@ -43,11 +43,13 @@ Only the `machines` Lambda starts, stops and destroys machines; web and the work
 
 That notice, and the one left when anvil stops trying to save a machine, also go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `stop`, `delete`, `desktop` and `dismiss`. Both need the owner's passkey.
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `stop`, `delete`, `desktop`, `watch` and `dismiss`. Both need the owner's passkey.
 
 `delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
 
-`/machines/<id>/desktop` shows the screen of a machine whose project declares `desktop: true`. Opening it turns the screen on, and it stays on until the owner closes it. The browser connects through AWS Session Manager with a token that `machines` creates for that one connection, so no port is open.
+`/machines/<id>/desktop` shows the screen of a machine whose project declares `desktop: true`. Opening it turns the screen on, and it stays on until the owner closes it. The browser connects through AWS Session Manager with a token that `machines` creates for that one connection, so no port is open. AWS decides how long the token lives; `machines` ends its session if nobody is using it 60 seconds after it was created.
+
+While the page is connected it sends `watch` every 20 seconds, and the machine does not count as idle. Taking control stores a 90-second lease that the same signal renews. The worker interrupts the agent while the lease lasts, and resumes the same session when control is given back, the page closes or the lease runs out. Commands of the workflow keep running.
 
 ## What runs on a machine
 

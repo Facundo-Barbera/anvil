@@ -27,7 +27,7 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 `src/steps.ts` runs the steps of the grant in order. Commands run as `anvil-agent` in their own process namespace (`src/isolated.ts`), so neither they nor anything they leave behind can read the environment of the Claude process. Everything a turn started ends with it.
 
-`setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
+`setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker asks web every 3 seconds, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
 
 The token of the worker lasts one hour and is renewed with every heartbeat, so a turn has no time limit.
 

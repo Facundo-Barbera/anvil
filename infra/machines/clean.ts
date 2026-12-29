@@ -1,5 +1,6 @@
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
 import { machineTags, type MachineChange, type MachineFacts } from "@anvil/protocol";
+import { endUnusedSessions } from "./desktop";
 import { destroy, forgetCleanup, list, start, stop, tag, type Machine, type Tags } from "./fleet";
 import { decide } from "./policy";
 import { tellWeb } from "./web";
@@ -96,6 +97,9 @@ export async function clean() {
 
   const machines = await list();
   const facts = await readFacts(machines, now).catch(report("review"));
+
+  const isWatched = (id: string) => (facts ? Boolean(facts.get(id)?.watched) : true);
+  await endUnusedSessions(isWatched, now.getTime()).catch(report("desktop sessions"));
 
   const changes: MachineChange[] = [];
   await Promise.all(
