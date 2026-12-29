@@ -17,8 +17,13 @@ stage="$work/stage"
 mkdir "$stage"
 mv "$work/tree/node_modules" "$stage"
 rm -rf "$stage/node_modules/worker" "$stage/node_modules/@anvil"
-mkdir -p "$stage/node_modules/@anvil/protocol"
-cp -R ../../packages/protocol/package.json ../../packages/protocol/dist "$stage/node_modules/@anvil/protocol"
+for pruned in "$work"/tree/packages/*/; do
+  package="../../packages/$(basename "$pruned")"
+  [ -d "$package/dist" ] || continue
+  target="$stage/node_modules/$(node -p 'require(process.argv[1]).name' "$PWD/$package/package.json")"
+  mkdir -p "$target"
+  cp -R "$package/package.json" "$package/dist" "$target"
+done
 cp -R package.json dist scripts "$stage"
 mkdir -p release
 COPYFILE_DISABLE=1 tar -czf release/worker.tgz -C "$stage" .

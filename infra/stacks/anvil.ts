@@ -9,7 +9,7 @@ import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
 import { GitHubAction } from "./github";
 
-export interface AnvilStackProps extends StackProps {
+interface AnvilStackProps extends StackProps {
   readonly vercelTeam: string;
   readonly vercelProject: string;
   readonly alertEmail: string;

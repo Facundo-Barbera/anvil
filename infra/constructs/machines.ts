@@ -38,7 +38,7 @@ export class Machines extends Construct {
     this.handler = new NodejsFunction(this, "Function", {
       description: "The only owner of anvil machines: starts, stops, cleans up and destroys them",
       entry: fileURLToPath(new URL("../machines/index.ts", import.meta.url)),
-      runtime: Runtime.NODEJS_24_X,
+      runtime: Runtime.NODEJS_22_X,
       architecture: Architecture.ARM_64,
       timeout: Duration.minutes(3),
       memorySize: 256,

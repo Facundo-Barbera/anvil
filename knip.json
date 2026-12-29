@@ -1,13 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreIssues": {
-    "apps/web/lib/webhooks/endpoints.ts": [
-      "exports"
-    ],
-    "packages/ui/src/before-after.tsx": [
-      "exports"
-    ]
-  },
   "workspaces": {
     ".": {
       "entry": [

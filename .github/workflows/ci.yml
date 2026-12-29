@@ -35,5 +35,5 @@ jobs:
           restore-keys: turbo-${{ runner.os }}-
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Types, lint, build, unused code and sizes
+      - name: Boundaries, types, lint, build, unused code and sizes
         run: npm run check

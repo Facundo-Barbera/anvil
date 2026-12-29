@@ -5,7 +5,7 @@ const offLimit = 4 * 60 * minute;
 export const saveLimit = 3;
 const saveSpacing = 10 * minute;
 
-export interface Situation {
+interface Situation {
   running: boolean;
   working: boolean;
   saved: boolean;
@@ -17,7 +17,7 @@ export interface Situation {
   saveAttempts: number;
 }
 
-export type Action = "keep" | "stop" | "destroy" | "save" | "give_up";
+type Action = "keep" | "stop" | "destroy" | "save" | "give_up";
 
 export function decide(machine: Situation, now: number): Action {
   if (machine.working) return "keep";

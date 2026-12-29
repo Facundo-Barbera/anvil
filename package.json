@@ -18,7 +18,7 @@
     "typecheck": "turbo run typecheck",
     "knip": "knip",
     "size": "node scripts/size.mjs",
-    "check": "turbo run typecheck lint build && knip && npm run size"
+    "check": "turbo boundaries && turbo run typecheck lint build && knip && npm run size"
   },
   "devDependencies": {
     "knip": "6.58.0",

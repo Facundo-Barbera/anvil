@@ -14,6 +14,7 @@ for (const [tag, pattern] of [
 ]) {
   if (tag && !(pattern.test(tag) && list(tag).length)) throw new Error(`There is no version named ${tag}`);
 }
+if (goingBack && FORCE_ALL === "true") throw new Error("force_all deploys main, so it cannot go back to an earlier version");
 if (goingBack && !last) throw new Error("There is no earlier release to go back to");
 
 function changedPackages() {

@@ -3,11 +3,12 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const LINES = {
-  "apps/web": 10000,
-  "apps/worker": 2700,
-  "apps/publisher": 400,
+  "apps/web": 9600,
+  "apps/worker": 2300,
+  "apps/publisher": 350,
   "packages/protocol": 200,
-  "packages/ui": 1300,
+  "packages/git": 30,
+  "packages/ui": 1150,
   infra: 1000,
 };
 const BROWSER_KB = 450;
@@ -15,7 +16,7 @@ const BROWSER_KB = 450;
 const lines = (folder) =>
   execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { encoding: "utf8" })
     .split("\n")
-    .filter((file) => /\.(ts|tsx|js|css|sh)$/.test(file) && existsSync(file))
+    .filter((file) => /\.(ts|tsx|js|css|sh)$/.test(file) && !file.startsWith("packages/ui/brand/") && existsSync(file))
     .reduce((total, file) => total + readFileSync(file, "utf8").split("\n").length - 1, 0);
 
 const scripts = globSync("apps/web/.next/static/**/*.js");

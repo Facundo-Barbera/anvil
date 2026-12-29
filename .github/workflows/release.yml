@@ -34,8 +34,10 @@ jobs:
     name: Plan
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
+      actions: read
+      checks: read
       contents: read
     outputs:
       any: ${{ steps.plan.outputs.any }}
@@ -63,6 +65,22 @@ jobs:
           WORKER_VERSION: ${{ inputs.worker_version }}
           INFRA_FROM: ${{ inputs.infra_from }}
         run: node scripts/release-plan.mjs
+      - name: Check that CI passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE: ${{ steps.plan.outputs.source }}
+        run: |
+          run="$(gh run list --workflow ci.yml --commit "$SOURCE" --branch main --event push --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run" ]; then
+            echo "::error::CI did not run for $SOURCE"
+            exit 1
+          fi
+          gh run watch "$run" --exit-status > /dev/null || {
+            echo "::error::CI did not pass for $SOURCE"
+            exit 1
+          }
 
   deploy:
     name: Deploy
@@ -212,7 +230,7 @@ jobs:
             (cd "$root" && npm ci --ignore-scripts --no-audit --no-fund)
           fi
           cd "$root"
-          npx turbo run typecheck lint build --filter=infra...
+          npx turbo run build --filter=infra^...
           cd infra
           npx cdk synth Anvil --quiet --output cdk.out/release \
             -c "vercelTeam=$VERCEL_TEAM" \

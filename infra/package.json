@@ -9,7 +9,6 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
-    "synth": "cdk synth --quiet",
     "build": "cdk synth --quiet --output cdk.out/example -c vercelTeam=example-team -c vercelProject=anvil -c alertEmail=owner@example.com"
   },
   "devDependencies": {

@@ -2,14 +2,16 @@
 
 Every deploy goes through the `Release` workflow (`.github/workflows/release.yml`). Nobody deploys from a personal machine, and pushing never deploys. The workflow starts only by hand, only on `main`.
 
-It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. `Deploy` starts right after it, **without asking for approval**, and runs only the steps in that list, in this order:
+It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. It also waits for `CI` on that commit and stops if it did not pass. `Deploy` starts right after it, **without asking for approval**, and runs only the steps in that list, in this order:
 
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
 | 1. Migrations | `supabase/migrations` | `supabase db push` |
-| 2. Worker | `apps/worker`, `packages/protocol` | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
-| 3. Infra | `infra`, `apps/publisher`, `packages/protocol` | Shows the diff, deploys `Anvil` |
+| 2. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
+| 3. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
+
+Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
 
@@ -24,7 +26,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 | AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
 | Database | Write a new migration. |
 
-With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. That part stays on the earlier version until it changes again or a release uses `force_all`.
+With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. They cannot be combined with `force_all`. That part stays on the earlier version until it changes again or a release uses `force_all`.
 
 `CI` checks pushes to `main` and pull requests. It has no secrets and no environment.
 

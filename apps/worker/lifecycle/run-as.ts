@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { gitEnvironment } from "@anvil/git";
 
 const execute = promisify(execFile);
 
@@ -17,10 +18,7 @@ const SAFE_CONFIG = [
 
 const ENVIRONMENT = {
   HOME: "/nonexistent",
-  LC_ALL: "C",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_TERMINAL_PROMPT: "0",
+  ...gitEnvironment(),
   GIT_AUTHOR_NAME: "anvil",
   GIT_AUTHOR_EMAIL: "checkpoint@anvil.invalid",
   GIT_COMMITTER_NAME: "anvil",

@@ -16,11 +16,12 @@
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on
+- packages/git: how the worker and the publisher run Git
 - packages/ui: every component (shadcn/ui on BiXKU tokens). Never
   edit tokens here. No data loading
 - packages/config: TypeScript and lint settings
 - infra: AWS resources. supabase: migrations, never edited once applied
 
 ## Before pushing
-- npm run check: types, lint, build, knip and size budgets
+- npm run check: boundaries, types, lint, build, knip and size budgets
 - No test suites. No secrets. No deploys outside the Release workflow
