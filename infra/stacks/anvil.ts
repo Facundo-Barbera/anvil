@@ -3,7 +3,6 @@ import { CfnBudget } from "aws-cdk-lib/aws-budgets";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
-import { monthlyBudgetUsd } from "@anvil/protocol";
 import { Access } from "../constructs/access";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
@@ -77,7 +76,7 @@ export class AnvilStack extends Stack {
       budget: {
         budgetType: "COST",
         timeUnit: "MONTHLY",
-        budgetLimit: { amount: monthlyBudgetUsd, unit: "USD" },
+        budgetLimit: { amount: 40, unit: "USD" },
       },
       notificationsWithSubscribers: [
         { notification: { ...notification, notificationType: "ACTUAL" }, subscribers },

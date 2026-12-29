@@ -1,0 +1,28 @@
+import { computeTypes } from "@anvil/protocol";
+import { DataTable } from "@anvil/ui/data-table";
+import { Disclosure } from "@anvil/ui/disclosure";
+
+export function About() {
+  return (
+    <Disclosure title="Cleanup and machine types">
+      <p>
+        An idle machine stops after 10 minutes and is removed 4 hours later, once its work is saved. An open desktop keeps
+        it on. A machine that does not answer for 10 minutes is stopped, and its thread can be continued.
+      </p>
+      <DataTable
+        label="Machine types"
+        rows={Object.entries(computeTypes)}
+        rowKey={([name]) => name}
+        columns={[
+          { header: "Type", cell: ([name]) => name },
+          { header: "Size", cell: ([, type]) => `${type.instanceType}, ${type.diskGiB} GB` },
+          { header: "Per hour", numeric: true, cell: ([, type]) => `$${type.hourlyUsd}` },
+        ]}
+      />
+      <p className="text-sm text-muted-foreground">
+        A project chooses its type in .anvil/workflow.yml; the default is ec2-small. Costs are estimates from list prices
+        for machines and disks only.
+      </p>
+    </Disclosure>
+  );
+}

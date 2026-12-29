@@ -40,9 +40,9 @@ export function Machines({ threads, machines, spend }: Props) {
           <p className="text-sm text-muted-foreground">Each thread gets its own machine when it starts.</p>
         )}
         <p className="flex flex-wrap justify-between gap-2">
-          Estimated this month <strong>{usd(spend.reduce((total, day) => total + day.usd, 0))}</strong>
+          Estimated this month <strong>{usd(spend)}</strong>
         </p>
-        <Link href="/machines">Machines and cost</Link>
+        <Link href="/machines">See machines</Link>
       </Card>
     </Section>
   );

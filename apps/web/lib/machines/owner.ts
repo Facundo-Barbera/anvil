@@ -67,15 +67,6 @@ function costOf(row: CostRow, now: number) {
 
 const usd = (amount: number) => Math.round(amount * 10_000) / 10_000;
 
-function spendPerDay(rows: CostRow[], now: number) {
-  const days = new Map<string, number>();
-  for (const row of rows) {
-    const day = new Date(row.created_at).toISOString().slice(0, 10);
-    days.set(day, (days.get(day) ?? 0) + costOf(row, now));
-  }
-  return [...days].map(([day, amount]) => ({ day, usd: usd(amount) }));
-}
-
 const currentNotices = ({ thread }: MachineRow) =>
   thread.notices.filter(({ state_version }) => state_version === thread.state_version);
 
@@ -112,7 +103,7 @@ export async function listMachines() {
       .neq("state", "destroyed")
       .order("started_at", { ascending: false })
       .returns<MachineRow[]>(),
-    admin.from("machines").select(COST_COLUMNS).gte("created_at", month).order("created_at").returns<CostRow[]>(),
+    admin.from("machines").select(COST_COLUMNS).gte("created_at", month).returns<CostRow[]>(),
   ]);
   const error = machines.error ?? spent.error;
   if (error || !machines.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
@@ -127,7 +118,7 @@ export async function listMachines() {
         title: row.thread.title,
       })),
     ),
-    spend: spendPerDay(spent.data, now),
+    spend: usd(spent.data.reduce((total, row) => total + costOf(row, now), 0)),
   };
 }
 

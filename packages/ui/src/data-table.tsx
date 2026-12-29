@@ -21,13 +21,12 @@ type DataTableProps<Row> = {
   rows: Row[];
   rowKey: (row: Row) => string;
   stacked?: boolean;
-  className?: string;
 };
 
-export function DataTable<Row>({ label, columns, rows, rowKey, stacked, className }: DataTableProps<Row>) {
+export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTableProps<Row>) {
   const block = stacked && "max-md:block";
   return (
-    <div role="group" aria-label={label} tabIndex={0} className={cn("max-w-full overflow-auto", className)}>
+    <div role="group" aria-label={label} tabIndex={0} className="max-w-full overflow-auto">
       <table role="table" aria-label={label} className={cn("w-full border-collapse text-left", block)}>
         <thead role="rowgroup" className={cn(stacked && "max-md:sr-only")}>
           <tr role="row" className="border-b text-muted-foreground">

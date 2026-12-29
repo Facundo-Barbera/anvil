@@ -99,8 +99,7 @@ export function BotCard({ bot }: { bot: Bot }) {
           value={token.daysLeft}
           max={TOKEN_DAYS}
           dots={30}
-          perRow={30}
-          legend={{ used: `${days(token.daysLeft)} left, one dot is 3 days` }}
+          legend={`${days(token.daysLeft)} left, one dot is 3 days`}
         />
       )}
       <CardFooter>

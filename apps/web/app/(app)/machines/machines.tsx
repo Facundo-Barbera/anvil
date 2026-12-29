@@ -8,13 +8,19 @@ import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { ActionResult } from "../action-dialog";
 import { usd } from "../threads/format";
-import { Cleanup, MachineTypes } from "./cleanup";
+import { About } from "./about";
 import { MachineNotices } from "./machine-notices";
 import { MachineTable } from "./machine-table";
-import { Spend } from "./spend";
 import { isOn, type MachineAction, type Snapshot } from "./types";
 
 const REFRESH_MS = 15_000;
+
+function monthSoFar(total: number, now: number) {
+  const today = new Date(now);
+  const days = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
+  const month = today.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+  return `${month} so far: ${usd(total)}, about ${usd((total / today.getUTCDate()) * days)} by month end`;
+}
 
 type Props = { initial: Snapshot; loadedAt: number };
 
@@ -56,12 +62,10 @@ export function Machines({ initial, loadedAt }: Props) {
 
   const on = snapshot.machines.filter(isOn);
   const off = snapshot.machines.filter((machine) => !isOn(machine));
-  const starting = on.filter(({ state }) => state === "starting").length;
-  const cost = on.reduce((total, machine) => total + machine.estimated_cost_usd, 0);
 
   return (
     <>
-      <PageHeader title="Machines and cost" />
+      <PageHeader title="Machines" />
       {stale && (
         <Notice kind="error" title="The machines could not be loaded again">
           <p>What you see is from the last time it worked.</p>
@@ -74,35 +78,22 @@ export function Machines({ initial, loadedAt }: Props) {
       {failure && <Notice kind="error" title={failure} />}
       <MachineNotices notices={snapshot.notices} />
       <section className="grid gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h2>Running now</h2>
-          <p aria-live="polite">
-            {on.length - starting} running{starting > 0 && `, ${starting} starting`}, {usd(cost)} so far
-          </p>
-        </div>
+        <h2>Running now</h2>
         {on.length > 0 ? (
           <MachineTable label="Running machines" machines={on} now={at} onAction={act} onRun={run} />
         ) : (
-          <EmptyState
-            title="No machines running"
-            description="Every thread gets its own machine. It starts with the thread. A machine is cleaned up when it is idle."
-          />
+          <EmptyState title="No machines running" description="Every thread gets its own machine when it starts." />
         )}
       </section>
       {off.length > 0 && (
         <section className="grid gap-3">
           <h2>Stopped</h2>
-          <p className="text-sm text-muted-foreground">
-            These machines cost only their disk. They are cleaned up by themselves once their work is saved.
-          </p>
+          <p className="text-sm text-muted-foreground">Only their disk costs money until they are removed.</p>
           <MachineTable label="Stopped machines" machines={off} now={at} onAction={act} onRun={run} />
         </section>
       )}
-      <Spend days={snapshot.spend} now={at} />
-      <div className="grid items-start gap-6 *:min-w-0 lg:grid-cols-2">
-        <Cleanup />
-        <MachineTypes />
-      </div>
+      <p>{monthSoFar(snapshot.spend, at)}</p>
+      <About />
     </>
   );
 }
