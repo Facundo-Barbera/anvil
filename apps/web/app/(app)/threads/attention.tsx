@@ -52,7 +52,7 @@ export function Attention({ threads }: { threads: ThreadSummary[] }) {
               action={
                 thread.waitingFor && (
                   <Button asChild variant="default">
-                    <Link href={`/approvals/${thread.id}`}>
+                    <Link href={`/plans/${thread.id}`}>
                       <FileCheck aria-hidden />
                       Review plan
                     </Link>

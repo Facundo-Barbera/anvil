@@ -30,7 +30,7 @@ function Actions({ thread }: { thread: ThreadDetail }) {
     <>
       {thread.waitingFor === "approval" && (
         <Button asChild variant="default">
-          <Link href={`/approvals/${thread.id}`}>
+          <Link href={`/plans/${thread.id}`}>
             <FileCheck aria-hidden />
             Review plan version {thread.latestPlan}
           </Link>

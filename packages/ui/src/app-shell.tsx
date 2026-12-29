@@ -10,7 +10,7 @@ type LinkProps = {
   "aria-current"?: "page";
 };
 
-type NavItem = { href: string; label: string; icon: LucideIcon; active: boolean; waiting?: number; status?: string };
+type NavItem = { href: string; label: string; icon: LucideIcon; active: boolean; status?: string };
 
 type AppShellProps = {
   link: ComponentType<LinkProps>;
@@ -22,12 +22,12 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-type NavProps = Pick<AppShellProps, "link" | "items"> & { label?: string; className: string; itemClass: string; waitingClass?: string };
+type NavProps = Pick<AppShellProps, "link" | "items"> & { label?: string; className: string; itemClass: string };
 
-function Nav({ link: Link, label: name = "Main", items, className, itemClass, waitingClass }: NavProps) {
+function Nav({ link: Link, label: name = "Main", items, className, itemClass }: NavProps) {
   return (
     <nav aria-label={name} className={className}>
-      {items.map(({ href, label, icon: Icon, active, waiting, status }) => (
+      {items.map(({ href, label, icon: Icon, active, status }) => (
         <Link
           key={href}
           href={href}
@@ -40,12 +40,6 @@ function Nav({ link: Link, label: name = "Main", items, className, itemClass, wa
           <Icon aria-hidden className="size-4 shrink-0" />
           <span className="max-w-full truncate">{label}</span>
           {status && <span className="sr-only">{status}</span>}
-          {!!waiting && (
-            <span className={cn("min-w-5 rounded-md border border-current px-1 text-center text-xs", waitingClass)}>
-              {waiting}
-              <span className="sr-only"> waiting</span>
-            </span>
-          )}
         </Link>
       ))}
     </nav>
@@ -79,7 +73,6 @@ export function AppShell({ link: Link, home, product, items, groups, account, ch
           items={items}
           className="grid gap-1"
           itemClass="flex min-h-8 items-center gap-2 px-2 py-1 hover:bg-accent"
-          waitingClass="ml-auto"
         />
         {groups.map(({ name, items: threads }) => (
           <section key={name} className="grid gap-1 *:min-w-0">
@@ -108,8 +101,7 @@ export function AppShell({ link: Link, home, product, items, groups, account, ch
         link={Link}
         items={items}
         className="sticky bottom-0 z-20 grid auto-cols-fr grid-flow-col gap-1 border-t bg-card p-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] md:hidden"
-        itemClass="relative grid min-h-12 min-w-0 content-center justify-items-center gap-1"
-        waitingClass="absolute top-0.5 left-[calc(50%+0.625rem)] bg-card text-foreground"
+        itemClass="grid min-h-12 min-w-0 content-center justify-items-center gap-1"
       />
     </div>
   );

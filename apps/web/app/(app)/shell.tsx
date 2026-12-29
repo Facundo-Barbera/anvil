@@ -3,7 +3,7 @@
 import { AppShell } from "@anvil/ui/app-shell";
 import { Button } from "@anvil/ui/button";
 import { Dialog, DialogContent, DialogTrigger } from "@anvil/ui/dialog";
-import { Bot, FileCheck, KeyRound, Layers, LogOut, MessagesSquare, Server } from "lucide-react";
+import { Bot, KeyRound, Layers, LogOut, MessagesSquare, Server } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -13,7 +13,6 @@ import { lookOf } from "./threads/state-label";
 
 const pages = [
   { href: "/threads", label: "Threads", icon: MessagesSquare },
-  { href: "/approvals", label: "Approvals", icon: FileCheck },
   { href: "/plans", label: "Plans", icon: Layers },
   { href: "/machines", label: "Machines", icon: Server },
   { href: "/bots", label: "Bots", icon: Bot },
@@ -52,9 +51,9 @@ const RECENT = 15;
 
 const projectOf = ({ projectName }: ThreadSummary) => projectName ?? "No project";
 
-type Props = { email?: string; waitingPlans: number; threads: ThreadSummary[]; children: ReactNode };
+type Props = { email?: string; threads: ThreadSummary[]; children: ReactNode };
 
-export function Shell({ email, waitingPlans, threads, children }: Props) {
+export function Shell({ email, threads, children }: Props) {
   const pathname = usePathname();
   const recent = threads.slice(0, RECENT);
   return (
@@ -64,7 +63,6 @@ export function Shell({ email, waitingPlans, threads, children }: Props) {
       product="anvil"
       items={pages.map((page) => ({
         ...page,
-        waiting: page.href === "/approvals" ? waitingPlans : undefined,
         active: pathname === page.href || pathname.startsWith(`${page.href}/`),
       }))}
       groups={[...new Set(recent.map(projectOf))].map((name) => ({

@@ -12,18 +12,21 @@ import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { When } from "../../threads/when";
+import { PlanReview } from "../plan-review";
 import { PlanStatus } from "../plan-status";
 import { SectionBody } from "../section-body";
 
 export default async function Plan({ params, searchParams }: PageProps<"/plans/[thread]">) {
   await requireAccess("passkey");
   const { thread: id } = await params;
-  const requested = (await searchParams).version;
+  const { version: requested, from } = await searchParams;
   const [planned, versions] = await Promise.all([listPlannedThreads(), threads.planVersions(id)]);
   const thread = planned.find((item) => item.id === id);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
   if (!thread || !plan) notFound();
+  const waiting = thread.waiting_for === "approval";
+  const latest = plan.version === thread.latest_plan_version;
 
   return (
     <>
@@ -38,11 +41,11 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         status={<PlanStatus thread={thread} version={plan.version} />}
         actions={
           <>
-            {thread.waiting_for === "approval" && (
+            {waiting && (
               <Button asChild variant="default">
-                <Link href={`/approvals/${id}`}>
+                <Link href={latest ? "#decision" : `/plans/${id}`}>
                   <FileCheck aria-hidden />
-                  Review plan
+                  {latest ? "Go to decision" : `Review version ${thread.latest_plan_version}`}
                 </Link>
               </Button>
             )}
@@ -79,14 +82,23 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         )}{" "}
         sha256 <CopyText label="sha256" value={plan.sha256} />
       </p>
-      <div className="grid gap-4">
-        {comparePlans(plan.spec).map((section) => (
-          <Card key={section.id}>
-            <CardTitle>{section.title}</CardTitle>
-            <SectionBody section={section} />
-          </Card>
-        ))}
-      </div>
+      {waiting && latest ? (
+        <PlanReview
+          thread={thread}
+          plan={plan}
+          older={versions.map(({ version }) => version).filter((version) => version < plan.version)}
+          from={from?.toString()}
+        />
+      ) : (
+        <div className="grid gap-4">
+          {comparePlans(plan.spec).map((section) => (
+            <Card key={section.id}>
+              <CardTitle>{section.title}</CardTitle>
+              <SectionBody section={section} />
+            </Card>
+          ))}
+        </div>
+      )}
     </>
   );
 }

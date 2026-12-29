@@ -7,7 +7,10 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "4.5mb" } },
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {
-    return [{ source: "/delegations", destination: "/bots?tab=write", permanent: true }];
+    return [
+      { source: "/delegations", destination: "/bots?tab=write", permanent: true },
+      { source: "/approvals/:thread*", destination: "/plans/:thread*", permanent: true },
+    ];
   },
   async headers() {
     return [

@@ -9,5 +9,5 @@ export function threadUrl(threadId: string) {
 }
 
 export function reviewUrl(threadId: string, version: number) {
-  return `${ORIGIN}/approvals/${encodeURIComponent(threadId)}?version=${version}`;
+  return `${ORIGIN}/plans/${encodeURIComponent(threadId)}?version=${version}`;
 }

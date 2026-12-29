@@ -10,7 +10,7 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { Check, Equal, Minus, Pencil, Plus, Send } from "lucide-react";
 import { useActionState, useState, type ComponentProps } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
-import { SectionBody } from "../plans/section-body";
+import { SectionBody } from "./section-body";
 import { review } from "./actions";
 
 type Look = {
