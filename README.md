@@ -43,7 +43,7 @@ Only the `machines` Lambda starts, stops and destroys machines; web and the work
 
 That notice, and the one left when anvil stops trying to save a machine, also go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `launch`, `stop`, `delete`, `desktop` and `dismiss`. Both need the owner's passkey.
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `stop`, `delete`, `desktop` and `dismiss`. Both need the owner's passkey.
 
 `delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
 

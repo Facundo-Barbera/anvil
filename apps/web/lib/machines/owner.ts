@@ -138,22 +138,12 @@ export async function threadCost(threadId: string) {
   return data.reduce((total, row) => total + costOf(row, now), 0);
 }
 
-export type Launch = Pick<
-  NewThread,
-  "prompt" | "title" | "project_id" | "access" | "ask_first" | "model" | "delivery"
-> & {
-  thread_id?: string;
-};
+type Launch = Pick<NewThread, "prompt" | "project_id" | "access" | "ask_first" | "delivery">;
 
-export async function launchMachine({ thread_id: threadId, ...task }: Launch) {
+export async function launchMachine(task: Launch) {
   const { router } = connected();
-  const core = threadCore();
-  const owner = { kind: "owner" } as const;
-  const thread = threadId
-    ? await core.transition(threadId, { action: "reply", message: task.prompt }, owner)
-    : await core.create({ ...task, repository: await repositoryOf(task) }, owner);
+  await threadCore().create({ ...task, repository: await repositoryOf(task) }, { kind: "owner" });
   await router.dispatch();
-  return { thread_id: thread.id };
 }
 
 async function repositoryOf({ project_id: projectId, access = "none" }: Pick<Launch, "project_id" | "access">) {
