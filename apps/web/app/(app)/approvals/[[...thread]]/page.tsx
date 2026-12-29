@@ -100,7 +100,7 @@ export default async function Approvals({ params, searchParams }: PageProps<"/ap
                 {item.project?.name ?? "No project"}, version {item.latest_plan_version}
               </span>
               <span className="text-sm text-muted-foreground">
-                Waiting since <When at={item.plan.created_at} />
+                Written <When at={item.plan.created_at} />
               </span>
             </Link>
           ))}

@@ -19,10 +19,10 @@ function Access({ bot, project, grant }: { bot: Named; project: Project; grant?:
         <>
           <StatusBadge icon={CircleCheck}>On</StatusBadge>
           <span className="text-sm text-muted-foreground">
-            Since <When at={grant.granted_at} day />.{" "}
+            Since <When at={grant.granted_at} show="day" />.{" "}
             {grant.expires_at ? (
               <>
-                Ends <When at={grant.expires_at} day />
+                Ends <When at={grant.expires_at} show="day" />
               </>
             ) : (
               "No end date"
@@ -72,6 +72,7 @@ export function WriteAccess({ bots, projects, grants }: Props) {
       columns={[
         {
           header: "Project",
+          onSmall: "title",
           cell: ({ name, repository }) => (
             <>
               <strong>{name}</strong>

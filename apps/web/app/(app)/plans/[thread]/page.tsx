@@ -1,5 +1,6 @@
 import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
+import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, FileCheck, MessagesSquare } from "lucide-react";
 import Link from "next/link";
@@ -11,7 +12,6 @@ import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { When } from "../../threads/when";
-import { PlanFile } from "../plan-file";
 import { PlanStatus } from "../plan-status";
 import { SectionBody } from "../section-body";
 
@@ -71,7 +71,13 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       )}
       <p className="text-sm text-muted-foreground">
         Written by {shown.createdByName}, <When at={shown.createdAt} />. Type {plan.spec.plan_type}.
-        {plan.spec.identity.base_commit && ` Base commit ${plan.spec.identity.base_commit}.`}
+        {plan.spec.identity.base_commit && (
+          <>
+            {" "}
+            Base commit <CopyText label="base commit" value={plan.spec.identity.base_commit} />
+          </>
+        )}{" "}
+        sha256 <CopyText label="sha256" value={plan.sha256} />
       </p>
       <div className="grid gap-4">
         {comparePlans(plan.spec).map((section) => (
@@ -80,7 +86,6 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
             <SectionBody section={section} />
           </Card>
         ))}
-        <PlanFile plan={plan} />
       </div>
     </>
   );

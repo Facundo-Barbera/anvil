@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-3 *:min-w-0">
+    <section id={id} className="grid scroll-mt-4 gap-3 *:min-w-0">
       <h2>{title}</h2>
       {children}
     </section>

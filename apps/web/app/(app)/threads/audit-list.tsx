@@ -1,3 +1,4 @@
+import { CopyText } from "@anvil/ui/copy-text";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Ban, Bot, CircleCheck, KeyRound, Pencil, Play, Send, Trash2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -23,17 +24,17 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
     <ItemList>
       {entries.map((entry) => {
         const references = [
-          entry.plan_sha256 && `Plan version ${entry.plan_version}, sha256 ${entry.plan_sha256}`,
-          entry.repository && `Repository ${entry.repository}`,
-          entry.write_grant_id && `Write grant ${entry.write_grant_id}`,
-          entry.delegation_id && `Delegation ${entry.delegation_id}`,
-        ].filter((line) => line !== null && line !== "");
+          { label: `Plan version ${entry.plan_version}, sha256`, value: entry.plan_sha256 },
+          { label: "Write grant", value: entry.write_grant_id },
+          { label: "Delegation", value: entry.delegation_id },
+        ];
         return (
           <Item key={entry.id} icon={icons[entry.action]} title={describeAudit(entry)}>
             <p className="text-sm text-muted-foreground">
-              <When at={entry.occurred_at} />
+              <When at={entry.occurred_at} show="clock" />
               {entry.on_behalf_of && `, on behalf of ${entry.on_behalf_of}`}
               {entry.thread_id && entry.project_name && `, project ${entry.project_name}`}
+              {entry.repository && `, repository ${entry.repository}`}
               {entry.plan_sha256 &&
                 entry.actor_kind === "bot" &&
                 entry.actor_id === entry.thread_client_id &&
@@ -41,14 +42,17 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
             </p>
             {entry.note && <p className="whitespace-pre-wrap">{entry.note}</p>}
             {linkThreads && entry.thread_id && (
-              <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`}>Thread {entry.thread_id}</Link>
+              <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`}>Open thread</Link>
             )}
             {entry.pull_request_url && <a href={entry.pull_request_url}>Pull request for {entry.branch}</a>}
-            {references.map((line) => (
-              <p key={line} className="text-xs text-muted-foreground">
-                {line}
-              </p>
-            ))}
+            {references.map(
+              ({ label, value }) =>
+                value && (
+                  <p key={label} className="text-xs text-muted-foreground">
+                    {label} <CopyText label={label} value={value} />
+                  </p>
+                ),
+            )}
           </Item>
         );
       })}

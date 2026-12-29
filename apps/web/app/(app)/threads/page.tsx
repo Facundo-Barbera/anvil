@@ -44,7 +44,7 @@ export default async function Threads() {
   return (
     <>
       <PageHeader title="Threads" status={<NewThread projects={projects} />} />
-      <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <Attention threads={all} />
         <Machines threads={all} machines={machines} spend={spend} />
       </div>

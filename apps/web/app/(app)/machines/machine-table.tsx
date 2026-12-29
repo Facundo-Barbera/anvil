@@ -52,7 +52,7 @@ function Status({ machine, now }: { machine: Machine; now: number }) {
 function RunningActions({ machine, onAction, onRun }: Handlers & { machine: Machine }) {
   const { id, thread_id, title, desktop } = machine;
   return (
-    <div className="flex flex-wrap gap-2 whitespace-nowrap">
+    <div className="flex flex-wrap gap-2 *:whitespace-nowrap">
       <ActionDialog
         trigger="Stop"
         about={title}
@@ -110,6 +110,7 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
       columns={[
         {
           header: "Machine",
+          onSmall: "title",
           cell: ({ id, thread_id, title, runs_on, asked_by }) => (
             <>
               <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{title}</Link>
@@ -119,37 +120,36 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
             </>
           ),
         },
-        { header: "Status", cell: (machine) => <Status machine={machine} now={now} /> },
+        { header: "Status", onSmall: "plain", cell: (machine) => <Status machine={machine} now={now} /> },
         on
           ? {
               header: "Up",
+              onSmall: "inline",
               cell: ({ uptime_seconds, started_at }) => (
                 <>
-                  <strong>{duration(uptime_seconds * 1000)}</strong>
-                  <p className="text-sm text-muted-foreground">
-                    Since <When at={started_at} />
+                  <strong className="whitespace-nowrap">{duration(uptime_seconds * 1000)}</strong>
+                  <p className="text-sm text-muted-foreground max-md:hidden">
+                    Since <When at={started_at} show="clock" />
                   </p>
                 </>
               ),
             }
           : {
               header: "Stopped",
+              onSmall: "inline",
               cell: ({ stopped_at }) => (stopped_at ? <When at={stopped_at} /> : "Not yet"),
             },
-        { header: "Cost so far", numeric: true, cell: (machine) => usd(machine.estimated_cost_usd) },
+        { header: "Cost so far", numeric: true, onSmall: "inline", cell: (machine) => usd(machine.estimated_cost_usd) },
         ...(on || machines.some(({ can_delete }) => can_delete)
           ? [
               {
                 header: "Actions",
+                onSmall: "plain" as const,
                 cell: (machine: Machine) =>
                   on ? (
                     <RunningActions machine={machine} onAction={onAction} onRun={onRun} />
-                  ) : machine.can_delete ? (
-                    <div className="whitespace-nowrap">
-                      <Delete machine={machine} onAction={onAction} />
-                    </div>
                   ) : (
-                    "None needed"
+                    machine.can_delete && <Delete machine={machine} onAction={onAction} />
                   ),
               },
             ]

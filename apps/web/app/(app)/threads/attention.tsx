@@ -44,7 +44,7 @@ function Action({ thread: { id, waitingFor } }: { thread: ThreadSummary }) {
   }
   return (
     <Button asChild>
-      <Link href={`/threads/${id}`}>
+      <Link href={`/threads/${id}${waitingFor === "reply" ? "#conversation" : ""}`}>
         {waitingFor === "reply" && <Pencil aria-hidden />}
         {waitingFor === "reply" ? "Answer" : "Open thread"}
       </Link>
@@ -76,7 +76,7 @@ export function Attention({ threads }: { threads: ThreadSummary[] }) {
             <p className="text-sm text-muted-foreground">
               {thread.projectName ?? "No project"}, created by {thread.createdByName}. {more ?? (
                 <>
-                  Since <When at={thread.updatedAt} />
+                  Updated <When at={thread.updatedAt} />
                 </>
               )}
             </p>

@@ -1,5 +1,6 @@
 import { Button } from "@anvil/ui/button";
-import { DiffView } from "@anvil/ui/diff-view";
+import { CopyText } from "@anvil/ui/copy-text";
+import { DiffLegend } from "@anvil/ui/diff-view";
 import { Notice } from "@anvil/ui/notice";
 import { FileText, GitCompare, Pencil } from "lucide-react";
 import Link from "next/link";
@@ -9,7 +10,6 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
 import { readChangeRequest, type PlannedThread } from "@/lib/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
-import { PlanFile } from "../plans/plan-file";
 import { PlanStatus } from "../plans/plan-status";
 import { When } from "../threads/when";
 import { ReviewForm } from "./review-form";
@@ -47,21 +47,24 @@ export async function PlanReview({ thread, from, linked }: Props) {
       <section className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="min-w-0 text-lg wrap-anywhere">{plan.spec.title}</h2>
-          <PlanStatus thread={thread} />
+          <div className="flex flex-wrap items-center gap-2">
+            <PlanStatus thread={thread} />
+            <Button asChild>
+              <a href="#decision">
+                <Pencil aria-hidden />
+                Go to decision
+              </a>
+            </Button>
+          </div>
         </div>
         <p className="text-sm text-muted-foreground">
           {thread.project?.name ?? "No project"}, created by{" "}
           {thread.client_id === null ? "you" : (thread.client?.name ?? "an unknown bot")}. Written by{" "}
           {written?.createdByName}, <When at={plan.created_at} />. <Link href={`/threads/${id}`}>Open thread</Link>
         </p>
-        <div>
-          <Button asChild>
-            <a href="#decision">
-              <Pencil aria-hidden />
-              Go to decision
-            </a>
-          </Button>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          sha256 <CopyText label="sha256" value={plan.sha256} />
+        </p>
       </section>
       {linked !== undefined && Number(linked) !== latest && (
         <Notice kind="info" title={`This is version ${latest}, not the version in your link`}>
@@ -97,7 +100,7 @@ export async function PlanReview({ thread, from, linked }: Props) {
             <p>
               {count("changed")} changed, {count("new")} new, {count("removed")} removed, {count("same")} the same
             </p>
-            <DiffView before="Removed text" after="Added text" />
+            <DiffLegend />
           </>
         )}
         {general.map(({ sectionId, title, text }) => (
@@ -116,7 +119,6 @@ export async function PlanReview({ thread, from, linked }: Props) {
         sections={sections}
         before={old && { version: old.version, askedBy, remarks }}
       />
-      <PlanFile plan={plan} />
     </>
   );
 }

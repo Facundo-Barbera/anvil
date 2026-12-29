@@ -29,7 +29,7 @@ export function Machines({ threads, machines, spend }: Props) {
                 <Item key={id} icon={queued ? Clock : Play} title={<Link href={`/threads/${id}`}>{title}</Link>}>
                   <p className="text-sm text-muted-foreground">
                     {queued ? "Starting now" : `Working for ${duration(turns.at(-1)?.ms ?? 0)}`},{" "}
-                    {usd(costOf(on.filter(({ thread_id }) => thread_id === id)))} so far
+                    {usd(costOf(on.filter(({ thread_id }) => thread_id === id)))}
                   </p>
                 </Item>
               );

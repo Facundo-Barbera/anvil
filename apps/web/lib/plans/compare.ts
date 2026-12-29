@@ -1,25 +1,24 @@
-import { describeDiagram, layoutQuestions } from "./render";
+import { describeDiagram, drawFigure, layoutQuestions, layoutReason } from "./render";
 import type { Diagram, PlanSpec } from "./spec";
 
-type Row = { label: string; text: string; list?: boolean; before?: string };
+type Row = { label: string; text: string; onlyChanges?: boolean; before?: string };
 
-type Block = { id: string; name: string; number?: number; title: string; rows: Row[] };
+type Block = { id: string; name: string; number?: number; title: string; figure?: string; rows: Row[] };
 
 export type ComparedSection = Omit<Block, "name" | "number"> & {
   status: "same" | "changed" | "new" | "removed";
   previousId?: string;
 };
 
-const TITLE = "Title";
-
 const diagramBlock = (id: string, diagram: Diagram, reason = ""): Block => ({
   id,
   name: id,
   title: `Diagram: ${layoutQuestions[diagram.layout]}`,
+  figure: drawFigure(id, diagram, reason),
   rows: [
-    { label: "Shows", text: diagram.claim },
-    { label: "Parts", text: describeDiagram(diagram).join("\n"), list: true },
-    { label: "Layout", text: reason },
+    { label: "Shows", text: diagram.claim, onlyChanges: true },
+    { label: "Parts", text: describeDiagram(diagram).join("\n"), onlyChanges: true },
+    { label: "Layout", text: reason, onlyChanges: true },
   ],
 });
 
@@ -39,7 +38,7 @@ const blocks = (spec: PlanSpec): Block[] => [
       { label: "Not included", text: spec.goal.out_of_scope },
     ],
   },
-  diagramBlock("diagram", spec.diagram, spec.layout_reason),
+  diagramBlock("diagram", spec.diagram, layoutReason(spec)),
   ...(spec.second_diagram ? [diagramBlock("diagram-2", spec.second_diagram)] : []),
   ...spec.steps.map(({ title, changes, check }, index) => {
     const step = numbered("Step", index);
@@ -48,7 +47,7 @@ const blocks = (spec: PlanSpec): Block[] => [
       name: `step ${title}`,
       title: `${step.title}: ${title}`,
       rows: [
-        { label: TITLE, text: title },
+        { label: "Title", text: title, onlyChanges: true },
         { label: "Changes", text: changes ?? "Nothing. This step only checks." },
         { label: "Check", text: check },
       ],
@@ -84,7 +83,7 @@ const identity = (spec: PlanSpec): Block => ({
 });
 
 function compareBlock(block: Block, old?: Block): ComparedSection {
-  const { id, title } = block;
+  const { id, title, figure } = block;
   const rows = block.rows.map((row, index) => ({ ...row, before: old?.rows[index].text }));
   const changed = old !== undefined && rows.some(({ text, before }) => text !== before);
   return {
@@ -92,8 +91,9 @@ function compareBlock(block: Block, old?: Block): ComparedSection {
     previousId: old?.id,
     title: old && old.number !== block.number ? `${title} (was ${old.number})` : title,
     status: changed ? "changed" : "same",
-    rows: rows.filter(({ label, text, before }) =>
-      label === TITLE ? before !== undefined && before !== text : text || before,
+    figure,
+    rows: rows.filter(({ text, before, onlyChanges }) =>
+      onlyChanges ? before !== undefined && before !== text : text || before,
     ),
   };
 }

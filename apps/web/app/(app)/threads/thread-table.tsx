@@ -62,9 +62,10 @@ export function ThreadTable({ threads }: { threads: ThreadSummary[] }) {
           rows={rows}
           rowKey={({ id }) => id}
           columns={[
-            { header: "State", cell: (thread) => <StateLabel thread={thread} /> },
+            { header: "State", onSmall: "plain", cell: (thread) => <StateLabel thread={thread} /> },
             {
               header: "Thread",
+              onSmall: "title",
               cell: ({ id, title, projectName, createdByName }) => (
                 <>
                   <Link href={`/threads/${id}`}>{title}</Link>
@@ -76,12 +77,14 @@ export function ThreadTable({ threads }: { threads: ThreadSummary[] }) {
             },
             {
               header: "Plan",
+              onSmall: "hidden",
               cell: ({ latestPlan, planApproved }) =>
                 latestPlan ? `Version ${latestPlan}${planApproved ? ", approved" : ""}` : "No plan",
             },
-            { header: "Updated", cell: ({ updatedAt }) => <When at={updatedAt} /> },
+            { header: "Updated", onSmall: "inline", cell: ({ updatedAt }) => <When at={updatedAt} /> },
             {
               header: "Time",
+              onSmall: "hidden",
               numeric: true,
               cell: ({ turns }) => (turns.length ? duration(totalMs(turns)) : "Not started"),
             },

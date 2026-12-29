@@ -51,8 +51,8 @@ function Webhook({ webhook }: Pick<Bot, "webhook">) {
       {webhook && failed > 0 && (
         <ItemList>
           {webhook.undelivered.map((event) => (
-            <Item key={event.id} icon={CircleX} title={event.type}>
-              <Link href={`/threads/${encodeURIComponent(event.thread_id)}`}>Thread {event.thread_id}</Link>
+            <Item key={event.id} icon={CircleX} title={`The thread is ${event.type.replace("thread.", "")}`}>
+              <Link href={`/threads/${encodeURIComponent(event.thread_id)}`}>Open thread</Link>
               <p className="text-sm text-muted-foreground">
                 <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}
                 {event.attempts === 1 ? "try" : "tries"}
@@ -84,7 +84,7 @@ export function BotCard({ bot }: { bot: Bot }) {
                 { label: "Token", value: `Ends in ${token.hint}` },
                 {
                   label: token.state === "active" ? "Expires" : token.state === "expired" ? "Expired" : "Revoked",
-                  value: <When at={token.revoked_at ?? token.expires_at} day />,
+                  value: <When at={token.revoked_at ?? token.expires_at} show="day" />,
                 },
                 { label: "Last used", value: token.last_used_at ? <When at={token.last_used_at} /> : "Never" },
               ]

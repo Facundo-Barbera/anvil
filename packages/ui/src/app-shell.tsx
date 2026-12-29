@@ -73,7 +73,7 @@ export function AppShell({ link: Link, home, product, items, account, children }
         {account}
       </div>
       <main id="main" tabIndex={-1} className="min-w-0 outline-none">
-        <div className="mx-auto grid max-w-288 gap-6 px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-6 md:pt-6 md:pb-16">
+        <div className="grid max-w-288 gap-6 px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-6 md:pt-6 md:pb-16">
           {children}
         </div>
       </main>

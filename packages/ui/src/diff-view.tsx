@@ -47,6 +47,15 @@ function DiffLine({ kind, text }: Line) {
   );
 }
 
+export function DiffLegend() {
+  return (
+    <div className="flex flex-wrap gap-2 text-sm">
+      <DiffLine kind="removed" text="Removed text" />
+      <DiffLine kind="added" text="Added text" />
+    </div>
+  );
+}
+
 export function DiffView({ before, after }: { before: string; after: string }) {
   return (
     <div className="grid max-w-[76ch] gap-2 wrap-anywhere">

@@ -2,21 +2,54 @@
 
 import { useSyncExternalStore } from "react";
 
+const MINUTE = 60_000;
+const DAY = 1440;
+
 const never = () => () => {};
 
-function format(at: string, day: boolean, timeZone?: string) {
-  return new Date(at).toLocaleString("sv-SE", {
-    dateStyle: "short",
-    timeStyle: day ? undefined : "short",
-    timeZone,
+function everyMinute(tick: () => void) {
+  const timer = setInterval(tick, MINUTE);
+  return () => clearInterval(timer);
+}
+
+const full = (at: string, timeZone?: string) =>
+  new Date(at).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "long", timeZone });
+
+function calendar(at: string, clock: boolean) {
+  const [date, now] = [new Date(at), new Date()];
+  const time: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+  if (clock && date.toDateString() === now.toDateString()) return date.toLocaleTimeString("en-GB", time);
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? clock && time : { year: "numeric" }),
   });
 }
 
-export function When({ at, day = false }: { at: string; day?: boolean }) {
+function ago(at: string) {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / MINUTE);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < DAY) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / DAY);
+  return days < 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : calendar(at, false);
+}
+
+export function When({ at, show = "ago" }: { at: string; show?: "ago" | "clock" | "day" }) {
   const text = useSyncExternalStore(
-    never,
-    () => format(at, day),
-    () => `${format(at, day, "UTC")} UTC`,
+    everyMinute,
+    () => (show === "ago" ? ago(at) : calendar(at, show === "clock")),
+    () => (show === "day" ? calendar(at, false) : ago(at)),
   );
-  return <time dateTime={new Date(at).toISOString()}>{text}</time>;
+  const title = useSyncExternalStore(
+    never,
+    () => full(at),
+    () => full(at, "UTC"),
+  );
+  return (
+    <time dateTime={new Date(at).toISOString()} title={title} className="whitespace-nowrap" suppressHydrationWarning>
+      {text}
+    </time>
+  );
 }

@@ -110,7 +110,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Audi
     <Section title="Timeline">
       <Timeline>
         {rows.map(({ key, at, icon, title, children }) => (
-          <TimelineItem key={key} time={<When at={at} />} icon={icon} title={title}>
+          <TimelineItem key={key} time={<When at={at} show="clock" />} icon={icon} title={title}>
             {children}
           </TimelineItem>
         ))}

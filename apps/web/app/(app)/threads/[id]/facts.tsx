@@ -1,5 +1,6 @@
 import { Button } from "@anvil/ui/button";
 import { Card } from "@anvil/ui/card";
+import { CopyText } from "@anvil/ui/copy-text";
 import { Facts } from "@anvil/ui/facts";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -12,7 +13,7 @@ import { Section } from "../section";
 
 export function PlanUsed({ thread }: { thread: ThreadDetail }) {
   const { id, latestPlan, planApproved, latest_plan_sha256 } = thread;
-  if (!latestPlan) {
+  if (!latestPlan || !latest_plan_sha256) {
     return (
       <Section title="Plan used">
         <Card>
@@ -30,7 +31,9 @@ export function PlanUsed({ thread }: { thread: ThreadDetail }) {
           </StatusBadge>
         </div>
         <p>Version {latestPlan}</p>
-        <p className="text-sm wrap-anywhere text-muted-foreground">sha256 {latest_plan_sha256}</p>
+        <p className="text-sm text-muted-foreground">
+          sha256 <CopyText label="sha256" value={latest_plan_sha256} />
+        </p>
         <Link href={`/plans/${id}?version=${latestPlan}`}>Read the plan</Link>
       </Card>
     </Section>
@@ -79,7 +82,7 @@ export function Details({ thread }: { thread: ThreadDetail }) {
             },
             { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
             { label: "Model", value: thread.model ?? "Default" },
-            { label: "Thread", value: thread.id },
+            { label: "Thread", value: <CopyText label="thread" value={thread.id} /> },
           ]}
         />
       </Card>
@@ -95,7 +98,6 @@ const results = {
 
 export function Outputs({ pushed }: { pushed: DeliveryOutput }) {
   const { icon, word, tone } = results[pushed.status];
-  const facts = { Commit: pushed.commit, Branch: pushed.branch, Code: pushed.code };
   return (
     <Section title="Outputs">
       <Card>
@@ -105,7 +107,12 @@ export function Outputs({ pushed }: { pushed: DeliveryOutput }) {
           </StatusBadge>
         </div>
         {pushed.message && <p>{pushed.message}</p>}
-        <Facts items={Object.entries(facts).flatMap(([label, value]) => (value ? [{ label, value }] : []))} />
+        <Facts
+          items={[
+            ...(pushed.commit ? [{ label: "Commit", value: <CopyText label="commit" value={pushed.commit} /> }] : []),
+            ...(pushed.branch ? [{ label: "Branch", value: pushed.branch }] : []),
+          ]}
+        />
       </Card>
     </Section>
   );

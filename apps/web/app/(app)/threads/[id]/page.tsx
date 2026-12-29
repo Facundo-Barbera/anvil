@@ -1,3 +1,4 @@
+import type { FailureCode } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
@@ -70,6 +71,16 @@ function Actions({ thread }: { thread: ThreadDetail }) {
   );
 }
 
+const reasons: Record<FailureCode, string> = {
+  boot_failed: "The machine could not start the work",
+  agent_error: "Claude stopped before the work was done",
+  step_failed: "A step of the project failed",
+  stopped_by_owner: "You stopped the machine",
+  rate_limited: "Claude reached its usage limit",
+  workflow_invalid: "The project's workflow file has a mistake",
+  access_unavailable: "The repository could not be opened",
+};
+
 function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: ThreadDetail }) {
   return (
     <>
@@ -83,16 +94,15 @@ function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: T
           <p>It keeps going. Stop the machine if you do not need it.</p>
         </Notice>
       )}
-      {failure &&
-        (failure.code === "stopped_by_owner" ? (
-          <Notice kind="info" title={failure.message}>
-            <p>The thread is kept. Continue it below and its machine starts again.</p>
-          </Notice>
-        ) : (
-          <Notice kind="error" title={failure.message}>
-            <p>Code: {failure.code}. Continue the thread below when you are ready.</p>
-          </Notice>
-        ))}
+      {failure && (
+        <Notice
+          kind={failure.code === "stopped_by_owner" ? "info" : "error"}
+          title={reasons[failure.code as FailureCode] ?? "The work stopped before it was done"}
+        >
+          {failure.code !== "stopped_by_owner" && <p>{failure.message}</p>}
+          <p>The thread is kept. Continue it below and its machine starts again.</p>
+        </Notice>
+      )}
     </>
   );
 }
@@ -129,10 +139,13 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
         status={<StateLabel thread={thread} />}
         actions={<Actions thread={thread} />}
       />
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-8 *:min-w-0">
           <Notices thread={thread} />
-          <Section title="Conversation">
+          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
+          {thread.pushed && <Outputs pushed={thread.pushed} />}
+          <Files page={files} />
+          <Section id="conversation" title="Conversation">
             <Conversation
               key={thread.state_version}
               threadId={thread.id}
@@ -142,9 +155,6 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
               reply={replyTo(thread)}
             />
           </Section>
-          {thread.pushed && <Outputs pushed={thread.pushed} />}
-          <Files page={files} />
-          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
         </div>
         <aside className="grid min-w-0 gap-6 *:min-w-0">
           <PlanUsed thread={thread} />

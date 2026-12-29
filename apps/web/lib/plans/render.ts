@@ -4,7 +4,7 @@ import { drawArchitecture } from "./layouts/architecture";
 import { drawDependencyGraph } from "./layouts/dependency-graph";
 import { drawTimeline } from "./layouts/timeline";
 import { layoutByPlanType, layoutNames, type Diagram, type PlanSpec } from "./spec";
-import { styles } from "./styles";
+import { diagramStyles, styles } from "./styles";
 import type { Drawing } from "./svg";
 import { endSentence, escapeHtml } from "./text";
 
@@ -52,19 +52,22 @@ const list = <T>(id: string, items: T[], empty: string, render: (item: T) => str
 const figure = (id: string, diagram: Diagram, reason = "") => {
   const { svg, key, description } = draw(diagram, `${id}-text`);
   const items = description.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
-  return section(
-    id,
-    layoutQuestions[diagram.layout],
-    `<figure><div class="scroll" tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">${svg}</div><figcaption><b>${escapeHtml(endSentence(diagram.claim))}</b> ${key}${reason}</figcaption></figure><details><summary>Read the diagram as text</summary><ul id="${id}-text">${items}</ul></details>`,
-  );
+  return `<figure><div class="scroll" tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">${svg}</div><figcaption><b>${escapeHtml(endSentence(diagram.claim))}</b> ${key}${reason}</figcaption></figure><details><summary>Read the diagram as text</summary><ul id="${id}-text">${items}</ul></details>`;
 };
+
+export const drawFigure = (id: string, diagram: Diagram, reason: string) =>
+  `<style>#${id}-figure{${diagramStyles}}</style><div id="${id}-figure">${definitions([diagram])}${figure(id, diagram, escapeHtml(reason))}</div>`.replace(
+    /(id="|url\(#|href="#)(arrow|hatch|dots|icon-)/g,
+    `$1${id}-$2`,
+  );
+
+export const layoutReason = ({ plan_type, diagram, layout_reason }: PlanSpec) =>
+  layout_reason
+    ? ` Layout: ${layoutNames[diagram.layout]}; the usual one for this plan type is ${layoutNames[layoutByPlanType[plan_type]]}. Reason: ${endSentence(layout_reason)}`
+    : "";
 
 export const renderPlan = (spec: PlanSpec) => {
   const { identity } = spec;
-  const usual = layoutNames[layoutByPlanType[spec.plan_type]];
-  const reason = spec.layout_reason
-    ? ` Layout: ${layoutNames[spec.diagram.layout]}; the usual one for this plan type is ${usual}. Reason: ${escapeHtml(endSentence(spec.layout_reason))}`
-    : "";
   const body = [
     `<header id="identity"><h1>${escapeHtml(spec.title)}</h1><dl>`,
     fact("Thread", `<code>${identity.thread_id}</code>`),
@@ -77,8 +80,8 @@ export const renderPlan = (spec: PlanSpec) => {
       "Goal",
       `<p>${escapeHtml(endSentence(spec.goal.summary))}</p><p><b>Out of scope:</b> ${escapeHtml(endSentence(spec.goal.out_of_scope))}</p>`,
     ),
-    figure("diagram", spec.diagram, reason),
-    spec.second_diagram ? figure("diagram-2", spec.second_diagram) : "",
+    section("diagram", layoutQuestions[spec.diagram.layout], figure("diagram", spec.diagram, escapeHtml(layoutReason(spec)))),
+    spec.second_diagram ? section("diagram-2", layoutQuestions[spec.second_diagram.layout], figure("diagram-2", spec.second_diagram)) : "",
     section(
       "steps",
       "Steps",

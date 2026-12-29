@@ -56,8 +56,8 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
         const mark = removed ? "" : (marks[id] ?? "");
         return (
           <Disclosure
-            key={`${before?.version}:${status === "removed"}:${id}`}
-            title={title}
+            key={`${before?.version}:${removed}:${id}`}
+            title={removed ? `${title} (from version ${before?.version})` : title}
             border={before ? border : undefined}
             defaultOpen={!before || status !== "same"}
             badge={

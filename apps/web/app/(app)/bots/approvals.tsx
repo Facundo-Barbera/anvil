@@ -1,3 +1,4 @@
+import { CopyText } from "@anvil/ui/copy-text";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot, CircleCheck, Clock } from "lucide-react";
@@ -17,7 +18,7 @@ function Ending({ item, status }: { item: Delegation; status: keyof typeof badge
   if (!at) return "No end date";
   return (
     <>
-      {{ active: "Ends", expired: "Ended", revoked: "Revoked" }[status]} <When at={at} day />
+      {{ active: "Ends", expired: "Ended", revoked: "Revoked" }[status]} <When at={at} show="day" />
     </>
   );
 }
@@ -51,9 +52,11 @@ export function Approvals({ items }: { items: Delegation[] }) {
             }
           >
             <p className="text-sm text-muted-foreground">
-              Since <When at={item.created_at} day />. <Ending item={item} status={status} />
+              Since <When at={item.created_at} show="day" />. <Ending item={item} status={status} />
             </p>
-            <p className="text-xs text-muted-foreground">Delegation {item.id}</p>
+            <p className="text-xs text-muted-foreground">
+              Delegation <CopyText label="delegation" value={item.id} />
+            </p>
           </Item>
         );
       })}

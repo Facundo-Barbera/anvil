@@ -47,7 +47,7 @@ export default async function Passkey() {
                 }
               >
                 <p className="text-sm text-muted-foreground">
-                  Added <When at={created_at} day />
+                  Added <When at={created_at} show="day" />
                 </p>
               </Item>
             ))}
