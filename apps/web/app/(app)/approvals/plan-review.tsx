@@ -2,6 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { CopyText } from "@anvil/ui/copy-text";
 import { DiffLegend } from "@anvil/ui/diff-view";
 import { Notice } from "@anvil/ui/notice";
+import { TitleRow } from "@anvil/ui/page-header";
 import { FileText, GitCompare, Pencil } from "lucide-react";
 import Link from "next/link";
 import { WHOLE_PLAN } from "@/lib/contracts/pr7";
@@ -45,18 +46,21 @@ export async function PlanReview({ thread, from, linked }: Props) {
   return (
     <>
       <section className="grid gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="min-w-0 text-lg wrap-anywhere">{plan.spec.title}</h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <PlanStatus thread={thread} />
-            <Button asChild>
-              <a href="#decision">
-                <Pencil aria-hidden />
-                Go to decision
-              </a>
-            </Button>
-          </div>
-        </div>
+        <TitleRow
+          as="h2"
+          title={plan.spec.title}
+          aside={
+            <>
+              <PlanStatus thread={thread} />
+              <Button asChild>
+                <a href="#decision">
+                  <Pencil aria-hidden />
+                  Go to decision
+                </a>
+              </Button>
+            </>
+          }
+        />
         <p className="text-sm text-muted-foreground">
           {thread.project?.name ?? "No project"}, created by{" "}
           {thread.client_id === null ? "you" : (thread.client?.name ?? "an unknown bot")}. Written by{" "}

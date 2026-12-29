@@ -15,4 +15,4 @@ export const label = (value: string, x: number, y: number, style = "", anchor: "
   `<text x="${round(x)}" y="${round(y)}" class="${style}" text-anchor="${anchor}">${escapeHtml(value)}</text>`;
 
 export const canvas = (area: Rect, claim: string, describedBy: string, body: string) =>
-  `<svg viewBox="${[area.x, area.y, area.w, area.h].map(round).join(" ")}" width="${round(area.w)}" height="${round(area.h)}" class="${area.w > 860 && area.w <= 1200 ? "fit" : ""}" role="img" aria-label="${escapeHtml(claim)}" aria-describedby="${describedBy}">${body}</svg>`;
+  `<svg viewBox="${[area.x, area.y, area.w, area.h].map(round).join(" ")}" width="${round(area.w)}" height="${round(area.h)}" class="${area.w > 640 && area.w <= 1200 ? "fit" : ""}" role="img" aria-label="${escapeHtml(claim)}" aria-describedby="${describedBy}">${body}</svg>`;

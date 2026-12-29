@@ -158,7 +158,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
         </div>
         <aside className="grid min-w-0 gap-6 *:min-w-0">
           <PlanUsed thread={thread} />
-          <TimeAndCost turns={thread.turns} cost={cost} />
+          <TimeAndCost state={thread.state} turns={thread.turns} cost={cost} />
           <Details thread={thread} />
         </aside>
       </div>

@@ -3,8 +3,8 @@ import type { DependencyGraph } from "../spec";
 import { canvas, label, labelSize, rect, type Drawing } from "../svg";
 import { round, wrap } from "../text";
 
-const boxWidth = 208;
-const columnGap = 60;
+const boxWidth = 176;
+const columnGap = 44;
 const rowGap = 22;
 const passHeight = 14;
 const margin = 10;

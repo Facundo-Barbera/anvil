@@ -40,13 +40,14 @@ export function PlanUsed({ thread }: { thread: ThreadDetail }) {
   );
 }
 
-export function TimeAndCost({ turns, cost }: Pick<ThreadDetail, "turns"> & { cost: number }) {
+export function TimeAndCost({ state, turns, cost }: Pick<ThreadDetail, "state" | "turns"> & { cost: number }) {
+  const unstarted = state === "queued" && !turns.length;
   return (
     <Section title="Time and cost">
       <Card>
         <div className="flex flex-wrap justify-between gap-2 text-lg">
           <span>{turns.length ? duration(totalMs(turns)) : "Not started"}</span>
-          <span>{usd(cost)}</span>
+          {!unstarted && <span>{usd(cost)}</span>}
         </div>
         {turns.length > 0 && (
           <Facts
@@ -56,7 +57,7 @@ export function TimeAndCost({ turns, cost }: Pick<ThreadDetail, "turns"> & { cos
             }))}
           />
         )}
-        <p className="text-sm text-muted-foreground">Cost is the machine and its disk only, estimated.</p>
+        {!unstarted && <p className="text-sm text-muted-foreground">Cost is the machine and its disk only, estimated.</p>}
       </Card>
     </Section>
   );

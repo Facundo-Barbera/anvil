@@ -81,7 +81,7 @@ export function ThreadTable({ threads }: { threads: ThreadSummary[] }) {
               cell: ({ latestPlan, planApproved }) =>
                 latestPlan ? `Version ${latestPlan}${planApproved ? ", approved" : ""}` : "No plan",
             },
-            { header: "Updated", onSmall: "inline", cell: ({ updatedAt }) => <When at={updatedAt} /> },
+            { header: "Updated", cell: ({ updatedAt }) => <When at={updatedAt} /> },
             {
               header: "Time",
               onSmall: "hidden",

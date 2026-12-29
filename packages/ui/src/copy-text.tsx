@@ -7,7 +7,7 @@ export function CopyText({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <span title={value}>{value.length > 20 ? `${value.slice(0, 10)}…${value.slice(-6)}` : value}</span>
+      <span title={value}>{value.length > 17 ? `${value.slice(0, 10)}…${value.slice(-6)}` : value}</span>
       <button
         type="button"
         aria-label={`Copy ${label}`}

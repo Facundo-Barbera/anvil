@@ -59,10 +59,13 @@ export const drawTimeline = (spec: Timeline, describedBy: string): Drawing => {
       const kind = kinds[`bar-${bar.kind}`];
       const area = { x: at(bar.from) + inset, y: tops[row], w: (bar.to - bar.from) * unit - 2 * inset, h: heights[row] };
       const middle = area.x + area.w / 2;
-      const pattern = kind.style === "box" ? "" : rect(area, `fill-${kind.style}`);
-      const text = lines.map((line, index) => label(line, middle, area.y + 19 + index * 16, "halo", "middle"));
+      const widest = Math.max(textWidth(kind.label, smallSize), ...lines.map((line) => textWidth(line, labelSize)));
+      const chipWidth = Math.min(area.w - 4, widest + padding);
+      const chip = { x: middle - chipWidth / 2, y: area.y + 5, w: chipWidth, h: area.h - 10 };
+      const pattern = kind.style === "box" ? "" : rect(area, `fill-${kind.style}`) + rect(chip, "chip");
+      const text = lines.map((line, index) => label(line, middle, area.y + 19 + index * 16, "", "middle"));
       bars.push(
-        `<g data-kind="bar-${bar.kind}">${rect(area, "box")}${pattern}${text.join("")}${label(kind.label, middle, area.y + 19 + lines.length * 16, "small halo", "middle")}</g>`,
+        `<g data-kind="bar-${bar.kind}">${rect(area, "box")}${pattern}${text.join("")}${label(kind.label, middle, area.y + 19 + lines.length * 16, "small", "middle")}</g>`,
       );
     }
     y = Math.max(tops[rows - 1] + heights[rows - 1], y + 10 + title.length * 16) + 16;

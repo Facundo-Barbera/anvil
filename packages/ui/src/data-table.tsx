@@ -4,8 +4,6 @@ import { cn } from "./cn";
 const small = {
   title: "max-md:order-first max-md:w-full",
   plain: "",
-  inline:
-    "max-md:flex max-md:gap-1 max-md:text-sm max-md:text-muted-foreground max-md:before:content-[attr(data-label)]",
   hidden: "max-md:hidden",
   row: "max-md:grid max-md:w-full max-md:grid-cols-[7rem_minmax(0,1fr)] max-md:gap-2 max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]",
 };
@@ -40,7 +38,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked, classNam
                 scope="col"
                 className={cn(
                   "py-2 pr-6 align-top whitespace-nowrap last:pr-0",
-                  numeric && "text-right",
+                  numeric && "text-right md:pr-12",
                   stacked && onSmall === "hidden" && small.hidden,
                 )}
               >
@@ -66,7 +64,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked, classNam
                   data-label={header}
                   className={cn(
                     "py-3 pr-6 align-top last:pr-0",
-                    numeric && "text-right whitespace-nowrap tabular-nums",
+                    numeric && "text-right whitespace-nowrap tabular-nums md:pr-12",
                     stacked && ["max-md:p-0 max-md:text-left", small[onSmall]],
                   )}
                 >

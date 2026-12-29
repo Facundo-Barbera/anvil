@@ -1,4 +1,5 @@
 import { Button } from "@anvil/ui/button";
+import { CopyText } from "@anvil/ui/copy-text";
 import { DataTable } from "@anvil/ui/data-table";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Activity, Ban, Clock, Monitor, MonitorOff, Pause, Play, Trash2 } from "lucide-react";
@@ -115,7 +116,7 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
             <>
               <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{title}</Link>
               <p className="text-sm text-muted-foreground">
-                {runs_on}, {id}, asked by {asked_by}
+                {runs_on}, <CopyText label="machine id" value={id} />, asked by {asked_by}
               </p>
             </>
           ),
@@ -124,7 +125,6 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
         on
           ? {
               header: "Up",
-              onSmall: "inline",
               cell: ({ uptime_seconds, started_at }) => (
                 <>
                   <strong className="whitespace-nowrap">{duration(uptime_seconds * 1000)}</strong>
@@ -136,10 +136,9 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
             }
           : {
               header: "Stopped",
-              onSmall: "inline",
               cell: ({ stopped_at }) => (stopped_at ? <When at={stopped_at} /> : "Not yet"),
             },
-        { header: "Cost so far", numeric: true, onSmall: "inline", cell: (machine) => usd(machine.estimated_cost_usd) },
+        { header: "Cost so far", numeric: true, cell: (machine) => usd(machine.estimated_cost_usd) },
         ...(on || machines.some(({ can_delete }) => can_delete)
           ? [
               {

@@ -12,7 +12,7 @@ export function Item({ icon: Icon, title, action, children }: ItemProps) {
     <li className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-3 border-b py-3 md:grid-cols-[1rem_minmax(0,1fr)_auto]">
       <Icon aria-hidden className="mt-0.5 size-4" />
       <div className="grid gap-1 wrap-anywhere">
-        <strong>{title}</strong>
+        <strong className="text-balance">{title}</strong>
         {children}
       </div>
       {action && <div className="flex flex-wrap items-center gap-2 max-md:col-start-2">{action}</div>}
