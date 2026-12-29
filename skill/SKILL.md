@@ -14,6 +14,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - Call `status` with no id first. Do not duplicate an open thread.
 - Say what result you want in the prompt, in plain words.
 - `access`: "none" for questions, "read" to study code, "write" only when files must change.
+- `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `profile`: "code" by default. "devserver" only for Docker, a browser or a running app.
 - `ask_first`: true when Facundo wants to see a proposal before anything changes.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.

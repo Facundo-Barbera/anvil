@@ -102,6 +102,20 @@ export const tools = [
       access: z.enum(["none", "read", "write"]).default("none").describe("What the thread may touch in the project's repository"),
       ask_first: z.boolean().default(false).describe("Wait for a proposal to be approved before doing the work"),
       model: z.enum(["sonnet", "opus"]).optional(),
+      delivery: z
+        .strictObject({
+          branch: z.string().trim().min(1).max(200).optional(),
+          pull_request: z
+            .strictObject({
+              title: z.string().trim().min(1).max(200).optional(),
+              body: longText.optional(),
+              base: z.string().trim().min(1).max(200).optional(),
+              draft: z.boolean().optional(),
+            })
+            .optional(),
+        })
+        .optional()
+        .describe("Push the commits to a branch, and open a pull request only if pull_request is given. Needs access write. Without it nothing is pushed"),
       idempotency_key: z.string().min(1).max(200).optional(),
     }),
     output: stateChange.extend({ url: z.string() }),
@@ -115,6 +129,10 @@ export const tools = [
         access: input.access,
         askFirst: input.ask_first,
         model: input.model,
+        delivery: input.delivery && {
+          branch: input.delivery.branch,
+          pullRequest: input.delivery.pull_request,
+        },
         idempotencyKey: input.idempotency_key,
       });
       if (thread.state === "queued") wake(thread.id);

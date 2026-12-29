@@ -1,4 +1,4 @@
-import type { ThreadAccess, ThreadProfile, ThreadState } from "@/lib/threads/types";
+import type { DeliveryRequest, ThreadAccess, ThreadProfile, ThreadState } from "@/lib/threads/types";
 
 export type Model = "sonnet" | "opus";
 
@@ -53,6 +53,7 @@ export interface NewThread {
   access: ThreadAccess;
   askFirst: boolean;
   model?: Model;
+  delivery?: DeliveryRequest;
   idempotencyKey?: string;
 }
 

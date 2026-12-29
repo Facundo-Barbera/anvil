@@ -126,6 +126,9 @@ export function botThreads(): ThreadCore {
           "Repository access needs a project that has a repository.",
         );
       }
+      if (input.delivery && input.access !== "write") {
+        throw new ThreadError("access_not_allowed", "Delivery needs write access.");
+      }
       const thread = await translated(
         core.create(
           {
@@ -137,6 +140,7 @@ export function botThreads(): ThreadCore {
             access: input.access,
             ask_first: input.askFirst,
             model: input.model,
+            delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
           },
           { kind: "bot", id: bot.id },
