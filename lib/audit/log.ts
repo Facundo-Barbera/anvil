@@ -1,10 +1,12 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 
+type WriteAction = "write_granted" | "write_revoked" | "write_started" | "write_published";
+
 export type AuditEntry = {
   id: number;
   occurred_at: string;
-  action: "approved" | "changes_requested" | "delegated" | "revoked";
+  action: "approved" | "changes_requested" | "delegated" | "revoked" | WriteAction;
   actor_kind: "owner" | "bot";
   actor_id: string;
   actor_name: string;
@@ -17,6 +19,10 @@ export type AuditEntry = {
   plan_version: number | null;
   plan_sha256: string | null;
   note: string | null;
+  write_grant_id: string | null;
+  repository: string | null;
+  branch: string | null;
+  pull_request_url: string | null;
 };
 
 export const AUDIT_PAGE = 50;
@@ -25,7 +31,7 @@ export async function listAudit(filter: { threadId?: string; before?: number } =
   let query = adminClient()
     .from("audit_log")
     .select(
-      "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, plan_version, plan_sha256, note",
+      "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
     )
     .order("id", { ascending: false })
     .limit(AUDIT_PAGE + 1);
@@ -38,6 +44,8 @@ export async function listAudit(filter: { threadId?: string; before?: number } =
   const entries = data.slice(0, AUDIT_PAGE);
   return { entries, next: data.length > AUDIT_PAGE ? entries[entries.length - 1].id : null };
 }
+
+const writer = (entry: AuditEntry) => (entry.actor_kind === "bot" ? entry.actor_name : "You");
 
 export function describeAudit(entry: AuditEntry): string {
   const project = entry.project_name ?? "no project";
@@ -54,5 +62,13 @@ export function describeAudit(entry: AuditEntry): string {
       return `You let ${entry.client_name} approve for ${project}`;
     case "revoked":
       return `You revoked ${entry.client_name} for ${project}`;
+    case "write_granted":
+      return `You turned on write access for ${entry.client_name} on ${project}`;
+    case "write_revoked":
+      return `You turned off write access for ${entry.client_name} on ${project}`;
+    case "write_started":
+      return `${writer(entry)} started a push to branch ${entry.branch}`;
+    case "write_published":
+      return `${writer(entry)} pushed branch ${entry.branch}${entry.pull_request_url ? " and opened a pull request" : ""}`;
   }
 }

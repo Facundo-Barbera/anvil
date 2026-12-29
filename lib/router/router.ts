@@ -181,6 +181,7 @@ export function createRouter({
         delivery: {
           status: "failed",
           commit: delivery.commit,
+          code: known ? error.code : "internal",
           message: known ? error.message : "The commits could not be delivered",
         },
       };

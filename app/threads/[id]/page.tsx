@@ -118,7 +118,7 @@ export default async function Thread({ params, searchParams }: PageProps<"/threa
       />
       {audit.entries.length > 0 && (
         <section className={styles.section}>
-          <h2>Decisions</h2>
+          <h2>Decisions and pushes</h2>
           <AuditList entries={audit.entries} />
         </section>
       )}

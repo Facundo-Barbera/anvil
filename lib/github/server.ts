@@ -8,7 +8,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
 import { deliveryKey } from "@/worker/src/protocol";
 import { repositoryAccess } from "./service";
-import { trustedActionWriteAccess } from "./write-access";
+import { grantedWriteAccess, trustedActionWriteAccess } from "./write-access";
+import { writeLog } from "./write-grants";
 
 const LINK_SECONDS = 900;
 
@@ -67,8 +68,9 @@ export function gitHubRepositories(
   access: Pick<LambdaClientConfig, "region" | "credentials">,
   { functionName, storage }: { functionName: string; storage: ThreadStorageAccess },
 ) {
-  return repositoryAccess(
-    threadRepositories,
-    trustedActionWriteAccess(invokeLambda(new LambdaClient(access), functionName), signedBundles(storage)),
+  const action = trustedActionWriteAccess(
+    invokeLambda(new LambdaClient(access), functionName),
+    signedBundles(storage),
   );
+  return repositoryAccess(threadRepositories, grantedWriteAccess(action, writeLog));
 }

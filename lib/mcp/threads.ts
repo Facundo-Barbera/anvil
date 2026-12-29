@@ -8,12 +8,13 @@ import {
   type ThreadCore,
 } from "@/lib/contracts/pr4";
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
+import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import { readPlan, submitPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError as CoreError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, Thread as StoredThread } from "@/lib/threads/types";
-import { reviewUrl } from "./links";
+import { reviewUrl, WRITE_ACCESS_URL } from "./links";
 
 const messages: Partial<Record<ErrorCode, string>> = {
   not_found: "There is no such thread.",
@@ -138,6 +139,12 @@ export function botThreads(): ThreadCore {
       if (input.delivery && input.access !== "write") {
         throw new ThreadError("access_not_allowed", "Delivery needs write access.");
       }
+      if (input.access === "write" && !(project && (await hasWriteGrant(project.id, bot.id)))) {
+        throw new ThreadError(
+          "write_not_granted",
+          `This bot has no write access to ${input.project}. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Access read still works.`,
+        );
+      }
       const thread = await translated(
         core.create(
           {
@@ -165,6 +172,8 @@ export function botThreads(): ThreadCore {
     async listOpen(bot) {
       return (await translated(core.listOpen(actor(bot)))).map(present);
     },
+
+    projects: projectAccess,
 
     async plan(bot, threadId, version) {
       const thread = await load(bot, threadId);

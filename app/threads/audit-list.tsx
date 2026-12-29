@@ -23,7 +23,8 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
               <When at={entry.occurred_at} />
               {entry.on_behalf_of && `, on behalf of ${entry.on_behalf_of}`}
               {entry.thread_id && entry.project_name && `, project ${entry.project_name}`}
-              {entry.actor_kind === "bot" &&
+              {entry.plan_sha256 &&
+                entry.actor_kind === "bot" &&
                 entry.actor_id === entry.thread_client_id &&
                 ". The same bot created this thread"}
             </p>
@@ -40,6 +41,13 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
                 Plan version {entry.plan_version}, sha256 {entry.plan_sha256}
               </p>
             )}
+            {entry.repository && <p className={styles.hash}>Repository {entry.repository}</p>}
+            {entry.pull_request_url && (
+              <p>
+                <a href={entry.pull_request_url}>Pull request for {entry.branch}</a>
+              </p>
+            )}
+            {entry.write_grant_id && <p className={styles.hash}>Write grant {entry.write_grant_id}</p>}
             {entry.delegation_id && <p className={styles.hash}>Delegation {entry.delegation_id}</p>}
           </div>
         </li>

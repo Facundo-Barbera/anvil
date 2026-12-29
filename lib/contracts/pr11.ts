@@ -25,4 +25,9 @@ export interface BundleStore {
   downloadUrl(threadId: string, commit: string): Promise<string>;
 }
 
+export interface WriteLog {
+  start(threadId: string, branch: string): Promise<number>;
+  finish(writeId: number, pullRequestUrl: string | null): Promise<void>;
+}
+
 export type InvokeAction = (request: unknown) => Promise<unknown>;

@@ -11,6 +11,7 @@ export type ErrorCode =
   | "internal"
   | "project_not_found"
   | "access_not_allowed"
+  | "write_not_granted"
   | "limit_reached"
   | "idempotency_conflict"
   | "no_plan"
@@ -119,10 +120,17 @@ export interface ArtifactPage {
   nextCursor: string | null;
 }
 
+export interface ProjectAccess {
+  project: string;
+  write: boolean;
+  writeUntil: string | null;
+}
+
 export interface ThreadCore {
   create(bot: Bot, input: NewThread): Promise<Thread>;
   get(bot: Bot, threadId: string): Promise<Thread>;
   listOpen(bot: Bot): Promise<Thread[]>;
+  projects(bot: Bot): Promise<ProjectAccess[]>;
   plan(bot: Bot, threadId: string, version?: number): Promise<Plan>;
   submitPlan(bot: Bot, threadId: string, submission: PlanSubmission): Promise<SubmittedPlan>;
   approve(

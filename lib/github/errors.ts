@@ -3,6 +3,7 @@ export type RepositoryErrorCode =
   | "invalid_input"
   | "invalid_state"
   | "access_not_allowed"
+  | "write_not_granted"
   | "repository_not_installed"
   | "branch_not_allowed"
   | "push_rejected"

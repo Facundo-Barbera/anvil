@@ -13,12 +13,22 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 - Call `status` with no id first. Do not duplicate an open thread.
 - Say what result you want in the prompt, in plain words.
-- `access`: "none" for questions, "read" to study code, "write" only when files must change.
+- `access`: "none" for questions, "read" to study code, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `profile`: "code" by default. "devserver" only for Docker, a browser or a running app.
 - `ask_first`: true when Facundo wants to see a proposal before anything changes.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.
+
+# Write access
+
+Write access is per bot and per project, and it is off until Facundo turns it on. `projects` in the `status` result shows `write_access` for each project that has a repository, and `write_access_until` when it ends.
+
+- Check it before you create a thread with `access` "write". "read" does not need it.
+- If it is off, or a call returns `write_not_granted`, ask Facundo: name the project, say what you want to push and why, and send https://anvil.bixku.dev/delegations. Only Facundo can turn it on, with a passkey. Then stop until Facundo answers. Do not retry before that.
+- Facundo can turn it off at any time, even while a thread runs. Then `outputs.delivery` has `status` "failed" and `code` "write_not_granted", and nothing was pushed. Report it and ask.
+
+# After creating a thread
 
 After creating a thread, tell Facundo its title and url, then stop. An event wakes you when something needs you. Do not poll.
 

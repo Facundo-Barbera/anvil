@@ -8,9 +8,11 @@ import { When } from "@/app/threads/when";
 import { listAudit } from "@/lib/audit/log";
 import { delegationStatus, listDelegations, type Delegation } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
+import { listActiveWriteGrants, listRepositoryProjects } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { revoke } from "./actions";
 import { DelegateForm } from "./delegate-form";
+import { WriteAccess } from "./write-access";
 
 const statusTags = {
   active: <Tag icon="check">Active</Tag>,
@@ -59,11 +61,13 @@ function DelegationItem({ item }: { item: Delegation }) {
 export default async function Delegations({ searchParams }: PageProps<"/delegations">) {
   await requireAccess("passkey");
   const before = Number((await searchParams).before);
-  const [items, audit, bots, projects] = await Promise.all([
+  const [items, audit, bots, projects, repositoryProjects, writeGrants] = await Promise.all([
     listDelegations(),
     listAudit({ before: Number.isSafeInteger(before) && before > 0 ? before : undefined }),
     directory.bots(),
     directory.projects(),
+    listRepositoryProjects(),
+    listActiveWriteGrants(),
   ]);
   const active = items.filter((item) => delegationStatus(item) === "active");
   const past = items.filter((item) => delegationStatus(item) !== "active");
@@ -108,6 +112,15 @@ export default async function Delegations({ searchParams }: PageProps<"/delegati
           </ul>
         </details>
       )}
+      <section className={styles.section}>
+        <h2>Repository write access</h2>
+        <p className="soft">
+          With write access, a bot&apos;s threads can push branches and open pull requests in the project&apos;s
+          repository. It is off until you turn it on. Turning it off blocks the next push. Reading does not
+          need it.
+        </p>
+        <WriteAccess bots={bots} projects={repositoryProjects} grants={writeGrants} />
+      </section>
       <section className={styles.section}>
         <h2>Audit log</h2>
         {audit.entries.length === 0 ? (
