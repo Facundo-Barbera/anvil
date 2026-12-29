@@ -1,0 +1,46 @@
+name: Issue bot token
+
+on:
+  workflow_dispatch:
+    inputs:
+      botName:
+        description: Name of the bot, created if it does not exist
+        required: true
+      secretId:
+        description: AWS secret that gets the token, under anvil/bots/
+        required: true
+      writeRepo:
+        description: Repository the bot may write to, as owner/repo
+        default: ""
+
+permissions: {}
+
+jobs:
+  issue:
+    name: Issue a bot token
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          allowed-account-ids: "800407728644"
+      - run: node scripts/issue-bot-token.mjs "$BOT_NAME" "$SECRET_ID" ${WRITE_REPO:+--write "$WRITE_REPO"}
+        env:
+          BOT_NAME: ${{ inputs.botName }}
+          SECRET_ID: ${{ inputs.secretId }}
+          WRITE_REPO: ${{ inputs.writeRepo }}
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require

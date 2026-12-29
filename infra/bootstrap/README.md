@@ -1,9 +1,9 @@
 # AWS access for GitHub Actions
 
-`anvil-github-oidc.yaml` lets the release workflow deploy the `Anvil` stack without stored AWS keys. The owner runs it once, in CloudShell. It creates:
+`anvil-github-oidc.yaml` lets the workflows deploy the `Anvil` stack without stored AWS keys. The owner runs it once, in CloudShell. It creates:
 
 - GitHub's OIDC provider, unless the account already has one.
-- The role `anvil-github-deploy`. Its only permission is `sts:AssumeRole` on four CDK bootstrap roles in `us-east-1`: deploy, file publishing, image publishing and lookup. Image publishing is needed only because the GitHub Lambda is an ARM Docker image.
+- The role `anvil-github-deploy`. It can `sts:AssumeRole` on four CDK bootstrap roles in `us-east-1` (deploy, file publishing, image publishing and lookup; image publishing is needed only because the GitHub Lambda is an ARM Docker image), and it can create and replace the secrets under `anvil/bots/`, which it cannot read.
 
 GitHub can assume the role only from a job in the `production` environment of this repository, on `main`. The trust policy checks both. The environment's own branch rule must also allow only `main`; see [docs/deploy.md](../../docs/deploy.md).
 
@@ -55,11 +55,13 @@ The account is already bootstrapped for CDK in `us-east-1` (version 32, qualifie
      --output text
    ```
 
+To apply a later change of the template, run steps 2 to 4 again.
+
 Deleting the stack keeps the provider, because other roles may use it.
 
 ## What a deploy can do
 
-The role itself can do almost nothing, but CloudFormation applies the stack with the CDK execution role, which has `AdministratorAccess`. **A release can therefore change anything in the account.** The protection is the `main` rule and who can write to the repository.
+The role itself can do little, but CloudFormation applies the stack with the CDK execution role, which has `AdministratorAccess`. **A release can therefore change anything in the account.** The protection is the `main` rule and who can write to the repository.
 
 ## Optional: limit the execution role
 

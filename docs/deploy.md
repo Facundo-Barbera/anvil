@@ -21,6 +21,10 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 `Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It is started by hand and blocks nothing. It uses the bot `release-check`, whose token lasts for that run only. With `register_all` it also registers every repository the GitHub App can see.
 
+## Bot tokens
+
+`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Bots page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
+
 ## Going back
 
 | Part | How |
