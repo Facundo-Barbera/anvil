@@ -12,6 +12,7 @@ import {
   type AgentUser,
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
+import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant } from "./protocol.js";
 import { redactor } from "./redact.js";
 import { openSession } from "./session.js";
@@ -56,6 +57,17 @@ type Turn = {
   open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
 };
 
+function cleaned(report: FinishReport, clean: (text: string) => string): FinishReport {
+  switch (report.outcome) {
+    case "done":
+      return { ...report, response: clean(report.response) };
+    case "planned":
+      return report;
+    case "failed":
+      return { outcome: "failed", failure: { ...report.failure, message: clean(report.failure.message) } };
+  }
+}
+
 async function runTurn({ user, grant, anvil, open }: Turn) {
   const abort = new AbortController();
   let expired = false;
@@ -79,6 +91,7 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
   let clean = redactor([]);
   let session: ThreadSession | null = null;
   let report: FinishReport;
+  let proposal: Record<string, unknown> | null = null;
   try {
     await prepare(user);
     session = await open(grant.repository);
@@ -91,8 +104,31 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
       model: grant.model,
       abort,
       session,
-      tools: toolsFor(grant.profile, { agent: user, signal: abort.signal, redact: clean }),
+      tools: [
+        ...toolsFor(grant.profile, { agent: user, signal: abort.signal, redact: clean }),
+        ...(grant.plan
+          ? [
+              planTool({
+                schema: grant.plan.schema,
+                redact: clean,
+                check: (plan) => anvil.checkPlan(grant.workerToken, plan),
+                accept: (plan) => {
+                  proposal = plan;
+                },
+              }),
+            ]
+          : []),
+      ],
+      planning: Boolean(grant.plan),
     });
+    if (grant.plan && report.outcome === "done") {
+      report = proposal
+        ? { outcome: "planned", plan: proposal }
+        : {
+            outcome: "failed",
+            failure: { code: "agent_error", message: `The agent ended without a proposal: ${report.response}` },
+          };
+    }
   } catch (error) {
     report = {
       outcome: "failed",
@@ -117,12 +153,7 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
   clearInterval(beat);
   if (canceled) return false;
 
-  await anvil.finish(
-    grant.workerToken,
-    report.outcome === "done"
-      ? { ...report, response: clean(report.response) }
-      : { outcome: "failed", failure: { ...report.failure, message: clean(report.failure.message) } },
-  );
+  await anvil.finish(grant.workerToken, cleaned(report, clean));
   return true;
 }
 

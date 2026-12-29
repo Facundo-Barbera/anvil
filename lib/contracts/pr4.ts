@@ -1,4 +1,5 @@
 import type { DeliveryRequest, ThreadAccess, ThreadProfile, ThreadState } from "@/lib/threads/types";
+import type { PlanContent } from "@/lib/plans";
 
 export type Model = "sonnet" | "opus";
 
@@ -17,6 +18,7 @@ export type ErrorCode =
   | "invalid_state"
   | "stale_plan"
   | "not_delegated"
+  | "own_plan"
   | "revision_limit"
   | "approval_pending";
 
@@ -80,6 +82,17 @@ export interface Plan extends PlanDraft {
   sha256: string;
 }
 
+export interface PlanSubmission {
+  content: PlanContent;
+  baseCommit?: string;
+}
+
+export interface SubmittedPlan {
+  thread: Thread;
+  version: number;
+  sha256: string;
+}
+
 export interface PlanComment {
   sectionId: string;
   text: string;
@@ -111,6 +124,7 @@ export interface ThreadCore {
   get(bot: Bot, threadId: string): Promise<Thread>;
   listOpen(bot: Bot): Promise<Thread[]>;
   plan(bot: Bot, threadId: string, version?: number): Promise<Plan>;
+  submitPlan(bot: Bot, threadId: string, submission: PlanSubmission): Promise<SubmittedPlan>;
   approve(
     bot: Bot,
     threadId: string,

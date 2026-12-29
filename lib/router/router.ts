@@ -8,6 +8,7 @@ import type {
   ThreadMachines,
   ThreadQueue,
   ThreadStorageAccess,
+  TurnPlans,
 } from "@/lib/contracts/pr9";
 import { RepositoryError } from "@/lib/github/errors";
 import type { RepositoryAccess } from "@/lib/github/service";
@@ -29,6 +30,7 @@ type RouterOptions = {
   boots: BootData;
   lifecycle: ThreadMachines;
   repositories: RepositoryAccess | null;
+  plans: TurnPlans;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["boot_failed", "agent_error", "time_limit", "rate_limited"]);
@@ -50,18 +52,35 @@ function readDelivery(value: unknown): Delivery | undefined {
   return typeof error === "string" ? { error: error.slice(0, 2000) } : undefined;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+async function readBody(request: Request) {
+  const text = await request.text();
+  if (Buffer.byteLength(text) > BODY_LIMIT) return { tooLarge: true, value: null };
+  try {
+    return { tooLarge: false, value: JSON.parse(text) as unknown };
+  } catch {
+    return { tooLarge: false, value: null };
+  }
+}
+
 function readReport(value: unknown): FinishReport | null {
   if (typeof value !== "object" || value === null) return null;
   const report = value as Partial<{
     outcome: string;
     response: unknown;
     delivery: unknown;
+    plan: unknown;
     failure: Partial<Failure>;
   }>;
   if (report.outcome === "done") {
     return typeof report.response === "string" && report.response.trim()
       ? { outcome: "done", response: report.response, delivery: readDelivery(report.delivery) }
       : null;
+  }
+  if (report.outcome === "planned") {
+    return isRecord(report.plan) ? { outcome: "planned", plan: report.plan } : null;
   }
   const { code, message, resetsAt } = report.failure ?? {};
   if (report.outcome !== "failed" || typeof message !== "string") return null;
@@ -86,6 +105,7 @@ export function createRouter({
   boots,
   lifecycle,
   repositories,
+  plans,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
@@ -94,12 +114,6 @@ export function createRouter({
   const refusal = (thread: RoutedThread): Failure | null => {
     if (thread.access !== "none" && !repositories) {
       return { code: "access_unavailable", message: "Repository access is not available yet" };
-    }
-    if (thread.needsApproval) {
-      return {
-        code: "approval_unavailable",
-        message: "This thread asked for approval first, and anvil cannot show proposals yet",
-      };
     }
     if (!machines.supports(thread.profile)) {
       return { code: "profile_unavailable", message: `The ${thread.profile} profile is not available yet` };
@@ -198,6 +212,7 @@ export function createRouter({
         prompt: thread.prompt,
         model: thread.model,
         limitMs,
+        plan: thread.needsApproval ? { schema: plans.schema() } : null,
         repository,
         workerToken: tickets.issue("worker", ticket, after(limitMs + AFTER_TURN)),
         storage: files,
@@ -261,33 +276,53 @@ export function createRouter({
     return answer({ continue: await queue.heartbeat(ticket.threadId, ticket.stateVersion) });
   }
 
+  async function plan(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    if (!(await queue.heartbeat(ticket.threadId, ticket.stateVersion))) return unauthorized();
+    const { tooLarge, value } = await readBody(request);
+    if (tooLarge) return answer({ code: "invalid_input" }, 413);
+    if (!isRecord(value)) return answer({ code: "invalid_input" }, 400);
+    return answer({ errors: plans.check(ticket.threadId, value) });
+  }
+
   async function finish(request: Request) {
     const worker = ticketFrom(request, "worker");
     const ticket = worker ?? ticketFrom(request, "boot");
     if (!ticket) return unauthorized();
-    const text = await request.text();
-    if (Buffer.byteLength(text) > BODY_LIMIT) return answer({ code: "invalid_input" }, 413);
-
-    let report: FinishReport | null = null;
-    try {
-      report = readReport(JSON.parse(text));
-    } catch {
-      report = null;
-    }
+    const { tooLarge, value } = await readBody(request);
+    if (tooLarge) return answer({ code: "invalid_input" }, 413);
+    const report = readReport(value);
     if (!report) return answer({ code: "invalid_input" }, 400);
     const refusedToStart = report.outcome === "failed" && report.failure.code === "boot_failed";
     if (!worker && !refusedToStart) return unauthorized();
 
-    if (report.outcome === "done") {
-      const { threadId, stateVersion } = ticket;
-      const outputs = await deliver(threadId, stateVersion, report.delivery);
-      await queue.finish(threadId, stateVersion, report.response, outputs);
+    const { threadId, stateVersion } = ticket;
+    if (report.outcome === "planned") {
+      const errors = await plans.submit(threadId, stateVersion, report.plan);
+      if (errors.length) {
+        await queue.fail(threadId, stateVersion, {
+          code: "agent_error",
+          message: `The proposal was refused: ${errors.map(({ message }) => message).join("; ")}`.slice(0, 2000),
+        });
+      }
+    } else if (report.outcome === "done") {
+      const current = await queue.current(threadId);
+      if (current?.stateVersion === stateVersion && current.needsApproval) {
+        await queue.fail(threadId, stateVersion, {
+          code: "agent_error",
+          message: "The agent ended without a proposal, and this thread needs one approved first",
+        });
+      } else {
+        const outputs = await deliver(threadId, stateVersion, report.delivery);
+        await queue.finish(threadId, stateVersion, report.response, outputs);
+      }
     } else {
       if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));
-      await queue.fail(ticket.threadId, ticket.stateVersion, report.failure);
+      await queue.fail(threadId, stateVersion, report.failure);
     }
     await lifecycle
-      .turnEnded(ticket.threadId)
+      .turnEnded(threadId)
       .catch(() => console.error("The machine was not marked as idle"));
     await dispatch().catch(() => console.error("A machine could not be started"));
     return answer({ ok: true });
@@ -295,5 +330,5 @@ export function createRouter({
 
   const job = { name: "dispatch", run: () => dispatch() };
 
-  return { dispatch, job, boot, next, storage: threadStorage, heartbeat, finish };
+  return { dispatch, job, boot, next, storage: threadStorage, heartbeat, plan, finish };
 }

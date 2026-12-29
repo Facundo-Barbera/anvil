@@ -22,6 +22,7 @@ export type TurnGrant = Grant & {
   prompt: string;
   model: Model;
   limitMs: number;
+  plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   claude: {
     secretId: string;
@@ -44,8 +45,7 @@ export type FailureCode =
   | "time_limit"
   | "rate_limited"
   | "profile_unavailable"
-  | "access_unavailable"
-  | "approval_unavailable";
+  | "access_unavailable";
 
 export type Failure = {
   code: FailureCode;
@@ -55,8 +55,13 @@ export type Failure = {
 
 export type Delivery = { commit: string } | { error: string };
 
+export type PlanProblem = { path: string; message: string };
+
+export type PlanCheck = { errors: PlanProblem[] };
+
 export type FinishReport =
   | { outcome: "done"; response: string; delivery?: Delivery }
+  | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 
 export type HeartbeatReply = { continue: boolean };

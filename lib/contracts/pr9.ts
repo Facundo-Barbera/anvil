@@ -1,4 +1,4 @@
-import type { Failure, Model, Profile, SecretCredentials, StorageReply } from "@/worker/src/protocol";
+import type { Failure, Model, PlanProblem, Profile, SecretCredentials, StorageReply } from "@/worker/src/protocol";
 
 export interface RoutedThread {
   id: string;
@@ -15,7 +15,7 @@ export interface RunningThread extends RoutedThread {
 }
 
 export interface ThreadQueue {
-  current(threadId: string): Promise<{ stateVersion: number; profile: Profile } | null>;
+  current(threadId: string): Promise<{ stateVersion: number; profile: Profile; needsApproval: boolean } | null>;
   reserve(options: { limit: number; until: Date }): Promise<RoutedThread | null>;
   release(threadId: string, stateVersion: number): Promise<void>;
   hold(until: Date): Promise<void>;
@@ -30,6 +30,12 @@ export interface ThreadQueue {
   ): Promise<boolean>;
   fail(threadId: string, stateVersion: number, failure: Failure): Promise<boolean>;
   failLost(): Promise<void>;
+}
+
+export interface TurnPlans {
+  schema(): Record<string, unknown>;
+  check(threadId: string, content: Record<string, unknown>): PlanProblem[];
+  submit(threadId: string, stateVersion: number, content: Record<string, unknown>): Promise<PlanProblem[]>;
 }
 
 export interface MachineLauncher {

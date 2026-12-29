@@ -8,7 +8,7 @@ import { styles } from "./styles";
 import type { Drawing } from "./svg";
 import { endSentence, escapeHtml } from "./text";
 
-const questions = {
+export const layoutQuestions = {
   "dependency-graph": "What blocks what?",
   timeline: "When can we still go back?",
   architecture: "What is added, and what talks to it?",
@@ -52,7 +52,7 @@ const figure = (id: string, diagram: Diagram, reason = "") => {
   const items = description.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
   return section(
     id,
-    questions[diagram.layout],
+    layoutQuestions[diagram.layout],
     `<figure><div class="scroll" tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">${svg}</div><figcaption><b>${escapeHtml(endSentence(diagram.claim))}</b> ${key}${reason}</figcaption></figure><details><summary>Read the diagram as text</summary><ul id="${id}-text">${items}</ul></details>`,
   );
 };

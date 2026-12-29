@@ -6,6 +6,7 @@ import { ec2Fleet, s3SavedTurns } from "@/app/api/internal/aws";
 import { createLifecycle, everyBoot } from "@/app/api/internal/lifecycle";
 import { gitHubRepositories } from "@/lib/github/server";
 import { ORIGIN } from "@/lib/mcp/links";
+import { turnPlans } from "@/lib/plans/turns";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
 import { threadTurns } from "@/lib/threads/turns";
@@ -85,6 +86,7 @@ function connect(settings: Settings) {
     storage,
     boots,
     lifecycle,
+    plans: turnPlans(threadChanged),
     repositories: functionName ? gitHubRepositories(access, { functionName, storage }) : null,
   });
   return { queue, lifecycle, router };

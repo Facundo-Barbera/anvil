@@ -2,7 +2,7 @@ import { connection } from "@/lib/router/server";
 
 export const maxDuration = 300;
 
-const ACTIONS = ["boot", "next", "storage", "heartbeat", "finish"] as const;
+const ACTIONS = ["boot", "next", "storage", "heartbeat", "plan", "finish"] as const;
 
 export async function POST(request: Request, { params }: RouteContext<"/api/worker/[action]">) {
   const { action: name } = await params;

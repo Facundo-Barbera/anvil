@@ -3,9 +3,9 @@ import type { ThreadAccess } from "@/lib/threads/types";
 
 export function effectiveAccess(thread: ThreadRepository): ThreadAccess {
   if (!thread.repository) return "none";
-  if (thread.access !== "write" || !thread.askFirst) return thread.access;
-
   const { approvedPlan, latestPlan } = thread;
+  if (thread.access !== "write" || (!thread.askFirst && latestPlan === null)) return thread.access;
+
   const approved =
     approvedPlan !== null &&
     latestPlan !== null &&

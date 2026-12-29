@@ -14,6 +14,7 @@ type AgentRun = {
   abort: AbortController;
   session: ThreadSession | null;
   tools: WorkerTool[];
+  planning: boolean;
 };
 
 const ALLOWED_TOOLS = [
@@ -30,6 +31,7 @@ const ALLOWED_TOOLS = [
   "Write",
 ];
 const DISALLOWED_TOOLS = ["AskUserQuestion", "Workflow"];
+const EDITING_TOOLS = ["Edit", "NotebookEdit", "Write"];
 
 export async function runAgent({
   user,
@@ -39,6 +41,7 @@ export async function runAgent({
   abort,
   session,
   tools,
+  planning,
 }: AgentRun): Promise<FinishReport> {
   let rejectedUntil: number | undefined;
   let rejected = false;
@@ -57,8 +60,11 @@ export async function runAgent({
       systemPrompt: { type: "preset", preset: "claude_code" },
       permissionMode: "default",
       mcpServers: toolServers(tools),
-      allowedTools: [...ALLOWED_TOOLS, ...allowedNames(tools)],
-      disallowedTools: DISALLOWED_TOOLS,
+      allowedTools: [
+        ...ALLOWED_TOOLS.filter((name) => !planning || !EDITING_TOOLS.includes(name)),
+        ...allowedNames(tools),
+      ],
+      disallowedTools: planning ? [...DISALLOWED_TOOLS, ...EDITING_TOOLS] : DISALLOWED_TOOLS,
       spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
         session?.beforeStart(env);
         return spawn(command, args, {

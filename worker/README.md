@@ -19,6 +19,10 @@ The checks in step 2 run again before every turn, because the agent could have c
 
 `lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
+## Planning turns
+
+When the grant has a `plan`, the turn must end with a proposal. The agent loses the editing tools and gets `submit_plan`, which asks `/api/worker/plan` to check the draft so the agent can correct it. The accepted proposal is stored when the worker reports the turn, after the session is saved. A planning turn without a proposal fails.
+
 ## Devserver machines
 
 After `install.sh`, a `devserver` machine also runs `devserver/setup.sh`, which installs Docker without root. The agent gets one extra tool, `show_web_app`. Its pictures reach the agent, but they are not kept until artifact storage is decided.

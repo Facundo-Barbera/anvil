@@ -59,7 +59,6 @@ export type Decision = PlanReference & { delegation_id?: string };
 export type Transition =
   | { action: "start" }
   | { action: "ask"; question: string }
-  | ({ action: "propose" } & PlanReference)
   | { action: "finish"; response: string; outputs?: Outputs }
   | { action: "fail"; failure: Failure }
   | { action: "reply"; message: string }
@@ -70,7 +69,7 @@ export type Transition =
 export type HistoryEntry = {
   thread_id: string;
   state_version: number;
-  action: "create" | Transition["action"];
+  action: "create" | "propose" | Transition["action"];
   from_state: ThreadState | null;
   to_state: ThreadState;
   actor_kind: Actor["kind"];

@@ -1,7 +1,11 @@
 # Plan library
 
-`buildPlan(spec)` checks a JSON spec and returns `{ ok: true, html, sha256 }`, or `{ ok: false, errors }` where each error has a `path` and a `message`. The same spec always gives the same HTML file. The file has no scripts and loads nothing.
+`buildPlan(spec)` checks a JSON spec and returns `{ ok: true, spec, html, sha256, summary, sections }`, or `{ ok: false, errors }` where each error has a `path` and a `message`. The same spec always gives the same HTML file. The file has no scripts and loads nothing.
 
 The layouts drawn so far are `dependency-graph`, `timeline` and `architecture`. Plan types whose usual layout is not drawn yet must use one of these and give a `layout_reason`.
 
 Each block has an HTML `id` that serves as its `section_id` for comments: `identity`, `goal`, `diagram`, `diagram-2`, `steps`, `risks`, `questions`, and items such as `step-1`, `risk-1` and `question-1`.
+
+`store.ts` saves and reads versions. `submitPlan(thread, content, submitter)` fills in the identity, builds the plan, stores it as the next version and leaves the thread waiting for approval, in one transaction. Any earlier approval is cleared. Stored versions never change. `readPlan` and `listPlanVersions` take a Supabase client: the owner's session, which row level security limits, or the admin client after the caller has checked that the bot owns the thread.
+
+`turns.ts` is what a worker uses. `check` finds errors in a draft without storing it. `submit` stores the proposal of the turn that is still running, and does nothing if that turn is over.

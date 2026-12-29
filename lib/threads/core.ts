@@ -36,7 +36,7 @@ export class ThreadError extends Error {
   }
 }
 
-function toThreadError(error: PostgrestError) {
+export function toThreadError(error: PostgrestError) {
   const rule = RULE_ERRORS.find((code) => code === error.message);
   if (error.code === "P0001" && rule) {
     return new ThreadError(rule, (error.details as ThreadState | null) || null, error);

@@ -1,8 +1,9 @@
 import "server-only";
 import type { Directory, Named, ThreadDetail, ThreadSource, ThreadSummary } from "@/lib/contracts/pr7";
+import { listPlanVersions, readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import type { Thread } from "@/lib/threads/types";
+import type { Actor, Thread } from "@/lib/threads/types";
 
 const SUMMARY =
   "id, title, state, waiting_for, updated_at, client_id, project:projects(name), client:clients(name)";
@@ -25,6 +26,8 @@ function summary(row: SummaryRow): ThreadSummary {
     updatedAt: row.updated_at,
   };
 }
+
+const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
 export const threads: ThreadSource = {
   async list() {
@@ -55,7 +58,27 @@ export const threads: ThreadSource = {
     );
   },
 
-  latestPlan: async () => null,
+  async plan(threadId, version) {
+    const plan = await readPlan(await serverClient(), threadId, version);
+    return (
+      plan && {
+        version: plan.version,
+        sha256: plan.sha256,
+        html: plan.html,
+        sections: plan.sections,
+      }
+    );
+  },
+
+  async planVersions(threadId) {
+    const versions = await listPlanVersions(await serverClient(), threadId);
+    return versions.map((plan) => ({
+      version: plan.version,
+      sha256: plan.sha256,
+      createdByName: creators[plan.created_by_kind] ?? plan.created_by?.name ?? "an unknown bot",
+      createdAt: plan.created_at,
+    }));
+  },
 };
 
 async function named(table: "projects" | "clients"): Promise<Named[]> {

@@ -1,21 +1,26 @@
 import "server-only";
 import type { RoutedThread, ThreadQueue } from "@/lib/contracts/pr9";
 import { adminClient } from "@/lib/supabase/admin";
-import { turnPrompt } from "./prompt";
+import { readPlan } from "@/lib/plans/store";
+import { pendingEntries, turnPrompt } from "./prompt";
 import type { HistoryEntry, Thread } from "./types";
 
 const LOST_AFTER = "10 minutes";
 const DEFAULT_MODEL = "sonnet";
+
+type Approvable = Pick<Thread, "ask_first" | "latest_plan_version" | "approved_plan_version">;
+
+const needsApproval = (thread: Approvable) =>
+  thread.latest_plan_version === null
+    ? thread.ask_first
+    : thread.approved_plan_version !== thread.latest_plan_version;
 
 const routed = (thread: Thread): RoutedThread => ({
   id: thread.id,
   stateVersion: thread.state_version,
   profile: thread.profile,
   access: thread.access,
-  needsApproval:
-    thread.ask_first &&
-    (thread.approved_plan_version === null ||
-      thread.approved_plan_version !== thread.latest_plan_version),
+  needsApproval: needsApproval(thread),
 });
 
 export function threadQueue(changed: () => void): ThreadQueue {
@@ -41,18 +46,31 @@ export function threadQueue(changed: () => void): ThreadQueue {
       .order("state_version")
       .returns<Pick<HistoryEntry, "action" | "detail">[]>();
     if (error) throw new Error(`Loading the thread history failed: ${error.code}`);
-    return turnPrompt(thread.prompt, data);
+
+    const entries = pendingEntries(data);
+    const approval = entries.find(({ action }) => action === "approve")?.detail;
+    const plan = approval ? await readPlan(admin, thread.id, Number(approval.plan_version)) : null;
+    if (approval && plan?.sha256 !== approval.plan_sha256) {
+      throw new Error("The approved plan does not match its approval");
+    }
+    return turnPrompt(thread.prompt, entries, { plan, planning: needsApproval(thread) });
   }
 
   return {
     async current(threadId) {
       const { data, error } = await admin
         .from("threads")
-        .select("state_version, profile")
+        .select("state_version, profile, ask_first, latest_plan_version, approved_plan_version")
         .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state_version" | "profile">>();
+        .maybeSingle<Pick<Thread, "state_version" | "profile"> & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-      return data && { stateVersion: data.state_version, profile: data.profile };
+      return (
+        data && {
+          stateVersion: data.state_version,
+          profile: data.profile,
+          needsApproval: needsApproval(data),
+        }
+      );
     },
 
     async reserve({ limit, until }) {

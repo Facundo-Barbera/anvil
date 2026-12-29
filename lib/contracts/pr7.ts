@@ -24,10 +24,18 @@ export type PlanDocument = {
   sections: { id: string; title: string }[];
 };
 
+export type PlanVersion = {
+  version: number;
+  sha256: string;
+  createdByName: string;
+  createdAt: string;
+};
+
 export interface ThreadSource {
   list(): Promise<ThreadSummary[]>;
   get(threadId: string): Promise<ThreadDetail | null>;
-  latestPlan(threadId: string): Promise<PlanDocument | null>;
+  plan(threadId: string, version?: number): Promise<PlanDocument | null>;
+  planVersions(threadId: string): Promise<PlanVersion[]>;
 }
 
 export type Named = { id: string; name: string };

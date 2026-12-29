@@ -151,10 +151,13 @@ export const planSpec = z.strictObject({
   questions: z.array(z.strictObject({ question: text(400), recommendation: text(400) })).max(20),
 });
 
+export const planContent = planSpec.omit({ identity: true });
+
 export type PlanSpec = z.infer<typeof planSpec>;
+export type PlanContent = z.infer<typeof planContent>;
 export type Diagram = PlanSpec["diagram"];
 export type DependencyGraph = Extract<Diagram, { layout: "dependency-graph" }>;
 export type Timeline = Extract<Diagram, { layout: "timeline" }>;
 export type Architecture = Extract<Diagram, { layout: "architecture" }>;
 
-export const planJsonSchema = () => z.toJSONSchema(planSpec, { io: "input" });
+export const planJsonSchema = () => z.toJSONSchema(planContent, { io: "input" }) as Record<string, unknown>;

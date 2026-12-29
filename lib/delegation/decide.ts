@@ -1,6 +1,7 @@
 import "server-only";
 import { ownerEmail } from "@/lib/access";
-import type { Named, PlanComment } from "@/lib/contracts/pr7";
+import { WHOLE_PLAN, type Named, type PlanComment } from "@/lib/contracts/pr7";
+import { readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadState } from "@/lib/threads/types";
 
@@ -8,12 +9,13 @@ const decisionErrors = [
   "invalid_input",
   "not_found",
   "not_delegated",
+  "own_plan",
   "invalid_state",
   "stale_plan",
   "revision_limit",
 ] as const;
 
-export type DecisionError = (typeof decisionErrors)[number];
+export type DecisionError = (typeof decisionErrors)[number] | "unknown_section";
 
 export type Decision = {
   actor: { kind: "owner" } | { kind: "bot"; bot: Named };
@@ -48,6 +50,14 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     input.decision === "approved" ||
     (input.comments.length > 0 && input.comments.every(({ text }) => text.trim()));
   if (!validPlan || !validComments) return { ok: false, code: "invalid_input" };
+
+  if (input.decision === "changes_requested") {
+    const plan = await readPlan(adminClient(), input.threadId, input.planVersion);
+    const known = [WHOLE_PLAN, ...(plan?.sections ?? []).map(({ id }) => id)];
+    if (plan && input.comments.some(({ section_id }) => !known.includes(section_id))) {
+      return { ok: false, code: "unknown_section" };
+    }
+  }
 
   const bot = input.actor.kind === "bot" ? input.actor.bot : null;
   const { data, error } = await adminClient().rpc("decide_plan", {

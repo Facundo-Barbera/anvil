@@ -8,6 +8,7 @@ import {
   type ThreadCore,
 } from "@/lib/contracts/pr4";
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
+import { readPlan, submitPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError as CoreError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
@@ -22,6 +23,7 @@ const messages: Partial<Record<ErrorCode, string>> = {
   approval_pending: "The thread is waiting for approval, not for a reply.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
   revision_limit: "This thread has reached its limit of revisions.",
+  own_plan: "You submitted this proposal, so only the owner can decide it. Send them review_url.",
   not_delegated: "Only the owner can decide this. Send them review_url.",
 };
 
@@ -29,7 +31,7 @@ function refusal(code: ErrorCode, thread: StoredThread) {
   return new ThreadError(code, messages[code] ?? code, {
     currentState: thread.state,
     reviewUrl:
-      code === "not_delegated" && thread.latest_plan_version
+      (code === "not_delegated" || code === "own_plan") && thread.latest_plan_version
         ? reviewUrl(thread.id, thread.latest_plan_version)
         : undefined,
   });
@@ -40,7 +42,7 @@ async function translated<T>(work: Promise<T>): Promise<T> {
     return await work;
   } catch (error) {
     if (!(error instanceof CoreError)) throw error;
-    const code = error.code as ErrorCode;
+    const code = (error.code === "version_conflict" ? "stale_plan" : error.code) as ErrorCode;
     const message = messages[code];
     if (!message) throw error;
     throw new ThreadError(code, message, { currentState: error.currentState ?? undefined });
@@ -101,7 +103,14 @@ async function decide(
     planSha256: plan.sha256,
     ...decision,
   });
-  if (!result.ok) throw refusal(result.code, thread);
+  if (!result.ok) {
+    if (result.code === "unknown_section") {
+      throw new ThreadError("invalid_input", "A comment names a section_id this plan version does not have.", {
+        currentState: thread.state,
+      });
+    }
+    throw refusal(result.code, thread);
+  }
   return {
     ...result,
     thread: {
@@ -162,14 +171,27 @@ export function botThreads(): ThreadCore {
       if (!thread.latest_plan_version) {
         throw new ThreadError("no_plan", "This thread has no proposal.", { currentState: thread.state });
       }
-      if (version && version > thread.latest_plan_version) {
+      const exists = !version || version <= thread.latest_plan_version;
+      const plan = exists ? await readPlan(adminClient(), thread.id, version) : null;
+      if (!plan) {
         throw new ThreadError("version_not_found", "There is no such plan version.", {
           currentState: thread.state,
         });
       }
-      throw new ThreadError("internal", "anvil does not store the text of proposals yet.", {
-        currentState: thread.state,
-      });
+      return { version: plan.version, sha256: plan.sha256, html: plan.html, summary: plan.summary };
+    },
+
+    async submitPlan(bot, threadId, { content, baseCommit }) {
+      const stored = await load(bot, threadId);
+      const result = await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit));
+      if (!result.ok) {
+        throw new ThreadError(
+          "invalid_input",
+          result.errors.map(({ path, message }) => (path ? `${path}: ${message}` : message)).join("\n"),
+          { currentState: stored.state },
+        );
+      }
+      return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
     },
 
     async approve(bot, threadId, { version, sha256, note }) {

@@ -12,8 +12,10 @@ const messages: Record<DecisionError, string> = {
   invalid_input: "Write at least one comment before requesting changes.",
   not_found: "This thread no longer exists.",
   not_delegated: "This approval is not allowed.",
+  own_plan: "This approval is not allowed.",
   invalid_state: "This thread is no longer waiting for approval. Reload the page.",
   stale_plan: "The plan changed after you opened it. Reload the page and read the new version.",
+  unknown_section: "A comment names a section that this version does not have. Reload the page.",
   revision_limit: "This thread has reached its limit of revisions. Approve the plan or cancel the thread.",
 };
 

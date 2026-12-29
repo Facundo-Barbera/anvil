@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Bot, Services, Thread } from "@/lib/contracts/pr4";
+import { planContent } from "@/lib/plans";
 import { reviewUrl, threadUrl } from "./links";
 
 const PLAN_HTML_LIMIT = 256 * 1024;
@@ -187,9 +188,37 @@ export const tools = [
     },
   }),
   tool({
+    name: "submit_plan",
+    description:
+      "Store a new proposal for a thread that is queued, running or waiting for approval. anvil renders it, numbers it as the next version and waits for approval. An earlier approval stops counting. Only the owner can decide a proposal you submit.",
+    input: z.strictObject({
+      thread_id: threadId,
+      plan: planContent,
+      base_commit: z.string().regex(/^[0-9a-f]{7,64}$/).optional(),
+    }),
+    output: stateChange.extend({
+      plan_version: planVersion,
+      sha256: z.string(),
+      review_url: z.string(),
+    }),
+    annotations: writes,
+    async run(input, { bot, threads }) {
+      const submitted = await threads.submitPlan(bot, input.thread_id, {
+        content: input.plan,
+        baseCommit: input.base_commit,
+      });
+      return {
+        ...changeOf(submitted.thread),
+        plan_version: submitted.version,
+        sha256: submitted.sha256,
+        review_url: reviewUrl(input.thread_id, submitted.version),
+      };
+    },
+  }),
+  tool({
     name: "approve",
     description:
-      "Accept one exact proposal on the owner's behalf. Needs a delegation for the project; without one the error carries review_url for the owner.",
+      "Accept one exact proposal on the owner's behalf. Needs a delegation for the project; without one, or for a proposal you submitted yourself, the error carries review_url for the owner.",
     input: z.strictObject({
       thread_id: threadId,
       plan_version: planVersion,
