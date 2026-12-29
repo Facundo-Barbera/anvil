@@ -2,7 +2,7 @@
 
 One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the sweeper and a $40 monthly budget alert.
 
-`npm install`, then `npm run check` runs the type check, lint and a synth with example values. It needs no AWS credentials and deploys nothing.
+`npm install`, then `npm run check` runs the type check, lint and build. The build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
 ## Deploy
 
