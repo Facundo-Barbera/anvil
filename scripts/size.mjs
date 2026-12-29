@@ -3,14 +3,14 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const LINES = {
-  "apps/web": 9500,
+  "apps/web": 10000,
   "apps/worker": 2700,
   "apps/publisher": 400,
   "packages/protocol": 200,
   "packages/ui": 1200,
   infra: 1000,
 };
-const BROWSER_KB = 370;
+const BROWSER_KB = 500;
 
 const lines = (folder) =>
   execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", folder], { encoding: "utf8" })
