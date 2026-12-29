@@ -12,9 +12,11 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm run lint && npm run build",
+    "e2e:repo-access": "tsx lib/github/e2e/repo-access.ts",
     "deploy": "npx vercel deploy --prod"
   },
   "dependencies": {
+    "@aws-sdk/client-secrets-manager": "3.1198.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.121.0",
     "next": "16.5.3",
@@ -26,8 +28,10 @@
     "@types/node": "22.20.8",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
+    "tsx": "4.23.16",
     "typescript": "6.0.3"
   }
 }

@@ -1,0 +1,28 @@
+import { RepositoryError } from "../errors";
+import type { GitHubApp } from "./app";
+import type { ActionRequest, ActionResponse, Published, WorkspaceToken } from "./protocol";
+import { publish } from "./publish";
+
+const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+
+export async function runAction(
+  app: GitHubApp,
+  request: ActionRequest,
+): Promise<ActionResponse<WorkspaceToken | Published>> {
+  try {
+    if (!REPOSITORY.test(request.repository)) {
+      throw new RepositoryError("invalid_input", "The repository must be written as owner/name");
+    }
+    if (request.action === "read-token") {
+      const token = await app.readToken(request.repository);
+      return { ok: true, result: { ...token, cloneUrl: app.cloneUrl(request.repository) } };
+    }
+    return { ok: true, result: await publish(app, request) };
+  } catch (error) {
+    if (error instanceof RepositoryError) {
+      return { ok: false, code: error.code, message: error.message };
+    }
+    console.error("GitHub action failed", request.action, error instanceof Error ? error.message : "unknown");
+    return { ok: false, code: "internal", message: "The GitHub action failed" };
+  }
+}
