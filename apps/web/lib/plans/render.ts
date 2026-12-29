@@ -32,6 +32,8 @@ const draw = (diagram: Diagram, describedBy: string): Drawing => {
   }
 };
 
+export const describeDiagram = (diagram: Diagram) => draw(diagram, "").description;
+
 const definitions = (diagrams: Diagram[]) => {
   const used = new Set(diagrams.flatMap((diagram) => (diagram.layout === "architecture" ? diagram.nodes.map((node) => node.icon) : [])));
   const symbols = iconNames

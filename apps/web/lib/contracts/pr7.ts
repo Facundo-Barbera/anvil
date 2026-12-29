@@ -17,13 +17,6 @@ export type ThreadDetail = ThreadSummary & {
   failure: string | null;
 };
 
-export type PlanDocument = {
-  version: number;
-  sha256: string;
-  html: string;
-  sections: { id: string; title: string }[];
-};
-
 type PlanVersion = {
   version: number;
   sha256: string;
@@ -34,7 +27,6 @@ type PlanVersion = {
 export interface ThreadSource {
   list(): Promise<ThreadSummary[]>;
   get(threadId: string): Promise<ThreadDetail | null>;
-  plan(threadId: string, version?: number): Promise<PlanDocument | null>;
   planVersions(threadId: string): Promise<PlanVersion[]>;
 }
 

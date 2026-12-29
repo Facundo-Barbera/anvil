@@ -9,3 +9,5 @@ Each block has an HTML `id` that serves as its `section_id` for comments: `ident
 `store.ts` saves and reads versions. `submitPlan(thread, content, submitter)` fills in the identity, builds the plan, stores it as the next version and leaves the thread waiting for approval, in one transaction. Any earlier approval is cleared. Stored versions never change. `readPlan` and `listPlanVersions` take a Supabase client: the owner's session, which row level security limits, or the admin client after the caller has checked that the bot owns the thread.
 
 `turns.ts` is what a worker uses. `check` finds errors in a draft without storing it. `submit` stores the proposal of the turn that is still running, and does nothing if that turn is over.
+
+`compare.ts` lists the parts of a plan for the review screens and marks each one as same, changed, new or removed against an older version. Steps, risks and questions are matched by their text first and by their number after that. `threads.ts` reads the threads that have a plan, how many wait for approval, and the comments that sent a version back.

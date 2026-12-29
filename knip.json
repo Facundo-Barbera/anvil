@@ -4,9 +4,8 @@
     "apps/web/lib/webhooks/{deliver,endpoints}.ts": [
       "exports"
     ],
-    "packages/ui/src/*.tsx": [
-      "exports",
-      "types"
+    "packages/ui/src/{before-after,composer,data-table,dialog,field,message-list,meter,timeline}.tsx": [
+      "exports"
     ]
   },
   "workspaces": {

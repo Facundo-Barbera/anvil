@@ -1,6 +1,6 @@
 import "server-only";
 import type { Directory, Named, ThreadDetail, ThreadSource, ThreadSummary } from "@/lib/contracts/pr7";
-import { listPlanVersions, readPlan } from "@/lib/plans/store";
+import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import type { Actor, Thread } from "@/lib/threads/types";
@@ -54,18 +54,6 @@ export const threads: ThreadSource = {
         question: data.question,
         response: data.response,
         failure: data.failure?.message ?? null,
-      }
-    );
-  },
-
-  async plan(threadId, version) {
-    const plan = await readPlan(await serverClient(), threadId, version);
-    return (
-      plan && {
-        version: plan.version,
-        sha256: plan.sha256,
-        html: plan.html,
-        sections: plan.sections,
       }
     );
   },

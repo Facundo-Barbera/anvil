@@ -2,13 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { WHOLE_PLAN } from "@/lib/contracts/pr7";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
 
-export type ReviewState = { done?: string; error?: string };
+type ReviewState = { error?: string };
 
-const messages: Record<DecisionError, string> = {
+const messages: Record<DecisionError | "empty_comment", string> = {
+  empty_comment: "Write what should change in every section marked as needing changes.",
   invalid_input: "Write at least one comment before requesting changes.",
   not_found: "This thread no longer exists.",
   not_delegated: "This approval is not allowed.",
@@ -30,15 +32,16 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     planSha256: String(form.get("plan_sha256")),
   } as const;
 
+  const note = String(form.get("note") ?? "").trim();
   let input: Decision;
   if (form.get("decision") === "approved") {
-    input = { ...target, decision: "approved", note: String(form.get("note") ?? "") };
+    input = { ...target, decision: "approved", note };
   } else {
-    const comments = [...form.entries()].flatMap(([name, value]) => {
-      const text = String(value).trim();
-      if (!name.startsWith("comment:") || !text) return [];
-      return [{ section_id: name.slice("comment:".length), text }];
-    });
+    const comments = [...form.entries()]
+      .filter(([name]) => name.startsWith("comment:"))
+      .map(([name, value]) => ({ section_id: name.slice("comment:".length), text: String(value).trim() }));
+    if (comments.some(({ text }) => !text)) return { error: messages.empty_comment };
+    if (note) comments.push({ section_id: WHOLE_PLAN, text: note });
     input = { ...target, decision: "changes_requested", comments };
   }
 
@@ -51,6 +54,6 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
   }
 
   after(() => connection()?.router.dispatch());
-  revalidatePath("/threads", "layout");
-  return { done: input.decision === "approved" ? "Plan approved." : "Changes requested." };
+  revalidatePath("/", "layout");
+  return {};
 }

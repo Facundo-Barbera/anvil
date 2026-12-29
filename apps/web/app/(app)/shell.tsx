@@ -46,7 +46,9 @@ function Account({ email }: { email?: string }) {
   );
 }
 
-export function Shell({ email, children }: { email?: string; children: ReactNode }) {
+type Props = { email?: string; waitingPlans: number; children: ReactNode };
+
+export function Shell({ email, waitingPlans, children }: Props) {
   const pathname = usePathname();
   return (
     <AppShell
@@ -55,6 +57,7 @@ export function Shell({ email, children }: { email?: string; children: ReactNode
       product="anvil"
       items={pages.map((page) => ({
         ...page,
+        waiting: page.href === "/approvals" ? waitingPlans : undefined,
         active: pathname === page.href || pathname.startsWith(`${page.href}/`),
       }))}
       account={<Account email={email} />}

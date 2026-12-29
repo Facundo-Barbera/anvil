@@ -1,0 +1,54 @@
+import { Button } from "@anvil/ui/button";
+import { EmptyState } from "@anvil/ui/empty-state";
+import { Item, ItemList } from "@anvil/ui/item-list";
+import { PageHeader } from "@anvil/ui/page-header";
+import { Layers, MessagesSquare } from "lucide-react";
+import Link from "next/link";
+import { listPlannedThreads } from "@/lib/plans/threads";
+import { requireAccess } from "@/lib/session";
+import { PlanStatus } from "./plan-status";
+
+export default async function Plans() {
+  await requireAccess("passkey");
+  const planned = await listPlannedThreads();
+
+  return (
+    <>
+      <PageHeader title="Plans" />
+      {planned.length === 0 ? (
+        <EmptyState
+          title="No plans yet"
+          description="Threads that ask first write a plan before they change anything. Those plans are kept here."
+        >
+          <Button asChild>
+            <Link href="/threads">
+              <MessagesSquare aria-hidden />
+              See threads
+            </Link>
+          </Button>
+        </EmptyState>
+      ) : (
+        <section className="grid gap-3">
+          <p className="text-sm text-muted-foreground">
+            Every plan a thread wrote, with all its versions. Stored versions never change.
+          </p>
+          <ItemList>
+            {planned.map((thread) => (
+              <Item
+                key={thread.id}
+                icon={Layers}
+                title={<Link href={`/plans/${thread.id}`}>{thread.title}</Link>}
+                action={<PlanStatus thread={thread} />}
+              >
+                <p className="text-sm text-muted-foreground">
+                  {thread.project?.name ?? "No project"}, {thread.plan.type}, {thread.latest_plan_version}{" "}
+                  {thread.latest_plan_version === 1 ? "version" : "versions"}
+                </p>
+              </Item>
+            ))}
+          </ItemList>
+        </section>
+      )}
+    </>
+  );
+}
