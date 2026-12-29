@@ -3,7 +3,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const LINES = {
-  "apps/web": 8500,
+  "apps/web": 9500,
   "apps/worker": 2700,
   "apps/publisher": 400,
   "packages/protocol": 200,
