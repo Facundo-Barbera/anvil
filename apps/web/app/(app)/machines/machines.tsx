@@ -19,7 +19,7 @@ function monthSoFar(total: number, now: number) {
   const today = new Date(now);
   const days = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
   const month = today.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
-  return `${month} so far: ${usd(total)}, about ${usd((total / today.getUTCDate()) * days)} by month end`;
+  return `${month} so far: ${usd(total)}. Expected by month end: ${usd((total / today.getUTCDate()) * days)}.`;
 }
 
 type Props = { initial: Snapshot; loadedAt: number };

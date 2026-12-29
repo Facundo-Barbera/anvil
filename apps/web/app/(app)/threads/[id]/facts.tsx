@@ -40,6 +40,7 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
     <div className="grid gap-3 text-sm">
       <p>
         <strong>{turns.length ? duration(totalMs(turns)) : "Not started"}</strong>
+        {turns.length > 1 && ` across ${turns.length} turns`}
         {turns.length > 0 && `, ${usd(cost)} estimated`}
       </p>
       <Facts

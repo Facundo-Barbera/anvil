@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {
     return [
+      { source: "/threads/new", destination: "/threads", permanent: false },
       { source: "/delegations", destination: "/bots?tab=write", permanent: true },
       { source: "/approvals/:thread*", destination: "/plans/:thread*", permanent: true },
     ];
