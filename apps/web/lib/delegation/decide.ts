@@ -1,8 +1,11 @@
 import "server-only";
 import { ownerEmail } from "@/lib/access";
+import type { Owner } from "@/lib/session";
 import { WHOLE_PLAN, type PlanComment } from "@/lib/plans/outline";
 import { readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
+import { ThreadError } from "@/lib/threads/core";
+import { threadCore } from "@/lib/threads/server";
 import type { ThreadState } from "@/lib/threads/types";
 import type { Named } from "./sources";
 
@@ -18,7 +21,7 @@ const decisionErrors = [
 export type DecisionError = (typeof decisionErrors)[number] | "unknown_section";
 
 export type Decision = {
-  actor: { kind: "owner" } | { kind: "bot"; bot: Named };
+  actor: ({ kind: "owner" } & Owner) | { kind: "bot"; bot: Named };
   threadId: string;
   planVersion: number;
   planSha256: string;
@@ -39,7 +42,7 @@ export type DecisionResult =
   | { ok: false; code: DecisionError };
 
 export async function decidePlan(input: Decision): Promise<DecisionResult> {
-  const owner = ownerEmail();
+  const owner = input.actor.kind === "owner" ? input.actor.email : ownerEmail();
   if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
 
   const validPlan =
@@ -50,6 +53,15 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     input.decision === "approved" ||
     (input.comments.length > 0 && input.comments.every(({ text }) => text.trim()));
   if (!validPlan || !validComments) return { ok: false, code: "invalid_input" };
+
+  if (input.actor.kind === "owner") {
+    try {
+      await threadCore().get(input.threadId, { kind: "owner", id: input.actor.id });
+    } catch (error) {
+      if (error instanceof ThreadError && error.code === "not_found") return { ok: false, code: "not_found" };
+      throw error;
+    }
+  }
 
   if (input.decision === "changes_requested") {
     const plan = await readPlan(adminClient(), input.threadId, input.planVersion);

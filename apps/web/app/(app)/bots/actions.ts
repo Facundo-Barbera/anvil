@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { ownerEmail } from "@/lib/access";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
@@ -29,10 +28,10 @@ const writeErrors: Record<GrantWriteError, string> = {
   not_found: "That bot or project no longer exists.",
 };
 
-async function change(name: string, work: () => Promise<ActionResult>): Promise<ActionResult> {
-  await requireAccess("passkey");
+async function change(name: string, work: (email: string) => Promise<ActionResult>): Promise<ActionResult> {
+  const { email } = await requireAccess("passkey");
   try {
-    const result = await work();
+    const result = await work(email);
     if (!result.error) revalidatePath("/bots");
     return result;
   } catch (error) {
@@ -51,12 +50,6 @@ function insertResult(kind: string, error: { code: string } | null): ActionResul
 function lastDay(form: FormData) {
   const until = form.get("until");
   return until ? new Date(String(until)) : null;
-}
-
-function owner() {
-  const email = ownerEmail();
-  if (!email) throw new Error("ANVIL_OWNER_EMAIL is missing");
-  return email;
 }
 
 export async function addBot(form: FormData) {
@@ -105,7 +98,7 @@ export async function revokeWriteAccess(grantId: string) {
 }
 
 export async function delegate(form: FormData) {
-  return change("Delegating", async () => {
+  return change("Delegating", async (owner) => {
     const [bots, projects, passkeyAt] = await Promise.all([
       directory.bots(),
       directory.projects(),
@@ -114,14 +107,14 @@ export async function delegate(form: FormData) {
     const bot = bots.find(({ id }) => id === form.get("bot"));
     const project = projects.find(({ id }) => id === form.get("project"));
     if (!bot || !project) return { error: "Choose a bot and a project." };
-    const failure = await createDelegation({ owner: owner(), project, bot, expiresAt: lastDay(form), passkeyAt });
+    const failure = await createDelegation({ owner, project, bot, expiresAt: lastDay(form), passkeyAt });
     return failure ? { error: delegationErrors[failure] } : {};
   });
 }
 
 export async function revokeApproval(delegationId: string) {
-  return change("Revoking a delegation", async () => {
-    await revokeDelegation(owner(), delegationId);
+  return change("Revoking a delegation", async (owner) => {
+    await revokeDelegation(owner, delegationId);
     return {};
   });
 }

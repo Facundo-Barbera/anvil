@@ -118,10 +118,11 @@ export type ThreadSummary = ReturnType<typeof summary>;
 const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
 export const threads = {
-  list: cache(async () => {
+  list: cache(async (ownerId: string) => {
     const { data, error } = await adminClient()
       .from("threads")
       .select(`${SUMMARY}, thread_history(${STEP})`)
+      .eq("owner_id", ownerId)
       .order("updated_at", { ascending: false })
       .order("state_version", { referencedTable: "thread_history" })
       .returns<SummaryRow[]>();
@@ -129,12 +130,13 @@ export const threads = {
     return data.map(summary);
   }),
 
-  async get(threadId: string) {
+  async get(ownerId: string, threadId: string) {
     const [{ data, error }, bots] = await Promise.all([
       adminClient()
         .from("threads")
         .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
         .eq("id", threadId)
+        .eq("owner_id", ownerId)
         .order("state_version", { referencedTable: "thread_history" })
         .maybeSingle<DetailRow>(),
       directory.bots(),

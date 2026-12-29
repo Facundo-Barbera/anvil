@@ -64,7 +64,7 @@ function Choice({ label, name, options }: { label: string; name: string; options
 }
 
 export default async function Bots({ searchParams }: PageProps<"/bots">) {
-  await requireAccess("passkey");
+  const { email } = await requireAccess("passkey");
   const query = await searchParams;
   const tab = tabs.find(({ id }) => id === query.tab)?.id ?? "tokens";
   const before = Number(query.before);
@@ -72,8 +72,8 @@ export default async function Bots({ searchParams }: PageProps<"/bots">) {
     listBots(),
     directory.projects(),
     listActiveWriteGrants(),
-    listDelegations(),
-    listAudit({ before: Number.isSafeInteger(before) && before > 0 ? before : undefined }),
+    listDelegations(email),
+    listAudit(email, { before: Number.isSafeInteger(before) && before > 0 ? before : undefined }),
   ]);
   const ready = bots.length > 0 && projects.length > 0;
 

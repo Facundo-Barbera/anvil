@@ -1,4 +1,4 @@
-import { Duration } from "aws-cdk-lib";
+import { Duration, Stack } from "aws-cdk-lib";
 import {
   ArnPrincipal,
   OidcProviderNative,
@@ -79,6 +79,12 @@ export class Access extends Construct {
     );
     role.addToPrincipalPolicy(
       new PolicyStatement({ actions: ["s3:GetObject"], resources: [bucket.arnForObjects("artifacts/*")] }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["secretsmanager:DescribeSecret"],
+        resources: [Stack.of(this).formatArn({ service: "secretsmanager", resource: "secret:anvil/e2e-token*" })],
+      }),
     );
     return role;
   }

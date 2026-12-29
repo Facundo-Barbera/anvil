@@ -5,11 +5,11 @@ import { ThreadError } from "@/lib/threads/core";
 import { listParts } from "@/lib/threads/parts";
 
 export async function GET(request: Request, { params }: RouteContext<"/api/threads/[id]/live">) {
-  await requireAccess("passkey");
+  const { id: ownerId } = await requireAccess("passkey");
   const from = Number(new URL(request.url).searchParams.get("from"));
   if (!Number.isSafeInteger(from) || from < 0) return answer({ code: "invalid_input" }, 400);
   try {
-    const { id, state_version: version } = await threadCore().get((await params).id, { kind: "owner" });
+    const { id, state_version: version } = await threadCore().get((await params).id, { kind: "owner", id: ownerId });
     const rows = await listParts(id, { stateVersion: version, from });
     return answer({ version, parts: rows.map(({ part }) => part) });
   } catch (error) {

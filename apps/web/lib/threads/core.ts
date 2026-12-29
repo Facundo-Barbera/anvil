@@ -49,6 +49,7 @@ export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
     let query = client.from("threads").select("*").eq("id", threadId);
     if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
+    if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
     const { data, error } = await query.maybeSingle();
     if (error) throw toThreadError(error);
@@ -64,6 +65,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_prompt: input.prompt,
         p_profile: "code",
         p_client_id: caller.kind === "bot" ? caller.id : null,
+        p_owner_id: caller.kind === "owner" ? caller.id : null,
         p_project_id: input.project_id,
         p_title: input.title,
         p_access: input.access,
@@ -83,6 +85,7 @@ export function createThreadCore(client: SupabaseClient) {
       actor: Actor,
       expectedVersion?: number,
     ): Promise<Thread> {
+      if (actor.kind === "owner") await get(threadId, actor);
       const { data, error } = await client.rpc("transition_thread", {
         p_thread_id: threadId,
         p_action: action,
@@ -102,6 +105,7 @@ export function createThreadCore(client: SupabaseClient) {
         .in("state", ["queued", "running", "waiting"])
         .order("created_at");
       if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
+      if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
       const { data, error } = await query;
       if (error) throw toThreadError(error);

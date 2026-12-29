@@ -44,7 +44,7 @@ Only the `machines` Lambda starts, stops and destroys machines; web and the work
 
 Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both need the owner's passkey.
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
 
 `delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
 

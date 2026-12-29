@@ -1,9 +1,10 @@
 import "server-only";
 import { after } from "next/server";
 import { computeTypes, diskGiBHourlyUsd, type RunsOn } from "@anvil/protocol";
-import { ownerEmail } from "@/lib/access";
 import { connection } from "@/lib/router/server";
+import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
+import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { NewThread, Thread } from "@/lib/threads/types";
 
@@ -45,7 +46,7 @@ type MachineRow = CostRow & {
 
 const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds";
 const COLUMNS =
-  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))";
+  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))";
 
 function connected() {
   const current = connection();
@@ -92,7 +93,7 @@ function present(row: MachineRow, now: number) {
   };
 }
 
-export async function listMachines() {
+export async function listMachines(ownerId: string) {
   const admin = adminClient();
   const now = Date.now();
   const month = `${new Date(now).toISOString().slice(0, 7)}-01T00:00:00Z`;
@@ -100,10 +101,16 @@ export async function listMachines() {
     admin
       .from("machines")
       .select(COLUMNS)
+      .eq("thread.owner_id", ownerId)
       .neq("state", "destroyed")
       .order("started_at", { ascending: false })
       .returns<MachineRow[]>(),
-    admin.from("machines").select(COST_COLUMNS).gte("created_at", month).returns<CostRow[]>(),
+    admin
+      .from("machines")
+      .select(`${COST_COLUMNS}, thread:threads!inner()`)
+      .eq("thread.owner_id", ownerId)
+      .gte("created_at", month)
+      .returns<CostRow[]>(),
   ]);
   const error = machines.error ?? spent.error;
   if (error || !machines.data || !spent.data) throw new Error(`Machines could not be loaded: ${error?.code}`);
@@ -135,18 +142,19 @@ export async function threadCost(threadId: string) {
 
 type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments">;
 
-export async function launchThread(task: Launch) {
+export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
-  const repository = await repositoryOf(task.project_id);
+  const repository = await repositoryOf(ownerId, task.project_id);
   const { id } = await threadCore().create(
     { ...task, repository, ...(repository ? { access: "write", delivery: {} } : {}) },
-    { kind: "owner" },
+    { kind: "owner", id: ownerId },
   );
   after(() => router.dispatch());
   return id;
 }
 
 export async function continueThread(
+  ownerId: string,
   threadId: string,
   { prompt: message, model, attachments }: Omit<Launch, "project_id">,
   stateVersion: number,
@@ -155,26 +163,37 @@ export async function continueThread(
   await threadCore().transition(
     threadId,
     { action: "reply", message, model, attachments },
-    { kind: "owner" },
+    { kind: "owner", id: ownerId },
     stateVersion,
   );
   after(() => router.dispatch());
 }
 
-async function repositoryOf(projectId?: string) {
+async function repositoryOf(ownerId: string, projectId?: string) {
   if (!projectId) return undefined;
   const { data, error } = await adminClient()
     .from("projects")
     .select("repository")
     .eq("id", projectId)
+    .eq("owner_id", ownerId)
     .maybeSingle<{ repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new OwnerError("There is no such project.");
   return data.repository ?? undefined;
 }
 
-export async function stopMachine(threadId: string) {
+async function ownThread(ownerId: string, threadId: string) {
+  try {
+    return await threadCore().get(threadId, { kind: "owner", id: ownerId });
+  } catch (error) {
+    if (error instanceof ThreadError && error.code === "not_found") throw new OwnerError("There is no such thread.");
+    throw error;
+  }
+}
+
+export async function stopMachine(ownerId: string, threadId: string) {
   const { queue, machines } = connected();
+  await ownThread(ownerId, threadId);
   const thread = await queue.current(threadId);
   if (!thread) throw new OwnerError("There is no such thread.");
   await queue.fail(threadId, thread.stateVersion, {
@@ -184,12 +203,11 @@ export async function stopMachine(threadId: string) {
   await machines.stop(threadId);
 }
 
-export async function deleteMachine(threadId: string) {
+export async function deleteMachine(owner: Owner, threadId: string) {
   const { machines } = connected();
-  const owner = ownerEmail();
-  if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
+  await ownThread(owner.id, threadId);
   const admin = adminClient();
-  const { data: id, error } = await admin.rpc("request_machine_delete", { p_owner: owner, p_thread_id: threadId });
+  const { data: id, error } = await admin.rpc("request_machine_delete", { p_owner: owner.email, p_thread_id: threadId });
   if (error) throw new Error(`The delete was not recorded: ${error.code}`);
   if (!id) throw new OwnerError("Only a stopped machine whose saves failed 3 times can be deleted.");
   await machines.delete(threadId);
@@ -197,15 +215,10 @@ export async function deleteMachine(threadId: string) {
   if (forgotten.error) console.error("The deleted machine was not recorded", forgotten.error.code);
 }
 
-export async function showDesktop(threadId: string, open: boolean) {
+export async function showDesktop(ownerId: string, threadId: string, open: boolean) {
   const { machines } = connected();
-  const { data: thread, error } = await adminClient()
-    .from("threads")
-    .select("workflow")
-    .eq("id", threadId)
-    .maybeSingle<Pick<Thread, "workflow">>();
-  if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-  if (!thread?.workflow?.desktop) throw new OwnerError("This project does not declare a desktop.");
+  const { workflow } = await ownThread(ownerId, threadId);
+  if (!workflow?.desktop) throw new OwnerError("This project does not declare a desktop.");
 
   const changed = await adminClient()
     .from("machines")
@@ -223,7 +236,8 @@ export async function showDesktop(threadId: string, open: boolean) {
   return machines.desktop(threadId);
 }
 
-export async function watchDesktop(threadId: string, control?: "take" | "keep" | "release") {
+export async function watchDesktop(ownerId: string, threadId: string, control?: "take" | "keep" | "release") {
+  await ownThread(ownerId, threadId);
   const now = Date.now();
   const until = control === "release" ? null : new Date(now + CONTROL_LEASE).toISOString();
   const seen = adminClient()

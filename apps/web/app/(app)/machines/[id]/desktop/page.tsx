@@ -7,9 +7,9 @@ import { DesktopViewer } from "./desktop-viewer";
 export const metadata = { title: "Desktop" };
 
 export default async function DesktopPage({ params }: PageProps<"/machines/[id]/desktop">) {
-  await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
   const { id } = await params;
-  const { machines } = await listMachines();
+  const { machines } = await listMachines(owner.id);
   const machine = machines.find((item) => item.id === id);
   if (!machine?.desktop) notFound();
 

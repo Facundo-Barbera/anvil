@@ -12,11 +12,11 @@ import { ThreadTable } from "./thread-table";
 export const maxDuration = 60;
 
 export default async function Threads() {
-  await requireAccess("passkey");
+  const { id: ownerId } = await requireAccess("passkey");
   const [all, projects, { machines, spend }] = await Promise.all([
-    threads.list(),
+    threads.list(ownerId),
     directory.projects(),
-    listMachines(),
+    listMachines(ownerId),
   ]);
 
   const [last] = all;

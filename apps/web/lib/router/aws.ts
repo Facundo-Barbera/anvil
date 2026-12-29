@@ -1,3 +1,4 @@
+import { DescribeSecretCommand, ResourceNotFoundException, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { AssumeRoleCommand, STSClient, type Credentials, type STSClientConfig } from "@aws-sdk/client-sts";
 import { threadSessionTag, type SecretCredentials, type StorageReply } from "@anvil/protocol";
 
@@ -42,6 +43,22 @@ export function claudeSecretAccess(
       );
       return issued(Credentials);
     },
+  };
+}
+
+// The hash is a tag of the secret, so the token never reaches anvil and deleting the secret ends the access.
+export function e2eTokenHash(access: AwsAccess) {
+  const secrets = new SecretsManagerClient(access);
+
+  return async () => {
+    try {
+      const { DeletedDate, Tags } = await secrets.send(new DescribeSecretCommand({ SecretId: "anvil/e2e-token" }));
+      const hash = Tags?.find(({ Key }) => Key === "sha256")?.Value ?? "";
+      return !DeletedDate && /^[0-9a-f]{64}$/.test(hash) ? hash : null;
+    } catch (error) {
+      if (error instanceof ResourceNotFoundException) return null;
+      throw error;
+    }
   };
 }
 

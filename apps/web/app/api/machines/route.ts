@@ -10,7 +10,7 @@ import {
   watchDesktop,
 } from "@/lib/machines/owner";
 import { ORIGIN } from "@/lib/mcp/links";
-import { requireAccess } from "@/lib/session";
+import { requireAccess, type Owner } from "@/lib/session";
 
 export const maxDuration = 60;
 
@@ -27,35 +27,35 @@ const request = z.discriminatedUnion("action", [
   }),
 ]);
 
-async function perform(input: z.output<typeof request>) {
+async function perform(owner: Owner, input: z.output<typeof request>) {
   switch (input.action) {
     case "stop":
-      await stopMachine(input.thread_id);
+      await stopMachine(owner.id, input.thread_id);
       return { ok: true };
     case "delete":
-      await deleteMachine(input.thread_id);
+      await deleteMachine(owner, input.thread_id);
       return { ok: true };
     case "desktop":
-      return { ok: true, connection: await showDesktop(input.thread_id, input.open) };
+      return { ok: true, connection: await showDesktop(owner.id, input.thread_id, input.open) };
     case "watch":
-      return { ok: true, open: await watchDesktop(input.thread_id, input.control) };
+      return { ok: true, open: await watchDesktop(owner.id, input.thread_id, input.control) };
   }
 }
 
 export async function GET() {
-  await requireAccess("passkey");
-  return answer(await listMachines());
+  const { id } = await requireAccess("passkey");
+  return answer(await listMachines(id));
 }
 
 export async function POST(incoming: Request) {
-  await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
   const origin = incoming.headers.get("origin");
   if (origin !== ORIGIN && origin !== new URL(incoming.url).origin) return answer({ code: "unauthorized" }, 403);
   const input = request.safeParse(await incoming.json().catch(() => null));
   if (!input.success) return answer({ code: "invalid_input", message: z.prettifyError(input.error) }, 400);
 
   try {
-    return answer(await perform(input.data));
+    return answer(await perform(owner, input.data));
   } catch (error) {
     if (error instanceof OwnerError || error instanceof MachineRefused) return answer({ code: "invalid_state", message: error.message }, 409);
     console.error("A machine action failed", error instanceof Error ? error.message : "unknown");

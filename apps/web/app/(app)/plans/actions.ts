@@ -21,11 +21,11 @@ const messages: Record<DecisionError | "empty_comment", string> = {
 };
 
 export async function review(_: ReviewState, form: FormData): Promise<ReviewState> {
-  await requireAccess("passkey");
+  const { id, email } = await requireAccess("passkey");
 
   const threadId = String(form.get("thread_id"));
   const target = {
-    actor: { kind: "owner" },
+    actor: { kind: "owner", id, email },
     threadId,
     planVersion: Number(form.get("plan_version")),
     planSha256: String(form.get("plan_sha256")),

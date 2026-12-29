@@ -6,7 +6,7 @@ export type ThreadAccess = "none" | "read" | "write";
 type Outputs = Record<string, unknown>;
 type Failure = { code: string; message: string };
 
-export type Actor = { kind: "owner" } | { kind: "bot"; id: string } | { kind: "system" };
+export type Actor = { kind: "owner"; id: string } | { kind: "bot"; id: string } | { kind: "system" };
 export type Caller = Exclude<Actor, { kind: "system" }>;
 
 export type DeliveryRequest = {
@@ -16,6 +16,7 @@ export type DeliveryRequest = {
 
 export type Thread = {
   id: string;
+  owner_id: string;
   client_id: string | null;
   project_id: string | null;
   title: string;

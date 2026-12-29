@@ -114,12 +114,12 @@ async function filesOf(id: string) {
 export const maxDuration = 60;
 
 export default async function Thread({ params }: PageProps<"/threads/[id]">) {
-  await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
   const id = decodeURIComponent((await params).id);
-  const thread = await threads.get(id);
+  const thread = await threads.get(owner.id, id);
   if (!thread) notFound();
   const [audit, cost, files, parts] = await Promise.all([
-    listAudit({ threadId: id }),
+    listAudit(owner.email, { threadId: id }),
     threadCost(id),
     filesOf(id).catch(() => null),
     listParts(id),

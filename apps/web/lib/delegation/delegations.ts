@@ -20,10 +20,11 @@ export function delegationStatus({ expires_at, revoked_at }: Delegation): Delega
   return expires_at && Date.parse(expires_at) <= Date.now() ? "expired" : "active";
 }
 
-export async function listDelegations(): Promise<Delegation[]> {
+export async function listDelegations(owner: string): Promise<Delegation[]> {
   const { data, error } = await adminClient()
     .from("delegations")
     .select("id, project_id, project_name, client_id, client_name, created_at, expires_at, revoked_at")
+    .eq("granted_by", owner)
     .order("created_at", { ascending: false });
   if (error) throw new Error(`Delegations could not be loaded: ${error.code}`);
   return data;
@@ -56,6 +57,7 @@ export async function createDelegation(input: {
 }
 
 export async function revokeDelegation(owner: string, id: string): Promise<boolean> {
+  if (!(await listDelegations(owner)).some((delegation) => delegation.id === id)) return false;
   const { data, error } = await adminClient().rpc("revoke_delegation", {
     p_owner: owner,
     p_delegation_id: id,

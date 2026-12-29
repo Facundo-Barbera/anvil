@@ -1,0 +1,59 @@
+# Signing in as a bot
+
+A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`, without a passkey. It is a user of its own: it sees only its own threads, plans, machines and bots, and never the owner's. Its threads are real: they start machines, cost money and push branches to `Facundo-Barbera/anvil`, the only repository it can use.
+
+## Get a session
+
+`POST /api/e2e/session` with the token as a bearer. The token is the secret `anvil/e2e-token` in AWS Secrets Manager. The answer sets the normal session cookies, which work for 24 hours.
+
+Never print the token or the cookies, and do not pass the token as an argument of a command. With curl:
+
+```sh
+umask 077; JAR="$(mktemp)"
+aws secretsmanager get-secret-value --profile focaltec-edu --region us-east-1 \
+  --secret-id anvil/e2e-token --query SecretString --output text |
+  sed 's/.*/header = "Authorization: Bearer &"/' |
+  curl --config - -sS -o /dev/null -w '%{http_code}\n' -c "$JAR" -X POST https://anvil.bixku.dev/api/e2e/session
+curl -sS -o /dev/null -w '%{http_code}\n' -b "$JAR" https://anvil.bixku.dev/machines
+rm "$JAR"
+```
+
+In Playwright, requests of the context share its cookies with the pages:
+
+```js
+import { execFileSync } from "node:child_process";
+
+const token = execFileSync("aws", ["secretsmanager", "get-secret-value", "--profile", "focaltec-edu", "--region", "us-east-1",
+  "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"], { encoding: "utf8" }).trim();
+await context.request.post("https://anvil.bixku.dev/api/e2e/session", { headers: { Authorization: `Bearer ${token}` } });
+await page.goto("https://anvil.bixku.dev/threads");
+```
+
+| Status | Meaning |
+| --- | --- |
+| 200 | Signed in |
+| 401 | Wrong token |
+| 404 | The secret does not exist or is deleted, so this access is off |
+
+It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
+
+## Create, change and revoke the token
+
+anvil never reads the token. It reads the tag `sha256` of the secret, which holds its hash. This creates the token without showing it:
+
+```sh
+TOKEN="$(openssl rand -hex 32)"
+HASH="$(printf %s "$TOKEN" | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+printf %s "$TOKEN" | aws secretsmanager create-secret --profile focaltec-edu --region us-east-1 \
+  --name anvil/e2e-token --secret-string file:///dev/stdin --tags "Key=sha256,Value=$HASH" --query Name
+unset TOKEN HASH
+```
+
+To revoke it, delete the secret. New sign-ins stop at once, without a release, and open sessions end within 24 hours:
+
+```sh
+aws secretsmanager delete-secret --profile focaltec-edu --region us-east-1 \
+  --secret-id anvil/e2e-token --force-delete-without-recovery
+```
+
+To change it, delete it and create it again.

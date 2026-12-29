@@ -1,5 +1,4 @@
 import "server-only";
-import { ownerEmail } from "@/lib/access";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -58,10 +57,13 @@ export async function projectAccess(bot: BotIdentity) {
 
 export const writeLog: WriteLog = {
   async start(threadId, branch) {
-    const owner = ownerEmail();
-    if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
-    const { data, error } = await adminClient().rpc("start_repository_write", {
-      p_owner: owner,
+    const admin = adminClient();
+    const thread = await admin.from("threads").select("owner_id").eq("id", threadId).single<{ owner_id: string }>();
+    if (thread.error) throw new Error(`Loading the thread failed: ${thread.error.code}`);
+    const owner = await admin.auth.admin.getUserById(thread.data.owner_id);
+    if (owner.error) throw new Error(`Loading the owner failed: ${owner.error.code}`);
+    const { data, error } = await admin.rpc("start_repository_write", {
+      p_owner: owner.data.user.email?.toLowerCase(),
       p_thread_id: threadId,
       p_branch: branch,
     });

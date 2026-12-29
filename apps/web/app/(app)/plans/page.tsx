@@ -9,8 +9,8 @@ import { requireAccess } from "@/lib/session";
 import { PlanStatus } from "./plan-status";
 
 export default async function Plans() {
-  await requireAccess("passkey");
-  const planned = await listPlannedThreads();
+  const { id } = await requireAccess("passkey");
+  const planned = await listPlannedThreads(id);
 
   return (
     <>

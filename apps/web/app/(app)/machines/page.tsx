@@ -5,11 +5,11 @@ import { Machines } from "./machines";
 
 export const metadata: Metadata = { title: "Machines - anvil" };
 
-async function load() {
-  return { initial: await listMachines(), loadedAt: Date.now() };
+async function load(ownerId: string) {
+  return { initial: await listMachines(ownerId), loadedAt: Date.now() };
 }
 
 export default async function MachinesPage() {
-  await requireAccess("passkey");
-  return <Machines {...await load()} />;
+  const { id } = await requireAccess("passkey");
+  return <Machines {...await load(id)} />;
 }

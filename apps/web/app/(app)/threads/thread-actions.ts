@@ -20,11 +20,11 @@ const draft: z.ZodType<Draft> = z.object({
 
 type ThreadResult = ActionResult & { id?: string };
 
-async function perform(work: () => Promise<string | void>): Promise<ThreadResult> {
-  await requireAccess("passkey");
+async function perform(work: (ownerId: string) => Promise<string | void>): Promise<ThreadResult> {
+  const owner = await requireAccess("passkey");
   let id: string | void;
   try {
-    id = await work();
+    id = await work(owner.id);
   } catch (error) {
     if (error instanceof OwnerError) return { error: error.message };
     if (error instanceof ThreadError && error.code !== "internal") {
@@ -50,26 +50,26 @@ export async function prepareUploads(count: number) {
 }
 
 export async function startThread({ projectId, ...input }: Draft & { projectId?: string }) {
-  return perform(async () => {
+  return perform(async (ownerId) => {
     const { message, ...task } = draft.parse(input);
-    return launchThread({ ...task, prompt: message, project_id: projectId });
+    return launchThread(ownerId, { ...task, prompt: message, project_id: projectId });
   });
 }
 
 export async function continueWith(threadId: string, stateVersion: number, input: Draft) {
-  return perform(async () => {
+  return perform(async (ownerId) => {
     const { message, ...task } = draft.parse(input);
-    await continueThread(threadId, { ...task, prompt: message }, stateVersion);
+    await continueThread(ownerId, threadId, { ...task, prompt: message }, stateVersion);
   });
 }
 
 export async function stopThread(threadId: string) {
-  return perform(() => stopMachine(threadId));
+  return perform((ownerId) => stopMachine(ownerId, threadId));
 }
 
 export async function cancelThread(threadId: string, form: FormData) {
-  return perform(async () => {
+  return perform(async (ownerId) => {
     const reason = String(form.get("reason") ?? "").trim() || undefined;
-    await threadCore().transition(threadId, { action: "cancel", reason }, { kind: "owner" });
+    await threadCore().transition(threadId, { action: "cancel", reason }, { kind: "owner", id: ownerId });
   });
 }

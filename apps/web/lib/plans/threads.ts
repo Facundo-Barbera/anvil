@@ -12,12 +12,13 @@ export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "waiting_for
   plan: { type: PlanSpec["plan_type"] };
 };
 
-export async function listPlannedThreads(): Promise<PlannedThread[]> {
+export async function listPlannedThreads(ownerId: string): Promise<PlannedThread[]> {
   const { data, error } = await adminClient()
     .from("threads")
     .select(
       "id, title, state, waiting_for, latest_plan_version, approved_plan_version, client:clients(name), project:projects(name), plan:plans!threads_latest_plan(type:spec->>plan_type)",
     )
+    .eq("owner_id", ownerId)
     .not("latest_plan_version", "is", null)
     .order("updated_at", { ascending: false })
     .returns<PlannedThread[]>();

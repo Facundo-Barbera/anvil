@@ -22,6 +22,10 @@
 - packages/config: TypeScript and lint settings
 - infra: AWS resources. supabase: migrations, never edited once applied
 
+## Testing in production
+- Bots sign in as `e2e@anvil.bixku.dev`, never as the owner. See
+  docs/e2e.md. Never print its token or cookies
+
 ## Before pushing
 - npm run check: boundaries, types, lint, build, knip and size budgets
 - No test suites. No secrets. No deploys outside the Release workflow

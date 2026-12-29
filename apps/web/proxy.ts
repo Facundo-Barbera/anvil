@@ -5,7 +5,8 @@ import { tickPath } from "@anvil/protocol";
 import { readAccess, type Access } from "@/lib/access";
 import { supabaseConfig } from "@/lib/supabase/config";
 
-const checksItsOwnToken = (pathname: string) => pathname === "/api/mcp" || pathname.startsWith("/api/worker/");
+const checksItsOwnToken = (pathname: string) =>
+  pathname === "/api/mcp" || pathname === "/api/e2e/session" || pathname.startsWith("/api/worker/");
 
 function redirectFor(pathname: string, access: Access) {
   if (pathname === "/sign-in") return access === "passkey" ? "/" : null;

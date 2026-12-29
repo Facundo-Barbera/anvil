@@ -9,7 +9,7 @@ const LINES = {
   "packages/protocol": 250,
   "packages/git": 30,
   "packages/ui": 1150,
-  infra: 1010,
+  infra: 1020,
 };
 const BROWSER_KB = 448;
 

@@ -17,10 +17,10 @@ import { PlanStatus } from "../plan-status";
 import { SectionBody } from "../section-body";
 
 export default async function Plan({ params, searchParams }: PageProps<"/plans/[thread]">) {
-  await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
   const { thread: id } = await params;
   const { version: requested, from } = await searchParams;
-  const [planned, versions] = await Promise.all([listPlannedThreads(), threads.planVersions(id)]);
+  const [planned, versions] = await Promise.all([listPlannedThreads(owner.id), threads.planVersions(id)]);
   const thread = planned.find((item) => item.id === id);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));

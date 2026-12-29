@@ -1,15 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { e2e } from "@/lib/access";
 import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
-import { requireAccess } from "@/lib/session";
+import { requireAccess, type Owner } from "@/lib/session";
 
 type Failure = { error: string };
 
-async function attempt<T>(work: (ownerId: string) => Promise<T>): Promise<T | Failure> {
-  const { id } = await requireAccess("passkey");
+const mayUse = (owner: Owner, repository: string) => owner.email !== e2e.email || repository === e2e.repository;
+
+async function attempt<T>(work: (owner: Owner) => Promise<T>): Promise<T | Failure> {
+  const owner = await requireAccess("passkey");
   try {
-    return await work(id);
+    return await work(owner);
   } catch (error) {
     if (error instanceof ProjectError) return { error: error.message };
     console.error("A project action failed", error instanceof Error ? error.message : "unknown");
@@ -18,12 +21,15 @@ async function attempt<T>(work: (ownerId: string) => Promise<T>): Promise<T | Fa
 }
 
 export async function listRepositories() {
-  return attempt(async (ownerId) => ({ repositories: await availableRepositories(ownerId) }));
+  return attempt(async (owner) => ({
+    repositories: (await availableRepositories(owner.id)).filter(({ repository }) => mayUse(owner, repository)),
+  }));
 }
 
 export async function addProject(repository: string) {
-  return attempt(async (ownerId) => {
-    const { id } = await registerProject(ownerId, repository);
+  return attempt(async (owner) => {
+    if (!mayUse(owner, repository)) throw new ProjectError(`This user can only use ${e2e.repository}.`);
+    const { id } = await registerProject(owner.id, repository);
     revalidatePath("/", "layout");
     return { id };
   });

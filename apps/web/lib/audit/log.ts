@@ -28,12 +28,13 @@ export type AuditEntry = {
 
 const AUDIT_PAGE = 50;
 
-export async function listAudit(filter: { threadId?: string; before?: number } = {}) {
+export async function listAudit(owner: string, filter: { threadId?: string; before?: number } = {}) {
   let query = adminClient()
     .from("audit_log")
     .select(
       "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
     )
+    .or(`actor_id.eq."${owner}",on_behalf_of.eq."${owner}"`)
     .order("id", { ascending: false })
     .limit(AUDIT_PAGE + 1);
   if (filter.threadId) query = query.eq("thread_id", filter.threadId);

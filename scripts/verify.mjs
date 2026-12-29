@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 const ORIGIN = "https://anvil.bixku.dev";
 const BOT = "release-check";
 const REPOSITORY = "Facundo-Barbera/anvil";
+const E2E = "e2e@anvil.bixku.dev";
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
 const FINAL = ["done", "failed", "canceled"];
 const LOOK_MS = 10_000;
@@ -30,9 +31,10 @@ const revoke = () =>
 function issue() {
   sql(
     `insert into public.clients (owner_id, name)
-     select owner_id, :'bot' from public.projects where repository = :'repository'
+     select owner_id, :'bot' from public.projects
+     where repository = :'repository' and owner_id in (select id from auth.users where email <> :'e2e')
      on conflict (owner_id, name) do nothing;`,
-    { bot: BOT, repository: REPOSITORY },
+    { bot: BOT, repository: REPOSITORY, e2e: E2E },
   );
   revoke();
   sql(
@@ -128,8 +130,9 @@ async function composer() {
   const id = sql(
     `select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'write',
        p_delivery => '{}', p_repository => :'repository',
-       p_project_id => (select id from public.projects where repository = :'repository' limit 1));`,
-    { prompt: PROMPT, repository: REPOSITORY },
+       p_project_id => (select id from public.projects where repository = :'repository'
+         and owner_id in (select id from auth.users where email <> :'e2e') limit 1));`,
+    { prompt: PROMPT, repository: REPOSITORY, e2e: E2E },
   );
   show(`Composer thread ${id}`, await finished(id, viaDatabase));
   const [parts, pushed] = sql(
