@@ -48,11 +48,11 @@ export function threadQueue(changed: () => void): ThreadQueue {
     async current(threadId) {
       const { data, error } = await admin
         .from("threads")
-        .select("state_version")
+        .select("state_version, profile")
         .eq("id", threadId)
-        .maybeSingle<{ state_version: number }>();
+        .maybeSingle<Pick<Thread, "state_version" | "profile">>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-      return data && { stateVersion: data.state_version };
+      return data && { stateVersion: data.state_version, profile: data.profile };
     },
 
     async reserve({ limit, until }) {

@@ -192,6 +192,7 @@ export function createRouter({
       const ticket = { threadId: thread.id, stateVersion: thread.stateVersion };
       return {
         purpose: "turn",
+        profile: thread.profile,
         threadId: thread.id,
         turnId: thread.turnId,
         prompt: thread.prompt,

@@ -18,6 +18,7 @@ type Grant = {
 
 export type TurnGrant = Grant & {
   purpose: "turn";
+  profile: Profile;
   prompt: string;
   model: Model;
   limitMs: number;

@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "contracts/**/*.ts", "lifecycle/**/*.ts", "repo/**/*.ts"]
+  "include": ["src/**/*.ts", "contracts/**/*.ts", "lifecycle/**/*.ts", "repo/**/*.ts", "devserver/**/*.ts"]
 }

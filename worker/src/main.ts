@@ -15,6 +15,7 @@ import { assertManagedSettings, installManagedSettings } from "./managed-setting
 import type { Delivery, FinishReport, TurnGrant } from "./protocol.js";
 import { redactor } from "./redact.js";
 import { openSession } from "./session.js";
+import { toolsFor } from "./tools.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
@@ -90,6 +91,7 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
       model: grant.model,
       abort,
       session,
+      tools: toolsFor(grant.profile, { agent: user, signal: abort.signal, redact: clean }),
     });
   } catch (error) {
     report = {

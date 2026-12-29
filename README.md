@@ -27,6 +27,8 @@ Threads stay queued until every variable below is set in Vercel. `ANVIL_WORKER_T
 | `ANVIL_AWS_CODE_TEMPLATE_ID` | `CodeWorkerTemplateId` |
 | `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | An HTTPS address for `worker.tgz`, and the hash that `npm run release` prints |
 
+`ANVIL_AWS_DEVSERVER_TEMPLATE_ID` is optional and comes from `DevserverWorkerTemplateId`. Without it, `devserver` threads fail.
+
 ## Webhooks and the skill
 
 anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the retry tick.

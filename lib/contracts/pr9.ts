@@ -15,7 +15,7 @@ export interface RunningThread extends RoutedThread {
 }
 
 export interface ThreadQueue {
-  current(threadId: string): Promise<{ stateVersion: number } | null>;
+  current(threadId: string): Promise<{ stateVersion: number; profile: Profile } | null>;
   reserve(options: { limit: number; until: Date }): Promise<RoutedThread | null>;
   release(threadId: string, stateVersion: number): Promise<void>;
   hold(until: Date): Promise<void>;

@@ -23,7 +23,7 @@ export function createBootData({ url, ticketKey, queue, release, everyBoot }: Bo
         { threadId, stateVersion: thread.stateVersion },
         new Date(Date.now() + BOOT_WINDOW),
       );
-      return everyBoot(userData({ url, code, release: worker }));
+      return everyBoot(userData({ url, code, release: worker, profile: thread.profile }));
     },
   };
 }

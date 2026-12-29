@@ -13,6 +13,7 @@ import { claudeSecretAccess, ec2Launcher, threadStorageAccess } from "./aws";
 import { createBootData } from "./boot-data";
 import { createRouter } from "./router";
 
+const DEVSERVER_TEMPLATE = "ANVIL_AWS_DEVSERVER_TEMPLATE_ID";
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
 const REGION = "us-east-1";
 
@@ -74,7 +75,7 @@ function connect(settings: Settings) {
     ticketKey: settings.ticketKey,
     queue,
     machines: ec2Launcher(access, {
-      launchTemplates: { code: settings.codeTemplate },
+      launchTemplates: { code: settings.codeTemplate, devserver: process.env[DEVSERVER_TEMPLATE]?.trim() },
       subnetIds: settings.subnets.split(",").map((subnet) => subnet.trim()).filter(Boolean),
     }),
     claude: claudeSecretAccess(access, {

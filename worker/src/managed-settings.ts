@@ -2,6 +2,7 @@ import { chmod, chown, lstat, mkdir, readFile, readdir, writeFile } from "node:f
 import path from "node:path";
 
 export const ANTHROPIC_ENDPOINT = "https://api.anthropic.com";
+export const TOOL_SERVER = "anvil";
 export const MANAGED_DIRECTORY = "/etc/claude-code";
 const MANAGED_FILE = "managed-settings.json";
 
@@ -53,7 +54,7 @@ export const managedSettings = {
   allowManagedHooksOnly: true,
   disableSkillShellExecution: true,
   allowManagedMcpServersOnly: true,
-  allowedMcpServers: [],
+  allowedMcpServers: [{ serverName: TOOL_SERVER }],
   strictPluginOnlyCustomization: true,
   strictKnownMarketplaces: [],
   disableClaudeAiConnectors: true,

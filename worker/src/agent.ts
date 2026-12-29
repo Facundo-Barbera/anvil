@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import type { WorkerTool } from "../contracts/pr12.js";
 import type { ThreadSession } from "../contracts/pr9.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "./protocol.js";
+import { allowedNames, toolServers } from "./tools.js";
 
 type AgentRun = {
   user: AgentUser;
@@ -11,6 +13,7 @@ type AgentRun = {
   model: Model;
   abort: AbortController;
   session: ThreadSession | null;
+  tools: WorkerTool[];
 };
 
 const ALLOWED_TOOLS = [
@@ -35,6 +38,7 @@ export async function runAgent({
   model,
   abort,
   session,
+  tools,
 }: AgentRun): Promise<FinishReport> {
   let rejectedUntil: number | undefined;
   let rejected = false;
@@ -52,7 +56,8 @@ export async function runAgent({
       strictMcpConfig: true,
       systemPrompt: { type: "preset", preset: "claude_code" },
       permissionMode: "default",
-      allowedTools: ALLOWED_TOOLS,
+      mcpServers: toolServers(tools),
+      allowedTools: [...ALLOWED_TOOLS, ...allowedNames(tools)],
       disallowedTools: DISALLOWED_TOOLS,
       spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
         session?.beforeStart(env);

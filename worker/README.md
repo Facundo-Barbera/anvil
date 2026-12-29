@@ -19,6 +19,10 @@ The checks in step 2 run again before every turn, because the agent could have c
 
 `lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
+## Devserver machines
+
+After `install.sh`, a `devserver` machine also runs `devserver/setup.sh`, which installs Docker without root. The agent gets one extra tool, `show_web_app`. Its pictures reach the agent, but they are not kept until artifact storage is decided.
+
 ## Where model calls can go
 
 `src/managed-settings.ts` is written to `/etc/claude-code`. It allows only Anthropic's own API, pins the endpoint, proxy and certificate variables, and blanks every setting that runs a helper command. `allowedProviders` alone is not enough: a project `apiKeyHelper` runs with the token in its environment, and a proxy is not checked.
