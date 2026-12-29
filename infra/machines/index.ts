@@ -1,7 +1,7 @@
 import { machineTags, type MachinesReply, type MachinesRequest } from "@anvil/protocol";
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
-import { destroy, forgetCleanup, launch, list, start, stop, type Machine } from "./fleet";
+import { destroy, forgetCleanup, hasStopped, launch, list, start, stop, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
 import { readToken } from "./web";
 
@@ -10,14 +10,17 @@ type Done = Extract<MachinesReply, { ok: true }>;
 async function startMachine({ threadId, runsOn, alive, boot }: Extract<MachinesRequest, { action: "start" }>) {
   const [[machine]] = await Promise.all([list(threadId), readToken()]);
   if (!machine) return done("started", await launch(threadId, runsOn, boot));
-  if (machine.state === "starting" || machine.state === "stopping") return done("wait", machine);
+  if (machine.state === "starting") return done("wait", machine);
+  if (machine.state === "running" && alive) {
+    await forgetCleanup(machine);
+    return done("running", machine);
+  }
 
-  if (machine.state === "running" && !alive) {
-    await stop(machine.id);
+  if (machine.state === "running") await stop(machine.id);
+  if (machine.state !== "stopped" && !(await hasStopped(machine.id))) {
     return done("wait", { ...machine, state: "stopping" });
   }
-  await forgetCleanup(machine.id);
-  if (machine.state === "running") return done("running", machine);
+  await forgetCleanup(machine);
   await start(machine.id, boot);
   return done("started", { ...machine, state: "starting", started_at: new Date().toISOString() });
 }

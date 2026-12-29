@@ -48,7 +48,7 @@ async function review(machine: Machine, facts: MachineFacts | undefined, webAnsw
   }
   let saved = false;
   if (facts?.working && tags[machineTags.idleSince]) {
-    await forgetCleanup(machine.id);
+    await forgetCleanup(machine);
   } else if (facts && !facts.working) {
     const turn = facts.turn_id ?? "none";
     saved =

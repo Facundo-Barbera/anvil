@@ -121,8 +121,8 @@ export function threadQueue(changed: () => void) {
 
     hold: (until: Date) => call<void>("hold_dispatch", { p_until: until.toISOString() }),
 
-    async start(threadId: string, stateVersion: number): Promise<RunningThread | null> {
-      const [thread] = await call<Thread[]>("start_turn", {
+    async start(threadId: string, stateVersion: number, by: "boot" | "waiting"): Promise<RunningThread | null> {
+      const [thread] = await call<Thread[]>(by === "boot" ? "start_turn" : "take_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
       });

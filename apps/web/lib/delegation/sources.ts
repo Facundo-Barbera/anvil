@@ -22,12 +22,17 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
 const DETAIL =
   "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 
 const SILENT_AFTER = 2 * 60_000;
+const ANSWERS_WITHIN = 60_000;
+
+// Measured in production, from the message to the start of the work.
+const NEW_MACHINE_SECONDS = 60;
+const STOPPED_MACHINE_SECONDS = 25;
 
 type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
 
@@ -47,7 +52,7 @@ type SummaryRow = Pick<
   delivered: DeliveryOutput | null;
   project: { name: string } | null;
   client: { name: string } | null;
-  machines: { seen_at: string | null }[];
+  machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
   thread_history: Step[];
 };
@@ -73,6 +78,16 @@ function turnsOf(steps: Step[], now: number): Turn[] {
   });
 }
 
+function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines">, now: number) {
+  if (state !== "queued") return null;
+  const machine = machines.find(({ state }) => state !== "destroyed");
+  if (!machine) return NEW_MACHINE_SECONDS;
+  const seen = Date.parse(machine.seen_at ?? "") || 0;
+  const on = machine.state === "starting" || machine.state === "running";
+  if (on && seen > Date.parse(machine.started_at) && now - seen < ANSWERS_WITHIN) return null;
+  return on && machine.created_at === machine.started_at ? NEW_MACHINE_SECONDS : STOPPED_MACHINE_SECONDS;
+}
+
 function summary(row: SummaryRow) {
   const now = Date.now();
   const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
@@ -91,6 +106,7 @@ function summary(row: SummaryRow) {
     notPushed: row.delivered?.status === "failed",
     turns: turnsOf(row.thread_history, now),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
+    startSeconds: startSeconds(row, now),
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),

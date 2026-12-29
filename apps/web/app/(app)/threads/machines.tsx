@@ -23,13 +23,15 @@ export function Machines({ threads, machines, spend }: Props) {
         </p>
         {working.length > 0 ? (
           <ItemList>
-            {working.map(({ id, title, turns, state }) => {
+            {working.map(({ id, title, turns, state, startSeconds }) => {
               const queued = state === "queued";
               return (
                 <Item key={id} icon={queued ? Clock : Play} title={<Link href={`/threads/${id}`}>{title}</Link>}>
                   <p className="text-sm text-muted-foreground">
                     {queued
-                      ? "Starting now"
+                      ? startSeconds === null
+                        ? "Starting now"
+                        : `Starting the machine, about ${startSeconds} s`
                       : `Working for ${duration(turns.at(-1)?.ms ?? 0)}, ${usd(costOf(on.filter(({ thread_id }) => thread_id === id)))}`}
                   </p>
                 </Item>

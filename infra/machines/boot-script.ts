@@ -19,14 +19,17 @@ leave() {
 trap leave ERR
 mkdir -p /run/anvil
 printf '%s' ${quote(JSON.stringify({ url, code }))} > /run/anvil/boot.json
-curl -fsSL --proto '=https' --retry 3 --max-time 300 -o /run/anvil/worker.tgz ${quote(release.url)}
-echo ${quote(`${release.sha256}  /run/anvil/worker.tgz`)} | sha256sum --check --quiet
-umask 022
-rm -rf /opt/anvil
-mkdir -p /opt/anvil
-tar -xzf /run/anvil/worker.tgz -C /opt/anvil --no-same-owner
-rm /run/anvil/worker.tgz
-/opt/anvil/scripts/install.sh
+if [ "$(cat /opt/anvil/.release 2> /dev/null)" != ${quote(release.sha256)} ]; then
+  curl -fsSL --proto '=https' --retry 3 --max-time 300 -o /run/anvil/worker.tgz ${quote(release.url)}
+  echo ${quote(`${release.sha256}  /run/anvil/worker.tgz`)} | sha256sum --check --quiet
+  umask 022
+  rm -rf /opt/anvil
+  mkdir -p /opt/anvil
+  tar -xzf /run/anvil/worker.tgz -C /opt/anvil --no-same-owner
+  rm /run/anvil/worker.tgz
+  /opt/anvil/scripts/install.sh
+  echo ${quote(release.sha256)} > /opt/anvil/.release
+fi
 systemctl start --no-block anvil-worker
 `;
 }

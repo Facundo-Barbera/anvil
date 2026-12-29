@@ -29,7 +29,7 @@ const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
 const HEARTBEAT = 30_000;
 const DESKTOP_HEARTBEAT = 3_000;
-const NEXT_TURN_POLL = 10_000;
+const RETRY_PAUSE = 1_000;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -85,7 +85,6 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     },
     async nextTurn(): Promise<TurnGrant | null> {
       for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, NEXT_TURN_POLL));
         try {
           const reply = await anvil.next(token);
           token = reply.turn?.workerToken ?? reply.workerToken;
@@ -93,6 +92,7 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
           if (reply.turn || reply.leave) return reply.turn;
         } catch (error) {
           if (error instanceof Refused) throw error;
+          await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE));
         }
       }
     },
@@ -124,7 +124,8 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   let canceled = false;
   let over = false;
   let nextBeat: NodeJS.Timeout | undefined;
-  const beat = async () => {
+  let beating = Promise.resolve();
+  const sendBeat = async () => {
     if (!(await link.beat(step))) {
       canceled = true;
       abort.abort();
@@ -132,7 +133,8 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
     clearTimeout(nextBeat);
     if (!over) nextBeat = setTimeout(beat, link.pause());
   };
-  void beat();
+  const beat = () => (beating = sendBeat());
+  beat();
 
   let clean = redactor([]);
   const shown = progress(
@@ -157,7 +159,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
       signal: abort.signal,
       begin(index) {
         step = index;
-        void beat();
+        beat();
       },
       async askAgent(prompt, planning) {
         let proposal: Record<string, unknown> | null = null;
@@ -214,12 +216,12 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   await session
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
+  const finished = !canceled;
+  if (finished) await anvil.finish(link.token(), cleaned(report, clean));
   over = true;
   clearTimeout(nextBeat);
-  if (canceled) return false;
-
-  await anvil.finish(link.token(), cleaned(report, clean));
-  return true;
+  await beating;
+  return finished;
 }
 
 async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (token: () => string) => void) {

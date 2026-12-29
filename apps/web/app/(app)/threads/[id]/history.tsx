@@ -64,7 +64,7 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
-function Now({ thread: { state, silentMs } }: { thread: ThreadDetail }) {
+function Now({ thread: { state, silentMs, startSeconds } }: { thread: ThreadDetail }) {
   if (state === "running") {
     return silentMs === null ? (
       <TimelineItem time="Now" icon={Play} title="Working" />
@@ -73,9 +73,9 @@ function Now({ thread: { state, silentMs } }: { thread: ThreadDetail }) {
     );
   }
   if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
-  if (state !== "queued") return null;
+  if (startSeconds === null) return null;
   return (
-    <TimelineItem time="Now" icon={Clock} title="Starting a machine">
+    <TimelineItem time="Now" icon={Clock} title={`Starting the machine, about ${startSeconds} s`}>
       <p className="text-sm text-muted-foreground">A start that fails is tried up to 3 times.</p>
     </TimelineItem>
   );

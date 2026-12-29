@@ -2,7 +2,8 @@
 set -euo pipefail
 
 mapfile -t packages < "$(dirname "$0")/packages.txt"
-dnf install -y -q "${packages[@]}"
+rpm -q "${packages[@]}" > /dev/null ||
+  dnf install -y -q "${packages[@]}"
 id anvil-agent > /dev/null 2>&1 || useradd --create-home anvil-agent
 chown -R root:root /opt/anvil
 chmod -R u=rwX,go=rX /opt/anvil

@@ -8,6 +8,7 @@ const PROMPT = "List the top-level folders of this repository. Change nothing.";
 const FINAL = ["done", "failed", "canceled"];
 const LOOK_MS = 10_000;
 const PATIENCE_MS = 20 * 60_000;
+const HOT_LIMIT_S = 10;
 
 const sql = (query, variables = {}) =>
   execFileSync(
@@ -81,11 +82,45 @@ const viaDatabase = (id) =>
   );
 const show = (title, response) => console.log(`\n${title}\n${response}\n`);
 
+// From the reply to the first part of the answer that reached the database.
+const firstAnswer = (id) =>
+  Number(
+    sql(
+      `with replied as (select max(state_version) as version from public.thread_history where thread_id = :'id' and action = 'reply')
+       select round(extract(epoch from min(p.created_at) - h.created_at)::numeric, 1)
+       from replied
+       join public.thread_history h on h.thread_id = :'id' and h.state_version = replied.version
+       join public.thread_parts p on p.thread_id = :'id' and p.state_version > replied.version
+       group by h.created_at;`,
+      { id },
+    ) || NaN,
+  );
+
+async function followUp(id, name) {
+  await call("reply", { thread_id: id, message: "How many folders did you list? Answer with the number only." });
+  show(`${name} in ${id}`, await finished(id, viaMcp));
+  const seconds = firstAnswer(id);
+  console.log(`${name}: first answer after ${seconds} s`);
+  if (Number.isNaN(seconds)) throw new Error(`${name}: the answer did not stream`);
+  return seconds;
+}
+
+async function machineStopped(id) {
+  const started = Date.now();
+  while (Date.now() - started < PATIENCE_MS) {
+    if (sql("select state from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id }) === "stopped") return;
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+  }
+  throw new Error(`The machine of ${id} did not stop when it was idle`);
+}
+
 async function bot() {
   const { thread_id: id } = await call("create_thread", { project: "anvil", prompt: PROMPT });
   show(`Bot thread ${id}`, await finished(id, viaMcp));
-  await call("reply", { thread_id: id, message: "How many folders did you list? Answer with the number only." });
-  show(`Follow-up in ${id}`, await finished(id, viaMcp));
+  const hot = await followUp(id, "Hot follow-up");
+  if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
+  await machineStopped(id);
+  await followUp(id, "Follow-up after the idle stop");
 }
 
 // The same call the composer makes for the owner, who can only sign in with a passkey.

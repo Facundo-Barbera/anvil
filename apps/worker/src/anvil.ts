@@ -10,6 +10,7 @@ import type {
 } from "@anvil/protocol";
 
 const TIMEOUT = 20_000;
+const NEXT_TIMEOUT = 60_000;
 const FINISH_TIMEOUT = 290_000;
 const LEAVE_TIMEOUT = 60_000;
 const ATTEMPTS = 6;
@@ -42,7 +43,7 @@ export function anvilClient(address: string) {
       return (await (await post(endpoint("heartbeat"), workerToken, { step })).json()) as HeartbeatReply;
     },
     async next(workerToken: string) {
-      return (await (await post(endpoint("next"), workerToken)).json()) as NextReply;
+      return (await (await post(endpoint("next"), workerToken, {}, NEXT_TIMEOUT)).json()) as NextReply;
     },
     async storage(workerToken: string) {
       const reply = (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply;

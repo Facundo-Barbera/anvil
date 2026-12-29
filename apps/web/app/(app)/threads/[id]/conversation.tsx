@@ -9,12 +9,13 @@ import { continueWith, stopThread } from "../thread-actions";
 import { ThreadComposer, type Draft } from "../thread-composer";
 import { turnMessage, type ThreadMessage } from "./messages";
 
-const LIVE_MS = 1_000;
+const LIVE_MS = 500;
 
 type Props = {
   threadId: string;
   version: number;
   state: ThreadState;
+  startSeconds: number | null;
   messages: ThreadMessage[];
   model?: Model;
   children?: ReactNode;
@@ -27,7 +28,7 @@ const settledUntil = (parts: ThreadPart[]) => {
   return Math.max(0, Math.min(open === -1 ? Infinity : open, parts.length - 1));
 };
 
-export function Conversation({ threadId, version, state, messages: saved, model, children }: Props) {
+export function Conversation({ threadId, version, state, startSeconds, messages: saved, model, children }: Props) {
   const router = useRouter();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [sent, setSent] = useState<{ version: number; message: string }>();
@@ -78,7 +79,7 @@ export function Conversation({ threadId, version, state, messages: saved, model,
     <>
       <MessageList
         assistant="Claude"
-        waiting={state === "queued" ? "Starting a machine" : undefined}
+        waiting={startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
         className="flex-1"
         messages={messages}
         status={answering ? "streaming" : working || sending ? "submitted" : "ready"}

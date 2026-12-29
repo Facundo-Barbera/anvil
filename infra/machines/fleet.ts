@@ -9,6 +9,7 @@ import {
   StartInstancesCommand,
   StopInstancesCommand,
   TerminateInstancesCommand,
+  waitUntilInstanceStopped,
   type Instance,
 } from "@aws-sdk/client-ec2";
 import { machineTags, type Boot, type ObservedMachine, type RunsOn } from "@anvil/protocol";
@@ -95,6 +96,10 @@ export async function start(id: string, boot: Boot) {
   await ec2.send(new StartInstancesCommand({ InstanceIds: [id] }));
 }
 
+export const hasStopped = (id: string) =>
+  waitUntilInstanceStopped({ client: ec2, minDelay: 1, maxDelay: 2, maxWaitTime: 40 }, { InstanceIds: [id] })
+    .then(() => true, () => false);
+
 export const stop = (id: string) => ec2.send(new StopInstancesCommand({ InstanceIds: [id] }));
 
 export const destroy = (id: string) => ec2.send(new TerminateInstancesCommand({ InstanceIds: [id] }));
@@ -102,5 +107,9 @@ export const destroy = (id: string) => ec2.send(new TerminateInstancesCommand({ 
 export const tag = (id: string, tags: Tags) =>
   ec2.send(new CreateTagsCommand({ Resources: [id], Tags: toTags(tags) }));
 
-export const forgetCleanup = (id: string) =>
-  ec2.send(new DeleteTagsCommand({ Resources: [id], Tags: CLEANUP_TAGS.map((Key) => ({ Key })) }));
+// AWS refuses to delete tags when the machine has none of them, because then no tag key matches the policy.
+export async function forgetCleanup({ id, tags }: Machine) {
+  const present = CLEANUP_TAGS.filter((key) => key in tags);
+  if (!present.length) return;
+  await ec2.send(new DeleteTagsCommand({ Resources: [id], Tags: present.map((Key) => ({ Key })) }));
+}

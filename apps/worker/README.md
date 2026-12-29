@@ -2,6 +2,8 @@
 
 Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
+Between turns it keeps a request open at `/api/worker/next`, so it takes a follow-up as soon as it arrives. Web starts a machine only when no worker is listening. A stopped machine that starts again skips the install if its disk already has the same release.
+
 Run `npm run check` at the root of the repository. The messages it exchanges with web are in `packages/protocol`.
 
 ## Boot

@@ -28,6 +28,8 @@ const MINUTE = 60_000;
 const BOOT_WINDOW = 10 * MINUTE;
 const WORKER_TOKEN_LIFE = 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
+const LISTEN = 10_000;
+const LOOK_AGAIN = 300;
 
 type RouterOptions = {
   ticketKey: string;
@@ -265,7 +267,7 @@ export function createRouter({
   async function boot(request: Request) {
     const ticket = ticketFrom(request, "boot");
     if (!ticket) return bootToSave(request);
-    const thread = await queue.start(ticket.threadId, ticket.stateVersion);
+    const thread = await queue.start(ticket.threadId, ticket.stateVersion, "boot");
     if (!thread) return unauthorized();
     const grant = await grantTurn(thread);
     return grant ? answer(grant) : answer({ code: "internal" }, 409);
@@ -274,16 +276,21 @@ export function createRouter({
   async function next(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    const current = await queue.current(ticket.threadId);
-    if (!current) return unauthorized();
-    const thread =
-      current.stateVersion > ticket.stateVersion
-        ? await queue.start(ticket.threadId, current.stateVersion)
-        : null;
-    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, thread?.stateVersion ?? ticket.stateVersion);
+    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion);
+    const until = Date.now() + LISTEN;
+    let leave = false;
+    let thread: RunningThread | null = null;
+    for (;;) {
+      const current = await queue.current(ticket.threadId);
+      if (!current) return unauthorized();
+      leave = current.state === "canceled";
+      if (current.state === "queued") thread = await queue.start(ticket.threadId, current.stateVersion, "waiting");
+      if (thread || leave || Date.now() >= until) break;
+      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
+    }
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
-      leave: current.state === "canceled",
+      leave,
       desktop,
       controlled,
       workerToken: workerToken(ticket),

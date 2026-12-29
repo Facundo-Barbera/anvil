@@ -154,6 +154,7 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
           threadId={thread.id}
           version={thread.state_version}
           state={thread.state}
+          startSeconds={thread.startSeconds}
           messages={await messagesOf(thread, parts, connection()?.artifacts)}
           model={thread.model}
         >

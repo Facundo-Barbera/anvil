@@ -28,11 +28,12 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
   let writing: Extract<ThreadPart, { type: "text" }> | null = null;
   let changedFrom = Infinity;
   let timer: NodeJS.Timeout | undefined;
+  let flushedAt = 0;
   let sending = Promise.resolve();
 
   function changed(part: ThreadPart) {
     changedFrom = Math.min(changedFrom, parts.indexOf(part));
-    timer ??= setTimeout(flush, PAUSE);
+    timer ??= setTimeout(flush, Math.max(0, flushedAt + PAUSE - Date.now()));
   }
 
   function add<Part extends ThreadPart>(part: Part) {
@@ -43,6 +44,7 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
   function flush() {
     clearTimeout(timer);
     timer = undefined;
+    flushedAt = Date.now();
     sending = sending.then(async () => {
       if (changedFrom === Infinity) return;
       const from = changedFrom;
