@@ -1,7 +1,5 @@
-export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
-export type WaitingFor = "approval" | "reply";
-export type Profile = "code" | "devserver";
-export type RepositoryAccess = "none" | "read" | "write";
+import type { ThreadAccess, ThreadProfile, ThreadState } from "@/lib/threads/types";
+
 export type Model = "sonnet" | "opus";
 
 export type ErrorCode =
@@ -44,28 +42,15 @@ export class ThreadError extends Error {
 
 export interface Bot {
   id: string;
-  name: string;
-}
-
-export interface BotTokens {
-  verify(token: string): Promise<Bot | null>;
-}
-
-export interface Delegation {
-  id: string;
-  onBehalfOf: string;
-}
-
-export interface Delegations {
-  find(botId: string, project: string | null): Promise<Delegation | null>;
+  ownerId: string;
 }
 
 export interface NewThread {
   prompt: string;
-  profile: Profile;
+  profile: ThreadProfile;
   title?: string;
   project?: string;
-  access: RepositoryAccess;
+  access: ThreadAccess;
   askFirst: boolean;
   model?: Model;
   idempotencyKey?: string;
@@ -74,15 +59,10 @@ export interface NewThread {
 export interface Thread {
   id: string;
   title: string;
-  prompt: string;
-  profile: Profile;
-  project: string | null;
-  access: RepositoryAccess;
-  askFirst: boolean;
-  model: Model;
   state: ThreadState;
   stateVersion: number;
-  waitingFor: WaitingFor | null;
+  waitingFor: "approval" | "reply" | null;
+  question: string | null;
   response: string | null;
   outputs: Record<string, unknown>;
   machine: string | null;
@@ -154,7 +134,6 @@ export interface Worker {
 }
 
 export interface Services {
-  tokens: BotTokens;
   threads: ThreadCore;
-  worker: Worker;
+  worker: Worker | null;
 }
