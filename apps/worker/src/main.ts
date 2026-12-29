@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
 import { downloadAttachments } from "./attachments.js";
 import { anvilClient, Refused } from "./anvil.js";
+import { installIdentity } from "../repo/git.js";
 import { readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
 import { desktopOf } from "./desktop.js";
@@ -225,6 +226,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
 }
 
 async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (token: () => string) => void) {
+  await installIdentity();
   await prepare(user);
   const first = await anvil.boot(code);
   const link = connect(anvil, first.workerToken, { show: desktopOf(user), control: ownerControl() });

@@ -1,10 +1,14 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { gitEnvironment } from "@anvil/git";
+import { gitEnvironment, IDENTITY } from "@anvil/git";
 
 const run = promisify(execFile);
 
 export type Identity = { uid: number; gid: number };
+
+export async function installIdentity() {
+  for (const [key, value] of Object.entries(IDENTITY)) await run("git", ["config", "--system", key, value]);
+}
 
 export async function git(cwd: string, args: string[], user: Identity, token?: string) {
   const { stdout } = await run("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {

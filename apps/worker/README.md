@@ -13,7 +13,7 @@ Run `npm run check` at the root of the repository. The messages it exchanges wit
 3. The boot code is exchanged at `/api/worker/boot` for the steps, a token for this thread, and 15-minute STS credentials that can read one secret.
 4. The Claude token is read once, kept in memory, and given to the official binary as `CLAUDE_CODE_OAUTH_TOKEN`.
 
-The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the instance metadata.
+The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the instance metadata. Git on the machine commits as `anvil <anvil@mail.bixku.dev>`, and Claude Code adds no attribution to commits or pull requests.
 
 The checks in step 2 run again before every agent step, because the agent could have changed files in between.
 

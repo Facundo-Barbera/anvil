@@ -1,4 +1,6 @@
-export const COMMITTER = ["-c", "user.name=anvil", "-c", "user.email=noreply@anvil.bixku.dev"];
+export const IDENTITY = { "user.name": "anvil", "user.email": "anvil@mail.bixku.dev" };
+
+export const COMMITTER = Object.entries(IDENTITY).flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
 export const gitEnvironment = (token?: string) => ({
   LC_ALL: "C",

@@ -50,6 +50,7 @@ const managedSettings = {
   allowedProviders: ["anthropic"],
   forceLoginMethod: "claudeai",
   permissions: { deny: ["Read(//proc/**)"] },
+  attribution: { commit: "", pr: "", sessionUrl: false },
   disableAllHooks: true,
   allowManagedHooksOnly: true,
   disableSkillShellExecution: true,
