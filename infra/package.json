@@ -1,0 +1,30 @@
+{
+  "name": "anvil-infra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "synth": "cdk synth --quiet",
+    "synth:example": "cdk synth --quiet --output cdk.out/example -c vercelTeam=example-team -c vercelProject=anvil -c alertEmail=owner@example.com",
+    "check": "npm run typecheck && npm run lint && npm run synth:example"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-ec2": "3.1198.0",
+    "@aws-sdk/client-ssm": "3.1198.0",
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.8",
+    "aws-cdk": "2.1152.0",
+    "aws-cdk-lib": "2.280.0",
+    "constructs": "10.8.1",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0"
+  }
+}

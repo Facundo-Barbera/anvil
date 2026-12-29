@@ -11,3 +11,5 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 `npm run check` runs the type check, lint and build. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
 Pushing never deploys. `npm run deploy` does.
+
+The AWS infrastructure is a separate package. See [infra/README.md](infra/README.md).

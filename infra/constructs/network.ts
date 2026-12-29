@@ -1,0 +1,37 @@
+import {
+  GatewayVpcEndpointAwsService,
+  IpAddresses,
+  Peer,
+  Port,
+  SecurityGroup,
+  SubnetType,
+  Vpc,
+} from "aws-cdk-lib/aws-ec2";
+import { Construct } from "constructs";
+
+export class Network extends Construct {
+  readonly vpc: Vpc;
+  readonly workerSecurityGroup: SecurityGroup;
+
+  constructor(scope: Construct, id: string) {
+    super(scope, id);
+
+    this.vpc = new Vpc(this, "Vpc", {
+      ipAddresses: IpAddresses.cidr("10.40.0.0/16"),
+      maxAzs: 3,
+      natGateways: 0,
+      subnetConfiguration: [
+        { name: "worker", subnetType: SubnetType.PUBLIC, cidrMask: 24, mapPublicIpOnLaunch: true },
+      ],
+      gatewayEndpoints: { S3: { service: GatewayVpcEndpointAwsService.S3 } },
+    });
+
+    this.workerSecurityGroup = new SecurityGroup(this, "Workers", {
+      vpc: this.vpc,
+      description: "anvil workers: no inbound rules, web traffic out",
+      allowAllOutbound: false,
+    });
+    this.workerSecurityGroup.addEgressRule(Peer.anyIpv4(), Port.tcp(443), "HTTPS");
+    this.workerSecurityGroup.addEgressRule(Peer.anyIpv4(), Port.tcp(80), "Package mirrors");
+  }
+}
