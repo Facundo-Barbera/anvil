@@ -1,5 +1,5 @@
-import type { WorkerTool } from "../contracts/pr12.js";
 import type { PlanCheck } from "@anvil/protocol";
+import type { WorkerTool } from "./tools.js";
 
 type PlanToolOptions = {
   schema: Record<string, unknown>;

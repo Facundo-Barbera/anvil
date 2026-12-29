@@ -1,13 +1,17 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chown, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import type { ThreadSession } from "../contracts/pr9.js";
 import { runAgent } from "./agent.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { readClaudeToken } from "./claude-token.js";
+import { desktopOf } from "./desktop.js";
 import {
   assertNothingOutranks,
   assertProcessIsolation,
+  commandEnvironment,
   removeOutranking,
   type AgentUser,
 } from "./environment.js";
@@ -16,13 +20,13 @@ import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant } from "@anvil/protocol";
 import { redactor } from "./redact.js";
 import { openSession } from "./session.js";
-import { toolsFor } from "./tools.js";
+import { runSteps } from "./steps.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
+const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
 const HEARTBEAT = 30_000;
 const NEXT_TURN_POLL = 10_000;
-const LONGEST_IDLE = 20 * 60_000;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -50,10 +54,43 @@ async function prepare(user: AgentUser) {
   await assertProcessIsolation(user);
 }
 
+type Anvil = ReturnType<typeof anvilClient>;
+
+function connect(anvil: Anvil, firstToken: string, showDesktop: (open: boolean) => Promise<void>) {
+  let token = firstToken;
+  return {
+    token: () => token,
+    async beat(step: number) {
+      try {
+        const reply = await anvil.heartbeat(token, step);
+        token = reply.workerToken;
+        void showDesktop(reply.desktop);
+        return reply.continue;
+      } catch (error) {
+        return !(error instanceof Refused);
+      }
+    },
+    async nextTurn(): Promise<TurnGrant | null> {
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, NEXT_TURN_POLL));
+        try {
+          const reply = await anvil.next(token);
+          token = reply.turn?.workerToken ?? reply.workerToken;
+          void showDesktop(reply.desktop);
+          if (reply.turn || reply.leave) return reply.turn;
+        } catch (error) {
+          if (error instanceof Refused) throw error;
+        }
+      }
+    },
+  };
+}
+
 type Turn = {
   user: AgentUser;
   grant: TurnGrant;
-  anvil: ReturnType<typeof anvilClient>;
+  anvil: Anvil;
+  link: ReturnType<typeof connect>;
   open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
 };
 
@@ -68,78 +105,79 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
   }
 }
 
-async function runTurn({ user, grant, anvil, open }: Turn) {
+async function runTurn({ user, grant, anvil, link, open }: Turn) {
   const abort = new AbortController();
-  let expired = false;
+  let step = grant.steps[0]?.index ?? 0;
   let canceled = false;
-
-  const limit = setTimeout(() => {
-    expired = true;
-    abort.abort();
-  }, grant.limitMs);
-
-  const beat = setInterval(async () => {
-    const alive = await anvil.heartbeat(grant.workerToken).then(
-      (reply) => reply.continue,
-      (error) => !(error instanceof Refused),
-    );
-    if (alive) return;
+  const beat = async () => {
+    if (await link.beat(step)) return;
     canceled = true;
     abort.abort();
-  }, HEARTBEAT);
+  };
+  const beating = setInterval(beat, HEARTBEAT);
 
   let clean = redactor([]);
   let session: ThreadSession | null = null;
   let report: FinishReport;
-  let proposal: Record<string, unknown> | null = null;
   try {
     await prepare(user);
-    session = await open(grant.repository);
+    const opened = await open(grant.repository);
+    session = opened;
     const claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken, ...(grant.repository ? [grant.repository.token] : [])]);
-    report = await runAgent({
+    if (grant.setup.includes("docker")) await promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal });
+
+    report = await runSteps({
+      steps: grant.steps,
       user,
-      claudeToken,
-      prompt: grant.prompt,
-      model: grant.model,
-      abort,
-      session,
-      tools: [
-        ...toolsFor(grant.profile, { agent: user, signal: abort.signal, redact: clean }),
-        ...(grant.plan
-          ? [
-              planTool({
-                schema: grant.plan.schema,
-                redact: clean,
-                check: (plan) => anvil.checkPlan(grant.workerToken, plan),
-                accept: (plan) => {
-                  proposal = plan;
-                },
-              }),
-            ]
-          : []),
-      ],
-      planning: Boolean(grant.plan),
+      env: commandEnvironment(user, grant.desktop),
+      signal: abort.signal,
+      begin(index) {
+        step = index;
+        void beat();
+      },
+      async askAgent(prompt, planning) {
+        await prepare(user);
+        let proposal: Record<string, unknown> | null = null;
+        const answer = await runAgent({
+          user,
+          claudeToken,
+          desktop: grant.desktop,
+          prompt,
+          model: grant.model,
+          abort,
+          session: opened,
+          planning,
+          tools:
+            planning && grant.plan
+              ? [
+                  planTool({
+                    schema: grant.plan.schema,
+                    redact: clean,
+                    check: (plan) => anvil.checkPlan(link.token(), plan),
+                    accept: (plan) => {
+                      proposal = plan;
+                    },
+                  }),
+                ]
+              : [],
+        });
+        if (!planning || answer.outcome !== "done") return answer;
+        if (proposal) return { outcome: "planned", plan: proposal };
+        const message = `The agent ended without a proposal: ${answer.response}`;
+        return { outcome: "failed", failure: { code: "agent_error", message } };
+      },
     });
-    if (grant.plan && report.outcome === "done") {
-      report = proposal
-        ? { outcome: "planned", plan: proposal }
-        : {
-            outcome: "failed",
-            failure: { code: "agent_error", message: `The agent ended without a proposal: ${report.response}` },
-          };
-    }
   } catch (error) {
-    report = {
-      outcome: "failed",
-      failure: expired
-        ? { code: "time_limit", message: "The thread reached its time limit" }
-        : { code: "agent_error", message: describe(error) },
-    };
-  } finally {
-    clearTimeout(limit);
+    report = { outcome: "failed", failure: { code: "agent_error", message: describe(error) } };
   }
 
+  if (session && grant.artifacts.length) {
+    const artifacts = await session
+      .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact))
+      .catch((error) => ({ saved: 0, problems: [clean(describe(error))] }));
+    if (report.outcome === "done") report = { ...report, artifacts };
+  }
   if (session && report.outcome === "done" && grant.repository?.access === "write") {
     const delivery = await session.saveCommits().then(
       (commit): Delivery | null => commit === null ? null : { commit },
@@ -150,46 +188,26 @@ async function runTurn({ user, grant, anvil, open }: Turn) {
   await session
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
-  clearInterval(beat);
+  clearInterval(beating);
   if (canceled) return false;
 
-  await anvil.finish(grant.workerToken, cleaned(report, clean));
+  await anvil.finish(link.token(), cleaned(report, clean));
   return true;
 }
 
-async function nextTurn(workerToken: string, anvil: ReturnType<typeof anvilClient>) {
-  const deadline = Date.now() + LONGEST_IDLE;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, NEXT_TURN_POLL));
-    try {
-      const { turn } = await anvil.next(workerToken);
-      if (turn) return turn;
-    } catch (error) {
-      if (error instanceof Refused) return null;
-    }
-  }
-  return null;
-}
-
-try {
-  const user = await agentUser();
-  const { url, code } = await takeBootFile();
-  const anvil = anvilClient(url);
-  await prepare(user).catch(async (error) => {
-    const failure = { code: "boot_failed", message: describe(error) } as const;
-    await anvil.finish(code, { outcome: "failed", failure }).catch(() => {});
-    throw error;
-  });
-
+async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (token: () => string) => void) {
+  await prepare(user);
   const first = await anvil.boot(code);
-  let workerToken = first.workerToken;
+  const link = connect(anvil, first.workerToken, desktopOf(user));
+  holdToken(link.token);
+
   let session: ThreadSession | null = null;
   const open = async (repository: TurnGrant["repository"]) => {
     session ??= await openSession({
       threadId: first.threadId,
       cwd: user.workspace,
       user: { uid: user.uid, gid: user.gid },
-      storage: { ...first.storage, credentials: () => anvil.storage(workerToken) },
+      storage: { ...first.storage, credentials: () => anvil.storage(link.token()) },
       repository,
     });
     return session;
@@ -197,17 +215,29 @@ try {
 
   if (first.purpose === "save") {
     await (await open(null)).save(first.turnId);
-  } else {
-    let grant: TurnGrant | null = first;
-    while (grant) {
-      workerToken = grant.workerToken;
-      console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-      const finished = await runTurn({ user, grant, anvil, open });
-      console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
-      grant = finished ? await nextTurn(workerToken, anvil) : null;
-    }
+    return;
   }
-} catch (error) {
-  console.error(redactor([])(describe(error)));
-  process.exitCode = 1;
+  let grant: TurnGrant | null = first;
+  while (grant) {
+    console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
+    const finished = await runTurn({ user, grant, anvil, link, open });
+    console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
+    grant = finished ? await link.nextTurn() : null;
+  }
 }
+
+const user = await agentUser();
+const { url, code } = await takeBootFile();
+const anvil = anvilClient(url);
+let token = () => code;
+let problem: string | undefined;
+try {
+  await work(user, anvil, code, (current) => {
+    token = current;
+  });
+} catch (error) {
+  problem = redactor([])(describe(error));
+  console.error(problem);
+}
+await anvil.leave(token(), problem).catch((error) => console.error(describe(error)));
+process.exit(problem ? 1 : 0);

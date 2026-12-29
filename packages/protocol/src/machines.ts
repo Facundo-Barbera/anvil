@@ -1,28 +1,61 @@
 export const machineTags = {
   managed: "anvil:managed",
-  limitMinutes: "anvil:limit-minutes",
   thread: "anvil:thread",
+  runsOn: "anvil:runs-on",
   idleSince: "anvil:idle-since",
-  savedAt: "anvil:saved-at",
+  savedTurn: "anvil:saved-turn",
+  stoppedAt: "anvil:stopped-at",
+  saveAttempts: "anvil:save-attempts",
 } as const;
 
 export const threadSessionTag = "thread_id";
 
-export type SweepAction = "keep" | "stop" | "terminate";
+export const tickPath = "/api/internal/tick";
 
-export type SweepReason = "active" | "running_limit" | "idle" | "saved_and_idle" | "paused" | "unsaved";
+export const computeTypes = {
+  "ec2-small": { instanceType: "t4g.medium", diskGiB: 20, hourlyUsd: 0.0386 },
+  "ec2-large": { instanceType: "m7g.xlarge", diskGiB: 60, hourlyUsd: 0.1682 },
+} as const;
 
-export interface SweptMachine {
-  instance_id: string;
+export const diskGiBHourlyUsd = 0.08 / 730;
+
+export type RunsOn = keyof typeof computeTypes;
+
+export type Boot = { url: string; code: string; release: { url: string; sha256: string } };
+
+export interface ObservedMachine {
+  id: string;
   thread_id: string | null;
-  action: SweepAction;
-  reason: SweepReason;
-  succeeded: boolean;
+  runs_on: string | null;
+  state: "starting" | "running" | "stopping" | "stopped";
+  started_at: string;
 }
 
-export interface SweeperTick {
-  occurred_at: string;
-  machines: SweptMachine[];
+export type MachinesRequest =
+  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot }
+  | { action: "stop"; threadId: string }
+  | { action: "clean" };
+
+export type MachinesReply =
+  | {
+      ok: true;
+      outcome: "started" | "running" | "wait" | "stopped" | "none";
+      machine: ObservedMachine | null;
+      observedAt: string;
+    }
+  | { ok: false; message: string };
+
+export interface MachineFacts {
+  id: string;
+  working: boolean;
+  idle_since: string;
+  seen_at: string | null;
+  turn_id: string | null;
+  save_boot: Boot | null;
 }
 
-export const sweeperTickPath = "/api/internal/tick";
+export type MachineChange = { id: string; thread_id: string; action: "stop" | "destroy" | "save" | "give_up" };
+
+export type Tick =
+  | { kind: "review"; observed_at: string; machines: ObservedMachine[] }
+  | { kind: "report"; changes: MachineChange[] };

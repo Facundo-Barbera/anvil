@@ -55,7 +55,6 @@ Add these to the environment, not to the repository:
 | `vercelTeam` | `bixku-projects` |
 | `vercelProject` | `anvil` |
 | `alertEmail` | Address for the budget alert |
-| `artifactStorage` | Optional: `s3` or `supabase`. Empty means undecided. |
 
 GitHub shows variable names in capitals. Variables are visible in the logs. To keep the address for the budget alert out of them, store `alertEmail` as a secret with the same name instead.
 

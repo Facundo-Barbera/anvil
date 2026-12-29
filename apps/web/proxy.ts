@@ -1,13 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { sweeperTickPath } from "@anvil/protocol";
-import { isSweeper } from "@/app/api/internal/sweeper";
+import { isMachines } from "@/app/api/internal/caller";
+import { tickPath } from "@anvil/protocol";
 import { readAccess, type Access } from "@/lib/access";
 import { supabaseConfig } from "@/lib/supabase/config";
 
 const TOKEN_PATHS = new Set([
   "/api/mcp",
-  ...["boot", "next", "storage", "heartbeat", "plan", "finish"].map((action) => `/api/worker/${action}`),
+  ...["boot", "next", "storage", "heartbeat", "artifact", "plan", "finish", "leave"].map(
+    (action) => `/api/worker/${action}`,
+  ),
 ]);
 
 function redirectFor(pathname: string, access: Access) {
@@ -19,7 +21,7 @@ function redirectFor(pathname: string, access: Access) {
 
 export async function proxy(request: NextRequest) {
   if (TOKEN_PATHS.has(request.nextUrl.pathname)) return NextResponse.next();
-  if (request.nextUrl.pathname === sweeperTickPath && isSweeper(request.headers)) {
+  if (request.nextUrl.pathname === tickPath && isMachines(request.headers)) {
     return NextResponse.next({ request });
   }
 

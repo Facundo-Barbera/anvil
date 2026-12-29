@@ -1,4 +1,4 @@
-import type { DeliveryRequest, ThreadAccess, ThreadProfile, ThreadState } from "@/lib/threads/types";
+import type { DeliveryRequest, ThreadAccess, ThreadState } from "@/lib/threads/types";
 import type { PlanContent } from "@/lib/plans";
 
 type Model = "sonnet" | "opus";
@@ -50,7 +50,6 @@ export interface Bot {
 
 export interface NewThread {
   prompt: string;
-  profile: ThreadProfile;
   title?: string;
   project?: string;
   access: ThreadAccess;
@@ -115,7 +114,7 @@ interface Artifact {
   expiresAt: string;
 }
 
-interface ArtifactPage {
+export interface ArtifactPage {
   items: Artifact[];
   nextCursor: string | null;
 }

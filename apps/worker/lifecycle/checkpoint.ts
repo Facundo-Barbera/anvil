@@ -249,7 +249,7 @@ export async function restoreCheckpoint(
   await tryGit(repo, ["update-index", "-q", "--refresh"]);
 }
 
-async function sha256(path: string) {
+export async function sha256(path: string) {
   const hash = createHash("sha256");
   await pipeline(createReadStream(path), hash);
   return hash.digest("hex");

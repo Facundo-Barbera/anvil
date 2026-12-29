@@ -1,16 +1,12 @@
 import { createSdkMcpServer, type McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { ArtifactApi, ToolContext, WorkerTool } from "../contracts/pr12.js";
-import { webAppTool } from "../devserver/web-app.js";
 import { TOOL_SERVER } from "./managed-settings.js";
-import type { Profile } from "@anvil/protocol";
 
-const noStorage = () => Promise.reject(new Error("anvil has no place to store artifacts yet"));
-
-const artifacts: ArtifactApi = { reserve: noStorage, complete: noStorage };
-
-export function toolsFor(profile: Profile, context: Omit<ToolContext, "artifacts">): WorkerTool[] {
-  return profile === "devserver" ? [webAppTool({ ...context, artifacts })] : [];
+export interface WorkerTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  run(input: unknown): Promise<{ content: { type: "text"; text: string }[]; isError: boolean }>;
 }
 
 export const allowedNames = (tools: WorkerTool[]) => tools.map(({ name }) => `mcp__${TOOL_SERVER}__${name}`);

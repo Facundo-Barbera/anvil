@@ -201,7 +201,6 @@ jobs:
           VERCEL_TEAM: ${{ vars.vercelTeam }}
           VERCEL_PROJECT: ${{ vars.vercelProject }}
           ALERT_EMAIL: ${{ secrets.alertEmail || vars.alertEmail }}
-          ARTIFACT_STORAGE: ${{ vars.artifactStorage || 'undecided' }}
         run: |
           root="$GITHUB_WORKSPACE"
           if [ -n "$INFRA_FROM" ]; then
@@ -215,8 +214,7 @@ jobs:
           npx cdk synth Anvil --quiet --output cdk.out/release \
             -c "vercelTeam=$VERCEL_TEAM" \
             -c "vercelProject=$VERCEL_PROJECT" \
-            -c "alertEmail=$ALERT_EMAIL" \
-            -c "artifactStorage=$ARTIFACT_STORAGE"
+            -c "alertEmail=$ALERT_EMAIL"
           echo "directory=$root/infra" >> "$GITHUB_OUTPUT"
       - name: Sign in to AWS
         if: needs.plan.outputs.web == 'true'
@@ -256,9 +254,7 @@ jobs:
                 ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: $stack.ClaudeTokenSecret,
                 ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: $stack.ThreadStorageRoleArn,
                 ANVIL_AWS_FILES_BUCKET: $stack.FilesBucket,
-                ANVIL_AWS_WORKER_SUBNETS: $stack.WorkerSubnets,
-                ANVIL_AWS_CODE_TEMPLATE_ID: $stack.CodeWorkerTemplateId,
-                ANVIL_AWS_DEVSERVER_TEMPLATE_ID: $stack.DevserverWorkerTemplateId
+                ANVIL_AWS_MACHINES_NAME: $stack.MachinesName
               }
             + (if env.REPOSITORIES == "true" then {ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName} else {} end)
             + (if env.RELEASE_URL != "" then

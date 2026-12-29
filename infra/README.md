@@ -1,6 +1,6 @@
 # anvil infrastructure
 
-One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the sweeper and a $40 monthly budget alert.
+One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `machines` Lambda and a $40 monthly budget alert.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
@@ -8,7 +8,7 @@ One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inb
 
 Only the `Release` workflow deploys. See [docs/deploy.md](../docs/deploy.md), which also explains how to store the Claude token, the sweeper token and the GitHub App credentials. [bootstrap/](bootstrap/README.md) gives the workflow its access to AWS.
 
-The Vercel project must use the team OIDC issuer. Only its production environment can use the app role. `-c artifactStorage=s3` or `supabase` selects where artifacts go; until that is decided, no role can reach `artifacts/`.
+The Vercel project must use the team OIDC issuer. Only its production environment can use the app role.
 
 ## Bucket layout
 
@@ -16,23 +16,19 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | --- | --- |
 | `sessions/<thread>/` | The thread storage role, for the thread in its `thread_id` session tag |
 | `plans/` | The app role |
-| `artifacts/<thread>/` | Only with `artifactStorage=s3`: the thread writes, the app reads |
+| `artifacts/<thread>/` | The thread writes, the app reads |
 
-## Sweeper
+## Machines
 
-It runs every 5 minutes on instances tagged `anvil:managed=true`. The launch template sets that tag and `anvil:limit-minutes`.
+`machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start or stop the machine of a thread. A schedule invokes it every minute to clean up:
 
 | Machine | Action |
 | --- | --- |
-| Running past its limit since its last start | Stop |
-| Running, `anvil:idle-since` at least 10 minutes old | Stop |
-| Stopped, saved, `anvil:idle-since` at least 4 hours old | Terminate |
-| Stopped without a save | Keep, and report as `unsaved` |
+| Running with nothing to do for 10 minutes | Stop |
+| Running, and its worker silent for 10 minutes | Stop. Web marks the turn as failed |
+| Stopped with work that is not saved | Start it to save, at most 3 times, 10 minutes apart. Then leave a notice and keep the disk |
+| Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
 
-`anvil:idle-since` and `anvil:saved-at` are ISO 8601 times. Values older than the last start are ignored. Clear both when a turn begins on a machine that is still running.
+Each minute it sends what it sees to `/api/internal/tick`, and web answers with the state of each thread. The saved turn comes from `sessions/<thread>/snapshot.json`. If web does not answer, idle machines still stop, but nothing is destroyed. Without a stored sweeper token no machine starts, because nothing could clean it up.
 
-Then it posts what it did to `/api/internal/tick`. Without a stored sweeper token it skips that call and still stops machines.
-
-## Adding to the stack
-
-`AnvilStack` implements `contracts/base.ts`. Write a construct that takes an `AnvilBase` and create it in `bin/anvil.ts`. `addWorkerTemplate` creates an ARM launch template and lets the app role launch it.
+The types that `runs-on` accepts, with their prices, are in `packages/protocol/src/machines.ts`.

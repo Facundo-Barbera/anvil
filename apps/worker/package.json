@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R devserver/browser devserver/setup.sh dist/devserver/",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -R setup dist/",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "release": "bash scripts/release.sh"

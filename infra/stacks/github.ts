@@ -3,9 +3,9 @@ import { Duration, RemovalPolicy, Size } from "aws-cdk-lib";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { Architecture, DockerImageCode, DockerImageFunction } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
+import type { IGrantable } from "aws-cdk-lib/aws-iam";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import type { GitHubActionProps } from "../contracts/pr11";
 
 const PUBLISHER = fileURLToPath(new URL("../../apps/publisher", import.meta.url));
 
@@ -13,7 +13,7 @@ export class GitHubAction extends Construct {
   readonly action: DockerImageFunction;
   readonly appSecret: Secret;
 
-  constructor(scope: Construct, id: string, { caller }: GitHubActionProps) {
+  constructor(scope: Construct, id: string, { caller }: { caller: IGrantable }) {
     super(scope, id);
 
     this.appSecret = new Secret(this, "AppSecret", {

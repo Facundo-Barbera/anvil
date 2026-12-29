@@ -10,6 +10,7 @@ import {
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
 import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import { readPlan, submitPlan } from "@/lib/plans/store";
+import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError as CoreError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
@@ -149,7 +150,6 @@ export function botThreads(): ThreadCore {
         core.create(
           {
             prompt: input.prompt,
-            profile: input.profile,
             title: input.title,
             project_id: project?.id,
             repository: project?.repository ?? undefined,
@@ -237,9 +237,9 @@ export function botThreads(): ThreadCore {
       );
     },
 
-    async artifacts(bot, threadId) {
+    async artifacts(bot, threadId, filter) {
       await load(bot, threadId);
-      return { items: [], nextCursor: null };
+      return (await connection()?.artifacts.list(threadId, filter)) ?? { items: [], nextCursor: null };
     },
 
     async cancel(bot, threadId, reason) {

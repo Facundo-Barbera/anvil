@@ -27,7 +27,7 @@ Pushing never deploys. The `Release` workflow does, after approval. See [docs/de
 
 ## Machines
 
-Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_DEVSERVER_TEMPLATE_ID` and `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY` yourself: a random key of at least 32 bytes.
+Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY`, a random key of at least 32 bytes, and `ANVIL_SWEEPER_TOKEN` yourself.
 
 | Variable | Stack output or source |
 | --- | --- |
@@ -36,11 +36,40 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 | `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
 | `ANVIL_AWS_THREAD_STORAGE_ROLE_ARN` | `ThreadStorageRoleArn` |
 | `ANVIL_AWS_FILES_BUCKET` | `FilesBucket` |
-| `ANVIL_AWS_WORKER_SUBNETS` | `WorkerSubnets` |
-| `ANVIL_AWS_CODE_TEMPLATE_ID` | `CodeWorkerTemplateId` |
+| `ANVIL_AWS_MACHINES_NAME` | `MachinesName` |
 | `ANVIL_WORKER_RELEASE_URL`, `ANVIL_WORKER_RELEASE_SHA256` | The `worker.tgz` of the GitHub Release, and the hash in its `.sha256` file |
 
-`ANVIL_AWS_DEVSERVER_TEMPLATE_ID` is optional and comes from `DevserverWorkerTemplateId`. Without it, `devserver` threads fail.
+Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice.
+
+`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the spend of this month per day a machine was created. `POST /api/machines` takes `launch`, `stop`, `desktop` and `dismiss`. Both need the owner's passkey.
+
+## What runs on a machine
+
+Every machine has the worker, Git, Node.js and Claude. The rest comes from `.anvil/workflow.yml` on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
+
+```yaml
+runs-on: ec2-large
+setup: [docker]
+desktop: true
+steps:
+  - run: npm ci
+  - run: npm run dev
+    background: true
+  - approval: Propose the change first
+  - agent: Make the change and test it in the browser
+  - run: npm run screenshots
+artifacts: [screenshots/]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `runs-on` | `ec2-small` (2 vCPU, 4 GB) or `ec2-large` (4 vCPU, 16 GB) |
+| `setup` | What needs root to install. Only `docker` for now |
+| `desktop` | Allows a remote screen. It stays off until the owner opens it |
+| `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
+| `artifacts` | Files or folders kept after each turn |
+
+A new message runs the steps again from the first one. An approval continues with the next one. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.
 
 ## Plans and approval
 
@@ -52,7 +81,7 @@ A thread created with `ask_first` starts with a planning turn. The agent cannot 
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the retry tick.
+anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
 
 `skill/README.md` explains how to install the skill in a bot.
 

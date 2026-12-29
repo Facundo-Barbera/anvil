@@ -1,11 +1,12 @@
 import "server-only";
-import type { RoutedThread, ThreadQueue } from "@/lib/contracts/pr9";
+import type { QueuedThread, ThreadQueue } from "@/lib/contracts/pr9";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
-import { pendingEntries, turnPrompt } from "./prompt";
-import type { HistoryEntry, Thread } from "./types";
+import { DEFAULT_WORKFLOW } from "@/lib/workflow/declaration";
+import { turnSteps } from "@/lib/workflow/turn";
+import { pendingEntries, type Entry } from "./prompt";
+import type { Thread } from "./types";
 
-const LOST_AFTER = "10 minutes";
 const DEFAULT_MODEL = "sonnet";
 
 type Approvable = Pick<Thread, "ask_first" | "latest_plan_version" | "approved_plan_version">;
@@ -15,12 +16,11 @@ const needsApproval = (thread: Approvable) =>
     ? thread.ask_first
     : thread.approved_plan_version !== thread.latest_plan_version;
 
-const routed = (thread: Thread): RoutedThread => ({
+const queued = (thread: Thread): QueuedThread => ({
   id: thread.id,
   stateVersion: thread.state_version,
-  profile: thread.profile,
   access: thread.access,
-  needsApproval: needsApproval(thread),
+  workflow: thread.workflow,
 });
 
 export function threadQueue(changed: () => void): ThreadQueue {
@@ -38,51 +38,73 @@ export function threadQueue(changed: () => void): ThreadQueue {
     return done;
   }
 
-  async function prompt(thread: Thread) {
-    const { data, error } = await admin
+  async function beat(threadId: string, stateVersion: number, step?: number) {
+    const [reply] = await call<{ working: boolean; desktop: boolean }[]>("beat_worker", {
+      p_thread_id: threadId,
+      p_state_version: stateVersion,
+      p_step: step ?? null,
+    });
+    return reply ?? { working: false, desktop: false };
+  }
+
+  async function stepsOf(thread: Thread) {
+    const { data: history, error } = await admin
       .from("thread_history")
       .select("action, detail")
       .eq("thread_id", thread.id)
       .order("state_version")
-      .returns<Pick<HistoryEntry, "action" | "detail">[]>();
+      .returns<Entry[]>();
     if (error) throw new Error(`Loading the thread history failed: ${error.code}`);
 
-    const entries = pendingEntries(data);
-    const approval = entries.find(({ action }) => action === "approve")?.detail;
+    const approval = pendingEntries(history).find(({ action }) => action === "approve")?.detail;
     const plan = approval ? await readPlan(admin, thread.id, Number(approval.plan_version)) : null;
     if (approval && plan?.sha256 !== approval.plan_sha256) {
       throw new Error("The approved plan does not match its approval");
     }
-    return turnPrompt(thread.prompt, entries, { plan, planning: needsApproval(thread) });
+    return turnSteps({
+      prompt: thread.prompt,
+      history,
+      plan,
+      workflow: thread.workflow ?? DEFAULT_WORKFLOW,
+      currentStep: thread.workflow_step,
+      needsApproval: needsApproval(thread),
+    });
   }
 
   return {
     async current(threadId) {
       const { data, error } = await admin
         .from("threads")
-        .select("state_version, profile, ask_first, latest_plan_version, approved_plan_version")
+        .select(
+          "state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step",
+        )
         .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state_version" | "profile"> & Approvable>();
+        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow" | "workflow_step"> & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-      return (
-        data && {
-          stateVersion: data.state_version,
-          profile: data.profile,
-          needsApproval: needsApproval(data),
-        }
-      );
+      if (!data) return null;
+      const step = data.workflow?.steps[data.workflow_step];
+      return {
+        state: data.state,
+        stateVersion: data.state_version,
+        needsApproval: needsApproval(data) || (step !== undefined && "approval" in step),
+      };
     },
 
-    async reserve({ limit, until }) {
-      const [thread] = await call<Thread[]>("reserve_thread", {
-        p_limit: limit,
-        p_until: until.toISOString(),
+    async claim(until) {
+      const [thread] = await call<Thread[]>("claim_thread", { p_until: until.toISOString() });
+      return thread ? queued(thread) : null;
+    },
+
+    async postpone(threadId, stateVersion, until, error) {
+      await changing("postpone_thread", {
+        p_thread_id: threadId,
+        p_state_version: stateVersion,
+        p_retry_at: until.toISOString(),
+        p_error: error,
       });
-      return thread ? routed(thread) : null;
     },
 
-    release: (threadId, stateVersion) =>
-      call("release_thread", { p_thread_id: threadId, p_state_version: stateVersion }),
+    adopt: (threadId, workflow) => call("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
 
     hold: (until) => call("hold_dispatch", { p_until: until.toISOString() }),
 
@@ -92,10 +114,13 @@ export function threadQueue(changed: () => void): ThreadQueue {
         p_state_version: stateVersion,
       });
       if (!thread) return null;
+      const steps = await stepsOf(thread);
+      await beat(thread.id, thread.state_version, steps[0]?.index);
       return {
-        ...routed(thread),
+        ...queued(thread),
+        workflow: thread.workflow ?? DEFAULT_WORKFLOW,
         turnId: String(thread.state_version),
-        prompt: await prompt(thread),
+        steps,
         model: thread.model === "opus" ? "opus" : DEFAULT_MODEL,
       };
     },
@@ -109,8 +134,7 @@ export function threadQueue(changed: () => void): ThreadQueue {
       return turnId === null ? null : { turnId };
     },
 
-    heartbeat: (threadId, stateVersion) =>
-      call("beat_turn", { p_thread_id: threadId, p_state_version: stateVersion }),
+    heartbeat: beat,
 
     finish: (threadId, stateVersion, response, outputs) =>
       changing("finish_turn", {
@@ -126,9 +150,5 @@ export function threadQueue(changed: () => void): ThreadQueue {
         p_state_version: stateVersion,
         p_failure: failure,
       }),
-
-    async failLost() {
-      if (await call<number>("fail_lost_turns", { p_older_than: LOST_AFTER })) changed();
-    },
   };
 }

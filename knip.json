@@ -18,17 +18,16 @@
     "apps/web": {},
     "apps/worker": {
       "entry": [
-        "src/main.ts",
-        "devserver/browser/capture.js"
+        "src/main.ts"
       ],
-      "ignoreDependencies": [
-        "playwright-core"
+      "ignoreBinaries": [
+        "bwrap"
       ]
     },
     "apps/publisher": {},
     "infra": {
       "entry": [
-        "sweeper/index.ts"
+        "machines/index.ts"
       ],
       "ignoreDependencies": [
         "esbuild",

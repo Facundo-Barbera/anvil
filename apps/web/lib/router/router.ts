@@ -1,39 +1,51 @@
 import { createHash } from "node:crypto";
+import type { Boot } from "@anvil/protocol";
+import type { ArtifactStore } from "@/lib/artifacts";
 import type {
-  BootData,
   ClaudeSecretAccess,
-  MachineLauncher,
-  RoutedThread,
+  QueuedThread,
   RunningThread,
-  ThreadMachines,
   ThreadQueue,
   ThreadStorageAccess,
   TurnPlans,
 } from "@/lib/contracts/pr9";
 import { RepositoryError } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
-import type { Delivery, Failure, FailureCode, FinishReport, SaveGrant, TurnGrant } from "@anvil/protocol";
-import { BOOT_WINDOW, MINUTE, RUNNING_LIMIT, TIME_LIMITS } from "./limits";
-import { ticketOffice, type TicketKind } from "./tickets";
+import { MachineRefused, type MachinesControl } from "@/lib/machines/control";
+import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
+import type {
+  Delivery,
+  Failure,
+  FailureCode,
+  FinishReport,
+  HeartbeatReply,
+  NextReply,
+  SavedArtifacts,
+  SaveGrant,
+  TurnGrant,
+} from "@anvil/protocol";
+import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
-const AFTER_TURN = 40 * MINUTE;
-const SAVE_WINDOW = 60 * MINUTE;
+const MINUTE = 60_000;
+const BOOT_WINDOW = 10 * MINUTE;
+const WORKER_TOKEN_LIFE = 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
 const BODY_LIMIT = 1024 * 1024;
 
 type RouterOptions = {
   ticketKey: string;
+  url: string;
+  release: Boot["release"];
   queue: ThreadQueue;
-  machines: MachineLauncher;
+  machines: MachinesControl;
   claude: ClaudeSecretAccess;
   storage: ThreadStorageAccess;
-  boots: BootData;
-  lifecycle: ThreadMachines;
+  artifacts: ArtifactStore;
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
 };
 
-const WORKER_FAILURES = new Set<FailureCode>(["boot_failed", "agent_error", "time_limit", "rate_limited"]);
+const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited"]);
 
 const after = (ms: number) => new Date(Date.now() + ms);
 
@@ -55,6 +67,11 @@ function readDelivery(value: unknown): Delivery | undefined {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+function readArtifacts(value: unknown): SavedArtifacts | undefined {
+  if (!isRecord(value) || typeof value.saved !== "number" || !Array.isArray(value.problems)) return undefined;
+  return { saved: value.saved, problems: value.problems.map((problem) => String(problem).slice(0, 500)) };
+}
+
 async function readBody(request: Request) {
   const text = await request.text();
   if (Buffer.byteLength(text) > BODY_LIMIT) return { tooLarge: true, value: null };
@@ -71,12 +88,18 @@ function readReport(value: unknown): FinishReport | null {
     outcome: string;
     response: unknown;
     delivery: unknown;
+    artifacts: unknown;
     plan: unknown;
     failure: Partial<Failure>;
   }>;
   if (report.outcome === "done") {
     return typeof report.response === "string" && report.response.trim()
-      ? { outcome: "done", response: report.response, delivery: readDelivery(report.delivery) }
+      ? {
+          outcome: "done",
+          response: report.response,
+          delivery: readDelivery(report.delivery),
+          artifacts: readArtifacts(report.artifacts),
+        }
       : null;
   }
   if (report.outcome === "planned") {
@@ -98,12 +121,13 @@ function pauseEnd(resetsAt: string | undefined) {
 
 export function createRouter({
   ticketKey,
+  url,
+  release,
   queue,
   machines,
   claude,
   storage,
-  boots,
-  lifecycle,
+  artifacts,
   repositories,
   plans,
 }: RouterOptions) {
@@ -111,50 +135,58 @@ export function createRouter({
 
   const ticketFrom = (request: Request, kind: TicketKind) => tickets.read(kind, bearer(request));
 
-  const refusal = (thread: RoutedThread): Failure | null => {
+  const bootWith = (kind: "boot" | "save", ticket: Ticket): Boot => ({
+    url,
+    code: tickets.issue(kind, ticket, after(BOOT_WINDOW)),
+    release,
+  });
+
+  const saveBoot = (threadId: string, stateVersion: number) => bootWith("save", { threadId, stateVersion });
+
+  const workerToken = ({ threadId, stateVersion }: Ticket) =>
+    tickets.issue("worker", { threadId, stateVersion }, after(WORKER_TOKEN_LIFE));
+
+  async function workflowOf(thread: QueuedThread) {
+    if (thread.workflow) return thread.workflow;
+    const file = thread.access === "none" ? null : await repositories?.readFile(thread.id, WORKFLOW_FILE);
+    const workflow = file ? readWorkflow(file) : DEFAULT_WORKFLOW;
+    await queue.adopt(thread.id, workflow);
+    return workflow;
+  }
+
+  async function launch(thread: QueuedThread) {
+    const { id, stateVersion } = thread;
     if (thread.access !== "none" && !repositories) {
-      return { code: "access_unavailable", message: "Repository access is not available yet" };
+      await queue.fail(id, stateVersion, {
+        code: "access_unavailable",
+        message: "Repository access is not available yet",
+      });
+      return;
     }
-    if (!machines.supports(thread.profile)) {
-      return { code: "profile_unavailable", message: `The ${thread.profile} profile is not available yet` };
+    try {
+      const { runsOn } = await workflowOf(thread);
+      const outcome = await machines.start(id, runsOn, bootWith("boot", { threadId: id, stateVersion }));
+      if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
+    } catch (error) {
+      if (error instanceof WorkflowError) {
+        await queue.fail(id, stateVersion, { code: "workflow_invalid", message: error.message.slice(0, 2000) });
+        return;
+      }
+      console.error("A machine could not be started", error instanceof Error ? error.message : "unknown");
+      const known = error instanceof MachineRefused || error instanceof RepositoryError;
+      await queue.postpone(id, stateVersion, after(MINUTE), known ? error.message : "anvil could not reach AWS");
     }
-    return null;
-  };
+  }
 
   async function dispatch() {
+    const launches: Promise<void>[] = [];
     for (;;) {
-      const until = after(BOOT_WINDOW);
-      const thread = await queue.reserve({ limit: RUNNING_LIMIT, until });
-      if (!thread) return;
-
-      const refused = refusal(thread);
-      if (refused) {
-        await queue.fail(thread.id, thread.stateVersion, refused);
-        continue;
-      }
-
-      try {
-        const { outcome } = await lifecycle.resume(thread.id, TIME_LIMITS[thread.profile]);
-        if (outcome === "launch") {
-          await machines.launch({
-            threadId: thread.id,
-            profile: thread.profile,
-            userData: await boots.issue(thread.id, "turn"),
-          });
-        } else if (outcome === "time_limit") {
-          await queue.fail(thread.id, thread.stateVersion, {
-            code: "time_limit",
-            message: "The thread has used all its running time",
-          });
-        } else if (outcome === "wait") {
-          await queue.release(thread.id, thread.stateVersion);
-          return;
-        }
-      } catch (error) {
-        await queue.release(thread.id, thread.stateVersion);
-        throw error;
-      }
+      const thread = await queue.claim(after(BOOT_WINDOW));
+      if (!thread) break;
+      launches.push(launch(thread));
     }
+    const failed = (await Promise.allSettled(launches)).filter(({ status }) => status === "rejected");
+    if (failed.length) throw new Error(`${failed.length} threads could not be dispatched`);
   }
 
   const files = { bucket: storage.bucket, region: storage.region };
@@ -166,7 +198,7 @@ export function createRouter({
   }
 
   async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined) {
-    if (!delivery || !(await queue.heartbeat(threadId, stateVersion))) return {};
+    if (!delivery || !(await queue.heartbeat(threadId, stateVersion)).working) return {};
     if ("error" in delivery) return { delivery: { status: "failed", message: delivery.error } };
     try {
       if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
@@ -200,22 +232,20 @@ export function createRouter({
       return null;
     }
     try {
-      const [limitMs, credentials] = await Promise.all([
-        lifecycle.remainingMs(thread.id, TIME_LIMITS[thread.profile]),
-        claude.issue(thread.id),
-      ]);
-      const ticket = { threadId: thread.id, stateVersion: thread.stateVersion };
+      const credentials = await claude.issue(thread.id);
+      const { setup, desktop, artifacts: paths } = thread.workflow;
       return {
         purpose: "turn",
-        profile: thread.profile,
         threadId: thread.id,
         turnId: thread.turnId,
-        prompt: thread.prompt,
+        steps: thread.steps,
+        setup,
+        desktop,
+        artifacts: paths,
         model: thread.model,
-        limitMs,
-        plan: thread.needsApproval ? { schema: plans.schema() } : null,
+        plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
-        workerToken: tickets.issue("worker", ticket, after(limitMs + AFTER_TURN)),
+        workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
         storage: files,
         claude: { secretId: claude.secretId, region: claude.region, credentials },
       };
@@ -238,7 +268,7 @@ export function createRouter({
       purpose: "save",
       threadId: ticket.threadId,
       turnId: saving.turnId,
-      workerToken: tickets.issue("worker", ticket, after(SAVE_WINDOW)),
+      workerToken: workerToken(ticket),
       storage: files,
     };
     return answer(grant);
@@ -262,7 +292,14 @@ export function createRouter({
       current.stateVersion > ticket.stateVersion
         ? await queue.start(ticket.threadId, current.stateVersion)
         : null;
-    return answer({ turn: thread ? await grantTurn(thread) : null });
+    const { desktop } = await queue.heartbeat(ticket.threadId, thread?.stateVersion ?? ticket.stateVersion);
+    const reply: NextReply = {
+      turn: thread ? await grantTurn(thread) : null,
+      leave: current.state === "canceled",
+      desktop,
+      workerToken: workerToken(ticket),
+    };
+    return answer(reply);
   }
 
   async function threadStorage(request: Request) {
@@ -274,13 +311,46 @@ export function createRouter({
   async function heartbeat(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    return answer({ continue: await queue.heartbeat(ticket.threadId, ticket.stateVersion) });
+    const { value } = await readBody(request);
+    const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
+    const { working, desktop } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step);
+    const reply: HeartbeatReply = { continue: working, desktop, workerToken: workerToken(ticket) };
+    return answer(reply);
+  }
+
+  async function artifact(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    const { value } = await readBody(request);
+    const stored = await artifacts.record(ticket.threadId, value);
+    return stored ? answer({ ok: true }) : answer({ code: "invalid_input" }, 400);
+  }
+
+  async function leave(request: Request) {
+    const ticket = tickets.readAny(bearer(request));
+    if (!ticket) return unauthorized();
+    const { value } = await readBody(request);
+    const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;
+    const { threadId, stateVersion } = ticket;
+    const current = await queue.current(threadId);
+    if (current?.state === "running" && current.stateVersion === stateVersion) {
+      await queue.fail(threadId, stateVersion, {
+        code: "agent_error",
+        message: said ?? "The machine left before the work ended",
+      });
+    }
+    await machines.stop(threadId);
+    if (current?.state === "queued") {
+      const reason = said ?? "The machine left before the work started";
+      await queue.postpone(threadId, current.stateVersion, after(MINUTE), reason);
+    }
+    return answer({ ok: true });
   }
 
   async function plan(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    if (!(await queue.heartbeat(ticket.threadId, ticket.stateVersion))) return unauthorized();
+    if (!(await queue.heartbeat(ticket.threadId, ticket.stateVersion)).working) return unauthorized();
     const { tooLarge, value } = await readBody(request);
     if (tooLarge) return answer({ code: "invalid_input" }, 413);
     if (!isRecord(value)) return answer({ code: "invalid_input" }, 400);
@@ -288,15 +358,12 @@ export function createRouter({
   }
 
   async function finish(request: Request) {
-    const worker = ticketFrom(request, "worker");
-    const ticket = worker ?? ticketFrom(request, "boot");
+    const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
     const { tooLarge, value } = await readBody(request);
     if (tooLarge) return answer({ code: "invalid_input" }, 413);
     const report = readReport(value);
     if (!report) return answer({ code: "invalid_input" }, 400);
-    const refusedToStart = report.outcome === "failed" && report.failure.code === "boot_failed";
-    if (!worker && !refusedToStart) return unauthorized();
 
     const { threadId, stateVersion } = ticket;
     if (report.outcome === "planned") {
@@ -316,20 +383,28 @@ export function createRouter({
         });
       } else {
         const outputs = await deliver(threadId, stateVersion, report.delivery);
-        await queue.finish(threadId, stateVersion, report.response, outputs);
+        await queue.finish(threadId, stateVersion, report.response, {
+          ...outputs,
+          ...(report.artifacts ? { artifacts: report.artifacts } : {}),
+        });
       }
     } else {
       if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));
       await queue.fail(threadId, stateVersion, report.failure);
     }
-    await lifecycle
-      .turnEnded(threadId)
-      .catch(() => console.error("The machine was not marked as idle"));
-    await dispatch().catch(() => console.error("A machine could not be started"));
     return answer({ ok: true });
   }
 
-  const job = { name: "dispatch", run: () => dispatch() };
-
-  return { dispatch, job, boot, next, storage: threadStorage, heartbeat, plan, finish };
+  return {
+    dispatch,
+    saveBoot,
+    boot,
+    next,
+    storage: threadStorage,
+    heartbeat,
+    artifact,
+    plan,
+    finish,
+    leave,
+  };
 }

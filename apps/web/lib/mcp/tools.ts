@@ -94,10 +94,9 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: longText,
-      profile: z.enum(["code", "devserver"]).describe("devserver only for Docker, a browser or a running app"),
       title: z.string().trim().min(1).max(200).optional(),
       project: z.string().trim().min(1).max(100).optional(),
       access: z.enum(["none", "read", "write"]).default("none").describe("What the thread may touch in the project's repository. write needs the owner's grant for this bot and project; status shows it"),
@@ -124,7 +123,6 @@ export const tools = [
     async run(input, { bot, threads, wake }) {
       const thread = await threads.create(bot, {
         prompt: input.prompt,
-        profile: input.profile,
         title: input.title,
         project: input.project,
         access: input.access,

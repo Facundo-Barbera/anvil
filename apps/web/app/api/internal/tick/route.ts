@@ -1,53 +1,55 @@
-import type { SweeperTick, SweptMachine } from "@anvil/protocol";
-import { tickJobs } from "../jobs";
-import { isSweeper } from "../sweeper";
+import { z } from "zod";
+import type { Tick } from "@anvil/protocol";
+import { connection } from "@/lib/router/server";
+import { deliverDue } from "@/lib/webhooks/deliver";
+import { isMachines } from "../caller";
 
 export const maxDuration = 60;
 
-const BODY_LIMIT = 256 * 1024;
+const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("review"),
+    observed_at: z.iso.datetime(),
+    machines: z.array(
+      z.object({
+        id: z.string(),
+        thread_id: z.string().nullable(),
+        runs_on: z.string().nullable(),
+        state: z.enum(["starting", "running", "stopping", "stopped"]),
+        started_at: z.iso.datetime(),
+      }),
+    ),
+  }),
+  z.object({
+    kind: z.literal("report"),
+    changes: z.array(
+      z.object({
+        id: z.string(),
+        thread_id: z.string(),
+        action: z.enum(["stop", "destroy", "save", "give_up"]),
+      }),
+    ),
+  }),
+]);
 
 const answer = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isMachine = (value: unknown): value is SweptMachine =>
-  isRecord(value) &&
-  typeof value.instance_id === "string" &&
-  (value.thread_id === null || typeof value.thread_id === "string") &&
-  typeof value.action === "string" &&
-  typeof value.reason === "string" &&
-  typeof value.succeeded === "boolean";
-
-function readTick(text: string): SweeperTick | null {
-  try {
-    const value: unknown = JSON.parse(text);
-    return isRecord(value) &&
-      typeof value.occurred_at === "string" &&
-      Array.isArray(value.machines) &&
-      value.machines.every(isMachine)
-      ? { occurred_at: value.occurred_at, machines: value.machines }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(request: Request) {
-  if (!isSweeper(request.headers)) return answer({ code: "unauthorized" }, 401);
-  const text = await request.text();
-  if (Buffer.byteLength(text) > BODY_LIMIT) return answer({ code: "invalid_input" }, 413);
-  const tick = readTick(text);
-  if (!tick) return answer({ code: "invalid_input" }, 400);
+  if (!isMachines(request.headers)) return answer({ code: "unauthorized" }, 401);
+  const message = tick.safeParse(await request.json().catch(() => null));
+  if (!message.success) return answer({ code: "invalid_input" }, 400);
 
-  const jobs = tickJobs();
-  const results = await Promise.allSettled(jobs.map((job) => job.run(tick)));
-  const failed = jobs.filter((_, index) => results[index]?.status === "rejected");
-  results.forEach((result, index) => {
-    if (result.status === "rejected") console.error(`Tick job ${jobs[index]?.name}`, result.reason);
-  });
-  return failed.length
-    ? answer({ code: "internal", failed: failed.map(({ name }) => name) }, 500)
-    : answer({ ok: true });
+  const connected = connection();
+  if (message.data.kind === "review") {
+    return connected ? answer(await connected.cleanup(message.data)) : answer({ code: "not_connected" }, 503);
+  }
+
+  const results = await Promise.allSettled([
+    connected?.cleanup(message.data).then(() => connected.router.dispatch()),
+    deliverDue(),
+  ]);
+  const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+  failures.forEach((reason) => console.error("Tick failed", reason));
+  return failures.length ? answer({ code: "internal" }, 500) : answer({ ok: true });
 }

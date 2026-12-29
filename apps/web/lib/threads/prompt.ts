@@ -2,7 +2,7 @@ import type { StoredPlan } from "@/lib/plans/store";
 import type { HistoryEntry } from "./types";
 
 type ApprovedPlan = Pick<StoredPlan, "version" | "sha256" | "spec">;
-type Entry = Pick<HistoryEntry, "action" | "detail">;
+export type Entry = Pick<HistoryEntry, "action" | "detail">;
 
 function instruction({ action, detail }: Entry, prompt: string): string | null {
   switch (action) {
@@ -37,20 +37,15 @@ export function pendingEntries(history: Entry[]) {
   );
 }
 
-const PLANNING =
+export const PLANNING =
   "Do not do the work yet. Study what is needed without changing anything, then hand in your proposal with the submit_plan tool. The work starts only after it is approved.";
 
 const approvedText = ({ version, sha256, spec }: ApprovedPlan) =>
   `This is the approved plan, version ${version}, sha256 ${sha256}. Do what this version says:\n${JSON.stringify(spec, null, 2)}`;
 
-export function turnPrompt(
-  prompt: string,
-  entries: Entry[],
-  { plan, planning }: { plan: ApprovedPlan | null; planning: boolean },
-) {
+export function turnPrompt(prompt: string, entries: Entry[], plan: ApprovedPlan | null) {
   return [
     ...entries.flatMap((entry) => instruction(entry, prompt) ?? []),
     ...(plan ? [approvedText(plan)] : []),
-    ...(planning ? [PLANNING] : []),
   ].join("\n\n");
 }

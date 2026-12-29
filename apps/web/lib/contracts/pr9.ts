@@ -1,27 +1,37 @@
-import type { Failure, Model, PlanProblem, Profile, SecretCredentials, StorageReply } from "@anvil/protocol";
+import type {
+  Failure,
+  GrantedStep,
+  Model,
+  PlanProblem,
+  SecretCredentials,
+  StorageReply,
+} from "@anvil/protocol";
+import type { ThreadState } from "@/lib/threads/types";
+import type { Workflow } from "@/lib/workflow/declaration";
 
-export interface RoutedThread {
+export interface QueuedThread {
   id: string;
   stateVersion: number;
-  profile: Profile;
   access: "none" | "read" | "write";
-  needsApproval: boolean;
+  workflow: Workflow | null;
 }
 
-export interface RunningThread extends RoutedThread {
+export interface RunningThread extends QueuedThread {
+  workflow: Workflow;
   turnId: string;
-  prompt: string;
+  steps: GrantedStep[];
   model: Model;
 }
 
 export interface ThreadQueue {
-  current(threadId: string): Promise<{ stateVersion: number; profile: Profile; needsApproval: boolean } | null>;
-  reserve(options: { limit: number; until: Date }): Promise<RoutedThread | null>;
-  release(threadId: string, stateVersion: number): Promise<void>;
+  current(threadId: string): Promise<{ state: ThreadState; stateVersion: number; needsApproval: boolean } | null>;
+  claim(until: Date): Promise<QueuedThread | null>;
+  postpone(threadId: string, stateVersion: number, until: Date, error: string | null): Promise<void>;
+  adopt(threadId: string, workflow: Workflow): Promise<void>;
   hold(until: Date): Promise<void>;
   start(threadId: string, stateVersion: number): Promise<RunningThread | null>;
   startSave(threadId: string, stateVersion: number, codeHash: string): Promise<{ turnId: string } | null>;
-  heartbeat(threadId: string, stateVersion: number): Promise<boolean>;
+  heartbeat(threadId: string, stateVersion: number, step?: number): Promise<{ working: boolean; desktop: boolean }>;
   finish(
     threadId: string,
     stateVersion: number,
@@ -29,22 +39,12 @@ export interface ThreadQueue {
     outputs: Record<string, unknown>,
   ): Promise<boolean>;
   fail(threadId: string, stateVersion: number, failure: Failure): Promise<boolean>;
-  failLost(): Promise<void>;
 }
 
 export interface TurnPlans {
   schema(): Record<string, unknown>;
   check(threadId: string, content: Record<string, unknown>): PlanProblem[];
   submit(threadId: string, stateVersion: number, content: Record<string, unknown>): Promise<PlanProblem[]>;
-}
-
-export interface MachineLauncher {
-  supports(profile: Profile): boolean;
-  launch(request: {
-    threadId: string;
-    profile: Profile;
-    userData: string;
-  }): Promise<void>;
 }
 
 export interface ClaudeSecretAccess {
@@ -57,21 +57,4 @@ export interface ThreadStorageAccess {
   bucket: string;
   region: string;
   issue(threadId: string): Promise<StorageReply>;
-}
-
-export interface BootData {
-  issue(threadId: string, purpose: "turn" | "save"): Promise<string>;
-}
-
-export interface ThreadMachines {
-  remainingMs(threadId: string, limitMs: number): Promise<number>;
-  resume(
-    threadId: string,
-    limitMs: number,
-  ): Promise<{ outcome: "running" | "started" | "launch" | "wait" | "time_limit" }>;
-  turnEnded(threadId: string): Promise<void>;
-}
-
-export interface WorkerRelease {
-  current(): Promise<{ url: string; sha256: string }>;
 }

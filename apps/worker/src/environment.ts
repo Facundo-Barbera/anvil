@@ -6,6 +6,8 @@ import { OUTRANKING_VARIABLES, REDIRECTING_VARIABLES } from "./managed-settings.
 
 const run = promisify(execFile);
 
+export const DISPLAY = ":1";
+
 export type AgentUser = { uid: number; gid: number; home: string; workspace: string };
 
 const CREDENTIAL_PATHS = [
@@ -66,13 +68,18 @@ export async function assertProcessIsolation(user: AgentUser) {
   });
 }
 
-export function agentEnvironment(user: AgentUser, claudeToken: string): Record<string, string> {
+export const commandEnvironment = (user: AgentUser, desktop: boolean): Record<string, string> => ({
+  PATH: "/usr/local/bin:/usr/bin:/bin",
+  HOME: user.home,
+  USER: "anvil-agent",
+  LANG: "C.UTF-8",
+  ...(desktop ? { DISPLAY } : {}),
+});
+
+export function agentEnvironment(user: AgentUser, desktop: boolean, claudeToken: string): Record<string, string> {
   return {
-    PATH: "/usr/local/bin:/usr/bin:/bin",
-    HOME: user.home,
+    ...commandEnvironment(user, desktop),
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
-    USER: "anvil-agent",
-    LANG: "C.UTF-8",
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
   };

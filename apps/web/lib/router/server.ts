@@ -1,32 +1,28 @@
 import "server-only";
-import { EC2Client } from "@aws-sdk/client-ec2";
-import { S3Client } from "@aws-sdk/client-s3";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
-import { ec2Fleet, s3SavedTurns } from "@/app/api/internal/aws";
-import { createLifecycle, everyBoot } from "@/app/api/internal/lifecycle";
+import { artifactStore } from "@/lib/artifacts";
 import { gitHubRepositories } from "@/lib/github/server";
+import { machineCleanup } from "@/lib/machines/cleanup";
+import { machinesControl } from "@/lib/machines/control";
 import { ORIGIN } from "@/lib/mcp/links";
 import { turnPlans } from "@/lib/plans/turns";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
-import { threadTurns } from "@/lib/threads/turns";
-import { claudeSecretAccess, ec2Launcher, threadStorageAccess } from "./aws";
-import { createBootData } from "./boot-data";
+import { claudeSecretAccess, threadStorageAccess } from "./aws";
 import { createRouter } from "./router";
 
-const DEVSERVER_TEMPLATE = "ANVIL_AWS_DEVSERVER_TEMPLATE_ID";
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
 const REGION = "us-east-1";
 
 const VARIABLES = {
   ticketKey: "ANVIL_WORKER_TICKET_KEY",
+  cleanupToken: "ANVIL_SWEEPER_TOKEN",
   appRole: "ANVIL_AWS_APP_ROLE_ARN",
   claudeRole: "ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN",
   claudeSecret: "ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN",
   storageRole: "ANVIL_AWS_THREAD_STORAGE_ROLE_ARN",
   bucket: "ANVIL_AWS_FILES_BUCKET",
-  subnets: "ANVIL_AWS_WORKER_SUBNETS",
-  codeTemplate: "ANVIL_AWS_CODE_TEMPLATE_ID",
+  machines: "ANVIL_AWS_MACHINES_NAME",
   releaseUrl: "ANVIL_WORKER_RELEASE_URL",
   releaseSha256: "ANVIL_WORKER_RELEASE_SHA256",
 } as const;
@@ -51,22 +47,8 @@ function connect(settings: Settings) {
     }),
   };
   const queue = threadQueue(threadChanged);
-  const boots = createBootData({
-    url: ORIGIN,
-    ticketKey: settings.ticketKey,
-    queue,
-    release: {
-      current: async () => ({ url: settings.releaseUrl, sha256: settings.releaseSha256 }),
-    },
-    everyBoot,
-  });
-  const lifecycle = createLifecycle({
-    fleet: ec2Fleet(new EC2Client(access)),
-    saved: s3SavedTurns(new S3Client(access), settings.bucket),
-    turns: threadTurns(queue),
-    boots,
-    now: () => new Date(),
-  });
+  const machines = machinesControl(access, settings.machines);
+  const artifacts = artifactStore(access, settings.bucket);
   const storage = threadStorageAccess(access, {
     roleArn: settings.storageRole,
     bucket: settings.bucket,
@@ -74,22 +56,20 @@ function connect(settings: Settings) {
   const functionName = process.env[GITHUB_ACTION]?.trim();
   const router = createRouter({
     ticketKey: settings.ticketKey,
+    url: ORIGIN,
+    release: { url: settings.releaseUrl, sha256: settings.releaseSha256 },
     queue,
-    machines: ec2Launcher(access, {
-      launchTemplates: { code: settings.codeTemplate, devserver: process.env[DEVSERVER_TEMPLATE]?.trim() },
-      subnetIds: settings.subnets.split(",").map((subnet) => subnet.trim()).filter(Boolean),
-    }),
+    machines,
     claude: claudeSecretAccess(access, {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
     storage,
-    boots,
-    lifecycle,
+    artifacts,
     plans: turnPlans(threadChanged),
     repositories: functionName ? gitHubRepositories(access, { functionName, storage }) : null,
   });
-  return { queue, lifecycle, router };
+  return { queue, machines, artifacts, router, cleanup: machineCleanup(queue, router.saveBoot) };
 }
 
 let connected: ReturnType<typeof connect> | null | undefined;

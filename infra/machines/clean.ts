@@ -1,0 +1,120 @@
+import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
+import { machineTags, type MachineChange, type MachineFacts } from "@anvil/protocol";
+import { destroy, forgetCleanup, list, start, stop, tag, type Machine, type Tags } from "./fleet";
+import { decide } from "./policy";
+import { tellWeb } from "./web";
+
+const s3 = new S3Client();
+
+const time = (value: string | null | undefined) => Date.parse(value ?? "") || 0;
+
+async function savedTurn(threadId: string) {
+  try {
+    const { Body } = await s3.send(
+      new GetObjectCommand({ Bucket: process.env.BUCKET, Key: `sessions/${threadId}/snapshot.json` }),
+    );
+    return (JSON.parse((await Body?.transformToString()) ?? "{}") as { turnId?: string }).turnId ?? null;
+  } catch (error) {
+    if (error instanceof NoSuchKey) return null;
+    throw error;
+  }
+}
+
+async function readFacts(machines: Machine[], now: Date) {
+  const observed = machines.map(({ id, thread_id, runs_on, state, started_at }) => ({
+    id,
+    thread_id,
+    runs_on,
+    state,
+    started_at,
+  }));
+  const reply = await tellWeb({ kind: "review", observed_at: now.toISOString(), machines: observed });
+  return new Map((reply as { machines: MachineFacts[] }).machines.map((facts) => [facts.id, facts]));
+}
+
+async function refreshTags(machine: Machine, wanted: Tags) {
+  const changed = Object.entries(wanted).filter(([key, value]) => (machine.tags[key] ?? "") !== value);
+  if (changed.length) await tag(machine.id, Object.fromEntries(changed));
+  Object.assign(machine.tags, wanted);
+}
+
+async function review(machine: Machine, facts: MachineFacts | undefined, webAnswered: boolean, now: number) {
+  const running = machine.state === "running";
+  const { tags } = machine;
+
+  if (!running && !tags[machineTags.stoppedAt]) {
+    await refreshTags(machine, { [machineTags.stoppedAt]: new Date(now).toISOString() });
+  }
+  let saved = false;
+  if (facts?.working && tags[machineTags.idleSince]) {
+    await forgetCleanup(machine.id);
+  } else if (facts && !facts.working) {
+    const turn = facts.turn_id ?? "none";
+    saved =
+      facts.turn_id === null ||
+      tags[machineTags.savedTurn] === turn ||
+      (await savedTurn(machine.thread_id!)) === turn;
+    await refreshTags(machine, {
+      [machineTags.idleSince]: new Date(facts.idle_since).toISOString(),
+      ...(saved ? { [machineTags.savedTurn]: turn } : {}),
+    });
+  }
+
+  return decide(
+    {
+      running,
+      working: facts ? facts.working : !webAnswered && !tags[machineTags.idleSince],
+      saved,
+      maySave: Boolean(facts?.save_boot),
+      startedAt: time(machine.started_at),
+      idleSince: time(tags[machineTags.idleSince]),
+      seenAt: webAnswered ? time(facts?.seen_at) : now,
+      stoppedAt: time(tags[machineTags.stoppedAt]),
+      saveAttempts: Number(tags[machineTags.saveAttempts] ?? 0),
+    },
+    now,
+  );
+}
+
+async function apply(machine: Machine, action: MachineChange["action"], facts: MachineFacts | undefined) {
+  if (action === "stop") await stop(machine.id);
+  if (action === "destroy") await destroy(machine.id);
+  if (action === "save") {
+    const attempts = Number(machine.tags[machineTags.saveAttempts] ?? 0) + 1;
+    await tag(machine.id, { [machineTags.saveAttempts]: String(attempts), [machineTags.stoppedAt]: "" });
+    await start(machine.id, facts!.save_boot!);
+  }
+}
+
+export async function clean() {
+  const now = new Date();
+  const problems: string[] = [];
+  const report = (what: string) => (error: unknown) => {
+    problems.push(`${what}: ${error instanceof Error ? error.message : "unknown"}`);
+    return null;
+  };
+
+  const machines = await list();
+  const facts = await readFacts(machines, now).catch(report("review"));
+
+  const changes: MachineChange[] = [];
+  await Promise.all(
+    machines
+      .filter(({ state }) => state === "running" || state === "stopped")
+      .map(async (machine) => {
+        try {
+          const known = facts?.get(machine.id);
+          const action = await review(machine, known, facts !== null, now.getTime());
+          if (action === "keep") return;
+          await apply(machine, action, known);
+          if (machine.thread_id) changes.push({ id: machine.id, thread_id: machine.thread_id, action });
+        } catch (error) {
+          report(machine.id)(error);
+        }
+      }),
+  );
+
+  console.log(JSON.stringify({ machines: machines.length, changes }));
+  if (facts) await tellWeb({ kind: "report", changes }).catch(report("report"));
+  if (problems.length) throw new Error(problems.join("; "));
+}

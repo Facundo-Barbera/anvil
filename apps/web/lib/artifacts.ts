@@ -1,0 +1,73 @@
+import "server-only";
+import { GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { z } from "zod";
+import type { ArtifactPage } from "@/lib/contracts/pr4";
+import type { AwsAccess } from "@/lib/router/aws";
+import { adminClient } from "@/lib/supabase/admin";
+import { artifactKey, type NewArtifact } from "@anvil/protocol";
+
+const LINK_SECONDS = 300;
+const PAGE_SIZE = 50;
+const SHOWN_INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "text/plain"]);
+
+const newArtifact = z.strictObject({
+  id: z.uuid(),
+  name: z.string().min(1).max(255).regex(/^\P{Cc}+$/u),
+  type: z.string().regex(/^[\w.+-]{1,100}\/[\w.+-]{1,100}$/),
+  size: z.int().nonnegative(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+
+export function artifactStore(access: AwsAccess, bucket: string) {
+  const s3 = new S3Client(access);
+
+  return {
+    async record(threadId: string, value: unknown) {
+      const artifact = newArtifact.safeParse(value);
+      if (!artifact.success) return false;
+      const { ContentLength } = await s3.send(
+        new HeadObjectCommand({ Bucket: bucket, Key: artifactKey(threadId, artifact.data.id) }),
+      );
+      if (ContentLength !== artifact.data.size) return false;
+      const { error } = await adminClient()
+        .from("artifacts")
+        .insert({ ...artifact.data, thread_id: threadId });
+      if (error && error.code !== "23505") throw new Error(`Storing the artifact failed: ${error.code}`);
+      return true;
+    },
+
+    async list(threadId: string, { type, cursor }: { type?: string; cursor?: string }): Promise<ArtifactPage> {
+      let query = adminClient()
+        .from("artifacts")
+        .select("seq, id, name, type, size, sha256")
+        .eq("thread_id", threadId)
+        .order("seq")
+        .limit(PAGE_SIZE + 1);
+      if (type) query = query.eq("type", type);
+      if (cursor && /^\d{1,18}$/.test(cursor)) query = query.gt("seq", cursor);
+      const { data, error } = await query.returns<(NewArtifact & { seq: number })[]>();
+      if (error) throw new Error(`Listing the artifacts failed: ${error.code}`);
+
+      const page = data.slice(0, PAGE_SIZE);
+      const expiresAt = new Date(Date.now() + LINK_SECONDS * 1000).toISOString();
+      const items = page.map(async ({ id, name, type: mediaType, size, sha256 }) => {
+        const shown = SHOWN_INLINE.has(mediaType) ? "inline" : "attachment";
+        const file = new GetObjectCommand({
+          Bucket: bucket,
+          Key: artifactKey(threadId, id),
+          ResponseContentType: mediaType,
+          ResponseContentDisposition: `${shown}; filename*=UTF-8''${encodeURIComponent(name.split("/").at(-1)!)}`,
+        });
+        const url = await getSignedUrl(s3, file, { expiresIn: LINK_SECONDS });
+        return { name, type: mediaType, size, sha256, url, expiresAt };
+      });
+      return {
+        items: await Promise.all(items),
+        nextCursor: data.length > PAGE_SIZE ? String(page.at(-1)!.seq) : null,
+      };
+    },
+  };
+}
+
+export type ArtifactStore = ReturnType<typeof artifactStore>;

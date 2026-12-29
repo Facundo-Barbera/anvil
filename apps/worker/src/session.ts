@@ -4,6 +4,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import type { OpenSession } from "../contracts/pr9.js";
 import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
 import { checkout, saveCommits } from "../repo/workspace.js";
+import { saveArtifacts } from "./artifacts.js";
 import { deliveryKey } from "@anvil/protocol";
 
 const STATE_DIRECTORY = "/var/lib/anvil";
@@ -58,6 +59,8 @@ export const openSession: OpenSession = async ({ threadId, cwd, user, storage, r
       await workspace.observe(message);
     },
     save: (turnId) => workspace.save(turnId),
+    saveArtifacts: (paths, record) =>
+      saveArtifacts({ paths, record, threadId, objects, repo: { dir: cwd, user }, stateDir: STATE_DIRECTORY }),
     async saveCommits() {
       if (!repository.base) return null;
       const bundle = path.join(STATE_DIRECTORY, "delivery.bundle");

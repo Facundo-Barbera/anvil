@@ -1,5 +1,4 @@
 import { App } from "aws-cdk-lib";
-import type { ArtifactStorageChoice } from "../contracts/artifact-storage";
 import { AnvilStack } from "../stacks/anvil";
 
 const app = new App();
@@ -12,12 +11,6 @@ function required(name: string) {
   return value.trim();
 }
 
-function artifactStorage(): ArtifactStorageChoice {
-  const value: unknown = app.node.tryGetContext("artifactStorage") ?? "undecided";
-  if (value === "s3" || value === "supabase" || value === "undecided") return value;
-  throw new Error("artifactStorage must be s3, supabase or undecided");
-}
-
 new AnvilStack(app, "Anvil", {
   env: { region: "us-east-1" },
   terminationProtection: true,
@@ -25,5 +18,4 @@ new AnvilStack(app, "Anvil", {
   vercelProject: required("vercelProject"),
   alertEmail: required("alertEmail"),
   appUrl: "https://anvil.bixku.dev",
-  artifactStorage: artifactStorage(),
 });

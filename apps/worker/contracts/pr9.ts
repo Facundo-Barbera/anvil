@@ -1,4 +1,5 @@
 import type { SDKMessage, SessionStore } from "@anthropic-ai/claude-agent-sdk";
+import type { NewArtifact, SavedArtifacts } from "@anvil/protocol";
 import type { RepositoryGrant } from "@anvil/protocol";
 
 interface StorageAccess {
@@ -19,6 +20,7 @@ export interface ThreadSession {
   observe(message: SDKMessage): Promise<void>;
   save(turnId: string): Promise<unknown>;
   saveCommits(): Promise<string | null>;
+  saveArtifacts(paths: string[], record: (artifact: NewArtifact) => Promise<void>): Promise<SavedArtifacts>;
 }
 
 export type OpenSession = (input: {

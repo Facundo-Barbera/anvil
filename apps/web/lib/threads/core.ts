@@ -62,7 +62,7 @@ export function createThreadCore(client: SupabaseClient) {
     async create(input: NewThread, caller: Caller): Promise<Thread> {
       const { data, error } = await client.rpc("create_thread", {
         p_prompt: input.prompt,
-        p_profile: input.profile,
+        p_profile: "code",
         p_client_id: caller.kind === "bot" ? caller.id : null,
         p_project_id: input.project_id,
         p_title: input.title,

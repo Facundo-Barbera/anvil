@@ -5,8 +5,13 @@ export interface RepositoryGrant {
   access: "read" | "write";
 }
 
-export type Profile = "code" | "devserver";
 export type Model = "sonnet" | "opus";
+
+export type Setup = "docker";
+
+export type Step = { run: string; background?: boolean } | { agent: string } | { approval: string };
+
+export type GrantedStep = Step & { index: number };
 
 export type SecretCredentials = {
   accessKeyId: string;
@@ -23,10 +28,11 @@ type Grant = {
 
 export type TurnGrant = Grant & {
   purpose: "turn";
-  profile: Profile;
-  prompt: string;
+  steps: GrantedStep[];
+  setup: Setup[];
+  desktop: boolean;
+  artifacts: string[];
   model: Model;
-  limitMs: number;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   claude: {
@@ -40,16 +46,17 @@ export type SaveGrant = Grant & { purpose: "save" };
 
 export type BootGrant = TurnGrant | SaveGrant;
 
-export type NextReply = { turn: TurnGrant | null };
+export type NextReply = { turn: TurnGrant | null; leave: boolean; desktop: boolean; workerToken: string };
 
 export type StorageReply = SecretCredentials & { expiration: string };
 
 export type FailureCode =
   | "boot_failed"
   | "agent_error"
-  | "time_limit"
+  | "step_failed"
+  | "stopped_by_owner"
   | "rate_limited"
-  | "profile_unavailable"
+  | "workflow_invalid"
   | "access_unavailable";
 
 export type Failure = {
@@ -60,16 +67,22 @@ export type Failure = {
 
 export type Delivery = { commit: string } | { error: string };
 
+export type SavedArtifacts = { saved: number; problems: string[] };
+
+export type NewArtifact = { id: string; name: string; type: string; size: number; sha256: string };
+
 export type PlanProblem = { path: string; message: string };
 
 export type PlanCheck = { errors: PlanProblem[] };
 
 export type FinishReport =
-  | { outcome: "done"; response: string; delivery?: Delivery }
+  | { outcome: "done"; response: string; delivery?: Delivery; artifacts?: SavedArtifacts }
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 
-export type HeartbeatReply = { continue: boolean };
+export type HeartbeatReply = { continue: boolean; desktop: boolean; workerToken: string };
+
+export const artifactKey = (threadId: string, id: string) => `artifacts/${threadId}/${id}`;
 
 export const deliveryKey = (threadId: string, commit: string) =>
   `sessions/${threadId}/deliveries/${commit}.bundle`;

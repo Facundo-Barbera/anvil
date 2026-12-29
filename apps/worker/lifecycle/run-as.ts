@@ -70,15 +70,18 @@ export async function tryGit(repo: Repo, args: string[]) {
   return gitLine(repo, args).catch(() => null);
 }
 
-export async function gitToFile(repo: Repo, args: string[], path: string) {
-  const child = spawn("git", gitArguments(repo, args), {
+export const gitToFile = (repo: Repo, args: string[], path: string) =>
+  toFile(repo, "git", gitArguments(repo, args), path);
+
+export async function toFile(repo: Repo, command: string, args: string[], path: string) {
+  const child = spawn(command, args, {
     ...settings(repo),
     stdio: ["ignore", "pipe", "ignore"],
   });
   const ended = new Promise<void>((resolve, reject) => {
     child.once("error", reject);
     child.once("close", (code) =>
-      code === 0 ? resolve() : reject(new Error(`git ${args[0]} exited with ${code}`)),
+      code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}`)),
     );
   });
   await Promise.all([pipeline(child.stdout, createWriteStream(path)), ended]);

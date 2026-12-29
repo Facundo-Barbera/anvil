@@ -16,7 +16,6 @@
     "src/**/*.ts",
     "contracts/**/*.ts",
     "lifecycle/**/*.ts",
-    "repo/**/*.ts",
-    "devserver/**/*.ts"
+    "repo/**/*.ts"
   ]
 }

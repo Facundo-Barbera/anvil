@@ -15,7 +15,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - Say what result you want in the prompt, in plain words.
 - `access`: "none" for questions, "read" to study code, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
-- `profile`: "code" by default. "devserver" only for Docker, a browser or a running app.
+- What the machine installs and runs comes from `.anvil/workflow.yml` in the project's repository, and only applies with `access` "read" or "write". You cannot choose it.
 - `ask_first`: true when Facundo wants to see a proposal before anything changes.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.

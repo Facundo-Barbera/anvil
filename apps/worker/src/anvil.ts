@@ -1,7 +1,16 @@
-import type { BootGrant, FinishReport, HeartbeatReply, NextReply, PlanCheck, StorageReply } from "@anvil/protocol";
+import type {
+  BootGrant,
+  FinishReport,
+  HeartbeatReply,
+  NewArtifact,
+  NextReply,
+  PlanCheck,
+  StorageReply,
+} from "@anvil/protocol";
 
 const TIMEOUT = 20_000;
 const FINISH_TIMEOUT = 290_000;
+const LEAVE_TIMEOUT = 60_000;
 const ATTEMPTS = 6;
 
 export class Refused extends Error {}
@@ -28,8 +37,8 @@ export function anvilClient(address: string) {
     async boot(code: string) {
       return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
     },
-    async heartbeat(workerToken: string) {
-      return (await (await post(endpoint("heartbeat"), workerToken)).json()) as HeartbeatReply;
+    async heartbeat(workerToken: string, step: number) {
+      return (await (await post(endpoint("heartbeat"), workerToken, { step })).json()) as HeartbeatReply;
     },
     async next(workerToken: string) {
       return (await (await post(endpoint("next"), workerToken)).json()) as NextReply;
@@ -40,6 +49,12 @@ export function anvilClient(address: string) {
     },
     async checkPlan(workerToken: string, plan: Record<string, unknown>) {
       return (await (await post(endpoint("plan"), workerToken, plan)).json()) as PlanCheck;
+    },
+    async artifact(workerToken: string, artifact: NewArtifact) {
+      await post(endpoint("artifact"), workerToken, artifact);
+    },
+    async leave(token: string, message?: string) {
+      await post(endpoint("leave"), token, { message }, LEAVE_TIMEOUT);
     },
     async finish(workerToken: string, report: FinishReport) {
       for (let attempt = 1; ; attempt++) {

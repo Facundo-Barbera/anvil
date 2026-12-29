@@ -1,14 +1,14 @@
 import { spawn } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import type { WorkerTool } from "../contracts/pr12.js";
 import type { ThreadSession } from "../contracts/pr9.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
-import { allowedNames, toolServers } from "./tools.js";
+import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
 type AgentRun = {
   user: AgentUser;
   claudeToken: string;
+  desktop: boolean;
   prompt: string;
   model: Model;
   abort: AbortController;
@@ -36,6 +36,7 @@ const EDITING_TOOLS = ["Edit", "NotebookEdit", "Write"];
 export async function runAgent({
   user,
   claudeToken,
+  desktop,
   prompt,
   model,
   abort,
@@ -51,7 +52,7 @@ export async function runAgent({
     options: {
       abortController: abort,
       cwd: user.workspace,
-      env: agentEnvironment(user, claudeToken),
+      env: agentEnvironment(user, desktop, claudeToken),
       model,
       ...(session ? { sessionStore: session.store } : {}),
       ...(session?.sessionId ? { resume: session.sessionId } : {}),

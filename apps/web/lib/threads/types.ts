@@ -1,5 +1,6 @@
+import type { Workflow } from "@/lib/workflow/declaration";
+
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
-export type ThreadProfile = "code" | "devserver";
 export type ThreadAccess = "none" | "read" | "write";
 type Outputs = Record<string, unknown>;
 type Failure = { code: string; message: string };
@@ -18,7 +19,6 @@ export type Thread = {
   project_id: string | null;
   title: string;
   prompt: string;
-  profile: ThreadProfile;
   repository: string | null;
   access: ThreadAccess;
   ask_first: boolean;
@@ -36,13 +36,14 @@ export type Thread = {
   response: string | null;
   outputs: Outputs;
   failure: Failure | null;
+  workflow: Workflow | null;
+  workflow_step: number;
   created_at: string;
   updated_at: string;
 };
 
 export type NewThread = {
   prompt: string;
-  profile: ThreadProfile;
   title?: string;
   project_id?: string;
   repository?: string;
