@@ -1,10 +1,13 @@
 import "server-only";
+import { threadUrl } from "../mcp/links";
+import { readPlan } from "../plans/store";
 import { adminClient } from "../supabase/admin";
-import { isAllowedUrl } from "./endpoints";
+import { post, publicAddresses } from "./address";
+import { isAllowedUrl, listEndpoints } from "./endpoints";
 import { unseal } from "./seal";
 import { decodeSecret, sign } from "./sign";
 
-const TIMEOUT_MS = 10_000;
+const SUMMARY_LENGTH = 300;
 
 type ClaimedEvent = {
   id: string;
@@ -18,13 +21,39 @@ type ClaimedEvent = {
   state_version: number;
   attempt: number;
   url: string;
-  routine_key_sealed: string;
+  routine_key_sealed: string | null;
   signing_secret_sealed: string;
 };
 
 type Attempt = { accepted: boolean; status: number | null; failure: string | null };
 
-function eventBody(event: ClaimedEvent) {
+type Change = {
+  detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string } };
+  thread: { project: { name: string } | null };
+};
+
+function shorten(text: string) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > SUMMARY_LENGTH ? `${line.slice(0, SUMMARY_LENGTH - 1)}…` : line;
+}
+
+async function describe({ thread_id, state_version }: ClaimedEvent) {
+  const admin = adminClient();
+  const { data, error } = await admin
+    .from("thread_history")
+    .select("detail, thread:threads(project:projects(name))")
+    .eq("thread_id", thread_id)
+    .eq("state_version", state_version)
+    .single<Change>();
+  if (error) throw new Error(`Loading the thread of a webhook failed: ${error.code}`);
+
+  const { response, failure, reason, plan_version } = data.detail;
+  const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
+  const text = response ?? failure?.message ?? reason ?? plan?.summary;
+  return { project: data.thread.project?.name ?? null, summary: text ? shorten(text) : null };
+}
+
+function eventBody(event: ClaimedEvent, { project, summary }: Awaited<ReturnType<typeof describe>>) {
   return JSON.stringify({
     type: event.type,
     id: event.id,
@@ -32,9 +61,12 @@ function eventBody(event: ClaimedEvent) {
     thread: {
       id: event.thread_id,
       title: event.thread_title,
+      project,
+      url: threadUrl(event.thread_id),
       state: event.thread_state,
       waiting_for: event.waiting_for,
       state_version: event.state_version,
+      summary,
     },
     next: {
       tool: event.waiting_for === "approval" ? "plan" : "status",
@@ -45,39 +77,43 @@ function eventBody(event: ClaimedEvent) {
 
 async function send(event: ClaimedEvent): Promise<Attempt> {
   if (!isAllowedUrl(event.url)) return { accepted: false, status: null, failure: "url_not_allowed" };
+  const addresses = await publicAddresses(event.url);
+  if (!addresses.length) return { accepted: false, status: null, failure: "no_public_address" };
 
-  let routineKey: string;
+  let authHeader: string | null;
   let secret: Buffer;
   try {
-    routineKey = unseal(event.routine_key_sealed, `${event.bot_id}:routine_key`);
+    authHeader = event.routine_key_sealed && unseal(event.routine_key_sealed, `${event.bot_id}:routine_key`);
     secret = decodeSecret(unseal(event.signing_secret_sealed, `${event.bot_id}:signing_secret`));
   } catch {
     return { accepted: false, status: null, failure: "unreadable_credentials" };
   }
 
-  const body = eventBody(event);
+  let body: string;
+  try {
+    body = eventBody(event, await describe(event));
+  } catch {
+    return { accepted: false, status: null, failure: "unreadable_thread" };
+  }
+
   const timestamp = Math.floor(Date.now() / 1000);
   try {
-    const response = await fetch(event.url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${routineKey}`,
+    const status = await post(
+      event.url,
+      addresses,
+      {
+        ...(authHeader ? { Authorization: authHeader.includes(" ") ? authHeader : `Bearer ${authHeader}` } : {}),
         "Content-Type": "application/json",
         "webhook-id": event.id,
         "webhook-timestamp": String(timestamp),
         "webhook-signature": sign(secret, event.id, timestamp, body),
       },
       body,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    await response.body?.cancel().catch(() => undefined);
-
-    const accepted = response.status === 200;
-    return { accepted, status: response.status, failure: accepted ? null : "not_accepted" };
+    );
+    const accepted = status >= 200 && status < 300;
+    return { accepted, status, failure: accepted ? null : "not_accepted" };
   } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
+    const timedOut = error instanceof Error && error.name === "AbortError";
     return { accepted: false, status: null, failure: timedOut ? "timeout" : "unreachable" };
   }
 }
@@ -111,7 +147,7 @@ export async function deliverDue() {
   };
 }
 
-export async function listUndelivered() {
+async function listUndelivered() {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
     .select("id, bot_id, type, thread_id, occurred_at, attempts, last_status, last_error")
@@ -119,4 +155,15 @@ export async function listUndelivered() {
     .order("occurred_at", { ascending: false });
   if (error) throw new Error(`Listing undelivered webhooks failed: ${error.code}`);
   return data;
+}
+
+export async function listWebhooks() {
+  const [endpoints, undelivered] = await Promise.all([listEndpoints(), listUndelivered()]);
+  return endpoints.map((endpoint) => ({
+    ...endpoint,
+    undelivered: undelivered.filter(
+      ({ bot_id, occurred_at }) =>
+        bot_id === endpoint.bot_id && Date.parse(occurred_at) >= Date.parse(endpoint.updated_at),
+    ),
+  }));
 }

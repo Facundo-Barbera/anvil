@@ -9,6 +9,7 @@ export type ToolErrorCode =
   | "repository_not_available"
   | "access_not_allowed"
   | "write_not_granted"
+  | "webhooks_not_ready"
   | "idempotency_conflict"
   | "no_plan"
   | "version_not_found"

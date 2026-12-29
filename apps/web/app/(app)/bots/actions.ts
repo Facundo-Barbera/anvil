@@ -8,6 +8,7 @@ import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } fr
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { createToken } from "@/lib/tokens/token";
+import { removeEndpoint } from "@/lib/webhooks/endpoints";
 import type { ActionResult } from "../action-dialog";
 
 const NOT_SAVED = "anvil could not save that. Try again.";
@@ -79,6 +80,15 @@ export async function revokeToken(clientId: string) {
   return change("Revoking a token", async () => {
     const { error } = await (await serverClient()).rpc("revoke_client_token", { target_client: clientId });
     if (error) throw new Error(error.code);
+    return {};
+  });
+}
+
+export async function removeWebhook(clientId: string) {
+  return change("Removing a webhook", async () => {
+    const bots = await directory.bots();
+    if (!bots.some(({ id }) => id === clientId)) return { error: "That bot no longer exists." };
+    await removeEndpoint(clientId);
     return {};
   });
 }

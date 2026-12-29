@@ -77,13 +77,3 @@ export type HistoryEntry = {
   detail: Record<string, unknown>;
   created_at: string;
 };
-
-export type ThreadEvent = {
-  seq: number;
-  id: string;
-  thread_id: string;
-  state_version: number;
-  type: `thread.${ThreadState}`;
-  thread: Pick<Thread, "id" | "title" | "state" | "waiting_for" | "state_version">;
-  occurred_at: string;
-};

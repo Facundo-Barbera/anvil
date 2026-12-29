@@ -4,12 +4,12 @@ import { Facts } from "@anvil/ui/facts";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Meter } from "@anvil/ui/meter";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, TriangleAlert } from "lucide-react";
+import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { Bot } from "@/lib/tokens/bots";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
-import { issueToken, revokeToken } from "./actions";
+import { issueToken, removeWebhook, revokeToken } from "./actions";
 
 const TOKEN_DAYS = 90;
 const SOON = 7;
@@ -26,7 +26,15 @@ function TokenBadge({ token }: Pick<Bot, "token">) {
   return <StatusBadge icon={CircleCheck}>Active</StatusBadge>;
 }
 
-function Webhook({ webhook }: Pick<Bot, "webhook">) {
+const events: Record<string, string> = {
+  "plan.ready": "A plan is ready for the bot",
+  "approval.needed": "A plan is waiting for you",
+  "thread.finished": "The thread is done",
+  "thread.failed": "The thread failed",
+  "thread.canceled": "The thread was canceled",
+};
+
+function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
   const failed = webhook?.undelivered.length ?? 0;
   return (
     <Disclosure
@@ -42,16 +50,23 @@ function Webhook({ webhook }: Pick<Bot, "webhook">) {
       }
     >
       {webhook ? (
-        <p className="text-sm text-muted-foreground wrap-anywhere">{webhook.url}</p>
+        <>
+          <p className="text-sm text-muted-foreground wrap-anywhere">{webhook.url}</p>
+          <p className="text-sm text-muted-foreground">
+            {webhook.has_auth_header ? "Sent with an Authorization header" : "Sent without an Authorization header"}. Set{" "}
+            <When at={webhook.updated_at} />.
+          </p>
+        </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          anvil cannot wake this bot when a thread needs it. The bot has to ask for news itself.
+          anvil cannot wake this bot when a thread needs it. The bot can register its address
+          with the register_webhook tool.
         </p>
       )}
       {webhook && failed > 0 && (
         <ItemList>
           {webhook.undelivered.map((event) => (
-            <Item key={event.id} icon={CircleX} title={`The thread is ${event.type.replace("thread.", "")}`}>
+            <Item key={event.id} icon={CircleX} title={events[event.type] ?? event.type}>
               <Link href={`/threads/${encodeURIComponent(event.thread_id)}`}>Open thread</Link>
               <p className="text-sm text-muted-foreground">
                 <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}
@@ -60,6 +75,17 @@ function Webhook({ webhook }: Pick<Bot, "webhook">) {
             </Item>
           ))}
         </ItemList>
+      )}
+      {webhook && (
+        <ActionDialog
+          trigger="Remove webhook"
+          about={name}
+          icon={<Trash2 aria-hidden />}
+          title="Remove webhook?"
+          description={`anvil stops telling ${name} about its threads until it registers an address again.`}
+          cancel="Keep webhook"
+          action={removeWebhook.bind(null, id)}
+        />
       )}
     </Disclosure>
   );
@@ -125,7 +151,7 @@ export function BotCard({ bot }: { bot: Bot }) {
           />
         )}
       </CardFooter>
-      <Webhook webhook={bot.webhook} />
+      <Webhook bot={bot} />
     </Card>
   );
 }

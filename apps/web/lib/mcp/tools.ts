@@ -3,6 +3,7 @@ import { planContent } from "@/lib/plans";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { reviewUrl, threadUrl } from "./links";
 import type { BotThread, BotThreads } from "./threads";
+import { botWebhooks } from "./webhooks";
 
 const state = z.enum(["queued", "running", "waiting", "done", "failed", "canceled"]);
 const stateVersion = z.int().positive();
@@ -352,6 +353,62 @@ export const tools = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     async run(input, { bot, threads }) {
       return changeOf(await threads.cancel(bot, input.thread_id, input.reason));
+    },
+  }),
+  tool({
+    name: "register_webhook",
+    description:
+      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting, so you do not poll. You have one endpoint: registering again replaces it. signing_secret is shown only this once.",
+    input: z.strictObject({
+      url: text.describe("https address that takes a POST with JSON and answers 2xx within 10 seconds"),
+      auth_header: text
+        .regex(/^[\x20-\x7e]+$/)
+        .optional()
+        .describe("Value of the Authorization header, such as Bearer <key>. A value without a space is sent as Bearer. Stored encrypted and never shown again"),
+    }),
+    output: z.object({ url: z.string(), signing_secret: z.string() }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    async run(input, { bot }) {
+      return { url: input.url, signing_secret: await botWebhooks.register(bot, input.url, input.auth_header) };
+    },
+  }),
+  tool({
+    name: "list_webhooks",
+    description:
+      "Show your webhook endpoint, if you have one, and the events that could not be delivered to it after 5 tries.",
+    input: z.strictObject({}),
+    output: z.object({
+      webhooks: z.array(
+        z.object({
+          url: z.string(),
+          has_auth_header: z.boolean(),
+          updated_at: z.string(),
+          undelivered: z.array(
+            z.object({
+              id: z.string(),
+              type: z.string(),
+              thread_id: threadId,
+              occurred_at: z.string(),
+              last_status: z.int().nullable(),
+              last_error: z.string().nullable(),
+            }),
+          ),
+        }),
+      ),
+    }),
+    annotations: reads,
+    async run(_input, { bot }) {
+      return { webhooks: await botWebhooks.list(bot) };
+    },
+  }),
+  tool({
+    name: "remove_webhook",
+    description: "Remove your webhook endpoint. anvil stops sending events to it. removed is false if you had none.",
+    input: z.strictObject({}),
+    output: z.object({ removed: z.boolean() }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    async run(_input, { bot }) {
+      return { removed: await botWebhooks.remove(bot) };
     },
   }),
 ];

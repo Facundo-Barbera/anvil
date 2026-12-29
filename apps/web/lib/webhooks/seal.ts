@@ -1,10 +1,20 @@
 import "server-only";
-import { createDecipheriv } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+
+const keyBytes = () => Buffer.from(process.env.ANVIL_WEBHOOK_SEALING_KEY ?? "", "base64");
+
+export const canSeal = () => keyBytes().length === 32;
 
 function sealingKey() {
-  const key = Buffer.from(process.env.ANVIL_WEBHOOK_SEALING_KEY ?? "", "base64");
-  if (key.length !== 32) throw new Error("ANVIL_WEBHOOK_SEALING_KEY must be 32 bytes in base64");
-  return key;
+  if (!canSeal()) throw new Error("ANVIL_WEBHOOK_SEALING_KEY must be 32 bytes in base64");
+  return keyBytes();
+}
+
+export function seal(value: string, context: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", sealingKey(), iv, { authTagLength: 16 }).setAAD(Buffer.from(context));
+  const sealed = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), sealed].map((part) => part.toString("base64url")).join(".");
 }
 
 export function unseal(value: string, context: string) {

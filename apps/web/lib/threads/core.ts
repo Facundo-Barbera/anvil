@@ -2,10 +2,8 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type {
   Actor,
   Caller,
-  HistoryEntry,
   NewThread,
   Thread,
-  ThreadEvent,
   ThreadState,
   Transition,
 } from "./types";
@@ -108,28 +106,6 @@ export function createThreadCore(client: SupabaseClient) {
       if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
       const { data, error } = await query;
-      if (error) throw toThreadError(error);
-      return data;
-    },
-
-    async history(threadId: string, viewer: Actor): Promise<HistoryEntry[]> {
-      await get(threadId, viewer);
-      const { data, error } = await client
-        .from("thread_history")
-        .select("*")
-        .eq("thread_id", threadId)
-        .order("state_version");
-      if (error) throw toThreadError(error);
-      return data;
-    },
-
-    async events(threadId: string, viewer: Actor): Promise<ThreadEvent[]> {
-      await get(threadId, viewer);
-      const { data, error } = await client
-        .from("thread_events")
-        .select("*")
-        .eq("thread_id", threadId)
-        .order("seq");
       if (error) throw toThreadError(error);
       return data;
     },

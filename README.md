@@ -68,7 +68,7 @@ Threads start and finish on their own. A thread waits for a decision only at an 
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. No screen stores the URL and key of a routine yet, so a bot without a stored endpoint has to call `status`. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
+anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoint with the MCP tools `register_webhook`, `list_webhooks` and `remove_webhook`, and the owner sees and removes it under "Webhook" on `/bots`. The Authorization header is stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
 
 `skill/README.md` explains how to install the skill in a bot.
 
