@@ -296,6 +296,31 @@ jobs:
               "$RUNNER_TEMP/response.json"
             exit 1
           fi
+      - name: Set the webhook variables that do not exist yet
+        if: needs.plan.outputs.web == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          api() {
+            printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" |
+              curl --config - --fail --silent --show-error "$@"
+          }
+          env_url="https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID"
+          names="$(api "$env_url" | jq -r '.envs[] | select(.target | index("production")) | .key')"
+          add() {
+            if grep -qxF "$1" <<< "$names"; then
+              echo "$1 is already set"
+              return
+            fi
+            VALUE="$3" jq -n --arg key "$1" --arg type "$2" '{$key, value: env.VALUE, $type, target: ["production"]}' \
+              > "$RUNNER_TEMP/variable.json"
+            api --request POST --header "Content-Type: application/json" \
+              --data-binary "@$RUNNER_TEMP/variable.json" --output /dev/null "$env_url"
+            rm "$RUNNER_TEMP/variable.json"
+            echo "$1 was added"
+          }
+          add ANVIL_WEBHOOK_HOSTS plain "*"
+          add ANVIL_WEBHOOK_SEALING_KEY sensitive "$(openssl rand -base64 32)"
       - name: 4. Web
         if: needs.plan.outputs.web == 'true'
         env:
