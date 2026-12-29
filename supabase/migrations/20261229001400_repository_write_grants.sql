@@ -24,14 +24,33 @@ create policy repository_write_grants_owner on public.repository_write_grants fo
 revoke all on table public.repository_write_grants from public, anon, authenticated, service_role;
 grant select on table public.repository_write_grants to authenticated, service_role;
 
+do $$
+declare
+  replaced text[];
+  old_check text;
+begin
+  select array_agg(conname::text) into replaced
+  from pg_catalog.pg_constraint
+  where conrelid = 'public.audit_log'::regclass
+    and contype = 'c'
+    and (
+      pg_catalog.pg_get_constraintdef(oid) like '%''approved''%'
+      or pg_catalog.pg_get_constraintdef(oid) like '%on_behalf_of%'
+    );
+  if coalesce(array_length(replaced, 1), 0) <> 3 then
+    raise exception 'expected the action, actor and subject checks on audit_log, found %', replaced;
+  end if;
+  foreach old_check in array replaced loop
+    execute pg_catalog.format('alter table public.audit_log drop constraint %I', old_check);
+  end loop;
+end;
+$$;
+
 alter table public.audit_log
   add column write_grant_id uuid references public.repository_write_grants (id),
   add column repository text,
   add column branch text,
   add column pull_request_url text,
-  drop constraint audit_log_action_check,
-  drop constraint audit_log_check,
-  drop constraint audit_log_check1,
   add constraint audit_log_action_check check (action in (
     'approved', 'changes_requested', 'delegated', 'revoked',
     'write_granted', 'write_revoked', 'write_started', 'write_published'
