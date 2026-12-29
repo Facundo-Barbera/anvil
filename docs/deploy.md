@@ -17,6 +17,10 @@ Everything runs on the first release and with `force_all`. At the end, the relea
 
 A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time.
 
+## Verify
+
+`Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It is started by hand and blocks nothing. It uses the bot `release-check`, whose token lasts for that run only. With `register_all` it also registers every repository the GitHub App can see.
+
 ## Going back
 
 | Part | How |

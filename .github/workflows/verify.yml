@@ -1,0 +1,33 @@
+name: Verify
+
+on:
+  workflow_dispatch:
+    inputs:
+      register_all:
+        description: Register every repository the GitHub App can see
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Run real threads in production
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node scripts/verify.mjs
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+          REGISTER_ALL: ${{ inputs.register_all }}

@@ -1,0 +1,124 @@
+import { execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+
+const ORIGIN = "https://anvil.bixku.dev";
+const BOT = "release-check";
+const REPOSITORY = "Facundo-Barbera/anvil";
+const PROMPT = "List the top-level folders of this repository. Change nothing.";
+const FINAL = ["done", "failed", "canceled"];
+const LOOK_MS = 10_000;
+const PATIENCE_MS = 20 * 60_000;
+
+const sql = (query, variables = {}) =>
+  execFileSync(
+    "psql",
+    ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", ...Object.entries(variables).flatMap(([key, value]) => ["-v", `${key}=${value}`])],
+    { input: query, encoding: "utf8" },
+  ).trim();
+
+const token = `anvil_${randomBytes(32).toString("base64url")}`;
+console.log(`::add-mask::${token}`);
+
+const revoke = () =>
+  sql(
+    `update public.client_tokens set revoked_at = clock_timestamp()
+     where revoked_at is null and client_id in (select id from public.clients where name = :'bot');`,
+    { bot: BOT },
+  );
+
+function issue() {
+  sql(
+    `insert into public.clients (owner_id, name)
+     select owner_id, :'bot' from public.projects where repository = :'repository'
+     on conflict (owner_id, name) do nothing;`,
+    { bot: BOT, repository: REPOSITORY },
+  );
+  revoke();
+  sql(
+    `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
+     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients where name = :'bot';`,
+    { bot: BOT, hash: createHash("sha256").update(token).digest("hex"), hint: token.slice(-4) },
+  );
+}
+
+async function call(name, args) {
+  const response = await fetch(`${ORIGIN}/api/mcp`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-06-18",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const text = await response.text();
+  const data = text.startsWith("{") ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "{}");
+  const { result, error } = JSON.parse(data);
+  if (!result || result.isError) {
+    throw new Error(`${name} failed (HTTP ${response.status}): ${result?.structuredContent?.message ?? error?.message}`);
+  }
+  return result.structuredContent;
+}
+
+async function finished(id, look) {
+  const started = Date.now();
+  for (let last = ""; Date.now() - started < PATIENCE_MS; ) {
+    const thread = await look(id);
+    if (thread.state !== last) console.log(`${id}: ${thread.state} after ${Math.round((Date.now() - started) / 1000)} s`);
+    last = thread.state;
+    if (last === "done") return thread.response;
+    if (FINAL.includes(last)) throw new Error(`${id} ended as ${last}: ${thread.failure}`);
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+  }
+  throw new Error(`${id} did not finish in time`);
+}
+
+const viaMcp = async (id) => (await call("status", { thread_id: id })).threads[0];
+const viaDatabase = (id) =>
+  JSON.parse(
+    sql("select json_build_object('state', state, 'response', response, 'failure', failure ->> 'message') from public.threads where id = :'id';", { id }),
+  );
+const show = (title, response) => console.log(`\n${title}\n${response}\n`);
+
+async function bot() {
+  const { thread_id: id } = await call("create_thread", { project: "anvil", prompt: PROMPT });
+  show(`Bot thread ${id}`, await finished(id, viaMcp));
+  await call("reply", { thread_id: id, message: "How many folders did you list? Answer with the number only." });
+  show(`Follow-up in ${id}`, await finished(id, viaMcp));
+}
+
+// The same call the composer makes for the owner, who can only sign in with a passkey.
+async function composer() {
+  const id = sql(
+    `select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'write',
+       p_delivery => '{}', p_repository => :'repository',
+       p_project_id => (select id from public.projects where repository = :'repository' limit 1));`,
+    { prompt: PROMPT, repository: REPOSITORY },
+  );
+  show(`Composer thread ${id}`, await finished(id, viaDatabase));
+  const [parts, pushed] = sql(
+    `select (select count(*) from public.thread_parts where thread_id = :'id'), outputs ? 'delivery'
+     from public.threads where id = :'id';`,
+    { id },
+  ).split("|");
+  console.log(`${id}: ${parts} live parts stored, commits pushed: ${pushed === "t" ? "yes" : "no"}`);
+  if (parts === "0") throw new Error("The conversation did not stream");
+}
+
+issue();
+try {
+  const { repositories } = await call("list_available_repos", {});
+  console.log(`The GitHub App can see ${repositories.length} repositories`);
+  const wanted = process.env.REGISTER_ALL === "true" ? repositories.map(({ repository }) => repository) : [REPOSITORY];
+  for (const repository of wanted) await call("register_project", { repository });
+  const after = (await call("list_available_repos", {})).repositories;
+  console.log(`${after.filter(({ project }) => project).length} of them are projects`);
+  const results = await Promise.allSettled([bot(), composer()]);
+  for (const { reason } of results.filter(({ status }) => status === "rejected")) {
+    console.log(`::error::${reason.message}`);
+    process.exitCode = 1;
+  }
+} finally {
+  revoke();
+}

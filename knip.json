@@ -4,6 +4,9 @@
     ".": {
       "entry": [
         "scripts/*.mjs"
+      ],
+      "ignoreBinaries": [
+        "psql"
       ]
     },
     "apps/web": {},
