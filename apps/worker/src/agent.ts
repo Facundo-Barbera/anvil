@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
@@ -17,8 +17,10 @@ type AgentRun = {
   session: ThreadSession;
   tools: WorkerTool[];
   planning: boolean;
+  observe(message: SDKMessage): void;
 };
 
+const MODELS: Record<Model, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
 const INTERRUPT_LIMIT = 5_000;
 
 const ALLOWED_TOOLS = [
@@ -68,6 +70,7 @@ async function runUntilTaken({
   session,
   tools,
   planning,
+  observe,
 }: AgentRun): Promise<{ report: FinishReport | null; started: boolean }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -81,7 +84,8 @@ async function runUntilTaken({
       abortController: abort,
       cwd: user.workspace,
       env: agentEnvironment(user, desktop, claudeToken),
-      model,
+      model: MODELS[model],
+      includePartialMessages: true,
       sessionStore: session.store,
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
@@ -120,6 +124,7 @@ async function runUntilTaken({
   try {
     for await (const message of messages) {
       await session.observe(message);
+      observe(message);
       if (message.type === "assistant") started = true;
       if (message.type === "rate_limit_event") {
         rejected = message.rate_limit_info.status === "rejected";

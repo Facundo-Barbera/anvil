@@ -3,7 +3,7 @@ import { Button } from "@anvil/ui/button";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, Ban, CircleStop, FileCheck, GitPullRequest } from "lucide-react";
+import { ArrowLeft, Ban, FileCheck, GitPullRequest } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listAudit } from "@/lib/audit/log";
@@ -13,13 +13,12 @@ import { threads } from "@/lib/delegation/sources";
 import { threadCost } from "@/lib/machines/owner";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
-import { ActionButton } from "../../action-button";
+import { listParts } from "@/lib/threads/parts";
 import { ActionDialog } from "../../action-dialog";
 import { duration } from "../format";
 import { Refresh } from "../refresh";
-import { Section } from "../section";
 import { StateLabel } from "../state-label";
-import { cancelThread, stopThread } from "../thread-actions";
+import { cancelThread } from "../thread-actions";
 import { Conversation } from "./conversation";
 import { Details, Files, Outputs, PlanUsed, TimeAndCost } from "./facts";
 import { History } from "./history";
@@ -44,13 +43,6 @@ function Actions({ thread }: { thread: ThreadDetail }) {
             Open pull request
           </a>
         </Button>
-      )}
-      {["queued", "running"].includes(thread.state) && (
-        <ActionButton
-          label="Stop machine"
-          icon={<CircleStop aria-hidden />}
-          action={stopThread.bind(null, thread.id)}
-        />
       )}
       {["queued", "running", "waiting"].includes(thread.state) && (
         <ActionDialog
@@ -99,15 +91,11 @@ function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: T
           title={reasons[failure.code as FailureCode] ?? "The work stopped before it was done"}
         >
           {failure.code !== "stopped_by_owner" && <p>{failure.message}</p>}
-          <p>The thread is kept. Continue it below and its machine starts again.</p>
+          <p>The thread is kept. Continue it with a new message and its machine starts again.</p>
         </Notice>
       )}
     </>
   );
-}
-
-function replyTo({ state }: ThreadDetail) {
-  if (state === "done" || state === "failed") return { label: "What should it do next?", send: "Continue thread" };
 }
 
 async function filesOf(id: string) {
@@ -123,15 +111,18 @@ async function filesOf(id: string) {
   return files;
 }
 
+export const maxDuration = 60;
+
 export default async function Thread({ params }: PageProps<"/threads/[id]">) {
   await requireAccess("passkey");
   const id = decodeURIComponent((await params).id);
   const thread = await threads.get(id);
   if (!thread) notFound();
-  const [audit, cost, files] = await Promise.all([
+  const [audit, cost, files, parts] = await Promise.all([
     listAudit({ threadId: id }),
     threadCost(id),
     filesOf(id).catch(() => null),
+    listParts(id),
   ]);
 
   const working = thread.state === "queued" || thread.state === "running";
@@ -150,25 +141,22 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
       />
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="grid min-w-0 gap-8 *:min-w-0">
+          <Conversation
+            threadId={thread.id}
+            version={thread.state_version}
+            state={thread.state}
+            messages={await messagesOf(thread, parts, connection()?.artifacts)}
+            model={thread.model}
+          />
           <Notices thread={thread} />
-          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
-          {thread.pushed && <Outputs pushed={thread.pushed} />}
-          <Files files={files} />
-          <Section id="conversation" title="Conversation">
-            <Conversation
-              key={thread.state_version}
-              threadId={thread.id}
-              stateVersion={thread.state_version}
-              messages={messagesOf(thread)}
-              working={working}
-              reply={replyTo(thread)}
-            />
-          </Section>
         </div>
         <aside className="grid min-w-0 gap-6 *:min-w-0">
-          <PlanUsed thread={thread} />
+          {thread.pushed && <Outputs pushed={thread.pushed} />}
+          <Files files={files} />
+          {thread.latestPlan && <PlanUsed thread={thread} />}
           <TimeAndCost state={thread.state} turns={thread.turns} cost={cost} />
           <Details thread={thread} />
+          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
         </aside>
       </div>
       {working && <Refresh />}

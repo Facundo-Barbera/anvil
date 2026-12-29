@@ -1,6 +1,6 @@
 import { RepositoryError } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
-import type { ActionRequest, ActionResponse, Published, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, Published, WorkspaceToken } from "@anvil/protocol";
 import { publish } from "./publish";
 
 const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
@@ -8,9 +8,10 @@ const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 export async function runAction(
   loading: Promise<GitHubApp>,
   request: ActionRequest,
-): Promise<ActionResponse<WorkspaceToken | Published>> {
+): Promise<ActionResponse<WorkspaceToken | Published | AvailableRepository[]>> {
   try {
     const app = await loading;
+    if (request.action === "list-repositories") return { ok: true, result: await app.repositories() };
     if (!REPOSITORY.test(request.repository)) {
       throw new RepositoryError("invalid_input", "The repository must be written as owner/name");
     }

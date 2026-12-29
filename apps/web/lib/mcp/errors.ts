@@ -6,6 +6,7 @@ export type ToolErrorCode =
   | "not_found"
   | "internal"
   | "project_not_found"
+  | "repository_not_available"
   | "access_not_allowed"
   | "write_not_granted"
   | "idempotency_conflict"

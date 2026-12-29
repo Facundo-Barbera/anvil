@@ -1,14 +1,22 @@
 import "server-only";
-import { GetObjectCommand, HeadObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
 import type { AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
-import { artifactKey, type NewArtifact } from "@anvil/protocol";
+import { artifactKey, attachmentKey, type Attachment, type NewArtifact } from "@anvil/protocol";
 
 const LINK_SECONDS = 300;
+const TRANSFER_SECONDS = 3600;
 const PAGE_SIZE = 50;
 const SHOWN_INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "text/plain"]);
+
+export const attachment: z.ZodType<Attachment> = z.strictObject({
+  id: z.uuid(),
+  name: z.string().regex(/^(?!\.{1,2}$)[^/\p{Cc}]+$/u),
+  type: z.string(),
+  size: z.int().nonnegative(),
+});
 
 const newArtifact = z.strictObject({
   id: z.uuid(),
@@ -24,9 +32,25 @@ export type ArtifactPage = {
 };
 
 export function artifactStore(access: AwsAccess, bucket: string) {
-  const s3 = new S3Client(access);
+  const s3 = new S3Client({ ...access, requestChecksumCalculation: "WHEN_REQUIRED" });
+
+  const download = (key: string, { name, type }: Pick<Attachment, "name" | "type">, expiresIn: number) => {
+    const shown = SHOWN_INLINE.has(type) ? "inline" : "attachment";
+    const file = new GetObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      ResponseContentType: type,
+      ResponseContentDisposition: `${shown}; filename*=UTF-8''${encodeURIComponent(name.split("/").at(-1)!)}`,
+    });
+    return getSignedUrl(s3, file, { expiresIn });
+  };
 
   return {
+    uploadUrl: (id: string) =>
+      getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: attachmentKey(id) }), { expiresIn: TRANSFER_SECONDS }),
+
+    attachmentUrl: (item: Attachment) => download(attachmentKey(item.id), item, TRANSFER_SECONDS),
+
     async record(threadId: string, value: unknown) {
       const artifact = newArtifact.safeParse(value);
       if (!artifact.success) return false;
@@ -56,14 +80,7 @@ export function artifactStore(access: AwsAccess, bucket: string) {
       const page = data.slice(0, PAGE_SIZE);
       const expiresAt = new Date(Date.now() + LINK_SECONDS * 1000).toISOString();
       const items = page.map(async ({ id, name, type: mediaType, size, sha256 }) => {
-        const shown = SHOWN_INLINE.has(mediaType) ? "inline" : "attachment";
-        const file = new GetObjectCommand({
-          Bucket: bucket,
-          Key: artifactKey(threadId, id),
-          ResponseContentType: mediaType,
-          ResponseContentDisposition: `${shown}; filename*=UTF-8''${encodeURIComponent(name.split("/").at(-1)!)}`,
-        });
-        const url = await getSignedUrl(s3, file, { expiresIn: LINK_SECONDS });
+        const url = await download(artifactKey(threadId, id), { name, type: mediaType }, LINK_SECONDS);
         return { name, type: mediaType, size, sha256, url, expiresAt };
       });
       return {

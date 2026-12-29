@@ -6,6 +6,7 @@ import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
+import { saveParts } from "@/lib/threads/parts";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
 import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
 import type {
@@ -15,6 +16,7 @@ import type {
   FinishReport,
   HeartbeatReply,
   NextReply,
+  Progress,
   SavedArtifacts,
   SaveGrant,
   TurnGrant,
@@ -59,6 +61,11 @@ function readArtifacts(value: unknown): SavedArtifacts | undefined {
 }
 
 const readBody = (request: Request): Promise<unknown> => request.json().catch(() => null);
+
+function readProgress(value: unknown): Progress | null {
+  if (!isRecord(value) || !Number.isSafeInteger(value.from) || Number(value.from) < 0) return null;
+  return Array.isArray(value.parts) && value.parts.every(isRecord) ? (value as Progress) : null;
+}
 
 function readReport(value: unknown): FinishReport | null {
   if (!isRecord(value)) return null;
@@ -220,6 +227,9 @@ export function createRouter({
         setup,
         desktop,
         artifacts: paths,
+        attachments: await Promise.all(
+          thread.attachments.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })),
+        ),
         model: thread.model,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
@@ -230,7 +240,7 @@ export function createRouter({
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
-        message: "The machine could not get access to the Claude token",
+        message: "The machine could not get access to the Claude token or the attached files",
       });
       return null;
     }
@@ -335,6 +345,15 @@ export function createRouter({
     return answer({ errors: plans.check(ticket.threadId, value) });
   }
 
+  async function progress(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    const update = readProgress(await readBody(request));
+    if (!update) return answer({ code: "invalid_input" }, 400);
+    await saveParts(ticket.threadId, ticket.stateVersion, update);
+    return answer({ ok: true });
+  }
+
   async function finish(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -381,6 +400,7 @@ export function createRouter({
     heartbeat,
     artifact,
     plan,
+    progress,
     finish,
     leave,
   };

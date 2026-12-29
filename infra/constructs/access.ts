@@ -74,7 +74,7 @@ export class Access extends Construct {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         actions: ["s3:GetObject", "s3:PutObject"],
-        resources: [bucket.arnForObjects("plans/*")],
+        resources: [bucket.arnForObjects("plans/*"), bucket.arnForObjects("attachments/*")],
       }),
     );
     role.addToPrincipalPolicy(

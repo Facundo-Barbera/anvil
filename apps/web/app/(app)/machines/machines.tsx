@@ -6,10 +6,8 @@ import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { Named } from "@/lib/delegation/sources";
 import type { ActionResult } from "../action-dialog";
 import { usd } from "../threads/format";
-import { NewThread } from "../threads/new-thread";
 import { Cleanup, MachineTypes } from "./cleanup";
 import { MachineNotices } from "./machine-notices";
 import { MachineTable } from "./machine-table";
@@ -18,9 +16,9 @@ import { isOn, type MachineAction, type Snapshot } from "./types";
 
 const REFRESH_MS = 15_000;
 
-type Props = { projects: Named[]; initial: Snapshot; loadedAt: number };
+type Props = { initial: Snapshot; loadedAt: number };
 
-export function Machines({ projects, initial, loadedAt }: Props) {
+export function Machines({ initial, loadedAt }: Props) {
   const [{ snapshot, at }, setLoaded] = useState({ snapshot: initial, at: loadedAt });
   const [stale, setStale] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -63,7 +61,7 @@ export function Machines({ projects, initial, loadedAt }: Props) {
 
   return (
     <>
-      <PageHeader title="Machines and cost" status={<NewThread projects={projects} primary onStarted={refresh} />} />
+      <PageHeader title="Machines and cost" />
       {stale && (
         <Notice kind="error" title="The machines could not be loaded again">
           <p>What you see is from the last time it worked.</p>
@@ -87,7 +85,7 @@ export function Machines({ projects, initial, loadedAt }: Props) {
         ) : (
           <EmptyState
             title="No machines running"
-            description="Every thread gets its own machine. Start one here, or let a bot do it. A machine is cleaned up when it is idle."
+            description="Every thread gets its own machine. It starts with the thread. A machine is cleaned up when it is idle."
           />
         )}
       </section>

@@ -54,6 +54,7 @@ function connect(settings: Settings) {
     bucket: settings.bucket,
   });
   const functionName = process.env[GITHUB_ACTION]?.trim();
+  const repositories = functionName ? gitHubRepositories(access, { functionName, storage }) : null;
   const router = createRouter({
     ticketKey: settings.ticketKey,
     url: ORIGIN,
@@ -67,9 +68,9 @@ function connect(settings: Settings) {
     storage,
     artifacts,
     plans: turnPlans(threadChanged),
-    repositories: functionName ? gitHubRepositories(access, { functionName, storage }) : null,
+    repositories,
   });
-  return { queue, machines, artifacts, router, cleanup: machineCleanup(queue, router.saveBoot) };
+  return { queue, machines, artifacts, repositories, router, cleanup: machineCleanup(queue, router.saveBoot) };
 }
 
 let connected: ReturnType<typeof connect> | null | undefined;

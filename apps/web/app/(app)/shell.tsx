@@ -8,6 +8,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { signOut } from "@/app/actions";
+import type { ThreadSummary } from "@/lib/delegation/sources";
+import { lookOf } from "./threads/state-label";
 
 const pages = [
   { href: "/threads", label: "Threads", icon: MessagesSquare },
@@ -46,10 +48,15 @@ function Account({ email }: { email?: string }) {
   );
 }
 
-type Props = { email?: string; waitingPlans: number; children: ReactNode };
+const RECENT = 15;
 
-export function Shell({ email, waitingPlans, children }: Props) {
+const projectOf = ({ projectName }: ThreadSummary) => projectName ?? "No project";
+
+type Props = { email?: string; waitingPlans: number; threads: ThreadSummary[]; children: ReactNode };
+
+export function Shell({ email, waitingPlans, threads, children }: Props) {
   const pathname = usePathname();
+  const recent = threads.slice(0, RECENT);
   return (
     <AppShell
       link={Link}
@@ -59,6 +66,16 @@ export function Shell({ email, waitingPlans, children }: Props) {
         ...page,
         waiting: page.href === "/approvals" ? waitingPlans : undefined,
         active: pathname === page.href || pathname.startsWith(`${page.href}/`),
+      }))}
+      groups={[...new Set(recent.map(projectOf))].map((name) => ({
+        name,
+        items: recent
+          .filter((thread) => projectOf(thread) === name)
+          .map((thread) => {
+            const { icon, word } = lookOf(thread);
+            const href = `/threads/${thread.id}`;
+            return { href, label: thread.title, icon, status: word, active: pathname === href };
+          }),
       }))}
       account={<Account email={email} />}
     >

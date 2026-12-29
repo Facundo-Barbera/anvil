@@ -1,3 +1,4 @@
+import type { Attachment, Model } from "@anvil/protocol";
 import type { Workflow } from "@/lib/workflow/declaration";
 
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
@@ -47,7 +48,8 @@ export type NewThread = {
   repository?: string;
   access?: ThreadAccess;
   delivery?: DeliveryRequest;
-  model?: string;
+  model?: Model;
+  attachments?: Attachment[];
   idempotency_key?: string;
 };
 
@@ -58,7 +60,7 @@ export type Transition =
   | { action: "start" }
   | { action: "finish"; response: string; outputs?: Outputs }
   | { action: "fail"; failure: Failure }
-  | { action: "reply"; message: string }
+  | { action: "reply"; message: string; model?: Model; attachments?: Attachment[] }
   | ({ action: "approve"; note?: string } & Decision)
   | ({ action: "request_changes"; comments: { section_id: string; text: string }[] } & Decision)
   | { action: "cancel"; reason?: string };

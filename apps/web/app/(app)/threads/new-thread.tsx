@@ -1,48 +1,40 @@
 "use client";
 
-import { Field, Select, Textarea } from "@anvil/ui/field";
-import { Plus } from "lucide-react";
+import { Select } from "@anvil/ui/field";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import type { Named } from "@/lib/delegation/sources";
-import { ActionDialog } from "../action-dialog";
+import { AddProject } from "../add-project";
 import { startThread } from "./thread-actions";
+import { ThreadComposer } from "./thread-composer";
 
-type Props = { projects: Named[]; primary?: boolean; onStarted?: () => Promise<void> };
-
-export function NewThread({ projects, primary, onStarted }: Props) {
+export function NewThread({ projects, lastProject }: { projects: Named[]; lastProject?: string }) {
+  const router = useRouter();
+  const [projectId, setProjectId] = useState(lastProject ?? projects[0]?.id ?? "");
   return (
-    <ActionDialog
-      trigger="New thread"
-      icon={<Plus aria-hidden />}
-      primary={primary}
-      title="Start a thread"
-      confirm="Start thread"
-      action={async (form) => {
-        const result = await startThread(form);
-        if (!result.error) await onStarted?.();
+    <ThreadComposer
+      autoFocus
+      label="Ask for anything"
+      onSend={async (draft) => {
+        const result = await startThread({ ...draft, projectId: projectId || undefined });
+        if (result.id) router.push(`/threads/${result.id}`);
         return result;
       }}
     >
-      <Field label="What result do you want?" note="required">
-        <Textarea name="prompt" required />
-      </Field>
-      <Field label="Project" note="optional">
-        <Select name="project_id">
-          <option value="">No project</option>
-          {projects.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <Field label="Repository access" note="needs a project">
-        <Select name="access">
-          <option value="none">None</option>
-          <option value="read">Read</option>
-          <option value="write">Write: push the work to a new branch</option>
-        </Select>
-      </Field>
-      <p className="text-sm text-muted-foreground">Do not put passwords or keys in the text.</p>
-    </ActionDialog>
+      <Select
+        aria-label="Project"
+        className="w-auto max-w-full"
+        value={projectId}
+        onChange={(event) => setProjectId(event.target.value)}
+      >
+        {projects.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+        <option value="">No project</option>
+      </Select>
+      <AddProject onAdded={setProjectId} />
+    </ThreadComposer>
   );
 }

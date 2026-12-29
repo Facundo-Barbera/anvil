@@ -12,7 +12,7 @@
 - Screens use packages/ui. No Radix, shadcn or own copies in web.
 
 ## Where code goes
-- apps/web: pages, useChat, MCP tools, webhooks, anything that reads Supabase
+- apps/web: pages, MCP tools, webhooks, anything that reads Supabase
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on

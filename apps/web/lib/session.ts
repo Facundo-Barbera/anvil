@@ -9,5 +9,5 @@ export async function requireAccess(...allowed: Access[]) {
   const access = readAccess(data?.claims);
 
   if (!data || !allowed.includes(access)) redirect("/sign-in");
-  return { access, email: data.claims.email };
+  return { access, id: data.claims.sub, email: data.claims.email };
 }

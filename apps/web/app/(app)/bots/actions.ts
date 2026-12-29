@@ -68,16 +68,6 @@ export async function addBot(form: FormData) {
   });
 }
 
-export async function addProject(form: FormData) {
-  return change("Adding a project", async () => {
-    const { error } = await (await serverClient()).from("projects").insert({
-      name: String(form.get("name") ?? "").trim(),
-      repository: String(form.get("repository") ?? "").trim() || null,
-    });
-    return insertResult("project", error);
-  });
-}
-
 export async function issueToken(clientId: string) {
   return change("Issuing a token", async () => {
     const { token, hash, hint } = createToken();

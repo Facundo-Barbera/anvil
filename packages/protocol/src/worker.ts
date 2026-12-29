@@ -18,6 +18,23 @@ export type SecretCredentials = {
   sessionToken: string;
 };
 
+export type Attachment = { id: string; name: string; type: string; size: number };
+
+export type ThreadPart =
+  | { type: "text"; text: string }
+  | {
+      type: "dynamic-tool";
+      toolCallId: string;
+      toolName: string;
+      title?: string;
+      state: "input-available" | "output-available" | "output-error";
+      input: unknown;
+      output?: string;
+      errorText?: string;
+    };
+
+export type Progress = { from: number; parts: ThreadPart[] };
+
 type Grant = {
   threadId: string;
   turnId: string;
@@ -31,6 +48,7 @@ export type TurnGrant = Grant & {
   setup: Setup[];
   desktop: boolean;
   artifacts: string[];
+  attachments: (Pick<Attachment, "id" | "name"> & { url: string })[];
   model: Model;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
@@ -78,6 +96,11 @@ export type FinishReport =
   | { outcome: "failed"; failure: Failure };
 
 export type HeartbeatReply = DesktopState & { continue: boolean; workerToken: string };
+
+export const attachmentKey = (id: string) => `attachments/${id}`;
+
+export const attachmentPath = ({ id, name }: Pick<Attachment, "id" | "name">) =>
+  `/var/lib/anvil-attachments/${id}/${name}`;
 
 export const artifactKey = (threadId: string, id: string) => `artifacts/${threadId}/${id}`;
 

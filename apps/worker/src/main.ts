@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
+import { downloadAttachments } from "./attachments.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
@@ -18,6 +19,7 @@ import {
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant } from "@anvil/protocol";
+import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
@@ -133,6 +135,10 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   void beat();
 
   let clean = redactor([]);
+  const shown = progress(
+    (update) => anvil.progress(link.token(), update),
+    (text) => clean(text),
+  );
   let session: ThreadSession | null = null;
   let report: FinishReport;
   try {
@@ -141,6 +147,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
     session = opened;
     const claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken, ...(grant.repository ? [grant.repository.token] : [])]);
+    await downloadAttachments(grant.attachments, abort.signal);
     if (grant.setup.includes("docker")) await promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal });
 
     report = await runSteps({
@@ -165,6 +172,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
           prepare: () => prepare(user),
           session: opened,
           planning,
+          observe: shown.observe,
           tools:
             planning && grant.plan
               ? [
@@ -189,6 +197,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
     report = { outcome: "failed", failure: { code: "agent_error", message: describe(error) } };
   }
 
+  await shown.flush();
   if (session && grant.artifacts.length) {
     const artifacts = await session
       .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact))

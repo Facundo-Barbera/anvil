@@ -1,0 +1,70 @@
+"use client";
+
+import { Field, Select } from "@anvil/ui/field";
+import { Notice } from "@anvil/ui/notice";
+import { Plus } from "lucide-react";
+import { useEffect, useState } from "react";
+import { GITHUB_APP_URL } from "@/lib/mcp/links";
+import { ActionDialog } from "./action-dialog";
+import { addProject, listRepositories } from "./projects";
+
+function RepositoryChoice() {
+  const [found, setFound] = useState<Partial<Awaited<ReturnType<typeof listRepositories>>>>();
+  useEffect(() => {
+    let open = true;
+    void listRepositories()
+      .catch(() => ({ error: "anvil could not be reached. Close this and try again." }))
+      .then((result) => open && setFound(result));
+    return () => {
+      open = false;
+    };
+  }, []);
+
+  if (!found) return <p role="status">Looking for your repositories</p>;
+  if ("error" in found && found.error) return <Notice kind="error" title={found.error} />;
+  const free = ("repositories" in found && found.repositories ? found.repositories : []).filter(({ project }) => !project);
+  return (
+    <>
+      {free.length > 0 ? (
+        <Field label="Repository">
+          <Select name="repository">
+            {free.map(({ repository, private: hidden }) => (
+              <option key={repository} value={repository}>
+                {repository}
+                {hidden && " (private)"}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : (
+        <p>Every repository anvil can see is already a project.</p>
+      )}
+      <p className="text-sm text-muted-foreground">
+        Is one missing?{" "}
+        <a href={GITHUB_APP_URL} target="_blank" rel="noreferrer">
+          Give anvil access on GitHub
+        </a>
+      </p>
+    </>
+  );
+}
+
+export function AddProject({ onAdded }: { onAdded?: (id: string) => void }) {
+  return (
+    <ActionDialog
+      trigger="Add project"
+      icon={<Plus aria-hidden />}
+      title="Add project"
+      action={async (form) => {
+        const repository = form.get("repository");
+        if (!repository) return { error: "There is no repository to add." };
+        const result = await addProject(String(repository));
+        if ("error" in result) return result;
+        onAdded?.(result.id);
+        return {};
+      }}
+    >
+      <RepositoryChoice />
+    </ActionDialog>
+  );
+}

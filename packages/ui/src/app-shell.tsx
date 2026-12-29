@@ -10,23 +10,24 @@ type LinkProps = {
   "aria-current"?: "page";
 };
 
-type NavItem = { href: string; label: string; icon: LucideIcon; active: boolean; waiting?: number };
+type NavItem = { href: string; label: string; icon: LucideIcon; active: boolean; waiting?: number; status?: string };
 
 type AppShellProps = {
   link: ComponentType<LinkProps>;
   home: string;
   product: string;
   items: NavItem[];
+  groups: { name: string; items: NavItem[] }[];
   account: ReactNode;
   children: ReactNode;
 };
 
-type NavProps = Pick<AppShellProps, "link" | "items"> & { className: string; itemClass: string; waitingClass: string };
+type NavProps = Pick<AppShellProps, "link" | "items"> & { label?: string; className: string; itemClass: string; waitingClass?: string };
 
-function Nav({ link: Link, items, className, itemClass, waitingClass }: NavProps) {
+function Nav({ link: Link, label: name = "Main", items, className, itemClass, waitingClass }: NavProps) {
   return (
-    <nav aria-label="Main" className={className}>
-      {items.map(({ href, label, icon: Icon, active, waiting }) => (
+    <nav aria-label={name} className={className}>
+      {items.map(({ href, label, icon: Icon, active, waiting, status }) => (
         <Link
           key={href}
           href={href}
@@ -37,7 +38,8 @@ function Nav({ link: Link, items, className, itemClass, waitingClass }: NavProps
           )}
         >
           <Icon aria-hidden className="size-4 shrink-0" />
-          {label}
+          <span className="max-w-full truncate">{label}</span>
+          {status && <span className="sr-only">{status}</span>}
           {!!waiting && (
             <span className={cn("min-w-5 rounded-md border border-current px-1 text-center text-xs", waitingClass)}>
               {waiting}
@@ -50,7 +52,7 @@ function Nav({ link: Link, items, className, itemClass, waitingClass }: NavProps
   );
 }
 
-export function AppShell({ link: Link, home, product, items, account, children }: AppShellProps) {
+export function AppShell({ link: Link, home, product, items, groups, account, children }: AppShellProps) {
   const brand = (
     <Link
       href={home}
@@ -79,6 +81,18 @@ export function AppShell({ link: Link, home, product, items, account, children }
           itemClass="flex min-h-8 items-center gap-2 px-2 py-1 hover:bg-accent"
           waitingClass="ml-auto"
         />
+        {groups.map(({ name, items: threads }) => (
+          <section key={name} className="grid gap-1 *:min-w-0">
+            <h2 className="truncate px-2 text-sm text-muted-foreground">{name}</h2>
+            <Nav
+              link={Link}
+              label={name}
+              items={threads}
+              className="grid gap-1 *:min-w-0"
+              itemClass="flex min-h-8 items-center gap-2 px-2 py-1 hover:bg-accent"
+            />
+          </section>
+        ))}
         <div className="mt-auto grid gap-2">{account}</div>
       </div>
       <div className="flex items-center justify-between gap-2 border-b bg-card px-4 py-2 md:hidden">

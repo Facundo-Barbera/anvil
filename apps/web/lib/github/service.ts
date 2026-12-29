@@ -21,6 +21,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
   }
 
   return {
+    available: writeAccess.available,
+
     async readFile(threadId: string, path: string): Promise<string | null> {
       const { repository } = await loadThread(threadId, ["queued"]);
       if (!repository) return null;

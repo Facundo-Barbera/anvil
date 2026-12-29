@@ -11,7 +11,6 @@ import {
   ExternalLink,
   File,
   LoaderCircle,
-  RotateCw,
   User,
   Wrench,
   type LucideIcon,
@@ -20,7 +19,7 @@ import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Disclosure } from "./disclosure";
-import { Notice } from "./notice";
+import { Markdown } from "./markdown";
 import { StatusBadge } from "./status-badge";
 
 type Part = UIMessage["parts"][number];
@@ -67,14 +66,13 @@ function ToolCall({ part }: { part: ToolPart }) {
   );
 }
 
-function MessagePart({ part, live }: { part: Part; live: boolean }) {
+function MessagePart({ part, live, mine }: { part: Part; live: boolean; mine: boolean }) {
   if (isToolUIPart(part)) return <ToolCall part={part} />;
   if (part.type === "text")
-    return (
-      <p className="max-w-[76ch] whitespace-pre-wrap wrap-anywhere">
-        {part.text}
-        {live && <span aria-hidden className="ml-1 inline-block h-4 w-2 bg-ring align-middle motion-safe:animate-pulse" />}
-      </p>
+    return mine ? (
+      <p className="max-w-[76ch] whitespace-pre-wrap wrap-anywhere">{part.text}</p>
+    ) : (
+      <Markdown>{part.text}</Markdown>
     );
   if (part.type === "reasoning")
     return (
@@ -99,12 +97,11 @@ type MessageListProps = {
   messages: UIMessage<{ author?: string } | undefined>[];
   status: ChatStatus;
   assistant: string;
-  error?: string;
-  onRetry?: () => void;
+  waiting?: string;
   className?: string;
 };
 
-export function MessageList({ messages, status, assistant, error, onRetry, className }: MessageListProps) {
+export function MessageList({ messages, status, assistant, waiting = `Waiting for ${assistant}`, className }: MessageListProps) {
   const log = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight });
@@ -139,7 +136,7 @@ export function MessageList({ messages, status, assistant, error, onRetry, class
                   {mine ? (metadata?.author ?? "You") : assistant}
                 </strong>
                 {parts.map((part, index) => (
-                  <MessagePart key={index} part={part} live={streaming && index === parts.length - 1} />
+                  <MessagePart key={index} part={part} mine={mine} live={streaming && index === parts.length - 1} />
                 ))}
               </article>
             );
@@ -148,21 +145,10 @@ export function MessageList({ messages, status, assistant, error, onRetry, class
           {(status === "submitted" || status === "streaming") && (
             <>
               <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
-              {status === "submitted" ? `Waiting for ${assistant}` : `${assistant} is answering`}
+              {status === "submitted" ? waiting : `${assistant} is answering`}
             </>
           )}
         </p>
-        {status === "error" && (
-          <Notice kind="error" title="The answer did not arrive">
-            {error && <p>{error}</p>}
-            {onRetry && (
-              <Button onClick={onRetry}>
-                <RotateCw aria-hidden />
-                Try again
-              </Button>
-            )}
-          </Notice>
-        )}
       </div>
       {!atEnd && (
         <Button onClick={toEnd} className="absolute bottom-2 left-1/2 -translate-x-1/2">

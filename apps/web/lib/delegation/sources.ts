@@ -1,7 +1,9 @@
 import "server-only";
+import { cache } from "react";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
+import { modelOf } from "@/lib/threads/prompt";
 import type { Actor, HistoryEntry, Thread } from "@/lib/threads/types";
 
 export type DeliveryOutput = {
@@ -20,7 +22,7 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(seen_at), notices(kind, state_version)";
 const DETAIL =
   "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
@@ -38,6 +40,7 @@ type SummaryRow = Pick<
   | "waiting_for"
   | "updated_at"
   | "client_id"
+  | "project_id"
   | "latest_plan_version"
   | "approved_plan_version"
 > & {
@@ -79,6 +82,7 @@ function summary(row: SummaryRow) {
     title: row.title,
     state: row.state,
     waitingFor: row.waiting_for,
+    projectId: row.project_id,
     projectName: row.project?.name ?? null,
     createdByName: row.client_id === null ? "you" : (row.client?.name ?? "an unknown bot"),
     updatedAt: row.updated_at,
@@ -98,7 +102,7 @@ export type ThreadSummary = ReturnType<typeof summary>;
 const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
 export const threads = {
-  async list() {
+  list: cache(async () => {
     const { data, error } = await adminClient()
       .from("threads")
       .select(`${SUMMARY}, thread_history(${STEP})`)
@@ -107,7 +111,7 @@ export const threads = {
       .returns<SummaryRow[]>();
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
     return data.map(summary);
-  },
+  }),
 
   async get(threadId: string) {
     const [{ data, error }, bots] = await Promise.all([
@@ -133,7 +137,7 @@ export const threads = {
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
-      model: data.model,
+      model: modelOf(data.thread_history, data.model),
       state_version: data.state_version,
       latest_plan_sha256: data.latest_plan_sha256,
       failure: data.failure,

@@ -90,12 +90,12 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. It works on the project's repository when you name one; list_available_repos shows them. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: text,
       title: text.optional(),
       project: text.optional(),
-      access: z.enum(["none", "read", "write"]).default("none").describe("What the thread may touch in the project's repository. write needs the owner's grant for this bot and project; status shows it"),
+      access: z.enum(["none", "read", "write"]).optional().describe("What the thread may touch in the project's repository: read by default. write needs the owner's grant for this bot and project; status shows it"),
       model: z.enum(["sonnet", "opus"]).optional(),
       delivery: z
         .strictObject({
@@ -130,6 +130,33 @@ export const tools = [
       });
       if (thread.state === "queued") wake();
       return { ...changeOf(thread), url: threadUrl(thread.id) };
+    },
+  }),
+  tool({
+    name: "list_available_repos",
+    description:
+      "List the GitHub repositories the anvil GitHub App can see. project is the name to use in create_thread, or null when the repository is not registered yet: register_project adds it.",
+    input: z.strictObject({}),
+    output: z.object({
+      repositories: z.array(
+        z.object({ repository: z.string(), private: z.boolean(), project: z.string().nullable() }),
+      ),
+    }),
+    annotations: reads,
+    async run(_input, { bot, threads }) {
+      return { repositories: await threads.repositories(bot) };
+    },
+  }),
+  tool({
+    name: "register_project",
+    description:
+      "Register one repository from list_available_repos as a project, so threads can work on it. Registering it again returns the same project.",
+    input: z.strictObject({ repository: text.describe("owner/name") }),
+    output: z.object({ project: z.string(), repository: z.string() }),
+    annotations: { ...writes, idempotentHint: true },
+    async run(input, { bot, threads }) {
+      const { name, repository } = await threads.register(bot, input.repository);
+      return { project: name, repository };
     },
   }),
   tool({

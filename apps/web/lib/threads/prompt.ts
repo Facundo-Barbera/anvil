@@ -1,15 +1,27 @@
+import { attachmentPath, type Attachment, type Model } from "@anvil/protocol";
 import type { StoredPlan } from "@/lib/plans/store";
 import type { HistoryEntry } from "./types";
 
 type ApprovedPlan = Pick<StoredPlan, "version" | "sha256" | "spec">;
 export type Entry = Pick<HistoryEntry, "action" | "detail">;
 
-function instruction({ action, detail }: Entry, prompt: string): string | null {
+export const attachmentsOf = ({ detail }: Pick<Entry, "detail">) => (detail.attachments ?? []) as Attachment[];
+
+export const modelOf = (history: Entry[], first: string | null): Model =>
+  (history.findLast(({ detail }) => detail.model)?.detail.model ?? first) === "opus" ? "opus" : "sonnet";
+
+function withFiles(message: string, entry: Entry) {
+  const files = attachmentsOf(entry).map((file) => `- ${attachmentPath(file)}`);
+  return files.length ? `${message}\n\nAttached files:\n${files.join("\n")}` : message;
+}
+
+function instruction(entry: Entry, prompt: string): string | null {
+  const { action, detail } = entry;
   switch (action) {
     case "create":
-      return prompt;
+      return withFiles(prompt, entry);
     case "reply":
-      return String(detail.message);
+      return withFiles(String(detail.message), entry);
     case "approve":
       return detail.note
         ? `Your proposal was approved. Do the work now. Note: ${detail.note}`

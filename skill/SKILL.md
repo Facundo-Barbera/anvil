@@ -12,13 +12,20 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 # When to create one
 
 - Call `status` with no id first. Do not duplicate an open thread.
-- Say what result you want in the prompt, in plain words.
-- `access`: "none" for questions, "read" to study code, "write" only when files must change. "write" needs write access, see below.
+- Write the prompt as a normal message. Nothing else is required; the title comes from its first line.
+- `project`: the project to work on, see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
+- `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread.
 - It starts and finishes on its own. It waits for a decision only if the project declares an `approval` step, see below.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.
+
+# Projects
+
+- `list_available_repos` lists the repositories anvil can see on GitHub. `project` is the name to pass to `create_thread`, or null when the repository is not registered.
+- `register_project` with `repository` ("owner/name") registers one. It needs no approval, and calling it again returns the same project.
+- If a repository is not listed, only Facundo can give the GitHub App access: https://github.com/apps/anvil-bixku/installations/new
 
 # What a project declares
 

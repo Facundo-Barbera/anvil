@@ -5,6 +5,7 @@ import type {
   NewArtifact,
   NextReply,
   PlanCheck,
+  Progress,
   StorageReply,
 } from "@anvil/protocol";
 
@@ -52,6 +53,9 @@ export function anvilClient(address: string) {
     },
     async artifact(workerToken: string, artifact: NewArtifact) {
       await post(endpoint("artifact"), workerToken, artifact);
+    },
+    async progress(workerToken: string, progress: Progress) {
+      await post(endpoint("progress"), workerToken, progress);
     },
     async leave(token: string, message?: string) {
       await post(endpoint("leave"), token, { message }, LEAVE_TIMEOUT);

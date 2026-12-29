@@ -1,3 +1,10 @@
+import type { Model } from "@anvil/protocol";
+
+export const models: Record<Model, { name: string; use: string }> = {
+  sonnet: { name: "Sonnet 5.6", use: "simple work" },
+  opus: { name: "Opus 5.6", use: "complex work" },
+};
+
 export function duration(ms: number) {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "under 1 min";

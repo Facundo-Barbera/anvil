@@ -1,8 +1,4 @@
-import { Button } from "@anvil/ui/button";
-import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
-import { Bot } from "lucide-react";
-import Link from "next/link";
 import { directory, threads } from "@/lib/delegation/sources";
 import { listMachines } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
@@ -13,6 +9,8 @@ import { Refresh } from "./refresh";
 import { Section } from "./section";
 import { ThreadTable } from "./thread-table";
 
+export const maxDuration = 60;
+
 export default async function Threads() {
   await requireAccess("passkey");
   const [all, projects, { machines, spend }] = await Promise.all([
@@ -21,36 +19,22 @@ export default async function Threads() {
     listMachines(),
   ]);
 
-  if (!all.length) {
-    return (
-      <>
-        <PageHeader title="Threads" />
-        <EmptyState
-          title="No threads yet"
-          description="A thread is an agent working on its own machine. Start one here, or give a bot a token so it can start them for you."
-        >
-          <NewThread projects={projects} primary />
-          <Button asChild>
-            <Link href="/bots">
-              <Bot aria-hidden />
-              Set up a bot
-            </Link>
-          </Button>
-        </EmptyState>
-        <Machines threads={all} machines={machines} spend={spend} />
-      </>
-    );
-  }
+  const [last] = all;
   return (
     <>
-      <PageHeader title="Threads" status={<NewThread projects={projects} />} />
-      <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <Attention threads={all} />
-        <Machines threads={all} machines={machines} spend={spend} />
-      </div>
-      <Section title="All threads">
-        <ThreadTable threads={all} />
-      </Section>
+      <PageHeader title="New thread" />
+      <NewThread projects={projects} lastProject={projects.find(({ id }) => id === last?.projectId)?.id} />
+      {all.length > 0 && (
+        <>
+          <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <Attention threads={all} />
+            <Machines threads={all} machines={machines} spend={spend} />
+          </div>
+          <Section title="All threads">
+            <ThreadTable threads={all} />
+          </Section>
+        </>
+      )}
       <Refresh />
     </>
   );

@@ -1,5 +1,5 @@
 import type { ThreadAccess } from "@/lib/threads/types";
-import type { ActionRequest, ActionResponse, Published, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, Published, WorkspaceToken } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 
 export type BundleStore = { downloadUrl(threadId: string, commit: string): Promise<string> };
@@ -20,6 +20,7 @@ interface PublishInput {
 }
 
 export interface WriteAccess {
+  available(): Promise<AvailableRepository[]>;
   workspaceToken(repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
   publish(input: PublishInput): Promise<Published>;
 }
@@ -32,6 +33,7 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
   }
 
   return {
+    available: () => call({ action: "list-repositories" }),
     workspaceToken: (repository) => call({ action: "read-token", repository }),
     async publish({ threadId, ...input }) {
       const bundleUrl = await bundles.downloadUrl(threadId, input.commit);
@@ -42,6 +44,7 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
 
 export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAccess {
   return {
+    available: access.available,
     workspaceToken: access.workspaceToken,
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);

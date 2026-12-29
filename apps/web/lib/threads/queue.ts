@@ -1,10 +1,10 @@
 import "server-only";
-import type { Failure, GrantedStep, Model } from "@anvil/protocol";
+import type { Attachment, Failure, GrantedStep, Model } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
 import { turnSteps } from "@/lib/workflow/turn";
-import { pendingEntries, type Entry } from "./prompt";
+import { attachmentsOf, modelOf, pendingEntries, type Entry } from "./prompt";
 import type { Thread, ThreadAccess } from "./types";
 
 export type QueuedThread = {
@@ -19,11 +19,10 @@ export type RunningThread = QueuedThread & {
   turnId: string;
   steps: GrantedStep[];
   model: Model;
+  attachments: Attachment[];
 };
 
 type Beat = { working: boolean; desktop: boolean; controlled: boolean };
-
-const DEFAULT_MODEL = "sonnet";
 
 type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
 
@@ -60,7 +59,7 @@ export function threadQueue(changed: () => void) {
     return reply ?? { working: false, desktop: false, controlled: false };
   }
 
-  async function stepsOf(thread: Thread) {
+  async function historyOf(thread: Thread) {
     const { data: history, error } = await admin
       .from("thread_history")
       .select("action, detail")
@@ -68,7 +67,10 @@ export function threadQueue(changed: () => void) {
       .order("state_version")
       .returns<Entry[]>();
     if (error) throw new Error(`Loading the thread history failed: ${error.code}`);
+    return history;
+  }
 
+  async function stepsOf(thread: Thread, history: Entry[]) {
     const approval = pendingEntries(history).find(({ action }) => action === "approve")?.detail;
     const plan = approval ? await readPlan(admin, thread.id, Number(approval.plan_version)) : null;
     if (approval && plan?.sha256 !== approval.plan_sha256) {
@@ -125,14 +127,16 @@ export function threadQueue(changed: () => void) {
         p_state_version: stateVersion,
       });
       if (!thread) return null;
-      const steps = await stepsOf(thread);
+      const history = await historyOf(thread);
+      const steps = await stepsOf(thread, history);
       await beat(thread.id, thread.state_version, steps[0]?.index);
       return {
         ...queued(thread),
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
         turnId: String(thread.state_version),
         steps,
-        model: thread.model === "opus" ? "opus" : DEFAULT_MODEL,
+        model: modelOf(history, thread.model),
+        attachments: history.flatMap(attachmentsOf),
       };
     },
 

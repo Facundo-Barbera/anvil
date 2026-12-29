@@ -1,40 +1,65 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { launchMachine, OwnerError, stopMachine } from "@/lib/machines/owner";
+import { attachment } from "@/lib/artifacts";
+import { continueThread, launchThread, OwnerError, stopMachine } from "@/lib/machines/owner";
+import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { ActionResult } from "../action-dialog";
+import type { Draft } from "./thread-composer";
 
-const newThread = z.object({
-  prompt: z.string().trim().min(1),
-  project_id: z.union([z.uuid(), z.literal("").transform(() => undefined)]),
-  access: z.enum(["none", "read", "write"]),
+const draft: z.ZodType<Draft> = z.object({
+  message: z.string().trim().min(1),
+  model: z.enum(["sonnet", "opus"]),
+  attachments: z.array(attachment),
 });
 
-async function perform(work: () => Promise<unknown>): Promise<ActionResult> {
+type ThreadResult = ActionResult & { id?: string };
+
+async function perform(work: () => Promise<string | void>): Promise<ThreadResult> {
   await requireAccess("passkey");
+  let id: string | void;
   try {
-    await work();
+    id = await work();
   } catch (error) {
     if (error instanceof OwnerError) return { error: error.message };
     if (error instanceof ThreadError && error.code !== "internal") {
       return { error: "This thread changed. Reload the page." };
     }
     console.error("A thread action failed", error instanceof Error ? error.message : "unknown");
-    return { error: "This did not finish. Reload the page to see the current state." };
+    return { error: "This did not finish. Try again." };
   }
   revalidatePath("/threads", "layout");
-  return {};
+  return id ? { id } : {};
 }
 
-export async function startThread(form: FormData) {
+export async function prepareUploads(count: number) {
+  await requireAccess("passkey");
+  const store = connection()?.artifacts;
+  if (!store) throw new Error("Files are not connected yet");
+  return Promise.all(
+    Array.from({ length: count }, async () => {
+      const id = randomUUID();
+      return { id, url: await store.uploadUrl(id) };
+    }),
+  );
+}
+
+export async function startThread({ projectId, ...input }: Draft & { projectId?: string }) {
   return perform(async () => {
-    const input = newThread.safeParse(Object.fromEntries(form));
-    if (!input.success) throw new OwnerError("Write what you want.");
-    await launchMachine({ ...input.data, delivery: input.data.access === "write" ? {} : undefined });
+    const { message, ...task } = draft.parse(input);
+    return launchThread({ ...task, prompt: message, project_id: projectId });
+  });
+}
+
+export async function continueWith(threadId: string, stateVersion: number, input: Draft) {
+  return perform(async () => {
+    const { message, ...task } = draft.parse(input);
+    await continueThread(threadId, { ...task, prompt: message }, stateVersion);
   });
 }
 
@@ -43,11 +68,8 @@ export async function stopThread(threadId: string) {
 }
 
 export async function cancelThread(threadId: string, form: FormData) {
-  return perform(() =>
-    threadCore().transition(
-      threadId,
-      { action: "cancel", reason: String(form.get("reason") ?? "").trim() || undefined },
-      { kind: "owner" },
-    ),
-  );
+  return perform(async () => {
+    const reason = String(form.get("reason") ?? "").trim() || undefined;
+    await threadCore().transition(threadId, { action: "cancel", reason }, { kind: "owner" });
+  });
 }

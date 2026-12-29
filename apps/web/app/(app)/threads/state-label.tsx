@@ -14,7 +14,7 @@ const looks: Record<ThreadSummary["state"], Look> = {
   canceled: { word: "Canceled", icon: Ban, tone: "closed" },
 };
 
-function lookOf({ state, waitingFor, silentMs }: ThreadSummary): Look {
+export function lookOf({ state, waitingFor, silentMs }: ThreadSummary): Look {
   if (silentMs !== null) return { word: "Running, no answer", icon: Activity, tone: "problem" };
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }

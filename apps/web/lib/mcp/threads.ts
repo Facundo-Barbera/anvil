@@ -5,6 +5,7 @@ import { decidePlan, type Decision } from "@/lib/delegation/decide";
 import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import type { PlanContent } from "@/lib/plans";
 import type { PlanComment } from "@/lib/plans/outline";
+import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
 import { readPlan, submitPlan } from "@/lib/plans/store";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
@@ -19,7 +20,7 @@ type NewThread = {
   prompt: string;
   title?: string;
   project?: string;
-  access: ThreadAccess;
+  access?: ThreadAccess;
   model?: Model;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
@@ -88,6 +89,15 @@ async function findProject(bot: BotIdentity, name: string) {
   return data;
 }
 
+async function projectWork<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof ProjectError) throw new ToolError("repository_not_available", error.message);
+    throw error;
+  }
+}
+
 async function botName(bot: BotIdentity) {
   const { data, error } = await adminClient()
     .from("clients")
@@ -139,16 +149,17 @@ export function botThreads() {
   return {
     async create(bot: BotIdentity, input: NewThread) {
       const project = input.project ? await findProject(bot, input.project) : null;
-      if (input.access !== "none" && !project?.repository) {
+      const access = input.access ?? (project?.repository ? "read" : "none");
+      if (access !== "none" && !project?.repository) {
         throw new ToolError(
           "access_not_allowed",
           "Repository access needs a project that has a repository.",
         );
       }
-      if (input.delivery && input.access !== "write") {
+      if (input.delivery && access !== "write") {
         throw new ToolError("access_not_allowed", "Delivery needs write access.");
       }
-      if (input.access === "write" && !(project && (await hasWriteGrant(project.id, bot.id)))) {
+      if (access === "write" && !(project && (await hasWriteGrant(project.id, bot.id)))) {
         throw new ToolError(
           "write_not_granted",
           `This bot has no write access to ${input.project}. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Access read still works.`,
@@ -161,7 +172,7 @@ export function botThreads() {
             title: input.title,
             project_id: project?.id,
             repository: project?.repository ?? undefined,
-            access: input.access,
+            access,
             model: input.model,
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
@@ -181,6 +192,10 @@ export function botThreads() {
     },
 
     projects: projectAccess,
+
+    repositories: (bot: BotIdentity) => projectWork(availableRepositories(bot.ownerId)),
+
+    register: (bot: BotIdentity, repository: string) => projectWork(registerProject(bot.ownerId, repository)),
 
     async plan(bot: BotIdentity, threadId: string, version?: number) {
       const thread = await load(bot, threadId);

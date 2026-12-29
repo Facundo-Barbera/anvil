@@ -8,20 +8,11 @@ import { Check, CircleX, File, Package, Pause } from "lucide-react";
 import Link from "next/link";
 import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
-import { duration, fileSize, totalMs, usd } from "../format";
+import { duration, fileSize, models, totalMs, usd } from "../format";
 import { Section } from "../section";
 
 export function PlanUsed({ thread }: { thread: ThreadDetail }) {
   const { id, latestPlan, planApproved, latest_plan_sha256 } = thread;
-  if (!latestPlan || !latest_plan_sha256) {
-    return (
-      <Section title="Plan used">
-        <Card>
-          <p className="text-muted-foreground">This thread has no plan.</p>
-        </Card>
-      </Section>
-    );
-  }
   return (
     <Section title="Plan used">
       <Card>
@@ -32,7 +23,7 @@ export function PlanUsed({ thread }: { thread: ThreadDetail }) {
         </div>
         <p>Version {latestPlan}</p>
         <p className="text-sm text-muted-foreground">
-          sha256 <CopyText label="sha256" value={latest_plan_sha256} />
+          sha256 <CopyText label="sha256" value={latest_plan_sha256 ?? ""} />
         </p>
         <Link href={`/plans/${id}?version=${latestPlan}`}>Read the plan</Link>
       </Card>
@@ -81,7 +72,7 @@ export function Details({ thread }: { thread: ThreadDetail }) {
               value: delivery ? (delivery.pullRequest ? "Pull request" : "Branch") : "Nothing is pushed",
             },
             { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
-            { label: "Model", value: thread.model ?? "Default" },
+            { label: "Model", value: models[thread.model].name },
             { label: "Thread", value: <CopyText label="thread" value={thread.id} /> },
           ]}
         />

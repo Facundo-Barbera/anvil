@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import { computeTypes, diskGiBHourlyUsd, type RunsOn } from "@anvil/protocol";
 import { ownerEmail } from "@/lib/access";
 import { connection } from "@/lib/router/server";
@@ -141,19 +142,36 @@ export async function threadCost(threadId: string) {
   return data.reduce((total, row) => total + costOf(row, now), 0);
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "access" | "delivery">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments">;
 
-export async function launchMachine(task: Launch) {
+export async function launchThread(task: Launch) {
   const { router } = connected();
-  await threadCore().create({ ...task, repository: await repositoryOf(task) }, { kind: "owner" });
-  await router.dispatch();
+  const repository = await repositoryOf(task.project_id);
+  const { id } = await threadCore().create(
+    { ...task, repository, ...(repository ? { access: "write", delivery: {} } : {}) },
+    { kind: "owner" },
+  );
+  after(() => router.dispatch());
+  return id;
 }
 
-async function repositoryOf({ project_id: projectId, access = "none" }: Pick<Launch, "project_id" | "access">) {
-  if (!projectId) {
-    if (access !== "none") throw new OwnerError("Repository access needs a project.");
-    return undefined;
-  }
+export async function continueThread(
+  threadId: string,
+  { prompt: message, model, attachments }: Omit<Launch, "project_id">,
+  stateVersion: number,
+) {
+  const { router } = connected();
+  await threadCore().transition(
+    threadId,
+    { action: "reply", message, model, attachments },
+    { kind: "owner" },
+    stateVersion,
+  );
+  after(() => router.dispatch());
+}
+
+async function repositoryOf(projectId?: string) {
+  if (!projectId) return undefined;
   const { data, error } = await adminClient()
     .from("projects")
     .select("repository")
@@ -161,7 +179,6 @@ async function repositoryOf({ project_id: projectId, access = "none" }: Pick<Lau
     .maybeSingle<{ repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new OwnerError("There is no such project.");
-  if (access !== "none" && !data.repository) throw new OwnerError("This project has no repository.");
   return data.repository ?? undefined;
 }
 

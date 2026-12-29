@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { RepositoryError } from "@anvil/protocol";
+import { RepositoryError, type AvailableRepository } from "@anvil/protocol";
 
 export interface AppConfig {
   appId: string;
@@ -10,6 +10,8 @@ export interface InstallationToken {
   token: string;
   expiresAt: string;
 }
+
+type Repository = { full_name: string; private: boolean; archived: boolean };
 
 type Permissions = Record<string, "read" | "write">;
 
@@ -51,6 +53,18 @@ export function gitHubApp(config: AppConfig) {
     return data;
   }
 
+  async function pages<Item>(path: string, token: string, key?: string) {
+    const items: Item[] = [];
+    for (let page = 1; ; page++) {
+      const data = await request("GET", `${path}?per_page=100&page=${page}`, token);
+      const found: Item[] = key ? data[key] : data;
+      items.push(...found);
+      if (found.length < 100) return items;
+    }
+  }
+
+  const revoke = (token: string) => api("DELETE", "/installation/token", token).catch(() => null);
+
   async function createToken(repository: string, permissions: Permissions): Promise<InstallationToken> {
     const installation = await api("GET", `/repos/${repository}/installation`, appToken());
     if (installation.status === 404) {
@@ -73,12 +87,33 @@ export function gitHubApp(config: AppConfig) {
 
     readToken: (repository: string) => createToken(repository, { contents: "read" }),
 
+    async repositories(): Promise<AvailableRepository[]> {
+      const installations = await pages<{ id: number }>("/app/installations", appToken());
+      const found = await Promise.all(
+        installations.map(async ({ id }) => {
+          const { token } = await request("POST", `/app/installations/${id}/access_tokens`, appToken(), {
+            permissions: { metadata: "read" },
+          });
+          try {
+            return await pages<Repository>("/installation/repositories", token, "repositories");
+          } finally {
+            await revoke(token);
+          }
+        }),
+      );
+      return found
+        .flat()
+        .filter(({ archived }) => !archived)
+        .map((item) => ({ repository: item.full_name, private: item.private }))
+        .sort((a, b) => a.repository.localeCompare(b.repository));
+    },
+
     async withToken<T>(repository: string, permissions: Permissions, task: (token: string) => Promise<T>) {
       const { token } = await createToken(repository, permissions);
       try {
         return await task(token);
       } finally {
-        await api("DELETE", "/installation/token", token).catch(() => null);
+        await revoke(token);
       }
     },
 

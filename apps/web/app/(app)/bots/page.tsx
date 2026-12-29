@@ -14,8 +14,9 @@ import { listActiveWriteGrants } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { listBots } from "@/lib/tokens/bots";
 import { ActionDialog } from "../action-dialog";
+import { AddProject } from "../add-project";
 import { AuditList } from "../threads/audit-list";
-import { addBot, addProject, delegate } from "./actions";
+import { addBot, delegate } from "./actions";
 import { Approvals } from "./approvals";
 import { BotCard } from "./bot-card";
 import { WriteAccess } from "./write-access";
@@ -43,19 +44,6 @@ function AddBot({ primary }: { primary?: boolean }) {
     >
       <Field label="Bot name" note="required">
         <Input name="name" maxLength={60} required />
-      </Field>
-    </ActionDialog>
-  );
-}
-
-function AddProject() {
-  return (
-    <ActionDialog trigger="Add project" icon={<Plus aria-hidden />} title="Add project" action={addProject}>
-      <Field label="Project name" note="lowercase letters, digits and hyphens">
-        <Input name="name" pattern="[a-z0-9][a-z0-9\-]{0,62}" title="Lowercase letters, digits and hyphens" required />
-      </Field>
-      <Field label="Repository" note="optional, owner/name">
-        <Input name="repository" />
       </Field>
     </ActionDialog>
   );

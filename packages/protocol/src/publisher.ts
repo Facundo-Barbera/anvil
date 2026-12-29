@@ -30,6 +30,8 @@ export interface Published {
   pullRequestUrl: string | null;
 }
 
+export type AvailableRepository = { repository: string; private: boolean };
+
 export interface PublishRequest {
   action: "publish";
   repository: string;
@@ -39,7 +41,10 @@ export interface PublishRequest {
   pullRequest: { title: string; body: string; base?: string; draft: boolean } | null;
 }
 
-export type ActionRequest = { action: "read-token"; repository: string } | PublishRequest;
+export type ActionRequest =
+  | { action: "list-repositories" }
+  | { action: "read-token"; repository: string }
+  | PublishRequest;
 
 export type ActionResponse<T> =
   | { ok: true; result: T }

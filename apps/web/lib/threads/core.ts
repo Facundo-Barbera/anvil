@@ -71,6 +71,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_idempotency_key: input.idempotency_key,
         p_repository: input.repository,
         p_delivery: input.delivery,
+        p_attachments: input.attachments,
       });
       if (error) throw toThreadError(error);
       return data;
