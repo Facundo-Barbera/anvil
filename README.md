@@ -32,3 +32,13 @@ Threads stay queued until every variable below is set in Vercel. `ANVIL_WORKER_T
 anvil tells a bot about its own threads through a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts; when it is empty, nothing is sent. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the retry tick.
 
 `skill/README.md` explains how to install the skill in a bot.
+
+## Repository access
+
+A GitHub App gives threads access to chosen repositories. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`lib/github/action`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It never pushes to the default branch and never overwrites history.
+
+1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
+2. Install it on the chosen repositories only.
+3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the `AppSecret` secret.
+
+`npm run e2e:repo-access` checks the access rules against a local GitHub stand-in with real git. It needs no account.
