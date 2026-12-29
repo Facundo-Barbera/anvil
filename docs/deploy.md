@@ -2,24 +2,35 @@
 
 Every deploy goes through the `Release` workflow (`.github/workflows/release.yml`). Nobody deploys from a personal machine, and pushing never deploys. The workflow starts only by hand, only on `main`.
 
-| Job | What it does |
+It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. `Deploy` waits for **one approval**, and then runs only the steps in that list, in this order:
+
+| Step | Runs when this changed | What it does |
+| --- | --- | --- |
+| 1. Migrations | `supabase/migrations` | `supabase db push` |
+| 2. Worker | `apps/worker`, `packages/protocol` | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
+| 3. Infra | `infra`, `apps/publisher`, `packages/protocol` | Shows the diff, deploys `Anvil` |
+| 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
+
+Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
+
+A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and choose "Re-run failed jobs", which asks for approval again. Finished steps change nothing the second time. Only one release runs at a time.
+
+## Going back
+
+| Part | How |
 | --- | --- |
-| 1. Supabase migrations | Lists the migrations, then runs `supabase db push` |
-| 2. Worker release | Builds `worker.tgz` for ARM and publishes it with its SHA-256 as `worker-v<date>-<shortsha>` |
-| 3. AWS stack | Checks `infra/`, shows the diff, deploys `Anvil` |
-| 4. Vercel deploy | Sets the variables that come from jobs 2 and 3, builds, deploys |
+| Web | In Vercel, promote the previous deployment. It keeps the values it was built with. |
+| Worker | Run `Release` with `worker_version`, such as `worker-v20261229-1`. |
+| AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
+| Database | Write a new migration. |
 
-Each job waits for the one before it, and a failure stops the rest. Nothing is rolled back: a migration stays applied if a later job fails, so migrations must also work with the version that is still running. To continue, fix the cause and choose "Re-run failed jobs", or start a new release.
-
-Every job uses the `production` environment, so GitHub asks for approval **four times**, once before each job. Only one release runs at a time.
+With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. That part stays on the earlier version until it changes again or a release uses `force_all`.
 
 `CI` checks pushes to `main` and pull requests. It has no secrets and no environment.
 
 ## GitHub settings
 
-**Make the repository public first.** On the Free, Pro and Team plans, GitHub offers required reviewers only for public repositories. While the repository is private, a release would run without any approval. Machines also download `worker.tgz` without signing in, which fails for a private repository.
-
-Before that, check the whole Git history for secrets. Afterwards, workflow logs, summaries and releases are public too. They show the AWS account id, ARNs and resource ids, but no secret values.
+The repository has to stay public. On the Free, Pro and Team plans, GitHub offers required reviewers only for public repositories, and machines download `worker.tgz` without signing in. Workflow logs, summaries and releases are public too. They show the AWS account id, ARNs and resource ids, but no secret values.
 
 In Settings, Environments, create `production`:
 
@@ -50,20 +61,22 @@ GitHub shows variable names in capitals. Variables are visible in the logs. To k
 
 In Settings, Actions, General, require approval for workflows from all outside contributors, and require actions to be pinned to a full-length commit SHA. In Settings, Rules, protect `main`: whoever can change it can change what a release does.
 
-Keep the automatic deploy of Supabase's GitHub integration off, so that migrations run only from a release. `vercel.json` does the same for Vercel.
+Keep the automatic deploy of Supabase's GitHub integration off, so that migrations run only from a release. `apps/web/vercel.json` does the same for Vercel.
 
 ## First release
 
 1. Follow [infra/bootstrap](../infra/bootstrap/README.md) in CloudShell.
 2. Set up the GitHub environment as above.
-3. In Vercel, set the production variables that no job sets:
+3. In Vercel, set the production variables that the release does not set:
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
    - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, and the webhook variables if they are used. See the [README](../README.md).
-4. In Actions, Release, choose "Run workflow" on `main`. Approve jobs 1, 2 and 3.
-5. **Before approving job 4**, store the AWS secrets below. The stack has to exist first, and threads start as soon as job 4 finishes.
-6. Approve job 4.
+4. In Vercel, set the Root Directory to `apps/web`.
+5. In Actions, Release, choose "Run workflow" on `main`, read the list and approve.
+6. The release creates the stack and then **stops before web**, because the AWS secrets are empty. Store them as shown below and choose "Re-run failed jobs".
 
-Job 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API, on every release. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once.
+The Claude token and the sweeper token are required. Without the GitHub App key the release continues with a warning, and threads that ask for repository access fail. Once it is stored, run `Release` with `force_all` to turn that access on.
+
+Step 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once.
 
 ## AWS secrets
 

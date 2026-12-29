@@ -2,6 +2,19 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      force_all:
+        description: Deploy everything, even what did not change
+        type: boolean
+        default: false
+      worker_version:
+        description: "Go back: use this earlier worker, such as worker-v20261229-1"
+        type: string
+        default: ""
+      infra_from:
+        description: "Go back: return AWS to this earlier release, such as release-20261229-1"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -13,15 +26,61 @@ defaults:
   run:
     shell: bash
 
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
 jobs:
-  migrate:
-    name: 1. Supabase migrations
+  plan:
+    name: Plan
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: production
+    timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      any: ${{ steps.plan.outputs.any }}
+      migrations: ${{ steps.plan.outputs.migrations }}
+      worker: ${{ steps.plan.outputs.worker }}
+      infra: ${{ steps.plan.outputs.infra }}
+      web: ${{ steps.plan.outputs.web }}
+      going_back: ${{ steps.plan.outputs.going_back }}
+      source: ${{ steps.plan.outputs.source }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: List what will run
+        id: plan
+        env:
+          FORCE_ALL: ${{ inputs.force_all }}
+          WORKER_VERSION: ${{ inputs.worker_version }}
+          INFRA_FROM: ${{ inputs.infra_from }}
+        run: node scripts/release-plan.mjs
+
+  deploy:
+    name: Deploy
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    environment: production
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_TELEMETRY_DISABLED: "1"
     steps:
       - name: Check that every setting exists
         env:
@@ -45,176 +104,149 @@ jobs:
             fi
           done
           exit "$missing"
+      - name: Check the variables stored in Vercel
+        if: needs.plan.outputs.web == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NEW_WORKER: ${{ needs.plan.outputs.worker == 'true' || inputs.worker_version != '' }}
+        run: |
+          names="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
+            --fail --silent --show-error \
+            "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID" |
+            jq -r '.envs[] | select(.target | index("production")) | .key')"
+          required=(
+            "NEXT_PUBLIC_SUPABASE_URL"
+            "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            "SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY"
+            "ANVIL_OWNER_EMAIL"
+            "ANVIL_SWEEPER_TOKEN"
+            "ANVIL_WORKER_TICKET_KEY"
+          )
+          if [ "$NEW_WORKER" != true ]; then
+            required+=("ANVIL_WORKER_RELEASE_URL" "ANVIL_WORKER_RELEASE_SHA256")
+          fi
+          missing=0
+          for name in "${required[@]}"; do
+            if ! grep -qxE "$name" <<< "$names"; then
+              echo "::error::${name//|/ or } is not set for production in Vercel"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
-      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
-        with:
-          version: 3.8.0
-      - name: Link the project
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-        run: supabase link --project-ref "$PROJECT_REF"
-      - name: List migrations
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: supabase migration list --remote
-      - name: Push migrations
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: supabase db push --remote --yes
-
-  worker:
-    name: 2. Worker release
-    needs: migrate
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    environment: production
-    permissions:
-      contents: write
-    outputs:
-      url: ${{ steps.publish.outputs.url }}
-      sha256: ${{ steps.publish.outputs.sha256 }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+          ref: ${{ needs.plan.outputs.source }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Build worker.tgz
-        working-directory: worker
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Set up Supabase
+        if: needs.plan.outputs.migrations == 'true'
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.8.0
+      - name: 1. Migrations
+        if: needs.plan.outputs.migrations == 'true'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run release
-          cd release
-          sha256sum worker.tgz > worker.tgz.sha256
-      - name: Publish the release
-        id: publish
-        working-directory: worker/release
+          supabase link --project-ref "$PROJECT_REF"
+          supabase migration list --remote
+          supabase db push --remote --yes
+
+      - name: Build the worker
+        if: needs.plan.outputs.worker == 'true'
+        run: npm run release --workspace worker
+      - name: 2. Worker
+        id: worker
+        if: needs.plan.outputs.worker == 'true' || inputs.worker_version != ''
+        working-directory: apps/worker
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          WORKER_VERSION: ${{ inputs.worker_version }}
         run: |
-          tag="worker-v$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          mkdir -p release
+          cd release
+          tag="${WORKER_VERSION:-worker-v$VERSION}"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "$tag already exists, so its files are used"
             gh release download "$tag" --pattern worker.tgz --pattern worker.tgz.sha256 --clobber
             sha256sum --check worker.tgz.sha256
           else
+            sha256sum worker.tgz > worker.tgz.sha256
             gh release create "$tag" worker.tgz worker.tgz.sha256 \
-              --target "$GITHUB_SHA" --title "$tag" --notes "Worker for Linux ARM, built from $GITHUB_SHA."
+              --target "$SOURCE" --title "$tag" --notes "Worker for Linux ARM, built from $SOURCE."
           fi
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/worker.tgz"
-          sha256="$(cut -d ' ' -f 1 worker.tgz.sha256)"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Worker release"
-            echo "| Vercel variable | Value |"
-            echo "| --- | --- |"
-            echo "| \`ANVIL_WORKER_RELEASE_URL\` | $url |"
-            echo "| \`ANVIL_WORKER_RELEASE_SHA256\` | \`$sha256\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
           if ! curl -fsSL --retry 3 -o /dev/null "$url"; then
-            echo "::warning::The worker cannot be downloaded without signing in. Machines will not start until the repository is public."
+            echo "::error::Machines could not download $url. The repository has to be public."
+            exit 1
           fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d ' ' -f 1 worker.tgz.sha256)" >> "$GITHUB_OUTPUT"
+          echo "Worker: $tag" >> "$GITHUB_STEP_SUMMARY"
 
-  aws:
-    name: 3. AWS stack
-    needs: worker
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
-    environment: production
-    permissions:
-      contents: read
-      id-token: write
-    outputs:
-      stack: ${{ steps.deploy.outputs.stack }}
-    defaults:
-      run:
-        shell: bash
-        working-directory: infra
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - name: Check the infrastructure
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run check
-      - name: Synthesize without credentials
+      - name: Prepare AWS without credentials
+        id: infra
+        if: needs.plan.outputs.infra == 'true'
         env:
+          INFRA_FROM: ${{ inputs.infra_from }}
           VERCEL_TEAM: ${{ vars.vercelTeam }}
           VERCEL_PROJECT: ${{ vars.vercelProject }}
           ALERT_EMAIL: ${{ secrets.alertEmail || vars.alertEmail }}
           ARTIFACT_STORAGE: ${{ vars.artifactStorage || 'undecided' }}
-        run: >-
-          npx cdk synth Anvil --quiet --output cdk.out/release
-          -c "vercelTeam=$VERCEL_TEAM"
-          -c "vercelProject=$VERCEL_PROJECT"
-          -c "alertEmail=$ALERT_EMAIL"
-          -c "artifactStorage=$ARTIFACT_STORAGE"
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        run: |
+          root="$GITHUB_WORKSPACE"
+          if [ -n "$INFRA_FROM" ]; then
+            root="$RUNNER_TEMP/earlier"
+            git worktree add --detach "$root" "refs/tags/$INFRA_FROM"
+            (cd "$root" && npm ci --ignore-scripts --no-audit --no-fund)
+          fi
+          cd "$root"
+          npx turbo run typecheck lint build --filter=infra...
+          cd infra
+          npx cdk synth Anvil --quiet --output cdk.out/release \
+            -c "vercelTeam=$VERCEL_TEAM" \
+            -c "vercelProject=$VERCEL_PROJECT" \
+            -c "alertEmail=$ALERT_EMAIL" \
+            -c "artifactStorage=$ARTIFACT_STORAGE"
+          echo "directory=$root/infra" >> "$GITHUB_OUTPUT"
+      - name: Sign in to AWS
+        if: needs.plan.outputs.web == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
           allowed-account-ids: "800407728644"
-      - name: Show the changes
-        run: npx cdk diff Anvil --app cdk.out/release --method template
-      - name: Deploy
-        id: deploy
+      - name: 3. Infra
+        if: needs.plan.outputs.infra == 'true'
+        working-directory: ${{ steps.infra.outputs.directory }}
         run: |
-          npx cdk deploy Anvil --app cdk.out/release --require-approval never --progress events \
-            --outputs-file "$RUNNER_TEMP/outputs.json"
-          echo "stack=$(jq -c .Anvil "$RUNNER_TEMP/outputs.json")" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Stack outputs"
-            echo "| Output | Value |"
-            echo "| --- | --- |"
-            jq -r '.Anvil | to_entries[] | "| \(.key) | `\(.value)` |"' "$RUNNER_TEMP/outputs.json"
-          } >> "$GITHUB_STEP_SUMMARY"
+          npx cdk diff Anvil --app cdk.out/release --method template
+          npx cdk deploy Anvil --app cdk.out/release --require-approval never --progress events
+      - name: Check the secrets stored in AWS
+        id: aws
+        if: needs.plan.outputs.web == 'true'
+        run: scripts/check-secrets.sh
 
-  vercel:
-    name: 4. Vercel deploy
-    needs: [worker, aws]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: production
-    permissions:
-      contents: read
-    env:
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      VERCEL_TELEMETRY_DISABLED: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          package-manager-cache: false
       - name: Install the Vercel CLI
+        if: needs.plan.outputs.web == 'true'
         run: npm install --global --ignore-scripts --no-audit --no-fund vercel@69.10.0
       - name: Set the variables that come from this release
+        if: needs.plan.outputs.web == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          STACK: ${{ needs.aws.outputs.stack }}
-          RELEASE_URL: ${{ needs.worker.outputs.url }}
-          RELEASE_SHA256: ${{ needs.worker.outputs.sha256 }}
+          STACK: ${{ steps.aws.outputs.stack }}
+          REPOSITORIES: ${{ steps.aws.outputs.repositories }}
+          RELEASE_URL: ${{ steps.worker.outputs.url }}
+          RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
         run: |
           jq -n '
             (env.STACK | fromjson) as $stack
@@ -226,11 +258,12 @@ jobs:
                 ANVIL_AWS_FILES_BUCKET: $stack.FilesBucket,
                 ANVIL_AWS_WORKER_SUBNETS: $stack.WorkerSubnets,
                 ANVIL_AWS_CODE_TEMPLATE_ID: $stack.CodeWorkerTemplateId,
-                ANVIL_AWS_DEVSERVER_TEMPLATE_ID: $stack.DevserverWorkerTemplateId,
-                ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName,
-                ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL,
-                ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256
+                ANVIL_AWS_DEVSERVER_TEMPLATE_ID: $stack.DevserverWorkerTemplateId
               }
+            + (if env.REPOSITORIES == "true" then {ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName} else {} end)
+            + (if env.RELEASE_URL != "" then
+                {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}
+              else {} end)
             | to_entries
             | map(if (.value // "") == "" then error("\(.key) has no value") else . end)
             | map({key, value, type: "plain", target: ["production"]})
@@ -247,20 +280,20 @@ jobs:
               "$RUNNER_TEMP/response.json"
             exit 1
           fi
-      - name: Pull the production settings
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
-      - name: Build
-        run: vercel build --prod
-      - name: Deploy
+      - name: 4. Web
+        if: needs.plan.outputs.web == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
+          vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+          vercel build --prod
           url="$(vercel deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN")"
-          {
-            echo "### Vercel"
-            echo '```'
-            echo "$url"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Web: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag the release
+        if: needs.plan.outputs.going_back == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/release-$VERSION" -f "sha=$SOURCE" --silent
+          echo "Release: release-$VERSION" >> "$GITHUB_STEP_SUMMARY"
