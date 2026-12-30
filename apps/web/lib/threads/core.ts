@@ -18,6 +18,7 @@ const RULE_ERRORS = [
   "stale_plan",
   "not_delegated",
   "actor_not_allowed",
+  "owned_by_recipe",
 ] as const;
 
 export type ThreadErrorCode = (typeof RULE_ERRORS)[number] | "internal";
@@ -55,6 +56,15 @@ export function createThreadCore(client: SupabaseClient) {
     return data;
   }
 
+  // While a recipe run is open, only the run continues its threads.
+  async function refuseOwned(threadId: string, viewer: Actor) {
+    const { recipe_run_id: runId, state } = await get(threadId, viewer);
+    if (!runId) return;
+    const { data, error } = await client.from("recipe_runs").select("state").eq("id", runId).single<{ state: ThreadState }>();
+    if (error) throw toThreadError(error);
+    if (!["done", "failed", "canceled"].includes(data.state)) throw new ThreadError("owned_by_recipe", state);
+  }
+
   return {
     get,
 
@@ -84,6 +94,7 @@ export function createThreadCore(client: SupabaseClient) {
       expectedVersion?: number,
     ): Promise<Thread> {
       if (actor.kind === "owner") await get(threadId, actor);
+      if (action === "reply") await refuseOwned(threadId, actor);
       const { data, error } = await client.rpc("transition_thread", {
         p_thread_id: threadId,
         p_action: action,

@@ -1,5 +1,7 @@
 # .anvil/workflow.yml
 
+This file says what one thread runs on its machine. To run several threads in order, see [recipes](recipes.md).
+
 Every machine has the worker, Git, Node.js and Claude. The rest comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
 
 ```yaml

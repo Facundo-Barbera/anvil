@@ -1,3 +1,4 @@
+import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
 
 export const maxDuration = 300;
@@ -11,5 +12,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/work
 
   const connected = connection();
   if (!connected) return Response.json({ code: "not_connected" }, { status: 503 });
+  if (action === "finish" || action === "leave") recipesChanged();
   return connected.router[action](request);
 }

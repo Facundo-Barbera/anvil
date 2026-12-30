@@ -27,6 +27,9 @@ async function perform(work: (ownerId: string) => Promise<string | void>): Promi
     id = await work(owner.id);
   } catch (error) {
     if (error instanceof OwnerError) return { error: error.message };
+    if (error instanceof ThreadError && error.code === "owned_by_recipe") {
+      return { error: "A recipe is using this thread. Continue it when the recipe has ended." };
+    }
     if (error instanceof ThreadError && error.code !== "internal") {
       return { error: "This thread changed. Reload the page." };
     }

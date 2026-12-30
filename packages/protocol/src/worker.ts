@@ -92,7 +92,7 @@ export type PlanProblem = { path: string; message: string };
 export type PlanCheck = { errors: PlanProblem[] };
 
 export type FinishReport =
-  | { outcome: "done"; response: string; delivery?: Delivery; artifacts?: SavedArtifacts }
+  | { outcome: "done"; response: string; outputs?: Record<string, unknown>; delivery?: Delivery; artifacts?: SavedArtifacts }
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 

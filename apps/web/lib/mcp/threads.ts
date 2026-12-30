@@ -32,6 +32,7 @@ const messages: Partial<Record<ToolErrorCode, string>> = {
   invalid_state: "The thread's current state does not allow this.",
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
   approval_pending: "The thread is waiting for approval, not for a reply.",
+  owned_by_recipe: "A recipe run is using this thread, so only the run continues it. Answer the run or cancel it.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
   own_plan: "You submitted this proposal, so only the owner can decide it. Send them review_url.",
   not_delegated: "Only the owner can decide this. Send them review_url.",
@@ -77,7 +78,7 @@ export type BotThread = ReturnType<typeof present>;
 
 const actor = (bot: BotIdentity): Actor => ({ kind: "bot", id: bot.id });
 
-async function findProject(bot: BotIdentity, name: string) {
+export async function findProject(bot: BotIdentity, name: string) {
   const { data, error } = await adminClient()
     .from("projects")
     .select("id, repository")

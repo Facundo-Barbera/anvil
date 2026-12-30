@@ -1,4 +1,5 @@
 import "server-only";
+import { activeRecipes } from "@/lib/recipes/runs";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -45,6 +46,7 @@ export async function projectAccess(bot: BotIdentity) {
   if (failure) throw new Error(`Loading project access failed: ${failure.code}`);
 
   const active = (grants.data ?? []).filter(unexpired);
+  const recipes = await activeRecipes((projects.data ?? []).map(({ id }) => id));
   return (projects.data ?? []).map(({ id, name, repository, deliver_to_default }) => {
     const grant = active.find(({ project_id }) => project_id === id);
     return {
@@ -53,6 +55,7 @@ export async function projectAccess(bot: BotIdentity) {
       write_access: grant !== undefined,
       write_access_until: grant?.expires_at ?? null,
       deliver_to_default,
+      recipes: recipes.filter(({ project_id }) => project_id === id).map(({ recipe, inputs }) => ({ recipe, inputs })),
     };
   });
 }

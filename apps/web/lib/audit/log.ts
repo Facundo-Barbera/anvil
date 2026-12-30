@@ -8,7 +8,8 @@ type WriteAction =
   | "write_started"
   | "write_published"
   | "default_branch_allowed"
-  | "default_branch_blocked";
+  | "default_branch_blocked"
+  | "recipe_write";
 
 export type AuditEntry = {
   id: number;
@@ -84,6 +85,8 @@ export function describeAudit(entry: AuditEntry): string {
       return `You stopped pushes to the default branch of ${project}`;
     case "machine_delete_requested":
       return "You asked to delete the machine and its disk, with work that was not saved";
+    case "recipe_write":
+      return `A recipe of ${entry.actor_name} changed the repository`;
     case "write_started":
       return `${writer(entry)} started a push to branch ${entry.branch}`;
     case "write_published":

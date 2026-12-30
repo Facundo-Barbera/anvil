@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { Tick } from "@anvil/protocol";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
+import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { isMachines } from "../caller";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   z.object({
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
     return connected ? answer(await connected.cleanup(message.data)) : answer({ code: "not_connected" }, 503);
   }
 
+  recipesChanged();
   const results = await Promise.allSettled([
     connected?.cleanup(message.data).then(() => connected.router.dispatch()),
     deliverDue(),

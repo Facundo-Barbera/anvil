@@ -20,6 +20,7 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
+| `packages/recipes` | The recipes, the engine that runs them and their actions. See [docs/recipes.md](docs/recipes.md) |
 | `packages/git` | How the worker and the publisher run Git |
 | `packages/ui` | The components, on BiXKU tokens |
 | `packages/config` | TypeScript and lint settings |

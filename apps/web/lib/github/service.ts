@@ -20,22 +20,33 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return thread;
   }
 
+  async function get(repository: string, path: string, accept: string) {
+    const { token } = await writeAccess.workspaceToken(repository, "read");
+    return fetch(`https://api.github.com/repos/${repository}${path}`, {
+      headers: {
+        Accept: accept,
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+  }
+
   return {
     available: writeAccess.available,
+    change: writeAccess.change,
+
+    async read(repository: string, path: string): Promise<unknown> {
+      const response = await get(repository, path, "application/vnd.github+json");
+      if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+      return response.json();
+    },
 
     async readFile(threadId: string, path: string): Promise<string | null> {
       const { repository } = await loadThread(threadId, ["queued"]);
       if (!repository) return null;
-      const { token } = await writeAccess.workspaceToken(repository, "read");
-      const response = await fetch(`https://api.github.com/repos/${repository}/contents/${path}`, {
-        headers: {
-          Accept: "application/vnd.github.raw+json",
-          Authorization: `Bearer ${token}`,
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
-      });
+      const response = await get(repository, `/contents/${path}`, "application/vnd.github.raw+json");
       if (response.status === 404) return null;
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
       return response.text();

@@ -18,6 +18,7 @@ import {
   type AgentUser,
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
+import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant } from "@anvil/protocol";
 import { progress } from "./progress.js";
@@ -150,6 +151,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   );
   let session: ThreadSession | null = null;
   let report: FinishReport;
+  let outputs: Record<string, unknown> = {};
   try {
     await prepare(user);
     const opened = await open(grant.repository);
@@ -182,8 +184,11 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
           session: opened,
           planning,
           observe: shown.observe,
-          tools:
-            planning && grant.plan
+          tools: [
+            outputsTool(clean, (given) => {
+              outputs = { ...outputs, ...given };
+            }),
+            ...(planning && grant.plan
               ? [
                   planTool({
                     schema: grant.plan.schema,
@@ -194,7 +199,8 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
                     },
                   }),
                 ]
-              : [],
+              : []),
+          ],
         });
         if (!planning || answer.outcome !== "done") return answer;
         if (proposal) return { outcome: "planned", plan: proposal };
@@ -207,6 +213,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   }
 
   await shown.flush();
+  if (report.outcome === "done") report = { ...report, outputs };
   if (session && grant.artifacts.length) {
     const artifacts = await session
       .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact))

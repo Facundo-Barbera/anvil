@@ -19,6 +19,7 @@ const icons: Record<AuditEntry["action"], LucideIcon> = {
   default_branch_allowed: KeyRound,
   default_branch_blocked: Ban,
   machine_delete_requested: Trash2,
+  recipe_write: Send,
 };
 
 export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {

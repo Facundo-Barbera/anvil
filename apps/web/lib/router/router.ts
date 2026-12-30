@@ -74,6 +74,7 @@ function readReport(value: unknown): FinishReport | null {
   const report = value as Partial<{
     outcome: string;
     response: unknown;
+    outputs: unknown;
     delivery: unknown;
     artifacts: unknown;
     plan: unknown;
@@ -84,6 +85,7 @@ function readReport(value: unknown): FinishReport | null {
       ? {
           outcome: "done",
           response: report.response,
+          outputs: isRecord(report.outputs) ? report.outputs : undefined,
           delivery: readDelivery(report.delivery),
           artifacts: readArtifacts(report.artifacts),
         }
@@ -388,6 +390,7 @@ export function createRouter({
       } else {
         const outputs = await deliver(threadId, stateVersion, report.delivery);
         await queue.finish(threadId, stateVersion, report.response, {
+          ...report.outputs,
           ...outputs,
           ...(report.artifacts ? { artifacts: report.artifacts } : {}),
         });

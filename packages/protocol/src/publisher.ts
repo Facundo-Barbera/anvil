@@ -46,7 +46,20 @@ export interface PublishRequest {
   toDefault: { fallbackBranch: string } | null;
 }
 
+// One change to a repository that is not a push of saved commits. Every kind can be repeated safely.
+export type RepositoryChange =
+  | { kind: "create-branch"; branch: string; commit: string }
+  | { kind: "merge-into-branch"; branch: string; commit: string }
+  | { kind: "forward-branch"; branch: string; commit: string }
+  | { kind: "delete-branch"; branch: string }
+  | { kind: "open-pull-request"; branch: string; base: string; title: string; body: string }
+  | { kind: "merge-pull-request"; number: number; commit: string };
+
+// refused says why GitHub could not do it now: a conflict, or a branch that moved.
+export type RepositoryChanged = { commit: string | null; pullRequestUrl: string | null; refused: string | null };
+
 export type ActionRequest =
+  | { action: "change"; repository: string; toDefault: boolean; change: RepositoryChange }
   | { action: "list-repositories" }
   | { action: "read-token"; repository: string }
   | PublishRequest;

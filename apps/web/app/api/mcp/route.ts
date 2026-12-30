@@ -4,11 +4,12 @@ import { answer } from "@/lib/http";
 import { errorBody, ToolError } from "@/lib/mcp/errors";
 import { createServer } from "@/lib/mcp/server";
 import { botThreads } from "@/lib/mcp/threads";
+import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
 import { authenticateBot } from "@/lib/tokens/authenticate";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const VERCEL_BODY_LIMIT = 4.5 * 1024 * 1024;
 
@@ -33,6 +34,7 @@ async function handle(request: Request) {
           bot,
           threads: botThreads(),
           wake: () => after(() => connection()?.router.dispatch()),
+          wakeRecipes: recipesChanged,
         }),
       { maxRequestBodySize: VERCEL_BODY_LIMIT, maxSubscriptions: 0 },
     );

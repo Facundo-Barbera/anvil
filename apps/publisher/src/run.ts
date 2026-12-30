@@ -1,6 +1,7 @@
 import { RepositoryError } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
-import type { ActionRequest, ActionResponse, AvailableRepository, Published, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, Published, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
+import { changeRepository } from "./change";
 import { publish } from "./publish";
 
 const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
@@ -8,7 +9,7 @@ const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 export async function runAction(
   loading: Promise<GitHubApp>,
   request: ActionRequest,
-): Promise<ActionResponse<WorkspaceToken | Published | AvailableRepository[]>> {
+): Promise<ActionResponse<WorkspaceToken | Published | RepositoryChanged | AvailableRepository[]>> {
   try {
     const app = await loading;
     if (request.action === "list-repositories") return { ok: true, result: await app.repositories() };
@@ -19,6 +20,7 @@ export async function runAction(
       const token = await app.readToken(request.repository);
       return { ok: true, result: { ...token, cloneUrl: app.cloneUrl(request.repository) } };
     }
+    if (request.action === "change") return { ok: true, result: await changeRepository(app, request) };
     return { ok: true, result: await publish(app, request) };
   } catch (error) {
     if (error instanceof RepositoryError) {

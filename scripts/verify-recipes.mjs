@@ -1,0 +1,231 @@
+// Runs every recipe once for real, as the person who answers its waits. A version of a recipe that passed is not run
+// again, so this costs nothing until a recipe changes. Everything happens on a scratch branch, never on main.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, viaMcp } from "./production.mjs";
+
+const PATIENCE_MS = 40 * 60_000;
+const SOURCES = new URL("../packages/recipes/src/recipes/", import.meta.url);
+// Verify uploads this folder.
+const PICTURES = "recipe-evidence";
+const SCRATCH = `anvil-check/${Date.now()}`;
+
+const versions = Object.fromEntries(
+  readdirSync(SOURCES).flatMap((file) =>
+    [...readFileSync(new URL(file, SOURCES), "utf8").matchAll(/name: "([a-z-]+)",\n {2}version: (\d+)/g)].map(([, name, version]) => [name, version]),
+  ),
+);
+const passedKey = (recipe) => `passed:${recipe}:v${versions[recipe]}`;
+const hasPassed = (recipe) =>
+  sql(
+    `select 1 from public.recipe_runs r join public.clients c on c.id = r.client_id
+     where c.name = :'bot' and r.idempotency_key = :'key' limit 1;`,
+    { bot: BOT, key: passedKey(recipe) },
+  ) === "1";
+
+const branches = new Set([SCRATCH]);
+const runs = [];
+
+// The function behind "Write access" in the settings, with the claims of the owner, as Issue bot token does.
+const asOwner = (work) =>
+  sql(
+    `begin;
+select distinct u.id as owner, u.email from public.projects p join auth.users u on u.id = p.owner_id
+where u.email <> :'e2e' and p.repository = :'repository' \\gset
+select set_config('request.jwt.claims', json_build_object('sub', :'owner', 'email', :'email',
+  'amr', json_build_array(json_build_object('method', 'passkey', 'timestamp', extract(epoch from clock_timestamp()))))::text, true);
+select id as client from public.clients where owner_id = :'owner' and name = :'bot' \\gset
+select id as project from public.projects where owner_id = :'owner' and repository = :'repository' \\gset
+${work}
+commit;`,
+    { e2e: E2E, bot: BOT, repository: REPOSITORY },
+  );
+const grant = () =>
+  asOwner(`select public.grant_repository_write(:'project', :'client', now() + interval '2 hours')
+  where public.active_write_grant(:'project', :'client') is null;`);
+const ungrant = () =>
+  asOwner("select public.revoke_repository_write(id) from public.repository_write_grants where client_id = :'client' and revoked_at is null;");
+
+async function thread(title, prompt, branch) {
+  const { thread_id: id } = await call("create_thread", { project: "anvil", title, prompt, access: "write", delivery: branch ? { branch } : {} });
+  console.log(`${title}: ${id}`);
+  for (const started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
+    const { state, outputs, failure } = await viaMcp(id);
+    if (!FINAL.includes(state)) continue;
+    expect(state === "done", `${id} ended as ${state}: ${failure}`);
+    expect(outputs.delivery?.status === "published", `${id} pushed nothing: ${JSON.stringify(outputs.delivery)}`);
+    branches.add(outputs.delivery.branch);
+    return { id, ...outputs.delivery };
+  }
+  throw new Error(`${id} did not finish in time`);
+}
+
+const statusOf = async (id) => (await call("status", { recipe_run_id: id })).recipe_runs[0];
+
+// Follows a run to its end and answers what it asks.
+async function follow(id, answer) {
+  for (let last = "", started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
+    const run = await statusOf(id);
+    const now = `${run.state} ${run.records.filter(({ state }) => state === "pending").map(({ name }) => name).join(" ")}`;
+    if (now !== last) console.log(`${run.recipe} ${id}: ${now}`);
+    last = now;
+    if (run.state === "done") return run;
+    expect(!FINAL.includes(run.state), `${run.recipe} ${id} ended as ${run.state}: ${run.failure}`);
+    for (const wait of run.waits) {
+      const outputs = await answer(wait);
+      console.log(`${id}: answered ${wait.wait} with ${JSON.stringify(outputs)}`);
+      await call("reply", { recipe_run_id: id, wait: wait.wait, outputs, ...(wait.shown_sha256 ? { shown_sha256: wait.shown_sha256 } : {}) });
+    }
+  }
+  throw new Error(`${id} did not finish in time. It was at: ${(await statusOf(id)).records.filter(({ state }) => state === "pending").map(({ name }) => name)}`);
+}
+
+async function start(recipe, inputs, answer = (wait) => { throw new Error(`Unexpected question: ${wait.ask}`); }) {
+  await call("activate_recipe", { project: "anvil", recipe });
+  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs });
+  runs.push(id);
+  return follow(id, answer);
+}
+
+const describe = (run) => [
+  `${run.recipe} v${run.version}, ${run.recipe_run_id}: ${run.state}`,
+  ...run.records.map(({ name, state, url, outputs, answered_by: by }) =>
+    [`- ${name}: ${state}`, url, by && `answered by ${by}`, outputs && JSON.stringify(outputs).slice(0, 400)].filter(Boolean).join(" "),
+  ),
+  `Outputs: ${JSON.stringify(run.outputs).slice(0, 1500)}`,
+];
+
+const webhookOf = (id) =>
+  sql(`select type || ' ' || delivery || coalesce(' ' || last_status, '') from public.webhook_outbox where recipe_run_id = :'id' and type like 'recipe.%';`, { id });
+
+function passed(title, ...done) {
+  const lines = done.flatMap((run) => [...describe(run), `Webhook: ${webhookOf(run.recipe_run_id) || "no endpoint"}`]);
+  for (const run of done) {
+    sql("update public.recipe_runs set idempotency_key = :'key' where id = :'id';", { key: passedKey(run.recipe), id: run.recipe_run_id });
+  }
+  publish(title, lines.join("\n"));
+}
+
+async function onePr() {
+  const run = await start(
+    "one-pr",
+    {
+      request: "Create docs/glossary.md with one line for each of these words: thread, turn, machine, recipe. Take their meaning from README.md and docs/. Commit it.",
+      base: SCRATCH,
+    },
+    ({ wait }) => (wait.endsWith("review-1") ? { choice: "change", note: "Also explain the word artifact, on one more line. Commit it." } : { choice: "merge" }),
+  );
+  expect(run.outputs.change.merged === true, `one-pr did not merge: ${JSON.stringify(run.outputs)}`);
+  passed("Recipe one-pr: sent back once, then merged", run);
+}
+
+async function blindBuild() {
+  await call("activate_recipe", { project: "anvil", recipe: "land" });
+  const built = await start("blind-build", {
+    spec: "In scripts/size.mjs, add a flag --json that prints the same sizes as one JSON array instead of the table. Without the flag nothing changes, and the exit code stays the same with it. Commit it.",
+    target: SCRATCH,
+  });
+  let id = "";
+  for (const started = Date.now(); !id; await pause(LOOK_MS)) {
+    expect(Date.now() - started < 3 * 60_000, "land did not start by itself after blind-build");
+    id = sql("select id from public.recipe_runs where recipe = 'land' and event ->> 'recipe_run_id' = :'id';", { id: built.recipe_run_id });
+  }
+  runs.push(id);
+  const landed = await follow(id, () => ({}));
+  const { land } = landed.outputs;
+  expect(land.landed.some(({ commit }) => commit === built.outputs.build.commit), `land did not land the commit: ${JSON.stringify(land)}`);
+  passed("Recipes blind-build and land: built twice, picked, reviewed, landed", built, landed);
+}
+
+async function visualEvidence() {
+  const change = await thread(
+    "Recipe check: a front-end change",
+    "On the sign-in page, apps/web/app/(plain)/sign-in/page.tsx, add one short sentence under the heading that says what anvil is. Use what packages/ui already has. Change nothing else, and commit it.",
+  );
+  let pictures = [];
+  const run = await start(
+    "visual-evidence",
+    {
+      branch: change.branch,
+      commit: change.commit,
+      thread_id: change.id,
+      title: "Say what anvil is on the sign-in page",
+      base: SCRATCH,
+      routes: ["/sign-in"],
+      setup: "npm ci --ignore-scripts --no-audit --no-fund && npx turbo run build --filter=web^...",
+      start: "cd apps/web && NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local npx next dev",
+    },
+    async ({ show }) => {
+      pictures = [];
+      for (const { thread_id, name, sha256 } of show) {
+        const { artifacts } = await call("artifacts", { thread_id });
+        const file = artifacts.find((item) => item.name === name);
+        const bytes = Buffer.from(await (await fetch(file.url)).arrayBuffer());
+        expect(createHash("sha256").update(bytes).digest("hex") === sha256, `${name} is not the file that was shown`);
+        if (name.endsWith("summary.json")) {
+          const { pictures: compared } = JSON.parse(bytes.toString());
+          expect(compared.length === 2 && compared.every(({ changed_pixels }) => changed_pixels > 0), `The pictures show no change: ${bytes}`);
+        }
+        mkdirSync(PICTURES, { recursive: true });
+        writeFileSync(`${PICTURES}/${basename(name)}`, bytes);
+        pictures.push(`${name} ${bytes.length} bytes ${sha256}`);
+      }
+      expect(pictures.filter((name) => name.includes(".png")).length === 6, `Six pictures were expected: ${pictures}`);
+      return { choice: "open" };
+    },
+  );
+  expect(run.outputs.evidence.opened === true, `visual-evidence opened nothing: ${JSON.stringify(run.outputs)}`);
+  console.log(pictures.join("\n"));
+  passed("Recipe visual-evidence: before and after at two sizes, approved, pull request opened", run);
+}
+
+async function tenOneTwoOne() {
+  const run = await start("ten-one-two-one", {
+    parts: ["protocol", "git", "ui"].map(
+      (name) => `Create docs/packages/${name}.md: at most ten lines that say what packages/${name} is for and which files to read first. Change nothing else, and commit it.`,
+    ),
+    test: "Check that docs/packages has protocol.md, git.md and ui.md, that each has at most ten lines, and that every file they name exists.",
+    title: "Describe three packages",
+    base: SCRATCH,
+  });
+  expect(run.outputs.integrate.url, `ten-one-two-one opened no pull request: ${JSON.stringify(run.outputs)}`);
+  passed("Recipe ten-one-two-one, with three parts: merged, tested twice, integrated", run);
+}
+
+const CHECKS = { "one-pr": onePr, "blind-build": blindBuild, "visual-evidence": visualEvidence, "ten-one-two-one": tenOneTwoOne };
+
+async function cleanUp() {
+  for (const { recipe_run_id: id } of (await call("status", {})).recipe_runs.filter((run) => runs.includes(run.recipe_run_id))) {
+    await call("cancel", { recipe_run_id: id, reason: "The check ended" });
+  }
+  for (const id of runs) {
+    const { records } = await statusOf(id);
+    for (const { outputs } of records) {
+      for (const branch of [outputs?.delivery?.branch, outputs?.staging?.branch, outputs?.branch]) if (branch) branches.add(branch);
+    }
+  }
+  const present = execFileSync("git", ["ls-remote", "--heads", `https://github.com/${REPOSITORY}.git`], { encoding: "utf8" });
+  const left = present.split("\n").map((line) => line.split("refs/heads/")[1]).filter((name) => branches.has(name) || name?.startsWith(`anvil-queue/${SCRATCH}/`));
+  if (left.length) await start("tidy", { branches: left });
+  console.log(`Deleted ${left.length} branches: ${left.join(", ")}`);
+}
+
+export async function checkRecipes() {
+  const waiting = Object.keys(CHECKS).filter((recipe) => !hasPassed(recipe));
+  console.log(waiting.length ? `Recipes to check: ${waiting.join(", ")}` : "Every recipe passed with its current version");
+  if (!waiting.length) return [];
+  grant();
+  const { webhooks } = await call("list_webhooks", {});
+  const listens = webhooks.length === 0 && (await call("register_webhook", { url: "https://anvil.bixku.dev/sign-in" }).then(() => true, (error) => console.log(error.message)));
+  try {
+    await thread("Recipe check: a scratch branch", "Create the file recipe-check.md with this one line: A branch to check recipes on. Commit it.", SCRATCH);
+    const results = await Promise.allSettled(waiting.map((recipe) => CHECKS[recipe]()));
+    return results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []));
+  } finally {
+    await cleanUp().catch((error) => console.log(`::warning::The scratch branches were not all deleted: ${error.message}`));
+    if (listens) await call("remove_webhook", {});
+    ungrant();
+  }
+}

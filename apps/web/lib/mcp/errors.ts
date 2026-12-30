@@ -17,7 +17,8 @@ export type ToolErrorCode =
   | "stale_plan"
   | "not_delegated"
   | "own_plan"
-  | "approval_pending";
+  | "approval_pending"
+  | "owned_by_recipe";
 
 export class ToolError extends Error {
   constructor(

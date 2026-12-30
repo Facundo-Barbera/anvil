@@ -26,7 +26,8 @@ jobs:
       group: verify
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    # A new version of every recipe takes longer than the threads alone, and has to clean up after itself.
+    timeout-minutes: 120
     environment: production
     permissions:
       contents: read
@@ -67,3 +68,9 @@ jobs:
           PGDATABASE: postgres
           PGSSLMODE: require
           REGISTER_ALL: ${{ inputs.register_all }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: recipe-evidence
+          path: recipe-evidence/
+          if-no-files-found: ignore

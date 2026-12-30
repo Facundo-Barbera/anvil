@@ -44,7 +44,7 @@ const succeeds = (work: Promise<unknown>) =>
     () => false,
   );
 
-async function requireBranchName(branch: string) {
+export async function requireBranchName(branch: string) {
   const ref = `refs/heads/${branch}`;
   if (await succeeds(git(tmpdir(), ["check-ref-format", ref]))) return ref;
   throw new RepositoryError("branch_not_allowed", "The branch name is not valid");

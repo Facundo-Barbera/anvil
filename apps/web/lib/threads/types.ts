@@ -38,6 +38,7 @@ export type Thread = {
   failure: Failure | null;
   workflow: Workflow | null;
   workflow_step: number;
+  recipe_run_id: string | null;
   machine_report?: string | null;
   created_at: string;
   updated_at: string;

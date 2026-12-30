@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { RepositoryError, type AvailableRepository } from "@anvil/protocol";
+import { RepositoryError, type AvailableRepository, type RepositoryChange, type RepositoryChanged } from "@anvil/protocol";
 
 export interface AppConfig {
   appId: string;
@@ -13,7 +13,7 @@ export interface InstallationToken {
 
 type Repository = { full_name: string; private: boolean; archived: boolean };
 
-type Permissions = Record<string, "read" | "write">;
+export type Permissions = Record<string, "read" | "write">;
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -61,6 +61,70 @@ export function gitHubApp(config: AppConfig) {
       items.push(...found);
       if (found.length < 100) return items;
     }
+  }
+
+  async function change(repository: string, token: string, wanted: RepositoryChange): Promise<RepositoryChanged> {
+    const nothing = { commit: null, pullRequestUrl: null, refused: null };
+    const repo = `/repos/${repository}`;
+    const refOf = (branch: string) => `${repo}/git/ref/heads/${branch}`;
+    const answered = ({ status, data }: { status: number; data: { message?: string } | null }) =>
+      new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
+
+    switch (wanted.kind) {
+      case "create-branch": {
+        const { branch, commit } = wanted;
+        const created = await api("POST", `${repo}/git/refs`, token, { ref: `refs/heads/${branch}`, sha: commit });
+        if (created.status === 201) return { ...nothing, commit };
+        const present = await api("GET", refOf(branch), token);
+        if (present.data?.object?.sha === commit) return { ...nothing, commit };
+        throw answered(created);
+      }
+      case "merge-into-branch": {
+        const { branch, commit } = wanted;
+        const merged = await api("POST", `${repo}/merges`, token, { base: branch, head: commit });
+        if (merged.status === 201) return { ...nothing, commit: merged.data.sha };
+        if (merged.status === 409) return { ...nothing, refused: "It conflicts with what is already there" };
+        if (merged.status !== 204) throw answered(merged);
+        return { ...nothing, commit: (await request("GET", refOf(branch), token)).object.sha };
+      }
+      case "forward-branch": {
+        const { branch, commit } = wanted;
+        const moved = await api("PATCH", `${repo}/git/refs/heads/${branch}`, token, { sha: commit, force: false });
+        if (moved.status === 200) return { ...nothing, commit };
+        if (moved.status === 422) return { ...nothing, refused: moved.data?.message ?? "The branch moved" };
+        throw answered(moved);
+      }
+      case "delete-branch": {
+        const deleted = await api("DELETE", `${repo}/git/refs/heads/${wanted.branch}`, token);
+        if ([204, 404, 422].includes(deleted.status)) return nothing;
+        throw answered(deleted);
+      }
+      case "open-pull-request": {
+        const { branch: head, base, title, body } = wanted;
+        return { ...nothing, pullRequestUrl: await openPullRequest(repository, token, { head, base, title, body, draft: false }) };
+      }
+      case "merge-pull-request": {
+        const path = `${repo}/pulls/${wanted.number}`;
+        const merged = await api("PUT", `${path}/merge`, token, { sha: wanted.commit });
+        if (merged.status === 200) return { ...nothing, commit: merged.data.sha };
+        const known = await request("GET", path, token);
+        if (known.merged && known.head.sha === wanted.commit) return { ...nothing, commit: known.merge_commit_sha };
+        if ([405, 409, 422].includes(merged.status)) return { ...nothing, refused: merged.data?.message ?? "It cannot be merged" };
+        throw answered(merged);
+      }
+    }
+  }
+
+  async function openPullRequest(
+    repository: string,
+    token: string,
+    input: { title: string; body: string; head: string; base: string; draft: boolean },
+  ): Promise<string> {
+    const head = `${repository.split("/")[0]}:${input.head}`;
+    const query = new URLSearchParams({ state: "open", head, base: input.base });
+    const open = await request("GET", `/repos/${repository}/pulls?${query}`, token);
+    if (open.length > 0) return open[0].html_url;
+    return (await request("POST", `/repos/${repository}/pulls`, token, input)).html_url;
   }
 
   const revoke = (token: string) => api("DELETE", "/installation/token", token).catch(() => null);
@@ -121,17 +185,12 @@ export function gitHubApp(config: AppConfig) {
       return (await request("GET", `/repos/${repository}`, token)).default_branch;
     },
 
-    async openPullRequest(
-      repository: string,
-      token: string,
-      input: { title: string; body: string; head: string; base: string; draft: boolean },
-    ): Promise<string> {
-      const head = `${repository.split("/")[0]}:${input.head}`;
-      const query = new URLSearchParams({ state: "open", head, base: input.base });
-      const open = await request("GET", `/repos/${repository}/pulls?${query}`, token);
-      if (open.length > 0) return open[0].html_url;
-      return (await request("POST", `/repos/${repository}/pulls`, token, input)).html_url;
+    async baseOf(repository: string, number: number, token: string): Promise<string> {
+      return (await request("GET", `/repos/${repository}/pulls/${number}`, token)).base.ref;
     },
+
+    change,
+    openPullRequest,
   };
 }
 

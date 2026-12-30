@@ -1,5 +1,6 @@
 import "server-only";
 import type { DeliveryOutput } from "../delegation/sources";
+import { recordsOf, type RecipeRun } from "../recipes/runs";
 import { threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
 import { adminClient } from "../supabase/admin";
@@ -15,7 +16,8 @@ type ClaimedEvent = {
   bot_id: string;
   type: string;
   occurred_at: string;
-  thread_id: string;
+  thread_id: string | null;
+  recipe_run_id: string | null;
   thread_title: string | null;
   thread_state: string;
   waiting_for: "approval" | null;
@@ -38,7 +40,9 @@ function shorten(text: string) {
   return line.length > SUMMARY_LENGTH ? `${line.slice(0, SUMMARY_LENGTH - 1)}…` : line;
 }
 
-async function describe({ thread_id, state_version }: ClaimedEvent) {
+type AboutThread = ClaimedEvent & { thread_id: string };
+
+async function describe({ thread_id, state_version }: AboutThread) {
   const admin = adminClient();
   const { data, error } = await admin
     .from("thread_history")
@@ -55,11 +59,41 @@ async function describe({ thread_id, state_version }: ClaimedEvent) {
   return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? null };
 }
 
-function eventBody(event: ClaimedEvent, { project, summary, delivery }: Awaited<ReturnType<typeof describe>>) {
+const heading = ({ type, id, occurred_at }: ClaimedEvent) => ({
+  type,
+  id,
+  occurred_at: new Date(occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
+});
+
+async function recipeBody(event: ClaimedEvent, runId: string) {
+  const { data: run, error } = await adminClient()
+    .from("recipe_runs")
+    .select("*, project:projects(name)")
+    .eq("id", runId)
+    .single<RecipeRun & { project: { name: string } }>();
+  if (error) throw new Error(`Loading the run of a webhook failed: ${error.code}`);
+  const waits = (await recordsOf([runId])).flatMap(({ job, name, state, options }) =>
+    state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, choices: options.choices }] : [],
+  );
   return JSON.stringify({
-    type: event.type,
-    id: event.id,
-    occurred_at: new Date(event.occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
+    ...heading(event),
+    recipe_run: {
+      id: runId,
+      recipe: run.recipe,
+      project: run.project.name,
+      state: event.thread_state,
+      state_version: event.state_version,
+      summary: run.failure ? shorten(run.failure) : null,
+      outputs: run.outputs,
+      waits,
+    },
+    next: { tool: "status", args: { recipe_run_id: runId } },
+  });
+}
+
+function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<ReturnType<typeof describe>>) {
+  return JSON.stringify({
+    ...heading(event),
     thread: {
       id: event.thread_id,
       title: event.thread_title,
@@ -94,7 +128,9 @@ async function send(event: ClaimedEvent): Promise<Attempt> {
 
   let body: string;
   try {
-    body = eventBody(event, await describe(event));
+    const { thread_id, recipe_run_id } = event;
+    if (thread_id) body = eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
+    else body = await recipeBody(event, recipe_run_id ?? "");
   } catch {
     return { accepted: false, status: null, failure: "unreadable_thread" };
   }
@@ -153,7 +189,7 @@ export async function deliverDue() {
 async function listUndelivered() {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
-    .select("id, bot_id, type, thread_id, occurred_at, attempts, last_status, last_error")
+    .select("id, bot_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error")
     .eq("delivery", "undelivered")
     .order("occurred_at", { ascending: false });
   if (error) throw new Error(`Listing undelivered webhooks failed: ${error.code}`);
