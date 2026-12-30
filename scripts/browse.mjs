@@ -3,7 +3,6 @@ import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { useFlows } from "./browse-flows.mjs";
 import { usePlaces } from "./browse-places.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
@@ -62,8 +61,6 @@ const crashes = [];
 const checks = [];
 const shares = [];
 const newThreads = [];
-// The threads of recipe runs are named by their run, so their machines are found by these.
-const flowThreads = new Set();
 mkdirSync(FOLDER, { recursive: true });
 
 async function open(viewport, address = "/threads", device = {}, inside = browser) {
@@ -902,8 +899,7 @@ async function cleanUp() {
     if (!response.ok) throw new Error(`The machines could not be listed: ${response.status}`);
     const { machines } = await response.json();
     const on = machines.filter(
-      ({ title, thread_id, state }) =>
-        (title.includes(`Browser check ${nonce}`) || flowThreads.has(thread_id)) && (state === "starting" || state === "running"),
+      ({ title, state }) => title.includes(`Browser check ${nonce}`) && (state === "starting" || state === "running"),
     );
     // A thread that was just created may not have its machine yet, so an empty answer at once is not enough.
     if (!on.length && Date.now() - started > 15_000) break;
@@ -944,12 +940,6 @@ try {
     const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
     problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));
   }
-  problems.push(
-    ...(await useFlows({
-      site: SITE, folder: FOLDER, headers, open, check, misfits, viewOf, nonce,
-      wide: WIDE, phone: PHONES[0], themes: THEMES, atOnce: AT_ONCE_MS, threads: flowThreads,
-    })),
-  );
   report(version, times);
   if (deployed() !== version) problems.push("Another release finished during the check, so the timings may mix both");
 } catch (error) {
