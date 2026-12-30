@@ -30,10 +30,10 @@ import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
 const MINUTE = 60_000;
 const BOOT_WINDOW = 10 * MINUTE;
-const WORKER_TOKEN_LIFE = 60 * MINUTE;
+// Every answer renews it, so this is how long anvil can be away before a worker cannot come back.
+const WORKER_TOKEN_LIFE = 12 * 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
 const LISTEN = 10_000;
-const LOOK_AGAIN = 1_000;
 
 type RouterOptions = {
   ticketKey: string;
@@ -301,34 +301,27 @@ export function createRouter({
     return grant ? answer(grant) : answer({ code: "internal" }, 409);
   }
 
-  async function resume({ threadId, stateVersion }: Ticket) {
-    const current = await queue.current(threadId);
-    const missed = current?.state === "running" && current.stateVersion > stateVersion;
-    return missed ? queue.start(threadId, current.stateVersion - 1, "waiting") : null;
-  }
-
   async function next(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
-    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, undefined, vitals);
+    const { where, desktop, controlled } = await queue.exchange(ticket.threadId, ticket.stateVersion, { vitals });
     const until = Date.now() + LISTEN;
     // A worker from before messages were sent on their own would run the turn without them. It leaves, and the
     // machine starts again with the current one.
     const outdated = !(isRecord(value) && value.messages === true);
     let leave = false;
     // A turn that started while the worker did not hear the answer is still for it.
-    let thread = await resume(ticket);
-    while (!thread) {
-      const current = await queue.current(ticket.threadId);
+    const missed = where?.state === "running" && where.stateVersion > ticket.stateVersion;
+    let thread = missed ? await queue.start(ticket.threadId, where.stateVersion - 1, "waiting") : null;
+    for (let current = where; !thread; current = await queue.whereNext(ticket.threadId)) {
       if (!current) return unauthorized();
       leave =
         current.state === "canceled" ||
         (outdated && current.state === "queued" && (await queue.hasUndelivered(ticket.threadId)));
       if (current.state === "queued" && !leave) thread = await queue.start(ticket.threadId, current.stateVersion, "waiting");
       if (thread || leave || Date.now() >= until) break;
-      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
     }
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
@@ -352,12 +345,13 @@ export function createRouter({
     const value = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
-    const { working, ...state } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, vitals);
     const delivered = isRecord(value) && Array.isArray(value.delivered) ? value.delivered.map(String) : [];
-    const messages = await queue.exchangeMessages(ticket.threadId, ticket.stateVersion, delivered);
+    const { working, messages, desktop, controlled, crash } = await queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered });
     const reply: HeartbeatReply = {
       continue: working,
-      ...state,
+      desktop,
+      controlled,
+      crash,
       messages: await messagesFor(messages),
       workerToken: workerToken(ticket),
     };

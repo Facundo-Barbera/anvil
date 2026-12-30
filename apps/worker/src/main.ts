@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
 import { artifactsTool } from "./artifacts.js";
 import { downloadAttachments } from "./attachments.js";
-import { anvilClient, Refused } from "./anvil.js";
+import { anvilClient, pause, pauseAfter, Refused } from "./anvil.js";
 import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { readClaudeToken } from "./claude-token.js";
@@ -35,8 +35,6 @@ const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
 const HEARTBEAT = 3_000;
-const RETRY_PAUSE = 1_000;
-const REPORT_ATTEMPTS = 6;
 
 // Set while the machine is on only to save.
 let saving = false;
@@ -98,15 +96,16 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
       }
     },
     async nextTurn(): Promise<TurnGrant | null> {
-      for (;;) {
+      for (let failures = 0; ; ) {
         try {
           const reply = await anvil.next(token, await readVitals());
           renew(reply.turn?.workerToken ?? reply.workerToken);
           follow(reply);
           if (reply.turn || reply.leave) return reply.turn;
+          failures = 0;
         } catch (error) {
           if (error instanceof Refused) throw error;
-          await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE));
+          await pause(pauseAfter(failures++));
         }
       }
     },
@@ -140,7 +139,9 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   let canceled = false;
   let over = false;
   let nextBeat: NodeJS.Timeout | undefined;
-  let beating = Promise.resolve();
+  let failures = 0;
+  let beating: Promise<TurnMessage[] | null> | null = null;
+  let following: Promise<TurnMessage[] | null> | null = null;
   const env = commandEnvironment(user, grant.desktop);
   let clean = redactor([]);
   const shown = progress(
@@ -160,15 +161,28 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     const read = box.unreported();
     const { working, messages } = await link.beat(step, read);
     if (messages) box.reported(read);
+    failures = messages || !working ? 0 : failures + 1;
     if (!working) {
       canceled = true;
       abort.abort();
     }
     clearTimeout(nextBeat);
-    if (!over) nextBeat = setTimeout(beat, HEARTBEAT);
-    if (taking && working && messages) await box.offer(messages);
+    if (!over) nextBeat = setTimeout(beat, Math.max(HEARTBEAT, failures && pauseAfter(failures)));
+    return working ? messages : null;
   };
-  const beat = () => (beating = sendBeat());
+  // One at a time. Whoever needs one while another is on its way gets the next one, together with all others who do.
+  const oneBeat = () => {
+    beating ??= sendBeat().finally(() => (beating = null));
+    return beating;
+  };
+  const beat = async () => {
+    following ??= beating && beating.then(() => {
+      following = null;
+      return oneBeat();
+    });
+    const messages = await (following ?? oneBeat());
+    if (taking && messages) await box.offer(messages);
+  };
   void beat();
   let session: ThreadSession | null = null;
   let report: FinishReport;
@@ -263,16 +277,17 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
   // A message that was read must not start another turn.
-  for (let attempt = 1; box.unreported().length && attempt <= REPORT_ATTEMPTS; attempt++) {
+  while (box.unreported().length && !canceled) {
     await beat();
-    if (canceled) break;
-    if (box.unreported().length) await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE * attempt));
+    if (box.unreported().length && !canceled) await pause(pauseAfter(failures));
   }
   const finished = !canceled;
   if (finished) await anvil.finish(link.token(), cleaned(report, clean));
   over = true;
   clearTimeout(nextBeat);
+  await following;
   await beating;
+  clearTimeout(nextBeat);
   await turnEnded();
   return finished;
 }

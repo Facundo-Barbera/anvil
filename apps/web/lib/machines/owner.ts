@@ -14,7 +14,7 @@ const CONTROL_LEASE = 90_000;
 
 export class OwnerError extends Error {}
 
-type CostRow = {
+export type CostRow = {
   runs_on: string;
   state: "starting" | "running" | "stopping" | "stopped" | "destroyed";
   created_at: string;
@@ -50,7 +50,7 @@ type MachineRow = CostRow & {
   };
 };
 
-const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds, hourly_usd";
+export const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds, hourly_usd";
 const COLUMNS =
   `id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, hourly_usd, seen_at, desktop_open, vitals, vitals_at, lost_machines(${LOSS_COLUMNS}), thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))`;
 
@@ -149,7 +149,7 @@ export async function threadCosts(threadIds: string[]) {
   return (threadId: string) => data.reduce((total, row) => total + (row.thread_id === threadId ? costOf(row, now) : 0), 0);
 }
 
-export const threadCost = async (threadId: string) => (await threadCosts([threadId]))(threadId);
+export const totalCost = (machines: CostRow[], now = Date.now()) => machines.reduce((total, row) => total + costOf(row, now), 0);
 
 type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
 

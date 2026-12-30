@@ -19,20 +19,30 @@ const TIMEOUT = 20_000;
 const TURN_TIMEOUT = 60_000;
 const FINISH_TIMEOUT = 290_000;
 const LEAVE_TIMEOUT = 60_000;
-const ATTEMPTS = 6;
+const LONGEST_PAUSE = 30_000;
+// Said by what stands before anvil, about this moment and not about the question.
+const PASSING = new Set([403, 408, 425, 429]);
 
 export const TOKEN_FILE = "/run/anvil/token.json";
 
 export class Refused extends Error {}
 
-// For what can arrive twice and still happens once.
+// Longer after each failure, and never the same for two workers, so that they do not all ask in the moment anvil is back.
+export const pauseAfter = (failures: number) => Math.min(LONGEST_PAUSE, 1000 * 2 ** failures) * (0.5 + Math.random() / 2);
+
+export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+// For what can arrive twice and still happens once. It goes on until anvil answers, however long it is away: the work of a
+// turn is on this machine, and nobody else can report it.
 async function surely<T>(ask: () => Promise<T>) {
-  for (let attempt = 1; ; attempt++) {
+  for (let failures = 1; ; failures++) {
     try {
       return await ask();
     } catch (error) {
-      if (error instanceof Refused || attempt === ATTEMPTS) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+      if (error instanceof Refused) throw error;
+      const wait = pauseAfter(failures);
+      console.error(`${error instanceof Error ? error.message : "Unknown error"}. Asking again in ${Math.round(wait / 1000)} s`);
+      await pause(wait);
     }
   }
 }
@@ -47,7 +57,7 @@ async function post(url: URL, token: string, body?: unknown, timeout = TIMEOUT) 
   });
   if (response.ok) return response;
   const message = `anvil answered ${response.status} to ${url.pathname}`;
-  throw response.status < 500 ? new Refused(message) : new Error(message);
+  throw response.status < 500 && !PASSING.has(response.status) ? new Refused(message) : new Error(message);
 }
 
 export function anvilClient(address: string) {
@@ -73,10 +83,10 @@ export function anvilClient(address: string) {
       return { ...reply, expiration: new Date(reply.expiration) };
     },
     async checkPlan(workerToken: string, plan: Record<string, unknown>) {
-      return (await (await post(endpoint("plan"), workerToken, plan)).json()) as PlanCheck;
+      return surely(async () => (await (await post(endpoint("plan"), workerToken, plan)).json()) as PlanCheck);
     },
     async artifact(workerToken: string, artifact: NewArtifact) {
-      await post(endpoint("artifact"), workerToken, artifact);
+      await surely(() => post(endpoint("artifact"), workerToken, artifact));
     },
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
@@ -85,7 +95,7 @@ export function anvilClient(address: string) {
       await post(endpoint("journal"), workerToken, journal);
     },
     async leave(token: string, leaving: Leaving = {}) {
-      await post(endpoint("leave"), token, leaving, LEAVE_TIMEOUT);
+      await surely(() => post(endpoint("leave"), token, leaving, LEAVE_TIMEOUT));
       await rm(TOKEN_FILE, { force: true });
     },
     async finish(workerToken: string, report: FinishReport) {

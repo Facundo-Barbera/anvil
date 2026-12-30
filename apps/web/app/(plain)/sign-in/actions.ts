@@ -4,7 +4,9 @@ import { createClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { ownerEmail } from "@/lib/access";
 import { claimAttempt } from "@/lib/attempts";
+import { isNotAnswering } from "@/lib/passkey-error";
 import { supabaseConfig } from "@/lib/supabase/config";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 import { serverClient } from "@/lib/supabase/server";
 
 export type RecoveryState = {
@@ -14,7 +16,15 @@ export type RecoveryState = {
 };
 
 const UNAVAILABLE = "Email codes are not available right now. Check the server log.";
+const NOT_ANSWERING = "The sign-in service is not answering. Try again in a moment.";
 const REFUSED = "That code did not work. After 5 tries, wait 15 minutes.";
+
+// Asked for every address, so that the answer does not tell which one is allowed here.
+async function answers() {
+  const { url, key } = supabaseConfig();
+  const response = await supabaseFetch(`${url}/auth/v1/health`, { headers: { apikey: key } }).catch(() => null);
+  return response !== null && response.status < 500;
+}
 
 async function sendCode(email: string): Promise<RecoveryState> {
   const owner = ownerEmail();
@@ -23,10 +33,13 @@ async function sendCode(email: string): Promise<RecoveryState> {
     return { step: "email", email, error: UNAVAILABLE };
   }
 
+  if (!(await answers())) return { step: "email", email, error: NOT_ANSWERING };
+
   if (email.toLowerCase() === owner && (await claimAttempt("send"))) {
     const { url, key } = supabaseConfig();
     const supabase = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: supabaseFetch },
     });
     const { error } = await supabase.auth.signInWithOtp({
       email: owner,
@@ -46,7 +59,7 @@ async function verifyCode(email: string, token: string): Promise<RecoveryState> 
 
   const supabase = await serverClient();
   const { error } = await supabase.auth.verifyOtp({ email: owner, token, type: "email" });
-  if (error) return refused;
+  if (error) return isNotAnswering(error) ? { ...refused, error: NOT_ANSWERING } : refused;
 
   redirect("/passkey");
 }

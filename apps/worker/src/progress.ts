@@ -1,5 +1,6 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Progress, ThreadPart } from "@anvil/protocol";
+import { pause, pauseAfter, Refused } from "./anvil.js";
 
 const PAUSE = 1_000;
 const SHOWN = 4_000;
@@ -28,12 +29,24 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
   let writing: Extract<ThreadPart, { type: "text" }> | null = null;
   let changedFrom = Infinity;
   let timer: NodeJS.Timeout | undefined;
-  let flushedAt = 0;
-  let sending = Promise.resolve();
+  let nextAt = 0;
+  let failures = 0;
+  let sending: Promise<unknown> | null = null;
 
   function changed(part: ThreadPart) {
     changedFrom = Math.min(changedFrom, parts.indexOf(part));
-    timer ??= setTimeout(flush, Math.max(0, flushedAt + PAUSE - Date.now()));
+    plan();
+  }
+
+  function plan() {
+    if (sending || changedFrom === Infinity) return;
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      sending = sendOnce().finally(() => {
+        sending = null;
+        plan();
+      });
+    }, Math.max(0, nextAt - Date.now()));
   }
 
   function add<Part extends ThreadPart>(part: Part) {
@@ -41,22 +54,31 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
     return part;
   }
 
-  function flush() {
+  // What was not sent stays, and goes with the next one.
+  async function sendOnce() {
+    const from = changedFrom;
+    changedFrom = Infinity;
+    nextAt = Date.now() + PAUSE;
+    try {
+      await send({ from, parts: JSON.parse(clean(JSON.stringify(parts.slice(from)))) });
+      failures = 0;
+    } catch (error) {
+      console.error(`Progress was not sent: ${error instanceof Error ? error.message : "unknown"}`);
+      changedFrom = Math.min(changedFrom, from);
+      nextAt = Date.now() + pauseAfter(++failures);
+      return error instanceof Refused;
+    }
+    return false;
+  }
+
+  // The end of a turn waits until anvil has all of it, or does not want it.
+  async function flush() {
     clearTimeout(timer);
     timer = undefined;
-    flushedAt = Date.now();
-    sending = sending.then(async () => {
-      if (changedFrom === Infinity) return;
-      const from = changedFrom;
-      changedFrom = Infinity;
-      try {
-        await send({ from, parts: JSON.parse(clean(JSON.stringify(parts.slice(from)))) });
-      } catch (error) {
-        console.error(`Progress was not sent: ${error instanceof Error ? error.message : "unknown"}`);
-        changedFrom = Math.min(changedFrom, from);
-      }
-    });
-    return sending;
+    await sending;
+    clearTimeout(timer);
+    timer = undefined;
+    while (changedFrom !== Infinity && !(await sendOnce())) if (changedFrom !== Infinity) await pause(nextAt - Date.now());
   }
 
   function write(text: string, whole: boolean) {

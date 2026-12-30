@@ -16,7 +16,8 @@ import { When } from "../when";
 import type { ThreadView } from "./load";
 import { turnMessage, withSent, type ThreadMessage } from "./messages";
 
-const LIVE_MS = 500;
+// As often as a worker sends something new.
+const LIVE_MS = 1_000;
 
 type Delivery = NonNullable<NonNullable<ThreadMessage["metadata"]>["delivery"]>;
 
@@ -60,9 +61,10 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
     let timer: ReturnType<typeof setTimeout>;
     let over = false;
     async function look() {
+      const from = Date.now();
       const next: Live | null = document.hidden
         ? null
-        : await fetch(`/api/threads/${encodeURIComponent(threadId)}/live?from=${settledUntil(parts)}`, { cache: "no-store", signal: AbortSignal.timeout(LOST_READ_MS) })
+        : await fetch(`/api/threads/${encodeURIComponent(threadId)}/live?version=${version}&from=${settledUntil(parts)}`, { cache: "no-store", signal: AbortSignal.timeout(LOST_READ_MS) })
             .then((response) => (response.ok ? response.json() : null))
             .catch(() => null);
       if (over) return;
@@ -71,7 +73,8 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
         parts = [...parts.slice(0, settledUntil(parts)), ...next.parts];
         setLive({ version, parts });
       }
-      timer = setTimeout(look, LIVE_MS);
+      // A slow anvil is asked less.
+      timer = setTimeout(look, Math.max(LIVE_MS, Date.now() - from));
     }
     void look();
     return () => {

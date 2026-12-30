@@ -5,7 +5,7 @@ import { Notice } from "@anvil/ui/notice";
 import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { passkeyError } from "@/lib/passkey-error";
+import { NOT_ANSWERING, passkeyError } from "@/lib/passkey-error";
 import { browserClient } from "@/lib/supabase/browser";
 import { PasskeyButton } from "@/app/passkey-button";
 
@@ -27,7 +27,7 @@ export function EnrollPasskey() {
       setStep("saved");
       router.refresh();
     } catch {
-      setError("anvil could not reach the sign-in service. Try again.");
+      setError(NOT_ANSWERING);
       setStep("ready");
     }
   }

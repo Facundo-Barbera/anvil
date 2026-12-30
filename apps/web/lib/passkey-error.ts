@@ -1,4 +1,10 @@
-export function passkeyError(error: { code?: string; message: string }) {
+export const NOT_ANSWERING = "The sign-in service is not answering. Your passkey is fine. Try again in a moment.";
+
+// The library gives this name to a failure of the network or of the service, and to an answer that did not come in time.
+export const isNotAnswering = ({ name }: { name?: string }) => name === "AuthRetryableFetchError";
+
+export function passkeyError(error: { name?: string; code?: string; message: string }) {
+  if (isNotAnswering(error)) return NOT_ANSWERING;
   switch (error.code) {
     case "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED":
     case "webauthn_credential_exists":

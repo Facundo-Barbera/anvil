@@ -26,6 +26,9 @@ const newArtifact = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+export const ARTIFACT_COLUMNS = "seq, id, name, type, size, sha256";
+export type StoredArtifact = NewArtifact & { seq: number };
+
 export type ArtifactPage = {
   items: (Omit<NewArtifact, "id"> & { url: string; expiresAt: string })[];
   nextCursor: string | null;
@@ -45,7 +48,19 @@ export function artifactStore(access: AwsAccess, bucket: string) {
     return getSignedUrl(s3, file, { expiresIn });
   };
 
+  const withLinks = (threadId: string, rows: StoredArtifact[]): Promise<ArtifactPage["items"]> => {
+    const expiresAt = new Date(Date.now() + LINK_SECONDS * 1000).toISOString();
+    return Promise.all(
+      rows.map(async ({ id, name, type, size, sha256 }) => {
+        const url = await download(artifactKey(threadId, id), { name, type }, LINK_SECONDS);
+        return { name, type, size, sha256, url, expiresAt };
+      }),
+    );
+  };
+
   return {
+    withLinks,
+
     uploadUrl: (id: string) =>
       getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: attachmentKey(id) }), { expiresIn: TRANSFER_SECONDS }),
 
@@ -71,23 +86,18 @@ export function artifactStore(access: AwsAccess, bucket: string) {
     async list(threadId: string, { type, cursor }: { type?: string; cursor?: string }): Promise<ArtifactPage> {
       let query = adminClient()
         .from("artifacts")
-        .select("seq, id, name, type, size, sha256")
+        .select(ARTIFACT_COLUMNS)
         .eq("thread_id", threadId)
         .order("seq")
         .limit(PAGE_SIZE + 1);
       if (type) query = query.eq("type", type);
       if (cursor && /^\d{1,18}$/.test(cursor)) query = query.gt("seq", cursor);
-      const { data, error } = await query.returns<(NewArtifact & { seq: number })[]>();
+      const { data, error } = await query.returns<StoredArtifact[]>();
       if (error) throw new Error(`Listing the artifacts failed: ${error.code}`);
 
       const page = data.slice(0, PAGE_SIZE);
-      const expiresAt = new Date(Date.now() + LINK_SECONDS * 1000).toISOString();
-      const items = page.map(async ({ id, name, type: mediaType, size, sha256 }) => {
-        const url = await download(artifactKey(threadId, id), { name, type: mediaType }, LINK_SECONDS);
-        return { name, type: mediaType, size, sha256, url, expiresAt };
-      });
       return {
-        items: await Promise.all(items),
+        items: await withLinks(threadId, page),
         nextCursor: data.length > PAGE_SIZE ? String(page.at(-1)!.seq) : null,
       };
     },

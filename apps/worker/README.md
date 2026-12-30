@@ -61,7 +61,9 @@ What the agent starts with `start_process` (`src/processes.ts`) runs the same wa
 
 `setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker learns it from the heartbeat, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
 
-The token of the worker lasts one hour and is renewed with every heartbeat, so a turn has no time limit.
+The token of the worker lasts 12 hours and is renewed with every answer, so a turn has no time limit.
+
+When anvil or its database does not answer, the worker keeps the turn and goes on asking, also to report it, until it gets an answer or is refused. The pauses grow to 30 seconds and are never the same for two workers, so they do not all come back in the same moment. Only one heartbeat is on its way at a time.
 
 ## When the worker or its machine is lost
 
@@ -69,7 +71,7 @@ If memory runs out, the kernel ends a command of the agent before the worker (`c
 
 If the worker itself ends without leaving, systemd runs `src/last-words.ts`. It sends anvil the result systemd saw, the last out-of-memory line of the kernel and the last lines of the worker's log. A machine that freezes or goes off cannot send anything, so the worker also sends figures while it runs (`src/vitals.ts`): memory, disk, load, the biggest processes by name only, and the out-of-memory events of the kernel. anvil keeps the latest, with the step. Arguments and environments are never read, because they can hold secrets.
 
-A turn is lost when its machine is off and the worker has been silent for a minute, or after 10 minutes of silence. anvil then stores a row in `lost_machines` with the last figures, and `machines` adds the state and reason in EC2, its status checks and the kernel lines of the console. When the machine starts again, `src/journal.ts` sends when the log of the earlier start ended and its last kernel lines. The log is on the disk for this. The cause says "Unknown" when none of this proves one.
+A turn is lost when its machine is off and the worker has been silent for a minute, or after 10 minutes of silence. Time in which anvil itself could not look at its turns does not count as silence (`turn_watch`). anvil then stores a row in `lost_machines` with the last figures, and `machines` adds the state and reason in EC2, its status checks and the kernel lines of the console. When the machine starts again, `src/journal.ts` sends when the log of the earlier start ended and its last kernel lines. The log is on the disk for this. The cause says "Unknown" when none of this proves one.
 
 In every case the turn is queued again with the code `machine_lost`, at most twice after each message, and continues from the same disk and conversation. `machine` in the MCP tool `status` shows the machine, its last figures and every loss with its cause, also after the thread recovered. The page of the thread and the Machines page show the same.
 

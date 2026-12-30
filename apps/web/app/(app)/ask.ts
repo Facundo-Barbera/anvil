@@ -4,13 +4,16 @@ import type { ActionResult } from "./action-dialog";
 // finishes it anyway, so asking again makes a slow moment last for everyone, and a change that arrives twice takes back
 // what was done after it.
 const LOST_MS = 30_000;
-// For a read that costs little and that a person waits for.
-export const LOST_READ_MS = 10_000;
+// For a read that costs little and that a person waits for. anvil itself gives up a question to the database after 10 s,
+// so its answer comes first and the same question is not asked twice at once.
+export const LOST_READ_MS = 12_000;
 const LOST_TRIES = 3;
 // One that failed did nothing or can be done again, so it is sent again for 8 s, each time after twice the pause. Several
 // failures in a row can come from one short moment, and must not take back what a person did.
 const FAILED_TRIES = 6;
 const FIRST_PAUSE_MS = 250;
+// A failure that took long came from an anvil that is slow. It gets as much time before the next question, up to this.
+const SLOW_PAUSE_MS = 5_000;
 // The browser finishes a request of this size also when its page closes.
 const KEEPS_ALIVE = 60_000;
 
@@ -35,6 +38,7 @@ function surely<T>(ask: () => Promise<T | null>, lostAfter = LOST_MS, ends = fal
   return new Promise<T | null>((resolve) => {
     let [lost, failed] = [0, 0];
     const next = () => {
+      const since = Date.now();
       const patience = setTimeout(() => {
         lost += 1;
         if (lost < LOST_TRIES) next();
@@ -45,7 +49,7 @@ function surely<T>(ask: () => Promise<T | null>, lostAfter = LOST_MS, ends = fal
         if (answer) return resolve(answer);
         failed += 1;
         if (failed === FAILED_TRIES) resolve(null);
-        else setTimeout(next, FIRST_PAUSE_MS * 2 ** (failed - 1));
+        else setTimeout(next, Math.max(FIRST_PAUSE_MS * 2 ** (failed - 1), Math.min(Date.now() - since, SLOW_PAUSE_MS)));
       });
     };
     next();
@@ -56,13 +60,17 @@ function surely<T>(ask: () => Promise<T | null>, lostAfter = LOST_MS, ends = fal
 export const readSurely = <T>(path: string, lostAfter = LOST_MS) => surely(() => read<T>(path), lostAfter, true);
 
 // Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it, but
-// one that was lost does not end the asking.
+// one that was lost does not end the asking. After a slow answer it rests for as long as that took, so that all open pages
+// together ask less while anvil is slow, and as before when it is not.
 export function every(ms: number, ask: () => Promise<unknown>, lostAfter = LOST_MS) {
   let waitsFor: { since: number } | null = null;
+  let restsUntil = 0;
   const look = async () => {
-    if (document.hidden || (waitsFor && Date.now() - waitsFor.since < lostAfter)) return;
+    if (document.hidden || Date.now() < restsUntil || (waitsFor && Date.now() - waitsFor.since < lostAfter)) return;
     const mine = (waitsFor = { since: Date.now() });
     await ask().finally(() => {
+      const took = Date.now() - mine.since;
+      if (took > ms / 2) restsUntil = Date.now() + took;
       if (waitsFor === mine) waitsFor = null;
     });
   };

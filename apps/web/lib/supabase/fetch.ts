@@ -2,23 +2,27 @@ import "server-only";
 import { timed } from "@/lib/timing";
 
 // The library waits 1, 2 and 4 s before it repeats a read that failed. A connection that broke while nothing was
-// asked works again at once, so this repeats it first, without a person noticing. A slow answer is waited for: the
-// database finishes a read also when nobody waits for it any more, so asking again only makes it slower for everyone.
+// asked works again at once, so this repeats it first, without a person noticing.
 const PAUSES = [0, 50, 250];
-// Supabase ends a statement after 8 s by default, so an answer that did not even begin by now was lost. Nothing else
-// ends the waiting before 5 minutes, and every request can wait here: its session is checked with keys that are read
-// again after 10 minutes.
+// Nothing else ends the waiting before 5 minutes. A question to the database that was not answered by now is given up
+// and never repeated here: the database goes on with it, also past its own limit of 8 s when it waits for its disk or its
+// memory, so asking again makes a slow moment longer for everyone. Whoever asked decides when to ask again.
 const LOST_MS = 10_000;
+// The keys that check a session come from the sign-in service, cost nothing, and every request can wait for them.
 const LOST_TRIES = 2;
+// A sign-in is not repeated either: its code works once.
+const SIGN_IN_MS = 20_000;
+
+const isSignIn = (input: RequestInfo | URL) => pathOf(input).startsWith("/auth/");
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const pathOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input).pathname;
 
 // Null when the answer did not begin in time. The connection is closed then, so the next try gets another one.
-async function begun(input: RequestInfo | URL, init?: RequestInit) {
+async function begun(input: RequestInfo | URL, init?: RequestInit, within = LOST_MS) {
   const lost = new AbortController();
-  const patience = setTimeout(() => lost.abort(), LOST_MS);
+  const patience = setTimeout(() => lost.abort(), within);
   try {
     return await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, lost.signal]) : lost.signal });
   } catch (error) {
@@ -42,7 +46,7 @@ async function read(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
       const response = await begun(input, init);
       if (response) return response;
       lost += 1;
-      if (lost === LOST_TRIES) return noAnswer(input);
+      if (!isSignIn(input) || lost === LOST_TRIES) return noAnswer(input);
       console.warn(`Asked again for ${pathOf(input)}: no answer for ${LOST_MS / 1000} s`);
     } catch (error) {
       if (init?.signal?.aborted || attempt >= PAUSES.length) throw error;
@@ -75,6 +79,7 @@ export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit
   try {
     if (["GET", "HEAD"].includes(init?.method ?? "GET")) return await read(input, init);
     if (init && typeof init.body === "string" && String(input).includes("grant_type=refresh_token")) return await renew(input, init, init.body);
+    if (isSignIn(input)) return (await begun(input, init, SIGN_IN_MS)) ?? noAnswer(input);
     return await fetch(input, init);
   } finally {
     timed.call(performance.now() - from);

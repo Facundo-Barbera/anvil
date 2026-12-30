@@ -1,9 +1,12 @@
 import "server-only";
 import { cache } from "react";
+import { ARTIFACT_COLUMNS, type StoredArtifact } from "@/lib/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
+import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/owner";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
+import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
 import { modelOf } from "@/lib/threads/prompt";
 import { shortTitle } from "@/lib/threads/title";
 import type { Actor, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
@@ -26,7 +29,7 @@ export type Project = Named & { repository: string | null; deliver_to_default: b
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, failure_code:failure->>code, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
-  `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS})`;
+  `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(seen_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 // What only a thread that is not over yet says about itself.
 const WORK = "machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
@@ -77,7 +80,7 @@ type SummaryRow = Pick<
 type Work = Pick<SummaryRow, "machines" | "notices" | "thread_history">;
 const over: Work = { machines: [], notices: [], thread_history: [] };
 
-type DetailRow = Omit<SummaryRow, "thread_history"> &
+type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
   Pick<
     Thread,
     | "prompt"
@@ -87,7 +90,7 @@ type DetailRow = Omit<SummaryRow, "thread_history"> &
     | "model"
     | "latest_plan_sha256"
     | "failure"
-  > & { runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; machines: (CostRow & { seen_at: string | null })[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[], now: number): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -195,26 +198,32 @@ export const threads = {
     return all.data!.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }, newMachine));
   }),
 
+  // All of a thread in one question. Every page that opens asks it for several threads.
   async get(ownerId: string, threadId: string) {
-    const [{ data, error }, bots] = await Promise.all([
-      adminClient()
-        .from("threads")
-        .select(`${SUMMARY}, ${WORK}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
-        .eq("id", threadId)
-        .eq("owner_id", ownerId)
-        .order("state_version", { referencedTable: "thread_history" })
-        .order("created_at", { referencedTable: "sent" })
-        .maybeSingle<DetailRow>(),
-      directory.bots(),
-    ]);
+    const { data, error } = await adminClient()
+      .from("threads")
+      .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
+      .eq("id", threadId)
+      .eq("owner_id", ownerId)
+      .order("state_version", { referencedTable: "thread_history" })
+      .order("created_at", { referencedTable: "sent" })
+      .order("seq", { referencedTable: "artifacts" })
+      .order("state_version", { referencedTable: "parts" })
+      .order("seq", { referencedTable: "parts" })
+      .maybeSingle<DetailRow>();
     if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
     if (!data) return null;
+    const byBots = [...data.thread_history, ...data.sent].some(({ actor_kind }) => actor_kind === "bot");
+    const [bots, parts] = await Promise.all([
+      byBots ? directory.bots() : [],
+      data.parts.length < PAGE ? data.parts : listParts(threadId),
+    ]);
 
     const nameOf = ({ actor_kind, actor_id }: Pick<HistoryEntry, "actor_kind" | "actor_id">) => {
       if (actor_kind === "system") return null;
       return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
     };
-    return {
+    const thread = {
       ...summary(data, await newMachineFor([data])),
       prompt: data.prompt,
       runsOn: data.runs_on,
@@ -230,6 +239,7 @@ export const threads = {
       history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
       sent: data.sent.map((item) => ({ ...item, by: nameOf(item) })),
     };
+    return { thread, parts, artifacts: data.artifacts, cost: totalCost(data.machines) };
   },
 
   async planVersions(threadId: string) {
@@ -243,7 +253,7 @@ export const threads = {
   },
 };
 
-export type ThreadDetail = NonNullable<Awaited<ReturnType<typeof threads.get>>>;
+export type ThreadDetail = NonNullable<Awaited<ReturnType<typeof threads.get>>>["thread"];
 
 async function named<Row>(table: "projects" | "clients", columns: string) {
   const { data, error } = await (await serverClient()).from(table).select(columns).order("name").returns<Row[]>();
