@@ -37,11 +37,11 @@ export function FlowsScreen() {
           </ToggleGroup>
         }
       />
-      {stale && <Stale empty={!runs} onRetry={() => void refresh()} />}
+      {stale.list && shown !== "start" && <Stale empty={!runs} onRetry={() => void refresh()} />}
       {shown === "start" ? (
         <Start />
       ) : !runs ? (
-        !stale && <p role="status" className="text-sm text-muted-foreground">Loading the flows</p>
+        !stale.list && <p role="status" className="text-sm text-muted-foreground">Loading the flows</p>
       ) : shown === "needs-you" ? (
         <NeedsYou runs={runs} />
       ) : (

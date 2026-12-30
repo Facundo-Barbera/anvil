@@ -13,7 +13,7 @@ import { ArrowLeft, Ban, Check, FileCheck, GitCommitHorizontal, GitPullRequest, 
 import { useEffect, useState, type ReactNode } from "react";
 import { isOpen, type Step as RunStep } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
-import { every } from "../ask";
+import { every, LOST_READ_MS } from "../ask";
 import { AppLink, useGoing } from "../going";
 import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
@@ -130,10 +130,12 @@ export function RunScreen({ id }: { id: string }) {
   const view = views[id];
   const known = view ?? runs?.find((run) => run.id === id);
   const open = known ? isOpen(known) : false;
+  const failed = stale[id] ?? false;
 
   useEffect(() => void load(id), [id, load]);
-  const pace = open || !known ? OPEN_MS : ENDED_MS;
-  useEffect(() => every(pace, () => load(id)), [id, pace, load]);
+  // A run that ended is asked for as often as an open one until its steps are there.
+  const pace = open || !view || failed ? OPEN_MS : ENDED_MS;
+  useEffect(() => every(pace, () => load(id), LOST_READ_MS), [id, pace, load]);
 
   const back = (
     <Button asChild variant="ghost" className="-ml-2">
@@ -171,7 +173,7 @@ export function RunScreen({ id }: { id: string }) {
         <PageHeader title="Flow" back={back} />
         {view === null ? (
           <EmptyState title="There is no flow here" description="The link may be incomplete, or the flow belongs to someone else." />
-        ) : stale ? (
+        ) : failed ? (
           <Stale empty onRetry={() => void load(id)} />
         ) : (
           <p role="status" className="text-sm text-muted-foreground">Loading the flow</p>
@@ -210,7 +212,7 @@ export function RunScreen({ id }: { id: string }) {
           </>
         }
       />
-      {stale && <Stale empty={false} onRetry={() => void load(id)} />}
+      {failed && <Stale empty={!view} onRetry={() => void load(id)} />}
       {error && <Notice kind="error" title="The flow was not canceled"><p>{error}</p></Notice>}
       {answered &&
         (answered.error ? (
@@ -230,7 +232,7 @@ export function RunScreen({ id }: { id: string }) {
       {known.asks.map((ask) => (
         <Question key={ask.wait} run={known} ask={ask} onAnswer={setAnswered} />
       ))}
-      {view ? <Everything view={view} /> : <p role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
+      {view ? <Everything view={view} /> : !failed && <p role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
     </>
   );
 }

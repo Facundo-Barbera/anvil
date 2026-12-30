@@ -7,7 +7,7 @@ import { Notice } from "@anvil/ui/notice";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { errand } from "../../ask";
+import { errand, LOST_READ_MS } from "../../ask";
 import { useThreads } from "../../thread-store";
 import { duration } from "../format";
 import { changeOf } from "../place";
@@ -62,7 +62,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
     async function look() {
       const next: Live | null = document.hidden
         ? null
-        : await fetch(`/api/threads/${encodeURIComponent(threadId)}/live?from=${settledUntil(parts)}`, { cache: "no-store" })
+        : await fetch(`/api/threads/${encodeURIComponent(threadId)}/live?from=${settledUntil(parts)}`, { cache: "no-store", signal: AbortSignal.timeout(LOST_READ_MS) })
             .then((response) => (response.ok ? response.json() : null))
             .catch(() => null);
       if (over) return;

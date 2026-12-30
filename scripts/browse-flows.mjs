@@ -58,11 +58,17 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     throw new Error(`${what} did not happen within ${Math.round(patience / 60_000)} min`);
   }
 
+  // What each page asked anvil and got no answer to yet.
+  const unanswered = new WeakMap();
   const openOn = async (small, address, device = {}) => {
     const page = small
       ? await open(phone.viewport, address, { ...phone, isMobile: true, hasTouch: true, ...device })
       : await open(wide, address, device);
     page.setDefaultTimeout(30_000);
+    const asked = new Map();
+    unanswered.set(page, asked);
+    page.on("request", (request) => request.url().includes("/api/") && asked.set(request, Date.now()));
+    for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => asked.delete(request));
     await page.waitForLoadState("load");
     return page;
   };
@@ -83,8 +89,12 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     ...(await page.evaluate(() => [document.documentElement, document.querySelector("main")].filter((area) => area.scrollWidth > area.clientWidth + 1).map(({ tagName }) => `${tagName} scrolls sideways`))),
   ];
 
-  // Tells a page that waits for anvil from one that draws the wrong thing. A question without an answer is not in it.
-  const whatItShows = (page) =>
+  const waitsFor = (page) =>
+    [...(unanswered.get(page) ?? [])].map(([request, since]) => `${request.method()} ${new URL(request.url()).pathname} for ${Date.now() - since} ms`).join(", ") || "nothing";
+
+  // Tells a page that waits for anvil from one that draws the wrong thing.
+  const whatItShows = async (page) => `It waits for ${waitsFor(page)}. ${await saysAndGot(page)}`;
+  const saysAndGot = (page) =>
     page
       .evaluate(() => {
         const answers = performance

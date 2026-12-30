@@ -4,6 +4,8 @@ import type { ActionResult } from "./action-dialog";
 // finishes it anyway, so asking again makes a slow moment last for everyone, and a change that arrives twice takes back
 // what was done after it.
 const LOST_MS = 30_000;
+// For a read that costs little and that a person waits for.
+export const LOST_READ_MS = 10_000;
 const LOST_TRIES = 3;
 // One that failed did nothing or can be done again, so it is sent again for 8 s, each time after twice the pause. Several
 // failures in a row can come from one short moment, and must not take back what a person did.
@@ -28,14 +30,16 @@ export async function read<T>(path: string): Promise<{ data: T | null } | null> 
 }
 
 // One request that fails would leave a person in front of an empty thread until the next look, 10 s later.
-function surely<T>(ask: () => Promise<T | null>) {
+// With `ends`, it also ends when the last try was lost. A change that may still arrive goes on waiting for its answer.
+function surely<T>(ask: () => Promise<T | null>, lostAfter = LOST_MS, ends = false) {
   return new Promise<T | null>((resolve) => {
     let [lost, failed] = [0, 0];
     const next = () => {
       const patience = setTimeout(() => {
         lost += 1;
         if (lost < LOST_TRIES) next();
-      }, LOST_MS);
+        else if (ends) resolve(null);
+      }, lostAfter);
       void ask().then((answer) => {
         clearTimeout(patience);
         if (answer) return resolve(answer);
@@ -48,14 +52,15 @@ function surely<T>(ask: () => Promise<T | null>) {
   });
 }
 
-export const readSurely = <T>(path: string) => surely(() => read<T>(path));
+// Always ends, so that a page never waits for a question that nobody asks any more.
+export const readSurely = <T>(path: string, lostAfter = LOST_MS) => surely(() => read<T>(path), lostAfter, true);
 
 // Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it, but
 // one that was lost does not end the asking.
-export function every(ms: number, ask: () => Promise<unknown>) {
+export function every(ms: number, ask: () => Promise<unknown>, lostAfter = LOST_MS) {
   let waitsFor: { since: number } | null = null;
   const look = async () => {
-    if (document.hidden || (waitsFor && Date.now() - waitsFor.since < LOST_MS)) return;
+    if (document.hidden || (waitsFor && Date.now() - waitsFor.since < lostAfter)) return;
     const mine = (waitsFor = { since: Date.now() });
     await ask().finally(() => {
       if (waitsFor === mine) waitsFor = null;

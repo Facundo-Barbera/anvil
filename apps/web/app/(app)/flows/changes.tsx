@@ -6,7 +6,7 @@ import { PatchView } from "@anvil/ui/patch-view";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Changes as Found } from "@/lib/recipes/view";
-import { read } from "../ask";
+import { LOST_READ_MS, readSurely } from "../ask";
 
 const SHORT = 60;
 // A commit never changes, so what it changes is asked once.
@@ -20,7 +20,7 @@ export function Changes({ run, commit }: { run: string; commit: string }) {
   const [failed, setFailed] = useState(false);
 
   const look = useCallback(async () => {
-    const answer = await read<Found>(`/api/recipes/${encodeURIComponent(run)}/changes`);
+    const answer = await readSurely<Found>(`/api/recipes/${encodeURIComponent(run)}/changes`, LOST_READ_MS);
     if (answer) kept.set(key, answer.data);
     setFailed(!answer);
     if (answer) setFound(answer.data);

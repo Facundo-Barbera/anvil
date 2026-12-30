@@ -5,7 +5,7 @@ import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/v
 import { isOpen } from "@/lib/recipes/steps";
 import { shortTitle } from "@/lib/threads/title";
 import type { ActionResult } from "./action-dialog";
-import { every, post, read } from "./ask";
+import { every, LOST_READ_MS, post, read, readSurely } from "./ask";
 import { useGoing } from "./going";
 
 const LIST_MS = 10_000;
@@ -20,8 +20,9 @@ type Starting = { recipe: Offered; projectId: string; projectName: string; input
 type Store = {
   // Null until they were loaded once.
   runs: RunSummary[] | null;
-  // The last time anvil was asked, it did not answer.
-  stale: boolean;
+  // What anvil did not answer the last time it was asked: "list", "options" or the id of a run. Each has its own answer,
+  // so that one that works never hides one that does not.
+  stale: Record<string, true>;
   views: Record<string, RunView | null>;
   // How many answers and decisions wait for the person.
   owed: number;
@@ -95,40 +96,37 @@ export function RunStore({ children }: { children: ReactNode }) {
   // What was answered and canceled here shows at once, whatever an older answer of anvil still says.
   const [answered, setAnswered] = useState<Record<string, true>>({});
   const [canceled, setCanceled] = useState<Record<string, true>>({});
-  const [stale, setStale] = useState(false);
+  const [stale, setStale] = useState<Store["stale"]>({});
   const [tab, setTab] = useState<Tab | null>(null);
   const [options, setOptions] = useState<StartOptions | null>(null);
   const [forms, setForms] = useState<Store["forms"]>({});
   const unstored = useRef(new Set<string>());
   // Answers can arrive in another order than they were asked for. One counts unless a newer one came before it, so that
-  // a slow answer still shows while the page has already asked again.
+  // a slow answer still shows while the page has already asked again. A failure is no answer, and never holds one back.
   const asked = useRef(0);
   const came = useRef(new Map<string, number>());
   const newer = useCallback((what: string) => {
     const mine = (asked.current += 1);
-    return () => {
+    return (answered: boolean) => {
       if (mine < (came.current.get(what) ?? 0)) return false;
-      came.current.set(what, mine);
-      return true;
+      if (answered) came.current.set(what, mine);
+      setStale((current) => (answered === !current[what] ? current : answered ? without(current, what) : { ...current, [what]: true }));
+      return answered;
     };
   }, []);
 
   const refresh = useCallback(async () => {
-    const isNewer = newer("list");
+    const counts = newer("list");
     const answer = await read<RunSummary[]>("/api/recipes");
-    if (!isNewer()) return;
-    setStale(!answer?.data);
-    if (answer?.data) setKnown(answer.data);
+    if (counts(Boolean(answer?.data))) setKnown(answer!.data);
   }, [newer]);
 
   const load = useCallback(
     async (id: string) => {
       if (unstored.current.has(id)) return;
-      const isNewer = newer(id);
+      const counts = newer(id);
       const answer = await read<RunView>(`/api/recipes/${encodeURIComponent(id)}`);
-      if (!isNewer()) return;
-      setStale(!answer);
-      if (answer) setLoaded((current) => ({ ...current, [id]: answer.data }));
+      if (counts(Boolean(answer))) setLoaded((current) => ({ ...current, [id]: answer!.data }));
     },
     [newer],
   );
@@ -184,17 +182,15 @@ export function RunStore({ children }: { children: ReactNode }) {
   );
 
   const loadOptions = useCallback(async () => {
-    const isNewer = newer("options");
-    const found = await read<StartOptions>("/api/recipes/start");
-    if (!isNewer()) return;
-    setStale(!found?.data);
-    if (found?.data) setOptions(found.data);
+    const counts = newer("options");
+    const found = await readSurely<StartOptions>("/api/recipes/start", LOST_READ_MS);
+    if (counts(Boolean(found?.data))) setOptions(found!.data);
   }, [newer]);
 
   const turn = useCallback<Store["turn"]>(
     async (projectId, recipe, on) => {
       // Seen at once. What was asked for before this is older than it, and what anvil says next is final.
-      newer("options")();
+      newer("options")(true);
       setOptions((current) => current && {
         ...current,
         projects: current.projects.map((project) => {
@@ -241,7 +237,7 @@ export function RunStore({ children }: { children: ReactNode }) {
   const owed = useMemo(() => (runs ?? []).reduce((total, { asks, plans }) => total + asks.length + plans.length, 0), [runs]);
 
   const pace = path.startsWith("/flows") && runs?.some(isOpen) ? CLOSE_MS : LIST_MS;
-  useEffect(() => every(pace, refresh), [refresh, pace]);
+  useEffect(() => every(pace, refresh, LOST_READ_MS), [refresh, pace]);
   // Once at the start, and again with each page.
   useEffect(() => void Promise.resolve().then(refresh), [refresh, path]);
 

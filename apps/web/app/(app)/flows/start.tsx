@@ -13,9 +13,12 @@ import { Check, ChevronDown, Minus, Play, Plus, Power, PowerOff, X } from "lucid
 import { useEffect, useState, type FormEvent } from "react";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
+import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
 import { Stale } from "./stale";
+
+const AGAIN_MS = 3_000;
 
 type Project = StartOptions["projects"][number];
 
@@ -214,10 +217,13 @@ export function Start() {
   const [chosen, setChosen] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const failed = stale.options ?? false;
   useEffect(() => void Promise.resolve().then(loadOptions), [loadOptions]);
+  // After a failure it is asked again until it works.
+  useEffect(() => (failed ? every(AGAIN_MS, loadOptions) : undefined), [failed, loadOptions]);
 
   if (!options) {
-    return stale ? <Stale empty onRetry={() => void loadOptions()} /> : <p role="status" className="text-sm text-muted-foreground">Loading what you can start</p>;
+    return failed ? <Stale empty onRetry={() => void loadOptions()} /> : <p role="status" className="text-sm text-muted-foreground">Loading what you can start</p>;
   }
   const project = options.projects.find(({ id }) => id === chosen) ?? options.projects[0];
   const add = (
@@ -239,6 +245,7 @@ export function Start() {
   }
   return (
     <div className="grid gap-4 *:min-w-0">
+      {failed && <Stale empty={false} onRetry={() => void loadOptions()} />}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">Project</span>
         <Choice
