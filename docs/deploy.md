@@ -14,6 +14,8 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 | 3. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
 
+Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from. When the worker, its package list or the image definition changed, it builds them and waits, which should take 10 to 20 minutes; otherwise nothing changes. If that fails, the release shows a warning and goes on: machines keep starting from the earlier images, or install everything themselves. The next worker release builds them again, or `force_all` does.
+
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
@@ -22,7 +24,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 ## Verify
 
-`Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It starts by itself after every successful `Release`, also one that had nothing to deploy, and can be started by hand. It blocks nothing, and only one runs at a time. It uses the bot `release-check`, whose token lasts for that run only. With `register_all`, only by hand, it also registers every repository the GitHub App can see.
+`Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It starts by itself after every successful `Release`, also one that had nothing to deploy, and can be started by hand. It logs how long new machines took from the message to the start of the work, before and after its own threads. The page of a thread shows the same median of the last 3 new machines as its estimate. It blocks nothing, and only one runs at a time. It uses the bot `release-check`, whose token lasts for that run only. With `register_all`, only by hand, it also registers every repository the GitHub App can see.
 
 ## Bot tokens
 

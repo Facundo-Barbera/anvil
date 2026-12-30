@@ -107,6 +107,18 @@ async function followUp(id, name) {
   return seconds;
 }
 
+const newMachines = () => sql("select public.new_machine_seconds();") || "an unknown number of";
+
+function showStart(id) {
+  const seconds = sql(
+    `select round(extract(epoch from started.created_at - created.created_at)::numeric, 1)
+     from public.thread_history created join public.thread_history started using (thread_id)
+     where thread_id = :'id' and created.state_version = 1 and started.state_version = 2;`,
+    { id },
+  );
+  console.log(`::notice::${id}: work started on a new machine after ${seconds} s`);
+}
+
 async function machineStopped(id) {
   const started = Date.now();
   while (Date.now() - started < PATIENCE_MS) {
@@ -119,6 +131,7 @@ async function machineStopped(id) {
 async function bot() {
   const { thread_id: id } = await call("create_thread", { project: "anvil", prompt: PROMPT });
   show(`Bot thread ${id}`, await finished(id, viaMcp));
+  showStart(id);
   const hot = await followUp(id, "Hot follow-up");
   if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
   await machineStopped(id);
@@ -135,6 +148,7 @@ async function composer() {
     { prompt: PROMPT, repository: REPOSITORY, e2e: E2E },
   );
   show(`Composer thread ${id}`, await finished(id, viaDatabase));
+  showStart(id);
   const [parts, pushed] = sql(
     `select (select count(*) from public.thread_parts where thread_id = :'id'), outputs ? 'delivery'
      from public.threads where id = :'id';`,
@@ -152,7 +166,9 @@ try {
   for (const repository of wanted) await call("register_project", { repository });
   const after = (await call("list_available_repos", {})).repositories;
   console.log(`${after.filter(({ project }) => project).length} of them are projects`);
+  console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
   const results = await Promise.allSettled([bot(), composer()]);
+  console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
   for (const { reason } of results.filter(({ status }) => status === "rejected")) {
     console.log(`::error::${reason.message}`);
     process.exitCode = 1;

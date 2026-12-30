@@ -1,6 +1,6 @@
 # anvil infrastructure
 
-One CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `machines` Lambda and a $40 monthly budget alert.
+The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `machines` Lambda and a $40 monthly budget alert.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
@@ -34,3 +34,15 @@ Each minute it sends what it sees to `/api/internal/tick`, and web answers with 
 Without a stored sweeper token no machine starts, because nothing could clean it up.
 
 The types that `runs-on` accepts, with their prices, are in `packages/protocol/src/machines.ts`.
+
+### Images
+
+The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+
+| Newest image | A new machine |
+| --- | --- |
+| Has the worker web asks for | Starts the worker at once |
+| Has another worker | Replaces the worker, and keeps the system packages |
+| Does not exist, or cannot be looked up | Starts from Amazon Linux and installs everything |
+
+A release builds new images when the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.

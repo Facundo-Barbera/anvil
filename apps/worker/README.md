@@ -2,7 +2,7 @@
 
 Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
-Between turns it keeps a request open at `/api/worker/next`, so it takes a follow-up as soon as it arrives. Web starts a machine only when no worker is listening. A stopped machine that starts again skips the install if its disk already has the same release.
+Between turns it keeps a request open at `/api/worker/next`, so it takes a follow-up as soon as it arrives. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
 
 Run `npm run check` at the root of the repository. The messages it exchanges with web are in `packages/protocol`.
 

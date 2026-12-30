@@ -3,13 +3,13 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 
 const LINES = {
-  "apps/web": 9850,
+  "apps/web": 9870,
   "apps/worker": 2400,
   "apps/publisher": 400,
   "packages/protocol": 250,
   "packages/git": 30,
   "packages/ui": 1150,
-  infra: 1020,
+  infra: 1220,
 };
 const BROWSER_KB = 448;
 

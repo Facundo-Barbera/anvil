@@ -30,7 +30,7 @@ const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 const SILENT_AFTER = 2 * 60_000;
 const ANSWERS_WITHIN = 60_000;
 
-// Measured in production, from the message to the start of the work.
+// Measured in production, from the message to the start of the work. The first is used until a machine is measured.
 const NEW_MACHINE_SECONDS = 60;
 const STOPPED_MACHINE_SECONDS = 25;
 
@@ -78,17 +78,23 @@ function turnsOf(steps: Step[], now: number): Turn[] {
   });
 }
 
-function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines">, now: number) {
+const newMachineSeconds = cache(async () => {
+  const { data, error } = await adminClient().rpc("new_machine_seconds");
+  if (error) console.error("The start of new machines could not be measured", error.code);
+  return (data as number | null) ?? NEW_MACHINE_SECONDS;
+});
+
+function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines">, now: number, newMachine: number) {
   if (state !== "queued") return null;
   const machine = machines.find(({ state }) => state !== "destroyed");
-  if (!machine) return NEW_MACHINE_SECONDS;
+  if (!machine) return newMachine;
   const seen = Date.parse(machine.seen_at ?? "") || 0;
   const on = machine.state === "starting" || machine.state === "running";
   if (on && seen > Date.parse(machine.started_at) && now - seen < ANSWERS_WITHIN) return null;
-  return on && machine.created_at === machine.started_at ? NEW_MACHINE_SECONDS : STOPPED_MACHINE_SECONDS;
+  return on && machine.created_at === machine.started_at ? newMachine : STOPPED_MACHINE_SECONDS;
 }
 
-function summary(row: SummaryRow) {
+function summary(row: SummaryRow, newMachine: number) {
   const now = Date.now();
   const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
   const silentMs = seen.length ? now - Math.max(...seen) : 0;
@@ -106,7 +112,7 @@ function summary(row: SummaryRow) {
     notPushed: row.delivered?.status === "failed",
     turns: turnsOf(row.thread_history, now),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
-    startSeconds: startSeconds(row, now),
+    startSeconds: startSeconds(row, now, newMachine),
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
@@ -119,19 +125,22 @@ const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system:
 
 export const threads = {
   list: cache(async (ownerId: string) => {
-    const { data, error } = await adminClient()
-      .from("threads")
-      .select(`${SUMMARY}, thread_history(${STEP})`)
-      .eq("owner_id", ownerId)
-      .order("updated_at", { ascending: false })
-      .order("state_version", { referencedTable: "thread_history" })
-      .returns<SummaryRow[]>();
+    const [{ data, error }, newMachine] = await Promise.all([
+      adminClient()
+        .from("threads")
+        .select(`${SUMMARY}, thread_history(${STEP})`)
+        .eq("owner_id", ownerId)
+        .order("updated_at", { ascending: false })
+        .order("state_version", { referencedTable: "thread_history" })
+        .returns<SummaryRow[]>(),
+      newMachineSeconds(),
+    ]);
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
-    return data.map(summary);
+    return data.map((row) => summary(row, newMachine));
   }),
 
   async get(ownerId: string, threadId: string) {
-    const [{ data, error }, bots] = await Promise.all([
+    const [{ data, error }, bots, newMachine] = await Promise.all([
       adminClient()
         .from("threads")
         .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
@@ -140,6 +149,7 @@ export const threads = {
         .order("state_version", { referencedTable: "thread_history" })
         .maybeSingle<DetailRow>(),
       directory.bots(),
+      newMachineSeconds(),
     ]);
     if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
     if (!data) return null;
@@ -149,7 +159,7 @@ export const threads = {
       return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
     };
     return {
-      ...summary(data),
+      ...summary(data, newMachine),
       prompt: data.prompt,
       runsOn: data.runs_on,
       repository: data.repository,

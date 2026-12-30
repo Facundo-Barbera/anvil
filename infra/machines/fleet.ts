@@ -3,6 +3,7 @@ import {
   CreateTagsCommand,
   DeleteTagsCommand,
   EC2Client,
+  DescribeImagesCommand,
   ModifyInstanceAttributeCommand,
   paginateDescribeInstances,
   RunInstancesCommand,
@@ -57,8 +58,29 @@ export async function list(threadId?: string) {
   return machines.sort((a, b) => b.started_at.localeCompare(a.started_at));
 }
 
+// Without an image the machine starts from the one in the template and installs everything itself.
+async function latestImage(runsOn: RunsOn) {
+  try {
+    const { Images = [] } = await ec2.send(
+      new DescribeImagesCommand({
+        Owners: ["self"],
+        Filters: [
+          { Name: `tag:${machineTags.managed}`, Values: ["true"] },
+          { Name: `tag:${machineTags.runsOn}`, Values: [runsOn] },
+          { Name: "state", Values: ["available"] },
+        ],
+      }),
+    );
+    return Images.sort((a, b) => b.CreationDate!.localeCompare(a.CreationDate!))[0]?.ImageId;
+  } catch (error) {
+    console.error("The images could not be listed", error instanceof Error ? error.name : "unknown");
+    return undefined;
+  }
+}
+
 export async function launch(threadId: string, runsOn: RunsOn, boot: Boot) {
   const script = userData(boot);
+  const image = await latestImage(runsOn);
   const tags = toTags({
     [machineTags.managed]: "true",
     [machineTags.thread]: threadId,
@@ -69,6 +91,7 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot) {
       const { Instances } = await ec2.send(
         new RunInstancesCommand({
           LaunchTemplate: { LaunchTemplateId: templates[runsOn], Version: "$Latest" },
+          ImageId: image,
           SubnetId: subnet,
           MinCount: 1,
           MaxCount: 1,

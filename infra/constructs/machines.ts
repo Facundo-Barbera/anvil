@@ -82,7 +82,10 @@ export class Machines extends Construct {
     const { idleSince, savedTurn, stoppedAt, saveAttempts } = machineTags;
 
     const statements = [
-      new PolicyStatement({ actions: ["ec2:DescribeInstances", "ssm:DescribeSessions"], resources: ["*"] }),
+      new PolicyStatement({
+        actions: ["ec2:DescribeInstances", "ec2:DescribeImages", "ssm:DescribeSessions"],
+        resources: ["*"],
+      }),
       new PolicyStatement({
         actions: ["ec2:RunInstances"],
         resources: [
@@ -169,6 +172,14 @@ export class Machines extends Construct {
         conditions: {
           ArnEquals: { "ec2:LaunchTemplate": templateArn },
           Bool: { "ec2:IsLaunchTemplateResource": "true" },
+        },
+      }),
+      new PolicyStatement({
+        actions: ["ec2:RunInstances"],
+        resources: [this.arn("ec2", "image", "*", "")],
+        conditions: {
+          ArnEquals: { "ec2:LaunchTemplate": templateArn },
+          StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" },
         },
       }),
     ];
