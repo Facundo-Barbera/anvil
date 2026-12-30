@@ -17,11 +17,23 @@ type Store = {
   views: Record<string, ThreadView | null>;
   load: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
-  add: (thread: ThreadSummary) => void;
   act: (id: string, change: Change, work: () => Promise<ActionResult>) => Promise<ActionResult>;
 };
 
 const Context = createContext<Store | null>(null);
+
+const olderThan = (one: ThreadSummary, other: ThreadSummary) => Date.parse(one.updatedAt) < Date.parse(other.updatedAt);
+
+// A thread that was loaded is often newer than the list, so its row says the same as its page.
+function withThread(list: ThreadSummary[], thread: ThreadSummary) {
+  const known = list.find(({ id }) => id === thread.id);
+  if (!known) return [thread, ...list];
+  return olderThan(thread, known) ? list : list.map((item) => (item === known ? { ...known, ...summaryOf(thread) } : item));
+}
+
+const summaryOf = ({ state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
+  state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask,
+});
 
 export function useThreads() {
   const store = useContext(Context);
@@ -52,7 +64,10 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     if (under) return under;
     const work = read<ThreadView>(`/api/threads/${encodeURIComponent(id)}`)
       .then((answer) => {
-        if (answer && loading.current.get(id) === work) setViews((current) => ({ ...current, [id]: answer.data }));
+        if (!answer || loading.current.get(id) !== work) return;
+        const { data } = answer;
+        setViews((current) => ({ ...current, [id]: data }));
+        if (data) setThreads((current) => withThread(current, data.thread));
       })
       .finally(() => {
         if (loading.current.get(id) === work) loading.current.delete(id);
@@ -64,7 +79,15 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   const refresh = useCallback(async () => {
     const asked = changes.current;
     const answer = await read<ThreadSummary[]>("/api/threads");
-    if (answer?.data && asked === changes.current && !acting.current) setThreads(answer.data);
+    const { data } = answer ?? {};
+    if (!data || asked !== changes.current || acting.current) return;
+    setThreads((current) => {
+      const known = new Map(current.map((thread) => [thread.id, thread]));
+      return data.map((thread) => {
+        const shown = known.get(thread.id);
+        return shown && olderThan(thread, shown) ? shown : thread;
+      });
+    });
   }, []);
 
   const act = useCallback<Store["act"]>(
@@ -88,11 +111,6 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     },
     [load, refresh],
   );
-
-  const add = useCallback((thread: ThreadSummary) => {
-    changes.current += 1;
-    setThreads((current) => [thread, ...current]);
-  }, []);
 
   useEffect(() => {
     const look = () => {
@@ -126,8 +144,8 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, [threads, views, load]);
 
   const store = useMemo(
-    () => ({ threads, views, load, refresh, add, act }),
-    [threads, views, load, refresh, add, act],
+    () => ({ threads, views, load, refresh, act }),
+    [threads, views, load, refresh, act],
   );
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

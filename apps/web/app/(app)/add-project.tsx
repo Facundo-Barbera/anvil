@@ -1,6 +1,7 @@
 "use client";
 
-import { Field, Select } from "@anvil/ui/field";
+import { Choice } from "@anvil/ui/choice";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -27,14 +28,11 @@ function RepositoryChoice() {
     <>
       {free.length > 0 ? (
         <Field label="Repository">
-          <Select name="repository">
-            {free.map(({ repository, private: hidden }) => (
-              <option key={repository} value={repository}>
-                {repository}
-                {hidden && " (private)"}
-              </option>
-            ))}
-          </Select>
+          <Choice
+            label="Repository"
+            name="repository"
+            options={free.map(({ repository, private: hidden }) => ({ value: repository, label: repository, note: hidden ? "Private" : undefined }))}
+          />
         </Field>
       ) : (
         <p>Every repository anvil can see is already a project.</p>
@@ -49,10 +47,14 @@ function RepositoryChoice() {
   );
 }
 
-export function AddProject({ onAdded }: { onAdded?: (id: string) => void }) {
+type Props = { open?: boolean; onOpenChange?: (open: boolean) => void; onAdded?: (id: string) => void };
+
+export function AddProject({ open, onOpenChange, onAdded }: Props) {
   return (
     <ActionDialog
       trigger="Add project"
+      open={open}
+      onOpenChange={onOpenChange}
       icon={<Plus aria-hidden />}
       title="Add project"
       action={async (form) => {

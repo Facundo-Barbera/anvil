@@ -15,34 +15,36 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-export function AppShell({ link: Link, home, product, sidebar, action, open, onOpenChange, children }: AppShellProps) {
-  const brand = (
+export function Brand({ link: Link, home, product }: Pick<AppShellProps, "link" | "home" | "product">) {
+  return (
     <Link
       href={home}
       aria-label={`BiXKU ${product}`}
-      className="inline-flex items-center gap-3 rounded-md p-1 font-medium text-foreground no-underline hover:underline"
+      className="inline-flex items-center gap-2 self-start rounded-md p-1 text-sm font-medium text-foreground no-underline"
     >
-      <span className="logo w-30 max-md:w-24" />
-      <span className="border-l border-input pl-3">{product}</span>
+      <span className="logo w-22" />
+      <span className="border-l pl-2 text-muted-foreground">{product}</span>
     </Link>
   );
+}
 
+export function AppShell({ link, home, product, sidebar, action, open, onOpenChange, children }: AppShellProps) {
   return (
-    <div className="fixed inset-x-0 top-0 grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-clip md:grid-cols-[20rem_minmax(0,1fr)] md:grid-rows-1">
+    <div className="fixed inset-x-0 top-0 grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] overflow-clip md:grid-cols-[16rem_minmax(0,1fr)] md:grid-rows-1 xl:grid-cols-[20rem_minmax(0,1fr)]">
       <a
         href="#main"
-        className="sr-only rounded-md border border-input bg-card p-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30"
+        className="sr-only rounded-md bg-card p-3 shadow-floating focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30"
       >
         Skip to content
       </a>
-      <div className="flex min-h-0 flex-col gap-3 border-r bg-card p-3 max-md:hidden">
-        {brand}
+      <div className="flex min-h-0 flex-col gap-3 border-r bg-sidebar p-2 pt-3 max-md:hidden">
+        <Brand link={link} home={home} product={product} />
         {sidebar}
       </div>
-      <div className="flex items-center justify-between gap-2 border-b bg-card px-4 py-2 md:hidden">
+      <div className="flex items-center justify-between gap-2 bg-sidebar px-2 py-1 md:hidden">
         <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogTrigger asChild>
-            <Button aria-label="Open the menu">
+            <Button variant="ghost" aria-label="Open the menu" className="min-w-11">
               <Menu aria-hidden />
             </Button>
           </DialogTrigger>
@@ -50,11 +52,11 @@ export function AppShell({ link: Link, home, product, sidebar, action, open, onO
             {sidebar}
           </DialogContent>
         </Dialog>
-        {brand}
+        <Brand link={link} home={home} product={product} />
         {action}
       </div>
       <main id="main" tabIndex={-1} className="relative min-w-0 overflow-y-auto outline-none has-[[data-fill]]:overflow-clip">
-        <div className="grid max-w-288 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:grid-rows-[minmax(0,1fr)]! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-6 md:pt-6 md:pb-16">
+        <div className="mx-auto grid max-w-256 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:grid-rows-[minmax(0,1fr)]! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-8 *:min-w-0 md:gap-8 md:px-8 md:pt-10 md:pb-16">
           {children}
         </div>
       </main>

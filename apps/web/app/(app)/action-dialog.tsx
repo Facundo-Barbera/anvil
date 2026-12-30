@@ -11,6 +11,9 @@ export type ActionResult = { error?: string; token?: string };
 
 type Props = {
   trigger: string;
+  // Without these, a button opens it.
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   icon: ReactNode;
   about?: string;
   primary?: boolean;
@@ -25,6 +28,8 @@ type Props = {
 
 export function ActionDialog({
   trigger,
+  open: opened,
+  onOpenChange,
   icon,
   about,
   primary,
@@ -36,7 +41,9 @@ export function ActionDialog({
   action,
   children,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = opened ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<ActionResult>({});
 
@@ -66,20 +73,22 @@ export function ActionDialog({
 
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogTrigger asChild>
-        <Button variant={primary ? "default" : "outline"} aria-label={about && `${trigger}: ${about}`}>
-          {icon}
-          {trigger}
-        </Button>
-      </DialogTrigger>
+      {opened === undefined && (
+        <DialogTrigger asChild>
+          <Button variant={primary ? "primary" : "soft"} aria-label={about && `${trigger}: ${about}`}>
+            {icon}
+            {trigger}
+          </Button>
+        </DialogTrigger>
+      )}
       {result.token ? (
         <DialogContent title="Copy the token now">
           <Notice kind="warning" title="anvil will not show this token again" />
-          <code className="rounded-md border border-dashed border-input bg-background p-3 wrap-anywhere select-all">
+          <code className="rounded-md bg-tint p-3 wrap-anywhere select-all">
             {result.token}
           </code>
           <DialogClose asChild>
-            <Button variant="default" className="justify-self-start">
+            <Button variant="primary" className="justify-self-start">
               I saved it
             </Button>
           </DialogClose>
@@ -90,7 +99,7 @@ export function ActionDialog({
             {children}
             {result.error && <Notice kind="error" title={result.error} />}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="default" disabled={pending}>
+              <Button type="submit" variant="primary" disabled={pending}>
                 {icon}
                 {pending ? "Waiting" : passkey ? "Confirm with passkey" : confirm}
               </Button>

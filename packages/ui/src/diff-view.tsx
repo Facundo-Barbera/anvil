@@ -36,7 +36,7 @@ function DiffLine({ kind, text }: Line) {
   const Tag = removed ? "del" : "ins";
   return (
     <div
-      className={`flex gap-2 rounded-md border-foreground p-2 ${removed ? "border border-dashed" : "border-2"}`}
+      className={`flex gap-2 rounded-md p-2 ${removed ? "text-muted-foreground" : "bg-tint-strong"}`}
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0" />
       <Tag className={`min-w-0 flex-1 whitespace-pre-wrap ${removed ? "line-through" : "no-underline"}`}>

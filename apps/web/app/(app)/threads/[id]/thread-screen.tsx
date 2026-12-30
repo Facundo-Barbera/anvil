@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
+import { setDetails, useSidebarState } from "../../sidebar-state";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { StateLabel } from "../state-label";
@@ -24,36 +25,38 @@ import { MissingThread } from "./missing";
 const WORKING_MS = 10_000;
 const LINKS_MS = 4 * 60_000;
 
-function Actions({ thread, onCancel }: { thread: ThreadDetail; onCancel: (form: FormData) => void }) {
-  const pullRequest = thread.pushed?.pull_request_url;
+function PullRequest({ url }: { url?: string | null }) {
+  if (!url) return null;
   return (
-    <>
-      {pullRequest && (
-        <Button asChild variant="default">
-          <a href={pullRequest}>
-            <GitPullRequest aria-hidden />
-            Open pull request
-          </a>
-        </Button>
-      )}
-      {["queued", "running", "waiting"].includes(thread.state) && (
-        <ActionDialog
-          trigger="Cancel thread"
-          icon={<Ban aria-hidden />}
-          title="Cancel this thread?"
-          description="The work stops. A canceled thread cannot be continued."
-          cancel="Keep thread"
-          action={async (form) => {
-            onCancel(form);
-            return {};
-          }}
-        >
-          <Field label="Reason" note="optional">
-            <Textarea name="reason" />
-          </Field>
-        </ActionDialog>
-      )}
-    </>
+    <Button asChild aria-label="Open pull request">
+      <a href={url}>
+        <GitPullRequest aria-hidden />
+        <span className="max-md:hidden">Open pull request</span>
+      </a>
+    </Button>
+  );
+}
+
+function Cancel({ state, onCancel }: { state: ThreadDetail["state"]; onCancel: (form: FormData) => void }) {
+  if (!["queued", "running", "waiting"].includes(state)) return null;
+  return (
+    <div>
+      <ActionDialog
+        trigger="Cancel thread"
+        icon={<Ban aria-hidden />}
+        title="Cancel this thread?"
+        description="The work stops. A canceled thread cannot be continued."
+        cancel="Keep thread"
+        action={async (form) => {
+          onCancel(form);
+          return {};
+        }}
+      >
+        <Field label="Reason" note="optional">
+          <Textarea name="reason" />
+        </Field>
+      </ActionDialog>
+    </div>
   );
 }
 
@@ -62,7 +65,7 @@ const reasons: Record<FailureCode, string> = {
   machine_lost: "The machine was lost 3 times",
   agent_error: "Claude stopped before the work was done",
   step_failed: "A step of the project failed",
-  stopped_by_owner: "You stopped the machine",
+  stopped_by_owner: "You stopped this thread",
   rate_limited: "Claude reached its usage limit",
   workflow_invalid: "The project's workflow file has a mistake",
   access_unavailable: "The repository could not be opened",
@@ -75,7 +78,7 @@ function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTa
       {waitingFor === "approval" && (
         <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
           <p>The work goes on when you approve it. If you ask for changes, Claude writes a new version.</p>
-          <Button asChild variant="default">
+          <Button asChild variant="primary">
             <Link href={`/plans/${id}`}>
               <FileCheck aria-hidden />
               Review plan
@@ -116,6 +119,7 @@ function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTa
 
 export function ThreadScreen({ id }: { id: string }) {
   const { threads, views, load, act } = useThreads();
+  const { details = false } = useSidebarState();
   const [error, setError] = useState<string>();
   const view = views[id];
   const summary = threads.find((thread) => thread.id === id);
@@ -142,26 +146,36 @@ export function ThreadScreen({ id }: { id: string }) {
   return (
     <ChatPage
       title={known?.title ?? "Thread"}
-      about={known ? `${known.projectName ?? "No project"}, created by ${known.createdByName}` : "Opening"}
-      actions={
-        <>
-          {known && <StateLabel thread={known} />}
-          {view && (
-            <Actions
-              thread={view.thread}
-              onCancel={(form) => run({ state: "canceled", waitingFor: null }, () => cancelThread(id, form))}
-            />
-          )}
-        </>
+      about={
+        known ? (
+          <>
+            <StateLabel thread={known} />
+            <span className="truncate">
+              {known.projectName ?? "No project"}
+              {known.createdByName !== "you" && `, by ${known.createdByName}`}
+            </span>
+          </>
+        ) : (
+          "Opening"
+        )
       }
+      actions={<PullRequest url={view?.thread.pushed?.pull_request_url} />}
+      open={details}
+      onOpenChange={setDetails}
       details={
-        view && (
+        view ? (
           <>
             <Details thread={view.thread} cost={view.cost} />
             <Losses losses={view.thread.losses} />
             <Files files={view.files} />
             <History thread={view.thread} pushes={view.pushes} />
+            <Cancel
+              state={view.thread.state}
+              onCancel={(form) => run({ state: "canceled", waitingFor: null }, () => cancelThread(id, form))}
+            />
           </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Opening</p>
         )
       }
     >
@@ -169,13 +183,13 @@ export function ThreadScreen({ id }: { id: string }) {
         <Conversation
           view={view}
           onStop={() =>
-            run({ state: "failed", failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, () => stopThread(id))
+            run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, () => stopThread(id))
           }
         >
           <Notices thread={view.thread} error={error} />
         </Conversation>
       ) : (
-        <MessageList assistant="Claude" waiting="Opening the conversation" className="flex-1" messages={[]} status="submitted" />
+        <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />
       )}
     </ChatPage>
   );

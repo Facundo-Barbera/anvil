@@ -4,6 +4,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { Activity, Ban, Clock, Monitor, MonitorOff, Pause, Play, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { ActionDialog, type ActionResult } from "../action-dialog";
+import { shortTitle } from "@/lib/threads/title";
 import { duration, usd } from "../threads/format";
 import { Figures, LossCard } from "../threads/losses";
 import { When } from "../threads/when";
@@ -22,8 +23,8 @@ const isSilent = (machine: Machine, now: number) =>
 
 function MachineBadge({ machine, now }: { machine: Machine; now: number }) {
   if (machine.can_delete) return <StatusBadge icon={Ban} tone="problem">Stopped, not saved</StatusBadge>;
-  if (machine.state === "starting") return <StatusBadge icon={Clock} tone="pending">Starting</StatusBadge>;
-  if (machine.state === "stopping") return <StatusBadge icon={Clock} tone="pending">Stopping</StatusBadge>;
+  if (machine.state === "starting") return <StatusBadge icon={Clock} tone="closed">Starting</StatusBadge>;
+  if (machine.state === "stopping") return <StatusBadge icon={Clock} tone="closed">Stopping</StatusBadge>;
   if (machine.state === "stopped") return <StatusBadge icon={Ban} tone="closed">Stopped</StatusBadge>;
   if (isSilent(machine, now)) return <StatusBadge icon={Activity} tone="problem">No answer</StatusBadge>;
   if (machine.thread_state === "running") return <StatusBadge icon={Play}>Running</StatusBadge>;
@@ -114,7 +115,9 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
           onSmall: "title",
           cell: ({ thread_id, title, runs_on, asked_by }) => (
             <>
-              <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{title}</Link>
+              <Link href={`/threads/${encodeURIComponent(thread_id)}`} className="font-medium">
+                {shortTitle(title)}
+              </Link>
               <p className="text-sm text-muted-foreground">
                 {runs_on}, asked by {asked_by}
               </p>

@@ -6,7 +6,7 @@ import type { listParts } from "@/lib/threads/parts";
 import type { ArtifactStore } from "@/lib/artifacts";
 
 export type ThreadMessage = UIMessage<
-  { author?: string; at?: string; ms?: number; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
+  { author?: string; at?: string; key?: string; ms?: number; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
 >;
 
 export const turnMessage = (version: number, parts: ThreadPart[], ms?: number): ThreadMessage => ({
@@ -68,12 +68,13 @@ const filesOf = async (files: Attachment[], store?: ArtifactStore) =>
 
 export const sentOf = ({ sent, state }: ThreadDetail, store?: ArtifactStore): Promise<ThreadMessage[]> =>
   Promise.all(
-    sent.map(async ({ id, message, attachments, by, created_at, delivered_at }) => ({
+    sent.map(async ({ id, message, attachments, by, created_at, delivered_at, idempotency_key }) => ({
       id,
       role: "user" as const,
       metadata: {
         author: authorOf(by),
         at: created_at,
+        key: idempotency_key ?? undefined,
         delivery: delivered_at ? "delivered" : state === "canceled" ? "undelivered" : "waiting",
       } as const,
       parts: [{ type: "text" as const, text: message }, ...(await filesOf(attachments, store))],

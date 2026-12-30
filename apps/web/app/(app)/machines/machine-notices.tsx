@@ -1,5 +1,6 @@
 import { Notice } from "@anvil/ui/notice";
 import Link from "next/link";
+import { shortTitle } from "@/lib/threads/title";
 import { When } from "../threads/when";
 import type { Snapshot } from "./types";
 
@@ -18,7 +19,7 @@ export function MachineNotices({ notices }: Pick<Snapshot, "notices">) {
   return notices.map(({ id, kind, thread_id, title, created_at }) => (
     <Notice key={id} kind="info" title={words[kind].title}>
       <p>
-        <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{title}</Link>, <When at={created_at} />.{" "}
+        <Link href={`/threads/${encodeURIComponent(thread_id)}`}>{shortTitle(title)}</Link>, <When at={created_at} />.{" "}
         {words[kind].more}
       </p>
     </Notice>

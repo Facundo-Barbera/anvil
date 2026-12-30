@@ -31,7 +31,7 @@ export function PasskeyButton() {
 
   return (
     <>
-      <Button variant="default" onClick={signIn} disabled={pending}>
+      <Button variant="primary" onClick={signIn} disabled={pending}>
         <KeyRound aria-hidden />
         {pending ? "Waiting for your passkey" : "Sign in with passkey"}
       </Button>

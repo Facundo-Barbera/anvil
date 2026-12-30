@@ -98,7 +98,7 @@ export function Machines({ initial, loadedAt }: Props) {
           <MachineTable label="Stopped machines" machines={off} now={at} onAction={act} onRun={run} />
         </section>
       )}
-      <p>{monthSoFar(snapshot.spend, at)}</p>
+      <p className="text-sm text-muted-foreground">{monthSoFar(snapshot.spend, at)}</p>
       <About />
     </>
   );

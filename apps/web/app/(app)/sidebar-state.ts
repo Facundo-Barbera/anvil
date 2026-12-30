@@ -5,8 +5,9 @@ import type { ThreadSummary } from "@/lib/delegation/sources";
 
 const KEY = "anvil.sidebar";
 
-// What this browser remembers: when it first came here, which results were opened, and which groups are open.
-type Saved = { since?: string; seen: Record<string, string>; open: Record<string, boolean> };
+// What this browser remembers: when it first came here, which results were opened, which groups are open, and
+// whether the details of a thread are.
+type Saved = { since?: string; seen: Record<string, string>; open: Record<string, boolean>; details?: boolean };
 
 const nothing: Saved = { seen: {}, open: {} };
 
@@ -46,6 +47,8 @@ export function useSidebarState() {
 }
 
 export const setOpen = (group: string, open: boolean) => save({ open: { ...parse(read()).open, [group]: open } });
+
+export const setDetails = (details: boolean) => save({ details });
 
 export function visit(threads: ThreadSummary[], current?: ThreadSummary) {
   const { since, seen } = parse(read());

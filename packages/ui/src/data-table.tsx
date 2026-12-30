@@ -26,9 +26,9 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
   const block = stacked && "max-md:block";
   return (
     <div role="group" aria-label={label} tabIndex={0} className="max-w-full overflow-auto">
-      <table role="table" aria-label={label} className={cn("w-full border-collapse text-left", block)}>
+      <table role="table" aria-label={label} className={cn("w-full border-collapse text-left text-sm/5", block)}>
         <thead role="rowgroup" className={cn(stacked && "max-md:sr-only")}>
-          <tr role="row" className="border-b text-muted-foreground">
+          <tr role="row" className="border-b text-xs text-muted-foreground">
             {columns.map(({ header, numeric }) => (
               <th
                 key={header}
@@ -47,7 +47,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
               key={rowKey(row)}
               role="row"
               className={cn(
-                "border-b",
+                "border-b last:border-b-0",
                 stacked && "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:py-3",
               )}
             >
@@ -59,7 +59,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
                   className={cn(
                     "py-3 pr-6 align-top last:pr-0",
                     numeric && "text-right whitespace-nowrap tabular-nums md:pr-12",
-                    stacked && ["max-md:p-0 max-md:text-left", small[onSmall]],
+                    stacked && ["max-md:p-0 max-md:text-left text-sm/5", small[onSmall]],
                   )}
                 >
                   <div className="min-w-0 wrap-break-word">{cell(row)}</div>

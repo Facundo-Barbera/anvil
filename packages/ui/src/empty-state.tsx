@@ -4,10 +4,10 @@ type EmptyStateProps = { title: string; description: ReactNode; children?: React
 
 export function EmptyState({ title, description, children }: EmptyStateProps) {
   return (
-    <div className="grid justify-items-start gap-3 rounded-lg border border-dashed border-input p-4 md:p-8">
+    <div className="grid justify-items-start gap-2 py-4">
       <h2>{title}</h2>
-      <p className="max-w-[60ch]">{description}</p>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      <p className="max-w-[60ch] text-prose text-muted-foreground">{description}</p>
+      {children && <div className="flex flex-wrap gap-2 pt-2">{children}</div>}
     </div>
   );
 }

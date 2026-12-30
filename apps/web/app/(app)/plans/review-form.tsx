@@ -15,14 +15,13 @@ import { review } from "./actions";
 
 type Look = {
   word: string;
-  border?: ComponentProps<typeof Disclosure>["border"];
 } & Pick<ComponentProps<typeof StatusBadge>, "icon" | "tone">;
 
 const looks: Record<ComparedSection["status"], Look> = {
   same: { word: "Same", icon: Equal, tone: "closed" },
   changed: { word: "Changed", icon: Pencil },
-  new: { word: "New", icon: Plus, tone: "problem", border: "strong" },
-  removed: { word: "Removed", icon: Minus, tone: "closed", border: "dashed" },
+  new: { word: "New", icon: Plus, tone: "problem" },
+  removed: { word: "Removed", icon: Minus, tone: "closed" },
 };
 
 type Remark = { sectionId: string; text: string };
@@ -51,14 +50,13 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
       <input type="hidden" name="plan_sha256" value={plan.sha256} />
       {sections.map((section) => {
         const { id, title, status, previousId } = section;
-        const { word, icon, tone, border } = looks[status];
+        const { word, icon, tone } = looks[status];
         const removed = status === "removed";
         const mark = removed ? "" : (marks[id] ?? "");
         return (
           <Disclosure
             key={`${before?.version}:${removed}:${id}`}
             title={removed ? `${title} (from version ${before?.version})` : title}
-            border={before ? border : undefined}
             defaultOpen={!before || status !== "same"}
             badge={
               <>
@@ -79,7 +77,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
             {before?.remarks
               .filter(({ sectionId }) => sectionId === previousId)
               .map(({ text }) => (
-                <blockquote key={text} className="border-l-2 border-input px-3 py-2 whitespace-pre-wrap wrap-anywhere">
+                <blockquote key={text} className="border-l-2 border-tint-strong px-4 py-1 whitespace-pre-wrap wrap-anywhere">
                   {before.askedBy} asked in version {before.version}: {text}
                 </blockquote>
               ))}
@@ -117,7 +115,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
           </Disclosure>
         );
       })}
-      <Card id="decision" tabIndex={-1} aria-label="Your decision" className="mt-3 scroll-mt-4 border-2 border-foreground">
+      <Card id="decision" tabIndex={-1} aria-label="Your decision" className="mt-3 scroll-mt-4">
         <CardHeader>
           <strong>
             {wanted > 0
@@ -139,7 +137,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
             type="submit"
             name="decision"
             value="approved"
-            variant={wanted > 0 ? "outline" : "default"}
+            variant={wanted > 0 ? "soft" : "primary"}
             disabled={pending || wanted > 0}
           >
             <Check aria-hidden />
@@ -149,7 +147,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
             type="submit"
             name="decision"
             value="changes_requested"
-            variant={wanted > 0 ? "default" : "outline"}
+            variant={wanted > 0 ? "primary" : "soft"}
             disabled={pending}
           >
             <Send aria-hidden />

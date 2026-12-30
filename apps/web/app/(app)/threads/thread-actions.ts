@@ -57,10 +57,11 @@ export async function startThread({ projectId, ...input }: Draft & { projectId?:
   });
 }
 
-export async function continueWith(threadId: string, input: Draft) {
+// The key names the message, so that the browser knows it when it comes back and it is never stored twice.
+export async function continueWith(threadId: string, input: Draft, key: string) {
   return perform(async (ownerId) => {
     const { message, ...task } = draft.parse(input);
-    await continueThread(ownerId, threadId, { ...task, prompt: message });
+    await continueThread(ownerId, threadId, { ...task, prompt: message, idempotency_key: z.uuid().parse(key) });
   });
 }
 

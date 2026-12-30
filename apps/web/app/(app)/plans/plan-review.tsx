@@ -40,7 +40,7 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
             {[0, ...older.toReversed()].map((version) => {
               const current = version === (base ?? 0);
               return (
-                <Button key={version} asChild variant={current ? "default" : "outline"}>
+                <Button key={version} asChild variant={current ? "soft" : "ghost"}>
                   <Link
                     href={`/plans/${id}?from=${version}`}
                     scroll={false}
@@ -64,7 +64,7 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
           {general.map(({ sectionId, title, text }) => (
             <blockquote
               key={`${sectionId}:${text}`}
-              className="border-l-2 border-input px-3 py-2 whitespace-pre-wrap wrap-anywhere"
+              className="border-l-2 border-tint-strong px-4 py-1 whitespace-pre-wrap wrap-anywhere"
             >
               {askedBy} asked in version {base}, {title}: {text}
             </blockquote>

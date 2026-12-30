@@ -4,16 +4,17 @@ import type { ComponentProps } from "react";
 import { cn } from "./cn";
 
 const buttonVariants = cva(
-  "inline-flex min-h-8 items-center justify-center gap-2 rounded-md border px-3 py-1 text-sm font-medium no-underline active:border-primary active:bg-primary active:text-primary-foreground disabled:cursor-not-allowed disabled:border-dashed disabled:border-input disabled:bg-secondary disabled:text-muted-foreground max-md:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex min-h-8 shrink-0 items-center justify-center gap-2 rounded-md px-3 py-1 text-sm font-medium no-underline disabled:cursor-not-allowed disabled:bg-tint disabled:text-muted-foreground/75 max-md:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "border-primary bg-primary text-primary-foreground hover:border-muted-foreground hover:bg-muted-foreground",
-        outline: "border-input bg-secondary text-secondary-foreground hover:bg-accent",
+        primary: "bg-primary text-primary-foreground hover:not-disabled:bg-primary/85",
+        soft: "bg-tint text-foreground hover:not-disabled:bg-tint-strong",
+        ghost:
+          "px-2 text-muted-foreground hover:not-disabled:bg-tint hover:not-disabled:text-foreground aria-expanded:bg-tint aria-expanded:text-foreground disabled:bg-transparent",
       },
     },
-    defaultVariants: { variant: "outline" },
+    defaultVariants: { variant: "soft" },
   },
 );
 

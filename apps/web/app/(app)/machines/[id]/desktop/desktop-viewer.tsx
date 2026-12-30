@@ -184,13 +184,13 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-2">
         {over ? (
-          <Button variant="default" onClick={reconnect}>
+          <Button variant="primary" onClick={reconnect}>
             <RotateCw aria-hidden />
             Open desktop
           </Button>
         ) : (
           <>
-            <Button variant="default" onClick={() => void control(!controlling)} disabled={!connected || changing}>
+            <Button variant="primary" onClick={() => void control(!controlling)} disabled={!connected || changing}>
               {controlling ? <Undo2 aria-hidden /> : <Hand aria-hidden />}
               {controlling ? "Stop controlling" : "Take control"}
             </Button>
@@ -219,7 +219,7 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
         ref={stage}
         tabIndex={-1}
         onKeyDownCapture={releaseKeyboard}
-        className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-input bg-card outline-none"
+        className="aspect-[16/10] w-full overflow-hidden rounded-lg bg-card shadow-raised outline-none"
       >
         <div ref={screen} className="size-full" />
       </div>

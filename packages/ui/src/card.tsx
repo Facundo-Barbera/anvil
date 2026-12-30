@@ -4,7 +4,7 @@ import { cn } from "./cn";
 export function Card({ className, ...props }: ComponentProps<"section">) {
   return (
     <section
-      className={cn("grid min-w-0 gap-4 rounded-lg border bg-card p-4 text-card-foreground *:min-w-0", className)}
+      className={cn("grid min-w-0 gap-4 rounded-lg bg-card p-5 text-card-foreground shadow-raised *:min-w-0", className)}
       {...props}
     />
   );
@@ -17,7 +17,7 @@ export function CardHeader({ className, ...props }: ComponentProps<"div">) {
 }
 
 export function CardTitle({ className, ...props }: ComponentProps<"h2">) {
-  return <h2 className={cn("flex min-w-0 items-center gap-2 wrap-anywhere [&_svg]:size-4", className)} {...props} />;
+  return <h2 className={cn("flex min-w-0 items-center gap-2 wrap-anywhere [&_svg]:size-4 [&_svg]:text-muted-foreground", className)} {...props} />;
 }
 
 export function CardFooter({ className, ...props }: ComponentProps<"div">) {

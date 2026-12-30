@@ -4,6 +4,7 @@ import {
   Activity,
   Ban,
   Check,
+  CircleStop,
   CircleX,
   Clock,
   FileCheck,
@@ -38,6 +39,9 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   cancel: [Ban, "canceled the thread"],
 };
 
+const wasStopped = ({ action, detail }: HistoryItem) =>
+  action === "fail" && (detail.failure as { code?: string } | undefined)?.code === "stopped_by_owner";
+
 function noteOf({ action, detail }: HistoryItem) {
   if (action === "approve") return detail.note;
   if (action === "cancel") return detail.reason;
@@ -62,7 +66,7 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
     const version = Number(entry.detail.plan_version);
     return <Link href={`/plans/${thread.id}?version=${version}`}>Plan version {version}</Link>;
   }
-  const note = noteOf(entry);
+  const note = wasStopped(entry) ? null : noteOf(entry);
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
@@ -98,7 +102,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Thre
     ...thread.history
       .filter(({ action, state_version }) => action !== "start" || ran.has(state_version))
       .map((entry) => {
-        const [icon, words] = steps[entry.action];
+        const [icon, words]: [LucideIcon, string] = wasStopped(entry) ? [CircleStop, "Stopped"] : steps[entry.action];
         return {
           key: `step-${entry.state_version}`,
           at: entry.created_at,

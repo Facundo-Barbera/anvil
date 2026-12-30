@@ -3,11 +3,11 @@
 import type { ThreadPart } from "@anvil/protocol";
 import { MessageList } from "@anvil/ui/message-list";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useThreads } from "../../thread-store";
 import { continueWith } from "../thread-actions";
 import { duration } from "../format";
-import { ThreadComposer, type Draft } from "../thread-composer";
+import { deliver, outgoing, ThreadComposer, type Written } from "../thread-composer";
 import { When } from "../when";
 import type { ThreadView } from "./load";
 import { turnMessage, withSent, type ThreadMessage } from "./messages";
@@ -44,7 +44,8 @@ export function Conversation({ view, onStop, children }: { view: ThreadView; onS
   const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
   const { load, act } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
-  const [sent, setSent] = useState<{ after: number; message: string }>();
+  const [leaving, setLeaving] = useState<(Written & { key: string })[]>([]);
+  const last = useRef<Promise<unknown>>(Promise.resolve());
   const working = state === "queued" || state === "running";
 
   useEffect(() => {
@@ -76,20 +77,26 @@ export function Conversation({ view, onStop, children }: { view: ThreadView; onS
   const turns = view.messages.filter(({ id }) => live.version !== version || id !== String(version));
   if (live.version === version && live.parts.length) turns.push(turnMessage(version, live.parts));
   const { placed, left } = withSent(turns, view.sent);
-  const messages = [...placed, ...left];
   // Shown at once, until the message itself is in the view.
-  const sending = sent?.after === view.sent.length;
-  if (sending) {
-    messages.push({ id: "sent", role: "user", metadata: { delivery: "sending" }, parts: [{ type: "text", text: sent.message }] });
-  }
+  const arrived = new Set(view.sent.map(({ metadata }) => metadata?.key));
+  const sending = leaving.filter(({ key }) => !arrived.has(key));
+  const messages = [...placed, ...left, ...sending.map((written) => outgoing(written.key, written))];
   const answering = state === "running" && placed.at(-1)?.role === "assistant";
 
-  async function send(draft: Draft) {
-    setSent({ after: view.sent.length, message: draft.message });
-    const change = working ? {} : ({ state: "queued", failure: null } as const);
-    const result = await act(threadId, change, () => continueWith(threadId, draft));
-    setSent(undefined);
-    return result;
+  // Messages leave in the order they were written.
+  async function send(written: Written) {
+    const key = crypto.randomUUID();
+    const before = last.current;
+    setLeaving((current) => [...current, { ...written, key }]);
+    const change = working ? {} : ({ state: "queued", stopped: false, failure: null } as const);
+    const result = act(threadId, change, async () => {
+      await before;
+      return deliver(written, (draft) => continueWith(threadId, draft, key));
+    });
+    last.current = result;
+    const { error } = await result;
+    setLeaving((current) => current.filter((item) => item.key !== key));
+    return { error };
   }
 
   return (
@@ -97,7 +104,6 @@ export function Conversation({ view, onStop, children }: { view: ThreadView; onS
       <MessageList
         assistant="Claude"
         waiting={startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
-        className="flex-1"
         messages={messages}
         footer={({ metadata }) => (
           <>
@@ -108,12 +114,13 @@ export function Conversation({ view, onStop, children }: { view: ThreadView; onS
             {metadata?.ms && `Worked for ${duration(metadata.ms)}`}
           </>
         )}
-        status={answering ? "streaming" : working || sending ? "submitted" : "ready"}
+        status={answering ? "streaming" : working || sending.length ? "submitted" : "ready"}
       />
-      <div className="mx-auto grid w-full max-w-200 gap-2 px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
+      <div className="mx-auto grid w-full max-w-184 gap-2 px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         {children}
         {state !== "canceled" && state !== "waiting" && (
           <ThreadComposer
+            place={threadId}
             label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
             model={model}
             onSend={send}

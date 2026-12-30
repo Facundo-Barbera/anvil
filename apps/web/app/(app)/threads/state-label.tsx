@@ -1,34 +1,35 @@
-import { StatusBadge } from "@anvil/ui/status-badge";
-import { Activity, Ban, Check, CircleX, Clock, Hourglass, LoaderCircle, Pause, TriangleAlert } from "lucide-react";
-import type { ComponentProps } from "react";
+import { Activity, Ban, Check, CircleStop, CircleX, Clock, Hourglass, LoaderCircle, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { duration } from "./format";
 
-type Look = { word: string; busy?: boolean } & Pick<ComponentProps<typeof StatusBadge>, "icon" | "tone">;
+// `short` is for the list, where a thread that ended well shows its time instead.
+type Look = { icon: LucideIcon; word: string; short?: string; busy?: boolean };
 
 const looks: Record<ThreadSummary["state"], Look> = {
-  queued: { word: "Starting", icon: Clock, tone: "pending" },
-  running: { word: "Running", icon: LoaderCircle, busy: true },
-  waiting: { word: "Waiting", icon: Pause, tone: "attention" },
-  done: { word: "Done", icon: Check },
-  failed: { word: "Failed", icon: CircleX, tone: "problem" },
-  canceled: { word: "Canceled", icon: Ban, tone: "closed" },
+  queued: { icon: Clock, word: "Starting", short: "Starting" },
+  running: { icon: LoaderCircle, word: "Running", short: "Running", busy: true },
+  waiting: { icon: Pause, word: "Waiting", short: "Waiting" },
+  done: { icon: Check, word: "Done" },
+  failed: { icon: CircleX, word: "Failed", short: "Failed" },
+  canceled: { icon: Ban, word: "Canceled", short: "Canceled" },
 };
 
-export function lookOf({ state, waitingFor, silentMs, notPushed, turns, startSeconds, noRoom }: ThreadSummary): Look {
-  if (silentMs !== null) return { word: "Running, no answer", icon: Activity, tone: "problem" };
-  if (notPushed) return { word: "Done, not pushed", icon: TriangleAlert, tone: "problem" };
+export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, turns, startSeconds, noRoom }: ThreadSummary): Look {
+  if (stopped) return { icon: CircleStop, word: "Stopped", short: "Stopped" };
+  if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
+  if (notPushed) return { icon: TriangleAlert, word: "Done, not pushed", short: "Not pushed" };
   if (state === "running") return { ...looks.running, word: `Running, ${duration(turns.at(-1)?.ms ?? 0)}` };
-  if (noRoom) return { ...looks.queued, word: "Waiting for room in AWS", icon: Hourglass };
+  if (noRoom) return { icon: Hourglass, word: "Waiting for room in AWS", short: "No room" };
   if (startSeconds !== null) return { ...looks.queued, word: `Starting, about ${startSeconds} s` };
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }
 
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
-  const { word, icon, tone } = lookOf(thread);
+  const { word, icon: Icon } = lookOf(thread);
   return (
-    <StatusBadge icon={icon} tone={tone}>
+    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
       {word}
-    </StatusBadge>
+    </span>
   );
 }

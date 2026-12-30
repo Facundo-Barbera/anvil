@@ -5,6 +5,7 @@ import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { modelOf } from "@/lib/threads/prompt";
+import { shortTitle } from "@/lib/threads/title";
 import type { Actor, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
 
 export type DeliveryOutput = {
@@ -23,9 +24,9 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version), failure_code:failure->>code";
 const DETAIL =
-  `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at), lost_machines(${LOSS_COLUMNS})`;
+  `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS})`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 
 const SILENT_AFTER = 2 * 60_000;
@@ -56,6 +57,7 @@ type SummaryRow = Pick<
   waits_for_room: { reason: string; since: string } | null;
   machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
+  failure_code: string | null;
   thread_history: Step[];
 };
 
@@ -102,9 +104,13 @@ function summary(row: SummaryRow, newMachine: number) {
   const silentMs = seen.length ? now - Math.max(...seen) : 0;
   return {
     id: row.id,
-    title: row.title,
+    title: shortTitle(row.title),
+    // The start of the prompt, or the whole title somebody gave.
+    opening: row.title,
     state: row.state,
     noRoom: row.waits_for_room,
+    // To the database a stopped thread failed. To a person it did what they asked.
+    stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
     waitingFor: row.waiting_for,
     projectId: row.project_id,
     projectName: row.project?.name ?? null,
@@ -200,6 +206,6 @@ async function named<Row>(table: "projects" | "clients", columns: string) {
 }
 
 export const directory = {
-  projects: () => named<Project>("projects", "id, name, repository, deliver_to_default"),
+  projects: cache(() => named<Project>("projects", "id, name, repository, deliver_to_default")),
   bots: () => named<Named>("clients", "id, name"),
 };

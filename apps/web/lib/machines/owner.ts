@@ -165,10 +165,10 @@ export async function launchThread(ownerId: string, task: Launch) {
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, model, attachments }: Omit<Launch, "project_id">,
+  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id"> & Pick<NewThread, "idempotency_key">,
 ) {
   const { router } = connected();
-  await threadCore().send(threadId, { message, model, attachments }, { kind: "owner", id: ownerId });
+  await threadCore().send(threadId, { message, model, attachments, idempotency_key }, { kind: "owner", id: ownerId });
   after(() => router.dispatch());
 }
 

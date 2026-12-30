@@ -36,11 +36,11 @@ function outputs({ status, message, branch, commit }: DeliveryOutput) {
 }
 
 export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }) {
-  const { id, turns, repository, pushed, latestPlan, planApproved } = thread;
+  const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
   return (
     <div className="grid gap-3 text-sm">
       <p>
-        <strong>{turns.length ? duration(totalMs(turns)) : "Not started"}</strong>
+        <strong>{turns.length ? duration(totalMs(turns)) : state === "queued" ? "Starting" : "Not started"}</strong>
         {turns.length > 1 && ` across ${turns.length} turns`}
         {turns.length > 0 && `, ${usd(cost)} estimated`}
       </p>
@@ -61,7 +61,7 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
             : []),
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
-          { label: "Model", value: models[thread.model].name },
+          { label: "Last model", value: models[thread.model].name },
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
           { label: "Created by", value: thread.createdByName },
           { label: "Thread", value: <CopyText label="thread" value={id} /> },
@@ -75,7 +75,7 @@ export function Losses({ losses }: { losses: ThreadDetail["losses"] }) {
   if (!losses.length) return null;
   return (
     <section className="grid gap-2 text-sm">
-      <h2>Lost machines</h2>
+      <h2 className="text-sm font-medium">Lost machines</h2>
       {losses.map((loss) => (
         <LossCard key={loss.state_version} loss={loss} />
       ))}
@@ -88,7 +88,7 @@ export function Files({ files }: { files: ArtifactPage["items"] | null }) {
   if (!files.length) return null;
   return (
     <section className="grid gap-2 text-sm">
-      <h2>Files</h2>
+      <h2 className="text-sm font-medium">Files</h2>
       <ul className="grid gap-1">
         {files.map(({ name, size, url }) => (
           <li key={url} className="flex items-start gap-2">

@@ -6,6 +6,7 @@ import { Layers, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
+import { shortTitle } from "@/lib/threads/title";
 import { Revalidate } from "../revalidate";
 import { PlanStatus } from "./plan-status";
 
@@ -41,7 +42,7 @@ export default async function Plans() {
               <Item
                 key={thread.id}
                 icon={Layers}
-                title={<Link href={`/plans/${thread.id}`}>{thread.title}</Link>}
+                title={<Link href={`/plans/${thread.id}`}>{shortTitle(thread.title)}</Link>}
                 action={<PlanStatus thread={thread} />}
               >
                 <p className="text-sm text-muted-foreground">

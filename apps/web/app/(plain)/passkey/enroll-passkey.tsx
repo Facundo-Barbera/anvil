@@ -42,7 +42,7 @@ export function EnrollPasskey() {
           <PasskeyButton />
         </>
       ) : (
-        <Button variant="default" onClick={enroll} disabled={step === "pending"}>
+        <Button variant="primary" onClick={enroll} disabled={step === "pending"}>
           <KeyRound aria-hidden />
           {step === "pending" ? "Waiting for your passkey" : "Create passkey"}
         </Button>

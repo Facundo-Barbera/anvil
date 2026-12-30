@@ -1,30 +1,54 @@
+"use client";
+
+import { PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { Disclosure } from "./disclosure";
+import { Button } from "./button";
+import { cn } from "./cn";
 
-type ChatPageProps = { title: string; about: string; actions: ReactNode; details: ReactNode; children: ReactNode };
+type ChatPageProps = {
+  title: string;
+  about: ReactNode;
+  actions?: ReactNode;
+  details?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+};
 
-export function ChatPage({ title, about, actions, details, children }: ChatPageProps) {
+// The details take their own space: beside the conversation, or above it where there is no room for both.
+export function ChatPage({ title, about, actions, details, open = false, onOpenChange, children }: ChatPageProps) {
+  const shown = open && details !== undefined;
   return (
     <div
       data-fill
-      className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_minmax(0,1fr)]"
+      className={cn(
+        "grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]",
+        shown && "max-lg:grid-rows-[auto_fit-content(45%)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_20rem]",
+      )}
     >
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2 xl:col-span-2">
-        <div className="min-w-60 flex-1">
-          <h1 className="truncate" title={title}>
+      <header className="flex min-h-14 items-center gap-3 border-b px-4 py-2 lg:col-span-full">
+        <div className="min-w-0 flex-1">
+          <h1 className="line-clamp-2 text-title" title={title}>
             {title}
           </h1>
-          <p className="truncate text-sm text-muted-foreground">{about}</p>
+          <div className="flex min-w-0 items-center gap-3 text-sm whitespace-nowrap text-muted-foreground">{about}</div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex items-center gap-1">
+          {actions}
+          {onOpenChange && (
+            <Button variant="ghost" aria-expanded={shown} aria-label="Details" onClick={() => onOpenChange(!open)} className="max-md:min-w-11">
+              <PanelRight aria-hidden />
+              <span className="max-md:hidden">Details</span>
+            </Button>
+          )}
+        </div>
       </header>
-      <div className="relative max-h-[50dvh] overflow-y-auto border-b p-2 xl:hidden">
-        <Disclosure title="Details">{details}</Disclosure>
-      </div>
+      {shown && (
+        <aside aria-label="Details" className="relative grid min-h-0 content-start gap-6 overflow-y-auto p-4 text-sm *:min-w-0 max-lg:border-b lg:order-last lg:border-l">
+          {details}
+        </aside>
+      )}
       <div className="flex min-h-0 flex-col">{children}</div>
-      <aside aria-label="Details" className="relative grid min-h-0 content-start gap-4 overflow-y-auto border-l p-4 *:min-w-0 max-xl:hidden">
-        {details}
-      </aside>
     </div>
   );
 }

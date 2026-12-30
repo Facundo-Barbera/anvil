@@ -1,5 +1,6 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
 @import "../brand/tokens.css";
 @import "tailwindcss";
 @source "./";
@@ -11,16 +12,17 @@
   --card-foreground: var(--color-text);
   --primary: var(--color-text);
   --primary-foreground: var(--color-page);
-  --secondary: var(--color-surface);
-  --secondary-foreground: var(--color-text);
-  --muted: var(--color-surface);
   --muted-foreground: var(--color-muted);
-  --accent: var(--color-border);
-  --accent-foreground: var(--color-text);
-  --border: var(--color-border);
-  --input: var(--color-muted);
   --ring: var(--color-accent);
   --link: var(--color-accent-text);
+
+  /* Steps between the BiXKU tokens, made from them. Controls at rest have a surface and no border. */
+  --sidebar: var(--color-desktop);
+  --tint: color-mix(in srgb, var(--color-text) 6%, transparent);
+  --tint-strong: color-mix(in srgb, var(--color-text) 9%, transparent);
+  --hairline: color-mix(in srgb, var(--color-text) 11%, transparent);
+  --raised: 0 0 0 1px var(--hairline), 0 1px 2px rgb(7 12 17 / 5%), 0 8px 24px -16px rgb(7 12 17 / 30%);
+  --floating: 0 0 0 1px var(--hairline), 0 16px 40px -12px rgb(7 12 17 / 35%);
 }
 
 @theme inline reference {
@@ -37,14 +39,11 @@
   --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
+  --color-sidebar: var(--sidebar);
+  --color-tint: var(--tint);
+  --color-tint-strong: var(--tint-strong);
+  --color-hairline: var(--hairline);
   --color-ring: var(--ring);
   --color-link: var(--link);
 
@@ -52,14 +51,23 @@
   --font-mono: var(--font-mono);
   --font-weight-normal: var(--font-weight-regular);
   --font-weight-medium: var(--font-weight-medium);
+  --font-weight-strong: 600;
   --text-xs: var(--font-size-xs);
   --text-xs--line-height: var(--line-height-xs);
   --text-sm: var(--font-size-sm);
   --text-sm--line-height: var(--line-height-sm);
   --text-base: var(--font-size-md);
   --text-base--line-height: var(--line-height-md);
+  --text-prose: var(--font-size-md);
+  --text-prose--line-height: 24px;
+  --text-heading: 16px;
+  --text-heading--line-height: 24px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
   --text-lg: var(--font-size-lg);
   --text-lg--line-height: var(--line-height-lg);
+  --shadow-raised: var(--raised);
+  --shadow-floating: var(--floating);
   --radius-md: var(--radius-control);
   --radius-lg: var(--radius-surface);
   --spacing: var(--space-0_5);
@@ -67,7 +75,7 @@
 
 @layer base {
   * {
-    @apply border-border;
+    @apply border-hairline;
   }
 
   body {
@@ -77,13 +85,24 @@
   h1,
   h2,
   h3,
-  strong,
+  h4 {
+    @apply font-strong;
+  }
+
+  h2 {
+    @apply text-heading;
+  }
+
+  strong {
+    @apply font-strong;
+  }
+
   th {
     @apply font-medium;
   }
 
   a {
-    @apply text-link underline underline-offset-4;
+    @apply text-link underline decoration-1 underline-offset-4;
   }
 
   button,

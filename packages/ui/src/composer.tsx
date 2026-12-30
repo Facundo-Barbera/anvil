@@ -9,33 +9,33 @@ import { Notice } from "./notice";
 type ComposerProps = {
   label: string;
   autoFocus?: boolean;
+  disabled?: boolean;
+  text: string;
+  onText: (change: (text: string) => string) => void;
   onSend: (text: string, files: File[]) => Promise<{ error?: string }>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function Composer({ label, autoFocus, onSend, onStop, children }: ComposerProps) {
+export function Composer({ label, autoFocus, disabled, text, onText, onSend, onStop, children }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
-  const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [sending, setSending] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string>();
-  const ready = !sending && (text.trim() !== "" || files.length > 0);
-  const showSend = !onStop || sending || ready;
+  const ready = !disabled && (text.trim() !== "" || files.length > 0);
   const attach = (list: FileList) => setFiles((current) => [...current, ...list]);
 
+  // Empty at once, and back with what was written since if it could not be sent.
   async function send() {
     if (!ready) return;
-    setSending(true);
-    const result = await onSend(text.trim(), files).catch(() => ({
-      error: "anvil could not be reached. Your message is still here, so try again.",
-    }));
-    setSending(false);
-    setError(result.error);
-    if (result.error) return;
-    setText("");
+    onText(() => "");
     setFiles([]);
+    setError(undefined);
+    const result = await onSend(text.trim(), files).catch(() => ({ error: "anvil could not be reached. Your message is still here, so try again." }));
+    if (!result.error) return;
+    setError(result.error);
+    onText((since) => [text, since].filter(Boolean).join("\n\n"));
+    setFiles((since) => [...files, ...since]);
   }
 
   return (
@@ -52,19 +52,22 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
           setDragging(false);
           attach(event.dataTransfer.files);
         }}
-        className={cn("grid gap-2 rounded-lg border border-input bg-card p-3", dragging && "bg-accent")}
+        className={cn(
+          "grid gap-1 rounded-lg bg-card p-2 shadow-raised outline-offset-0 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring",
+          dragging && "outline-2 outline-ring",
+        )}
       >
         {files.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-1 p-1">
             {files.map((file, index) => (
-              <li key={index} className="flex max-w-full items-center gap-2 rounded-md border px-2 py-1 text-sm">
-                <FileIcon aria-hidden className="size-4 shrink-0" />
+              <li key={index} className="flex max-w-full items-center gap-2 rounded-md bg-tint py-1 pr-1 pl-2 text-sm">
+                <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate">{file.name}</span>
                 <button
                   type="button"
                   aria-label={`Remove ${file.name}`}
-                  disabled={sending}
                   onClick={() => setFiles(files.filter((other) => other !== file))}
+                  className="rounded-md p-0.5 text-muted-foreground hover:bg-tint-strong hover:text-foreground"
                 >
                   <X aria-hidden className="size-4" />
                 </button>
@@ -76,9 +79,9 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
           aria-label={label}
           placeholder={label}
           autoFocus={autoFocus}
-          readOnly={sending}
+          disabled={disabled}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={({ target: { value } }) => onText(() => value)}
           onPaste={(event) => {
             if (!event.clipboardData.files.length) return;
             event.preventDefault();
@@ -89,9 +92,9 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
             event.preventDefault();
             void send();
           }}
-          className="field-sizing-content max-h-64 min-h-16 w-full max-md:min-h-11 resize-none bg-transparent p-1 placeholder:text-muted-foreground"
+          className="field-sizing-content max-h-64 min-h-14 w-full resize-none bg-transparent px-2 pt-1 text-prose outline-none placeholder:text-muted-foreground max-md:min-h-9 max-md:text-heading"
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1">
           <input
             ref={picker}
             type="file"
@@ -102,23 +105,21 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
               event.target.value = "";
             }}
           />
-          <Button aria-label="Attach files" disabled={sending} onClick={() => picker.current?.click()}>
+          <Button variant="ghost" aria-label="Attach files" disabled={disabled} onClick={() => picker.current?.click()} className="max-md:min-w-11">
             <Paperclip aria-hidden />
           </Button>
           {children}
           <div className="ml-auto flex gap-2">
             {onStop && (
-              <Button onClick={onStop}>
+              <Button onClick={onStop} className="bg-tint-strong hover:bg-hairline">
                 <Square aria-hidden />
                 Stop
               </Button>
             )}
-            {showSend && (
-              <Button variant="default" disabled={!ready} onClick={() => void send()}>
-                <ArrowUp aria-hidden />
-                {sending ? "Sending" : "Send"}
-              </Button>
-            )}
+            <Button variant="primary" disabled={!ready} onClick={() => void send()} className="max-md:min-w-11">
+              <ArrowUp aria-hidden />
+              <span className="max-md:sr-only">Send</span>
+            </Button>
           </div>
         </div>
       </div>

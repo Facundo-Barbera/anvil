@@ -1,6 +1,6 @@
 # BiXKU brand files
 
-Copies of `brand/` in `Facundo-Barbera/bixku`. They are the only source of color, type, spacing, radius and border in anvil. Do not edit them here.
+Copies of `brand/` in `Facundo-Barbera/bixku`. They are the only source of color, spacing, radius and font in anvil. Do not edit them here. The steps that anvil adds between them, such as tints, hairlines, shadows and two text sizes, are in `src/styles.css` and come from the same variables.
 
 Source commit: `499396c9bad60cdce75c834e4d7ab05d93cb3cbb`
 
@@ -20,6 +20,8 @@ To update, copy the files again from one bixku commit, change the commit above, 
 ## Rules for anvil screens
 
 - Use only the token variables. Layout widths are multiples of `--space-8`.
-- Controls take a `--color-muted` border, so they reach 3:1. Panels and dividers take `--color-border`.
+- Controls have no border at rest: a tint, or only their words and icon. Raised things, such as the composer, menus and cards, take a hairline and a soft shadow. No dashed lines. Focus always shows the accent outline.
+- Order comes from size, weight and space: page title, `text-title`, `text-heading`, `text-prose`, `text-sm`, `text-xs`.
+- What is chosen has a mark besides its color: a bar, a check or heavier text.
 - Every state has words and an icon, never color alone.
 - Icons come from Lucide. No emojis.

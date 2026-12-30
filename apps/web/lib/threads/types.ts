@@ -25,6 +25,7 @@ export type SentMessage = {
   offered_at: string | null;
   delivered_at: string | null;
   delivered_version: number | null;
+  idempotency_key: string | null;
   created_at: string;
 };
 

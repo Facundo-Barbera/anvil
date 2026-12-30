@@ -4,7 +4,7 @@ type PageHeaderProps = { title: string; back?: ReactNode; status?: ReactNode; ac
 
 export function PageHeader({ title, back, status, actions }: PageHeaderProps) {
   return (
-    <header className="grid justify-items-start gap-2">
+    <header className="grid justify-items-start gap-3">
       {back}
       <div className="flex w-full flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <h1 className="min-w-40 flex-1 basis-0 text-lg text-balance wrap-anywhere">{title}</h1>

@@ -5,7 +5,7 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <main className="mx-auto max-w-160 p-4 md:p-6">
+    <main className="mx-auto max-w-160 px-4 pt-[14dvh]">
       <EmptyState title="Page not found" description="This page or thread does not exist.">
         <Button asChild>
           <Link href="/">

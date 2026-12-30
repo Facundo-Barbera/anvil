@@ -1,6 +1,7 @@
 import { Button } from "@anvil/ui/button";
+import { Choice } from "@anvil/ui/choice";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Field, Input, Select } from "@anvil/ui/field";
+import { Field, Input } from "@anvil/ui/field";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
@@ -47,16 +48,10 @@ function AddBot({ primary }: { primary?: boolean }) {
   );
 }
 
-function Choice({ label, name, options }: { label: string; name: string; options: Named[] }) {
+function NamedField({ label, name, options }: { label: string; name: string; options: Named[] }) {
   return (
     <Field label={label}>
-      <Select name={name} required>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.name}
-          </option>
-        ))}
-      </Select>
+      <Choice label={label} name={name} options={options.map((option) => ({ value: option.id, label: option.name }))} />
     </Field>
   );
 }
@@ -133,8 +128,8 @@ async function Approving({ email }: { email: string }) {
             passkey
             action={delegate}
           >
-            <Choice label="Bot" name="bot" options={bots} />
-            <Choice label="Project" name="project" options={projects} />
+            <NamedField label="Bot" name="bot" options={bots} />
+            <NamedField label="Project" name="project" options={projects} />
             <Field label="Last day" note="optional">
               <Input type="date" name="until" />
             </Field>

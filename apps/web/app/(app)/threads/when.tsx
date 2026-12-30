@@ -36,12 +36,6 @@ function ago(at: string) {
   return days < 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : calendar(at, false);
 }
 
-export function dayOf(at: string) {
-  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / (DAY * MINUTE));
-  if (days < 2) return days < 1 ? "Today" : "Yesterday";
-  return new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
-}
-
 const short = (at: string) => ago(at).replace("just ", "").replace(" ago", "");
 
 export function When({ at, show = "ago" }: { at: string; show?: "ago" | "short" | "clock" | "day" }) {

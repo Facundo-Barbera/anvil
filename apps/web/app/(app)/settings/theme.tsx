@@ -17,12 +17,12 @@ function apply(theme: string) {
 export function Theme({ saved }: { saved: string }) {
   const [current, setCurrent] = useState(() => (typeof document === "undefined" ? saved : (document.documentElement.dataset.theme ?? "system")));
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-1">
       {Object.entries(themes).map(([id, name]) => (
         <Button
           key={id}
           aria-pressed={id === current}
-          variant={id === current ? "default" : "outline"}
+          variant={id === current ? "soft" : "ghost"}
           onClick={() => {
             apply(id);
             setCurrent(id);

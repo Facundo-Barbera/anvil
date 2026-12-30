@@ -1,14 +1,19 @@
 "use client";
 
 import type { Attachment, Model } from "@anvil/protocol";
+import { Choice } from "@anvil/ui/choice";
 import { Composer } from "@anvil/ui/composer";
-import { Select } from "@anvil/ui/field";
 import { useState, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
+import { useDraft } from "../drafts";
+import type { ThreadMessage } from "./[id]/messages";
 import { models } from "./format";
 import { prepareUploads } from "./thread-actions";
 
 export type Draft = { message: string; model: Model; attachments: Attachment[] };
+
+// What was written, before its files are stored.
+export type Written = { message: string; model: Model; files: File[] };
 
 async function upload(files: File[]): Promise<Attachment[]> {
   if (!files.length) return [];
@@ -24,41 +29,54 @@ async function upload(files: File[]): Promise<Attachment[]> {
   );
 }
 
+export async function deliver<Result extends ActionResult>({ files, ...rest }: Written, send: (draft: Draft) => Promise<Result>) {
+  const attachments = await upload(files).catch(() => null);
+  return attachments ? send({ ...rest, attachments }) : { error: "The files could not be uploaded. Try again." };
+}
+
+// How a message looks from the moment it is sent until anvil shows it back.
+export const outgoing = (id: string, { message, files }: Pick<Written, "message" | "files">): ThreadMessage => ({
+  id,
+  role: "user",
+  metadata: { delivery: "sending" },
+  parts: [
+    { type: "text", text: message },
+    ...files.map(({ name, type }) => ({ type: "file" as const, filename: name, mediaType: type, url: "" })),
+  ],
+});
+
 type Props = {
+  // What was written here and not sent is kept under this name.
+  place: string;
   label: string;
   autoFocus?: boolean;
+  disabled?: boolean;
   model?: Model;
-  onSend: (draft: Draft) => Promise<ActionResult>;
+  onSend: (written: Written) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ label, autoFocus, model: first = "sonnet", onSend, onStop, children }: Props) {
+export function ThreadComposer({ place, label, autoFocus, disabled, model: first = "sonnet", onSend, onStop, children }: Props) {
   const [model, setModel] = useState(first);
+  const [text, setText] = useDraft(place);
   return (
     <Composer
       label={label}
       autoFocus={autoFocus}
+      disabled={disabled}
+      text={text}
+      onText={setText}
       onStop={onStop}
-      onSend={async (message, files) => {
-        const attachments = await upload(files).catch(() => null);
-        if (!attachments) return { error: "The files could not be uploaded. Try again." };
-        return onSend({ message: message || "See the attached files.", model, attachments });
-      }}
+      onSend={(message, files) => onSend({ message: message || "See the attached files.", model, files })}
     >
       {children}
-      <Select
-        aria-label="Model"
-        className="w-auto max-md:max-w-44"
+      <Choice
+        label="Model"
         value={model}
-        onChange={(event) => setModel(event.target.value as Model)}
-      >
-        {Object.entries(models).map(([id, { name, use }]) => (
-          <option key={id} value={id}>
-            {name}, {use}
-          </option>
-        ))}
-      </Select>
+        onChange={(next) => setModel(next as Model)}
+        options={Object.entries(models).map(([id, { name, use }]) => ({ value: id, label: name, note: use }))}
+      />
     </Composer>
   );
 }

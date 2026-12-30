@@ -29,11 +29,13 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 
 ## Threads in the browser
 
-The sidebar groups threads by project. A thread stays at the top of its project while it works and until you open its result; then it moves to "Finished", which is closed and sorted by day. Threads that wait for you are above all projects. Nothing is archived or deleted. What you opened and which groups are open is kept in that browser only.
+The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Nothing is archived or deleted. What you opened, which groups and details are open, and what you wrote and did not send is kept in that browser only.
+
+Ctrl+K, or Cmd+K on a Mac, opens a list that jumps to any thread, project or page.
 
 Changing screens does not wait for the server. The browser keeps the list of threads and the threads it opened, and gets the 8 most recent ones ahead (`app/(app)/thread-store.tsx`). A click draws the thread from there at once and the address follows; a thread it does not have yet shows its title until it arrives. Links to other pages are prefetched whole and kept for 5 minutes. What is shown is brought up to date in the background: the list every 10 seconds, and a thread when it is opened or changes. Sending, stopping and canceling show their result at once, and go back with an error if anvil refuses.
 
-In a conversation, tool calls in a row are one line that opens. Settings, at `/settings`, has the account, the theme, bots, write access, approvals and the audit log. The old `/bots` links redirect there.
+In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, bots, write access, approvals and the audit log. The old `/bots` links redirect there.
 
 ## Machines
 

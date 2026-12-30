@@ -1,26 +1,30 @@
 "use client";
 
 import { Button } from "@anvil/ui/button";
-import { Input, Select } from "@anvil/ui/field";
-import { SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
-import { Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Choice } from "@anvil/ui/choice";
+import { Input } from "@anvil/ui/field";
+import { SidebarButton, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
+import { ChevronDown, ChevronUp, ListFilter, Plus } from "lucide-react";
+import { useState } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { AppLink, useGoing } from "./going";
 import { setOpen, useSidebarState } from "./sidebar-state";
 import { useThreads } from "./thread-store";
 import { lookOf } from "./threads/state-label";
-import { dayOf, When } from "./threads/when";
+import { When } from "./threads/when";
+
+// How many threads of a project show at first. The rest are one click away.
+const FEW = 8;
 
 const works = ({ state }: ThreadSummary) => state === "queued" || state === "running";
 const needsYou = ({ state, silentMs }: ThreadSummary) => state === "waiting" || silentMs !== null;
-const wentWrong = ({ state, notPushed }: ThreadSummary) => state === "failed" || notPushed;
 
 const filters: Record<string, (thread: ThreadSummary) => boolean> = {
   All: () => true,
   "Needs you": needsYou,
   Working: works,
-  Failed: wentWrong,
+  Failed: ({ state, stopped, notPushed }) => (state === "failed" && !stopped) || notPushed,
+  Stopped: ({ stopped }) => stopped,
   Finished: (thread) => !works(thread) && !needsYou(thread),
 };
 
@@ -33,17 +37,17 @@ export function ThreadList() {
   const words = search.toLowerCase().split(/\s+/);
   const looking = filter !== "All" || search.trim() !== "";
   const found = threads.filter((thread) => {
-    const text = `${thread.title} ${thread.projectName ?? "No project"} ${thread.createdByName} ${thread.id}`.toLowerCase();
+    const text = `${thread.title} ${thread.opening} ${thread.projectName ?? "No project"} ${thread.createdByName} ${thread.id}`.toLowerCase();
     return filters[filter](thread) && words.every((word) => text.includes(word));
   });
 
   const isOpen = (thread: ThreadSummary) => path === `/threads/${thread.id}`;
-  const isNew = ({ id, state, updatedAt }: ThreadSummary) =>
-    (state === "done" || state === "failed") && since !== undefined && updatedAt > since && seen[id] !== updatedAt;
+  const isNew = ({ id, state, stopped, updatedAt }: ThreadSummary) =>
+    (state === "done" || state === "failed") && !stopped && since !== undefined && updatedAt > since && seen[id] !== updatedAt;
 
   const row = (thread: ThreadSummary) => {
-    const { icon, word, busy } = lookOf(thread);
-    const fresh = isNew(thread);
+    const { icon, word, short, busy } = lookOf(thread);
+    const fresh = isNew(thread) && !isOpen(thread);
     const by = thread.createdByName === "you" ? "" : `, by ${thread.createdByName}`;
     return (
       <SidebarRow
@@ -54,29 +58,30 @@ export function ThreadList() {
         label={thread.title}
         icon={icon}
         busy={busy}
+        strong={fresh || works(thread) || needsYou(thread)}
         active={isOpen(thread)}
-        time={<When at={thread.updatedAt} show="short" />}
-        {...(fresh || works(thread) || needsYou(thread) ? { detail: `${word}${fresh ? ", new" : ""}${by}` } : { status: word })}
+        status={`${word}${fresh ? ", new" : ""}${by}`}
+        end={short ?? (fresh ? "New" : <When at={thread.updatedAt} show="short" />)}
       />
     );
   };
 
-  const group = (key: string, name: string, items: ThreadSummary[], opened: boolean, content: () => ReactNode, project?: string) => {
-    const shown = looking || (open[key] ?? opened);
-    const urgent = items.find(needsYou) ?? items.find(isNew) ?? items.find(works);
-    const look = urgent && lookOf(urgent);
+  const group = (key: string, name: string, items: ThreadSummary[], project?: string) => {
+    const shown = looking || (open[key] ?? true);
+    const all = looking || (open[`${key}:all`] ?? false);
+    const rows = all ? items : items.filter((thread, index) => index < FEW || works(thread) || isNew(thread) || isOpen(thread));
+    const urgent = items.find(isNew) ?? items.find(works);
     return (
       <SidebarGroup
         key={key}
         name={name}
         count={items.length}
-        icon={look?.icon}
-        status={look?.word}
+        status={urgent && (isNew(urgent) ? "New" : lookOf(urgent).short)}
         open={shown}
         onToggle={() => setOpen(key, !shown)}
         action={
           project !== undefined && (
-            <Button asChild aria-label={`New thread in ${name}`} className="border-transparent bg-transparent px-2">
+            <Button asChild variant="ghost" aria-label={`New thread in ${name}`} className="max-md:min-w-11">
               <AppLink href={`/threads?project=${project}`}>
                 <Plus aria-hidden />
               </AppLink>
@@ -84,7 +89,14 @@ export function ThreadList() {
           )
         }
       >
-        {content()}
+        {rows.map(row)}
+        {!looking && items.length > FEW && (all || rows.length < items.length) && (
+          <SidebarButton
+            icon={all ? ChevronUp : ChevronDown}
+            label={all ? "Show fewer" : `${items.length - rows.length} more`}
+            onClick={() => setOpen(`${key}:all`, !all)}
+          />
+        )}
       </SidebarGroup>
     );
   };
@@ -93,36 +105,27 @@ export function ThreadList() {
   const rest = found.filter((thread) => !needsYou(thread));
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <Input type="search" aria-label="Search threads" placeholder="Search threads" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <Select aria-label="Show" value={filter} onChange={(event) => setFilter(event.target.value)}>
-          {Object.entries(filters).map(([name, matches]) => (
-            <option key={name} value={name}>
-              {name} {threads.filter(matches).length}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <nav aria-label="Threads" className="relative -mx-1 grid min-h-0 flex-1 content-start gap-3 overflow-y-auto px-1 *:min-w-0">
-        {waiting.length > 0 && group("needs-you", "Needs you", waiting, true, () => waiting.map(row))}
-        {[...Map.groupBy(rest, ({ projectId }) => projectId ?? "")].map(([project, items]) => {
-          const active = items.filter((thread) => works(thread) || isNew(thread) || isOpen(thread));
-          const finished = items.filter((thread) => !active.includes(thread));
-          return group(project, items[0].projectName ?? "No project", items, true, () => (
+      <div className="flex items-center gap-1">
+        <Input type="search" aria-label="Filter threads" placeholder="Filter threads" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Choice
+          label="Show"
+          value={filter}
+          onChange={setFilter}
+          options={Object.entries(filters).map(([name, matches]) => ({ value: name, label: name, note: String(threads.filter(matches).length) }))}
+          trigger={
             <>
-              {active.map(row)}
-              {finished.length > 0 &&
-                group(`${project}:finished`, "Finished", finished, false, () =>
-                  [...Map.groupBy(finished, ({ updatedAt }) => dayOf(updatedAt))].map(([day, ended]) => (
-                    <section key={day} aria-label={day} className="grid gap-0.5 *:min-w-0">
-                      <h3 className="px-2 pt-2 text-xs text-muted-foreground">{day}</h3>
-                      {ended.map(row)}
-                    </section>
-                  )),
-                )}
+              <ListFilter aria-hidden />
+              {filter !== "All" && filter}
             </>
-          ), project);
-        })}
+          }
+          className="shrink-0"
+        />
+      </div>
+      <nav aria-label="Threads" className="relative grid min-h-0 flex-1 content-start gap-4 overflow-y-auto *:min-w-0">
+        {waiting.length > 0 && group("needs-you", "Needs you", waiting)}
+        {[...Map.groupBy(rest, ({ projectId }) => projectId ?? "")].map(([project, items]) =>
+          group(project, items[0].projectName ?? "No project", items, project),
+        )}
         {found.length === 0 && (
           <p className="px-2 text-sm text-muted-foreground">{looking ? "No thread matches." : "Your threads show up here."}</p>
         )}

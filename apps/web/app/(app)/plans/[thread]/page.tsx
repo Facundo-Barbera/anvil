@@ -42,7 +42,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         actions={
           <>
             {waiting && (
-              <Button asChild variant="default">
+              <Button asChild variant="primary">
                 <Link href={latest ? "#decision" : `/plans/${id}`}>
                   <FileCheck aria-hidden />
                   {latest ? "Go to decision" : `Review version ${thread.latest_plan_version}`}
@@ -61,7 +61,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       {versions.length > 1 && (
         <nav aria-label="Plan version" className="flex flex-wrap gap-1">
           {versions.toReversed().map(({ version }) => (
-            <Button key={version} asChild variant={version === plan.version ? "default" : "outline"}>
+            <Button key={version} asChild variant={version === plan.version ? "soft" : "ghost"}>
               <Link
                 href={`/plans/${id}?version=${version}`}
                 aria-current={version === plan.version ? "page" : undefined}
