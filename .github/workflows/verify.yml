@@ -33,8 +33,33 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'workflow_run'
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - if: github.event_name == 'workflow_run'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # A Release succeeds without deploying when main has already moved past its commit, and a
+      # newer one may have deployed while this run waited. The commit checked out here is what is
+      # deployed only if nothing in it is left to release.
+      - name: Compare with the last release
+        id: deployed
+        if: github.event_name == 'workflow_run'
+        run: GITHUB_STEP_SUMMARY= node scripts/release-plan.mjs
+      - name: Say why nothing is verified
+        if: steps.deployed.outputs.any == 'true'
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          message="Not verified: $COMMIT is not what is deployed. The Release of a newer commit starts its own Verify."
+          echo "::notice::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - run: node scripts/verify.mjs
+        if: steps.deployed.outputs.any != 'true'
         env:
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
           PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
