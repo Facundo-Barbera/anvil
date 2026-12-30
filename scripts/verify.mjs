@@ -69,6 +69,32 @@ async function machineStopped(id) {
   throw new Error(`The machine of ${id} did not stop when it was idle`);
 }
 
+// A machine whose work is not saved starts again within two minutes of its stop, to save it.
+const WATCH_MS = 4 * 60_000;
+
+async function savedAndOff(id) {
+  await machineStopped(id);
+  const latest = () => sql("select state || ' ' || started_at from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id });
+  const before = latest();
+  await pause(WATCH_MS);
+  expect(latest() === before, `${id}: its machine started again to save its work, so the turn had not saved it`);
+}
+
+// Leaves the notice of a machine whose saves failed, as the cleanup does, and waits until anvil has handled it.
+async function handledNotice(id) {
+  sql("select public.add_notice(:'id', 'save_failed');", { id });
+  try {
+    for (const started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
+      const handled = sql("select recipient || ' ' || (emailed_at is not null) from public.notices where thread_id = :'id' and recipient is not null;", { id });
+      if (handled) return handled;
+    }
+    throw new Error(`${id}: its notice was never handled`);
+  } finally {
+    // The work was saved, so the notice is not true and must not stay on the page of the machines.
+    sql("delete from public.notices where thread_id = :'id' and kind = 'save_failed';", { id });
+  }
+}
+
 async function bot() {
   const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT });
   show(`Bot thread ${id}`, await finished(id, viaMcp));
@@ -79,13 +105,18 @@ async function bot() {
   await followUp(id, "Follow-up after the idle stop");
 }
 
-// The same call the composer makes for the owner, who can only sign in with a passkey.
+// The same call the composer makes for the owner, who can only sign in with a passkey. It is the one thread here that is
+// not marked as a test, so its notices go the way of a real one. Only their address is replaced, before it has any.
 async function composer() {
   const id = sql(
-    `select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'write',
+    `begin;
+select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'write',
        p_delivery => '{}', p_repository => :'repository',
        p_project_id => (select id from public.projects where repository = :'repository'
-         and owner_id in (select id from auth.users where email <> :'e2e') limit 1));`,
+         and owner_id in (select id from auth.users where email <> :'e2e') limit 1)) \\gset
+update public.threads set rehearsed_recipient = 'delivered@resend.dev' where id = :'id';
+select :'id';
+commit;`,
     { prompt: PROMPT, repository: REPOSITORY, e2e: E2E },
   );
   show(`Composer thread ${id}`, await finished(id, viaDatabase));
@@ -97,6 +128,9 @@ async function composer() {
   ).split("|");
   console.log(`${id}: ${parts} live parts stored, commits pushed: ${pushed === "t" ? "yes" : "no"}`);
   if (parts === "0") throw new Error("The conversation did not stream");
+  const handled = await handledNotice(id);
+  expect(handled === "owner true", `${id}: the notice of a real thread did not select the owner, or was not sent: ${handled}`);
+  publish("The notice of a real thread selects the owner and is sent", `Thread ${id}, not marked as a test: recipient owner, accepted by Resend. Only the address was replaced, by delivered@resend.dev`);
 }
 
 // What happened to a thread, and what its commands printed, read from the database and not from the agent's answer.
@@ -252,7 +286,49 @@ const lostMachine = () =>
     expect(again.includes(`after ${value}`), `${id}: the disk was lost: ${again}`);
     expect(ON_DISK.test(again), `${id}: /tmp is not on the disk after the machine started again: ${again}`);
     publish("A machine that was turned off left its last figures, its state in EC2 and its log", evidence);
+    await savedAndOff(id);
+    publish("The work of a machine that was turned off was saved", `Thread ${id} on ${machine}: it stopped when it was idle and did not start again to save`);
+    const handled = await handledNotice(id);
+    expect(handled === "nobody false", `${id}: the notice of a test was emailed: ${handled}`);
+    publish("The notice of a test is emailed to nobody", `Thread ${id}, marked as a test: its notice was handled with recipient nobody, and no email was sent`);
   });
+
+// Rehearsals whose work an earlier worker could not save. Nothing deletes such a machine, so one more turn saves it.
+async function saveEarlier() {
+  const ids = sql(
+    `select t.id from public.threads t join public.clients c on c.id = t.client_id
+     where c.name = :'bot' and c.is_test and t.state = 'done'
+       and exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')
+       and exists (select 1 from public.machines m where m.thread_id = t.id and m.state = 'stopped');`,
+    { bot: BOT },
+  ).split("\n").filter(Boolean);
+  if (!ids.length) return [];
+  const results = await Promise.allSettled(
+    ids.map(async (id) => {
+      await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools." });
+      await finished(id, viaMcp);
+      await savedAndOff(id);
+    }),
+  );
+  publish("Earlier rehearsals whose saves had failed 3 times", ids.map((id, index) => `${id}: ${results[index].reason?.message ?? "saved"}`).join("\n"));
+  return results.flatMap(({ reason }) => (reason ? [reason.message] : []));
+}
+
+// Every thread of the bot, of its recipes and of the e2e user is marked, and no other thread is.
+async function marks() {
+  const [marked, missed, mistaken] = sql(
+    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test)
+     from (select t.is_test, coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or u.email = :'e2e' as of_test
+       from public.threads t
+       join auth.users u on u.id = t.owner_id
+       left join public.clients c on c.id = t.client_id
+       left join public.recipe_runs run on run.id = t.recipe_run_id
+       left join public.clients r on r.id = run.client_id) as made;`,
+    { bot: BOT, e2e: E2E },
+  ).split("|");
+  publish("Threads marked as tests", `Marked: ${marked}. Tests without the mark: ${missed}. Marked, but made by someone else: ${mistaken}`);
+  expect(missed === "0" && mistaken === "0", "The marks of the tests are wrong");
+}
 
 const keptFile = () => {
   const line = `line ${randomBytes(8).toString("hex")}`;
@@ -505,7 +581,9 @@ try {
     afterTurn(),
     devServer(),
     checkRecipes(),
+    saveEarlier(),
   ]);
+  results.push(...(await Promise.allSettled([marks()])));
   console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
   const problems = results.flatMap(({ reason, value }) => (reason ? [reason.message] : (value ?? [])));
   for (const problem of problems) {

@@ -1,6 +1,6 @@
 # Signing in as a bot
 
-A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`, without a passkey. It is a user of its own: it sees only its own threads, plans, machines and bots, and never the owner's. Its threads are real: they start machines, cost money and push branches to `Facundo-Barbera/anvil`, the only repository it can use.
+A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`, without a passkey. It is a user of its own: it sees only its own threads, plans, machines and bots, and never the owner's. Its threads are marked as tests, so no notice about them is emailed. They are real: they start machines, cost money and push branches to `Facundo-Barbera/anvil`, the only repository it can use.
 
 ## Get a session
 

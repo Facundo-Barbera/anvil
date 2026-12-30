@@ -53,7 +53,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 
 Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit; the only ceiling is the EC2 vCPU quota of the AWS account. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice, and so does a machine whose work could not be saved.
 
-Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil.
+Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or the [e2e user](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
 
 `GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
 

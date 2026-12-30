@@ -31,8 +31,8 @@ export const revoke = () =>
 
 export function issue() {
   sql(
-    `insert into public.clients (owner_id, name)
-     select owner_id, :'bot' from public.projects
+    `insert into public.clients (owner_id, name, is_test)
+     select owner_id, :'bot', true from public.projects
      where repository = :'repository' and owner_id in (select id from auth.users where email <> :'e2e')
      on conflict (owner_id, name) do nothing;`,
     { bot: BOT, repository: REPOSITORY, e2e: E2E },

@@ -30,6 +30,8 @@ While a command runs, Claude Code's sandbox holds the place of protected files t
 | Had content in the last commit | Only if it is read-only. The delivery then deletes the file instead of emptying it |
 | Already empty in the last commit | Only if a delivery of anvil added it |
 
+In a workspace without a repository the sandbox also holds the place of `.git`, with an empty folder. When the machine goes off during a command it stays on the disk, and every save would fail because Git finds a broken repository. `removeEmptyGit` deletes it when a session opens and before a save, only while it is empty.
+
 ## Messages
 
 People and bots can write to a thread at any time. Web keeps every message in `thread_messages`, and it stays undelivered until the worker reports that the agent read it.

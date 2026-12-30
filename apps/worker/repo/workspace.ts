@@ -50,6 +50,13 @@ export async function removeSandboxLeftovers(directory: string, user: Identity) 
   console.log(`Removed empty files the sandbox left behind: ${leftovers.join(", ")}`);
 }
 
+// Without a repository, the sandbox holds the place of .git with an empty folder. After a power cut it stays on the
+// disk, and Git then refuses the workspace as a broken repository.
+export async function removeEmptyGit(directory: string, user: Identity) {
+  const removed = await shell({ dir: directory, user }, "find . -mindepth 1 -maxdepth 1 -name .git -empty -print -delete");
+  if (removed) console.log("Removed the empty .git the sandbox left behind");
+}
+
 export async function saveCommits(
   directory: string,
   base: string,

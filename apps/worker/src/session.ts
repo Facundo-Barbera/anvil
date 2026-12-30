@@ -3,7 +3,7 @@ import path from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { S3Client } from "@aws-sdk/client-s3";
 import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
-import { checkout, removeSandboxLeftovers, saveCommits } from "../repo/workspace.js";
+import { checkout, removeEmptyGit, removeSandboxLeftovers, saveCommits } from "../repo/workspace.js";
 import { saveArtifacts } from "./artifacts.js";
 import { deliveryKey, type NewArtifact, type RepositoryGrant } from "@anvil/protocol";
 
@@ -64,7 +64,8 @@ export async function openSession({ threadId, cwd, user, storage, repository: gr
     for (const name of await readdir(cwd)) await rm(path.join(cwd, name), { recursive: true, force: true });
     await repository.clone(cwd);
   }
-  if (repository.base) await removeSandboxLeftovers(cwd, user);
+  const removeLeftovers = () => (repository.base ? removeSandboxLeftovers(cwd, user) : removeEmptyGit(cwd, user));
+  await removeLeftovers();
 
   return {
     get sessionId() {
@@ -78,7 +79,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: gr
       await workspace.observe(message);
     },
     async save(turnId: string) {
-      if (repository.base) await removeSandboxLeftovers(cwd, user);
+      await removeLeftovers();
       return workspace.save(turnId);
     },
     saveArtifacts: (paths: string[], record: (artifact: NewArtifact) => Promise<void>) =>
