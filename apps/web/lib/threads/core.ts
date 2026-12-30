@@ -2,7 +2,9 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type {
   Actor,
   Caller,
+  NewMessage,
   NewThread,
+  SentMessage,
   Thread,
   ThreadState,
   Transition,
@@ -44,9 +46,17 @@ export function toThreadError(error: PostgrestError) {
   return new ThreadError("internal", null, error);
 }
 
+// A thread with the messages that did not reach its agent yet.
+const THREAD = "*, machine_report, undelivered:thread_messages(id, message, created_at)";
+
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
-    let query = client.from("threads").select("*, machine_report").eq("id", threadId);
+    let query = client
+      .from("threads")
+      .select(THREAD)
+      .eq("id", threadId)
+      .is("undelivered.delivered_at", null)
+      .order("created_at", { referencedTable: "undelivered" });
     if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
     if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
@@ -87,6 +97,31 @@ export function createThreadCore(client: SupabaseClient) {
       return data;
     },
 
+    async send(threadId: string, input: NewMessage, sender: Caller): Promise<SentMessage> {
+      await refuseOwned(threadId, sender);
+      const { data, error } = await client.rpc("send_message", {
+        p_thread_id: threadId,
+        p_message: input.message,
+        p_actor_kind: sender.kind,
+        p_actor_id: sender.kind === "bot" ? sender.id : null,
+        p_model: input.model,
+        p_attachments: input.attachments,
+        p_idempotency_key: input.idempotency_key,
+      });
+      if (error) throw toThreadError(error);
+      return data;
+    },
+
+    async isDelivered(messageId: string): Promise<boolean> {
+      const { data, error } = await client
+        .from("thread_messages")
+        .select("delivered_at")
+        .eq("id", messageId)
+        .single<Pick<SentMessage, "delivered_at">>();
+      if (error) throw toThreadError(error);
+      return data.delivered_at !== null;
+    },
+
     async transition(
       threadId: string,
       { action, ...detail }: Transition,
@@ -94,7 +129,6 @@ export function createThreadCore(client: SupabaseClient) {
       expectedVersion?: number,
     ): Promise<Thread> {
       if (actor.kind === "owner") await get(threadId, actor);
-      if (action === "reply") await refuseOwned(threadId, actor);
       const { data, error } = await client.rpc("transition_thread", {
         p_thread_id: threadId,
         p_action: action,
@@ -110,8 +144,10 @@ export function createThreadCore(client: SupabaseClient) {
     async listOpen(viewer: Actor): Promise<Thread[]> {
       let query = client
         .from("threads")
-        .select("*, machine_report")
+        .select(THREAD)
         .in("state", ["queued", "running", "waiting"])
+        .is("undelivered.delivered_at", null)
+        .order("created_at", { referencedTable: "undelivered" })
         .order("created_at");
       if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
       if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);

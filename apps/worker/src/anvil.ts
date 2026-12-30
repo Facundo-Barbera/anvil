@@ -47,11 +47,12 @@ export function anvilClient(address: string) {
     async boot(code: string) {
       return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
     },
-    async heartbeat(workerToken: string, step: number) {
-      return (await (await post(endpoint("heartbeat"), workerToken, { step, freeMb: Math.floor(freemem() / 2 ** 20) })).json()) as HeartbeatReply;
+    async heartbeat(workerToken: string, step: number, delivered: string[]) {
+      const freeMb = Math.floor(freemem() / 2 ** 20);
+      return (await (await post(endpoint("heartbeat"), workerToken, { step, freeMb, delivered })).json()) as HeartbeatReply;
     },
     async next(workerToken: string) {
-      return (await (await post(endpoint("next"), workerToken, {}, NEXT_TIMEOUT)).json()) as NextReply;
+      return (await (await post(endpoint("next"), workerToken, { messages: true }, NEXT_TIMEOUT)).json()) as NextReply;
     },
     async storage(workerToken: string) {
       const reply = (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply;

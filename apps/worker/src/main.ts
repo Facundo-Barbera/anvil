@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
 import { downloadAttachments } from "./attachments.js";
 import { anvilClient, Refused } from "./anvil.js";
+import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
@@ -20,7 +21,7 @@ import {
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import type { Delivery, FinishReport, TurnGrant } from "@anvil/protocol";
+import type { Delivery, FinishReport, TurnGrant, TurnMessage } from "@anvil/protocol";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
@@ -29,9 +30,9 @@ import { runSteps } from "./steps.js";
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
-const HEARTBEAT = 30_000;
-const DESKTOP_HEARTBEAT = 3_000;
+const HEARTBEAT = 3_000;
 const RETRY_PAUSE = 1_000;
+const REPORT_ATTEMPTS = 6;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -65,7 +66,6 @@ type Desktop = { show: ReturnType<typeof desktopOf>; control: OwnerControl };
 
 function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   let token = firstToken;
-  let watchful = false;
   const renew = (next: string) => {
     token = next;
     anvil.keep(token);
@@ -73,22 +73,20 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   renew(firstToken);
   const follow = ({ desktop, controlled, crash }: { desktop: boolean; controlled: boolean; crash?: boolean }) => {
     if (crash) process.kill(process.pid, "SIGKILL");
-    watchful = desktop;
     control.change(controlled);
     void show(desktop);
   };
   return {
     control,
     token: () => token,
-    pause: () => (watchful ? DESKTOP_HEARTBEAT : HEARTBEAT),
-    async beat(step: number) {
+    async beat(step: number, delivered: string[]): Promise<{ working: boolean; messages: TurnMessage[] | null }> {
       try {
-        const reply = await anvil.heartbeat(token, step);
+        const reply = await anvil.heartbeat(token, step, delivered);
         renew(reply.workerToken);
         follow(reply);
-        return reply.continue;
+        return { working: reply.continue, messages: reply.messages };
       } catch (error) {
-        return !(error instanceof Refused);
+        return { working: !(error instanceof Refused), messages: null };
       }
     },
     async nextTurn(): Promise<TurnGrant | null> {
@@ -133,22 +131,34 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   let over = false;
   let nextBeat: NodeJS.Timeout | undefined;
   let beating = Promise.resolve();
-  const sendBeat = async () => {
-    if (!(await link.beat(step))) {
-      canceled = true;
-      abort.abort();
-    }
-    clearTimeout(nextBeat);
-    if (!over) nextBeat = setTimeout(beat, link.pause());
-  };
-  const beat = () => (beating = sendBeat());
-  beat();
-
   let clean = redactor([]);
   const shown = progress(
     (update) => anvil.progress(link.token(), update),
     (text) => clean(text),
   );
+  const box = inbox({
+    fetchFiles: ({ attachments }) => downloadAttachments(attachments, abort.signal),
+    onRead(id) {
+      shown.got(id);
+      void beat();
+    },
+  });
+  // Until the conversation was read, nobody knows which messages it already holds.
+  let taking = false;
+  const sendBeat = async () => {
+    const read = box.unreported();
+    const { working, messages } = await link.beat(step, read);
+    if (messages) box.reported(read);
+    if (!working) {
+      canceled = true;
+      abort.abort();
+    }
+    clearTimeout(nextBeat);
+    if (!over) nextBeat = setTimeout(beat, HEARTBEAT);
+    if (taking && working && messages) await box.offer(messages);
+  };
+  const beat = () => (beating = sendBeat());
+  void beat();
   let session: ThreadSession | null = null;
   let report: FinishReport;
   let outputs: Record<string, unknown> = {};
@@ -159,6 +169,10 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
     const claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken, ...(grant.repository ? [grant.repository.token] : [])]);
     await downloadAttachments(grant.attachments, abort.signal);
+    const offered = grant.messages.filter((message) => message.offered);
+    if (offered.length) box.recall(await opened.conversation(), offered);
+    await box.offer(grant.messages);
+    taking = true;
     if (grant.setup.includes("docker")) await promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal });
 
     report = await runSteps({
@@ -168,7 +182,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
       signal: abort.signal,
       begin(index) {
         step = index;
-        beat();
+        void beat();
       },
       async askAgent(prompt, planning) {
         let proposal: Record<string, unknown> | null = null;
@@ -183,6 +197,8 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
           prepare: () => prepare(user),
           session: opened,
           planning,
+          inbox: box,
+          checkInbox: () => beat(),
           observe: shown.observe,
           tools: [
             outputsTool(clean, (given) => {
@@ -230,6 +246,12 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
   await session
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
+  // A message that was read must not start another turn.
+  for (let attempt = 1; box.unreported().length && attempt <= REPORT_ATTEMPTS; attempt++) {
+    await beat();
+    if (canceled) break;
+    if (box.unreported().length) await new Promise((resolve) => setTimeout(resolve, RETRY_PAUSE * attempt));
+  }
   const finished = !canceled;
   if (finished) await anvil.finish(link.token(), cleaned(report, clean));
   over = true;

@@ -6,7 +6,7 @@ import { threadCost } from "@/lib/machines/owner";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { listParts } from "@/lib/threads/parts";
-import { messagesOf } from "./messages";
+import { messagesOf, sentOf } from "./messages";
 
 async function filesOf(id: string) {
   const store = connection()?.artifacts;
@@ -38,6 +38,7 @@ export async function loadView(owner: Owner, id: string) {
     files,
     pushes: pushes.map((entry) => ({ id: entry.id, at: entry.occurred_at, title: describeAudit(entry) })),
     messages: await messagesOf(thread, parts, connection()?.artifacts),
+    sent: await sentOf(thread, connection()?.artifacts),
   };
 }
 

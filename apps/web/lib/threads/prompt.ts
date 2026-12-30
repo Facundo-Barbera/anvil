@@ -1,17 +1,21 @@
 import { attachmentPath, type Attachment, type Model } from "@anvil/protocol";
 import type { StoredPlan } from "@/lib/plans/store";
-import type { HistoryEntry } from "./types";
+import type { HistoryEntry, SentMessage } from "./types";
 
 type ApprovedPlan = Pick<StoredPlan, "version" | "sha256" | "spec">;
-export type Entry = Pick<HistoryEntry, "action" | "detail">;
+export type Entry = Pick<HistoryEntry, "action" | "detail" | "state_version">;
 
 export const attachmentsOf = ({ detail }: Pick<Entry, "detail">) => (detail.attachments ?? []) as Attachment[];
 
-export const modelOf = (history: Entry[], first: string | null): Model =>
-  (history.findLast(({ detail }) => detail.model)?.detail.model ?? first) === "opus" ? "opus" : "sonnet";
+// Replies were part of the history before they had a table of their own.
+export function modelOf(history: Pick<Entry, "detail">[], messages: Pick<SentMessage, "model">[], first: string | null): Model {
+  const chosen =
+    messages.findLast(({ model }) => model)?.model ?? history.findLast(({ detail }) => detail.model)?.detail.model ?? first;
+  return chosen === "opus" ? "opus" : "sonnet";
+}
 
-function withFiles(message: string, entry: Entry) {
-  const files = attachmentsOf(entry).map((file) => `- ${attachmentPath(file)}`);
+export function withFiles(message: string, attachments: Attachment[]) {
+  const files = attachments.map((file) => `- ${attachmentPath(file)}`);
   return files.length ? `${message}\n\nAttached files:\n${files.join("\n")}` : message;
 }
 
@@ -19,9 +23,9 @@ function instruction(entry: Entry, prompt: string): string | null {
   const { action, detail } = entry;
   switch (action) {
     case "create":
-      return withFiles(prompt, entry);
+      return withFiles(prompt, attachmentsOf(entry));
     case "reply":
-      return withFiles(String(detail.message), entry);
+      return detail.message ? withFiles(String(detail.message), attachmentsOf(entry)) : null;
     case "approve":
       return detail.note
         ? `Your proposal was approved. Do the work now. Note: ${detail.note}`
@@ -40,15 +44,20 @@ function instruction(entry: Entry, prompt: string): string | null {
   }
 }
 
-export function pendingEntries(history: Entry[]) {
-  const lastTurn = history.findLastIndex(
+// The last turn that ended by itself, and was not cut short by its machine.
+const lastTurnOf = (history: Entry[]) =>
+  history.findLastIndex(
     ({ action, detail }, index) =>
       action === "start" &&
       !("never_ran" in detail) &&
       index < history.length - 1 &&
       history[index + 1].action !== "requeue",
   );
-  const pending = history.slice(lastTurn + 1);
+
+export const versionOfLastTurn = (history: Entry[]) => history[lastTurnOf(history)]?.state_version ?? 0;
+
+export function pendingEntries(history: Entry[]) {
+  const pending = history.slice(lastTurnOf(history) + 1);
   const lastProposal = pending.findLastIndex(({ action }) => action === "propose");
   return pending.filter(
     ({ action }, index) =>

@@ -30,6 +30,19 @@ While a command runs, Claude Code's sandbox holds the place of protected files t
 | Had content in the last commit | Only if it is read-only. The delivery then deletes the file instead of emptying it |
 | Already empty in the last commit | Only if a delivery of anvil added it |
 
+## Messages
+
+People and bots can write to a thread at any time. Web keeps every message in `thread_messages`, and it stays undelivered until the worker reports that the agent read it.
+
+1. The grant of a turn has the messages that wait, and every heartbeat, one every 3 seconds, brings the new ones.
+2. `src/agent.ts` gives them to Claude Code with streaming input, the way the Agent SDK supports for a session that is running. Claude Code reads them between two steps. Nothing is interrupted.
+3. Each message has its own id in the conversation. `src/inbox.ts` counts it as read when that id is in the stored conversation, and the next heartbeat reports it. The conversation is stored after every entry for this (`sessionStoreFlush: "eager"`).
+4. Before the agent ends, the worker asks for messages once more. One that arrives later starts the next turn, in the database transaction that ends this one (`continue_after_turn`).
+
+If the worker or its machine is lost in between, the next turn gets the same messages again and first looks for their ids in the conversation, so the agent gets each one once.
+
+A part `data-message` in the progress marks where the agent read a message, and the website shows it there.
+
 ## Planning turns
 
 When the grant has a `plan`, the turn must end with a proposal. The agent loses the editing tools and gets `submit_plan`, which asks `/api/worker/plan` to check the draft so the agent can correct it. The accepted proposal is stored when the worker reports the turn, after the session is saved. A planning turn without a proposal fails.
@@ -38,7 +51,7 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 `src/steps.ts` runs the steps of the grant in order. Commands run as `anvil-agent` in their own process namespace (`src/isolated.ts`), so neither they nor anything they leave behind can read the environment of the Claude process. Everything a turn started ends with it.
 
-`setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker asks web every 3 seconds, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
+`setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker learns it from the heartbeat, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
 
 The token of the worker lasts one hour and is renewed with every heartbeat, so a turn has no time limit.
 

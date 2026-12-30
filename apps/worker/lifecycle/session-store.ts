@@ -9,13 +9,14 @@ import type { ObjectStore } from "./object-store.js";
 
 type Batch = { key: string; body: string };
 
-const PARALLEL_READS = 16;
+const PARALLEL_READS = 48;
 
 export class SpooledSessionStore implements SessionStore {
   readonly #objects: ObjectStore;
   readonly #prefix: string;
   readonly #spool: string;
   #sequence = 0;
+  onStored?: (entries: SessionStoreEntry[]) => void;
   #draining: Promise<void> | null = null;
 
   constructor(objects: ObjectStore, prefix: string, spool: string) {
@@ -36,6 +37,7 @@ export class SpooledSessionStore implements SessionStore {
     const path = join(this.#spool, name);
     await writeFile(`${path}.partial`, JSON.stringify(batch), { flush: true });
     await rename(`${path}.partial`, path);
+    if (!key.subpath) this.onStored?.(entries);
     this.flush().catch(() => {});
   }
 
@@ -89,12 +91,22 @@ export class SpooledSessionStore implements SessionStore {
   }
 
   async has(sessionId: string) {
+    return (await this.#projectOf(sessionId)) !== null;
+  }
+
+  async conversation(sessionId: string) {
+    const projectKey = await this.#projectOf(sessionId);
+    return projectKey === null ? null : this.load({ projectKey, sessionId });
+  }
+
+  async #projectOf(sessionId: string) {
     const segment = `/${encodeURIComponent(sessionId)}/main/`;
     const keys = [
       ...(await this.#pending()).map((batch) => batch.key),
       ...(await this.#objects.list(this.#prefix)),
     ];
-    return keys.some((key) => key.includes(segment));
+    const found = keys.find((key) => key.includes(segment));
+    return found ? decodeURIComponent(found.slice(this.#prefix.length).split("/")[0]!) : null;
   }
 
   async flush() {

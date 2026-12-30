@@ -23,7 +23,8 @@ export function turnSteps({ prompt, history, plan, workflow, currentStep, needsA
     return step && "approval" in step ? step.approval : null;
   };
 
-  let first = asked("create", "reply") ? 0 : currentStep;
+  // A message that a proposal left behind asks for another proposal, not for the first step again.
+  let first = asked("create", "reply") && !asked("propose") ? 0 : currentStep;
   if (asked("approve") && approvalAt(first) !== null) first += 1;
 
   const instructions = turnPrompt(prompt, entries, plan);
@@ -40,6 +41,6 @@ export function turnSteps({ prompt, history, plan, workflow, currentStep, needsA
     told = true;
     return "approval" in step
       ? { index, approval: joined(before, step.approval, PLANNING) }
-      : { index, agent: joined(before, step.agent) || "Continue with the work." };
+      : { index, agent: joined(before, step.agent) };
   });
 }

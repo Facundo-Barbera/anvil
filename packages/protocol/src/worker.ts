@@ -20,8 +20,21 @@ export type SecretCredentials = {
 
 export type Attachment = { id: string; name: string; type: string; size: number };
 
+export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
+
+// A message for the agent. offered says that a worker had it before, so the conversation may already hold it.
+export type TurnMessage = {
+  id: string;
+  text: string;
+  model: Model | null;
+  attachments: AttachedFile[];
+  offered: boolean;
+};
+
+// data-message is the place where the agent got a message that was sent to the thread.
 export type ThreadPart =
   | { type: "text"; text: string }
+  | { type: "data-message"; id: string }
   | {
       type: "dynamic-tool";
       toolCallId: string;
@@ -48,7 +61,8 @@ export type TurnGrant = Grant & {
   setup: Setup[];
   desktop: boolean;
   artifacts: string[];
-  attachments: (Pick<Attachment, "id" | "name"> & { url: string })[];
+  attachments: AttachedFile[];
+  messages: TurnMessage[];
   model: Model;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
@@ -96,7 +110,7 @@ export type FinishReport =
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 
-export type HeartbeatReply = MachineState & { continue: boolean; workerToken: string };
+export type HeartbeatReply = MachineState & { continue: boolean; messages: TurnMessage[]; workerToken: string };
 
 export const attachmentKey = (id: string) => `attachments/${id}`;
 

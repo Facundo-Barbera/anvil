@@ -4,8 +4,8 @@ import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
 import { turnSteps } from "@/lib/workflow/turn";
-import { attachmentsOf, modelOf, pendingEntries, type Entry } from "./prompt";
-import type { Thread, ThreadAccess } from "./types";
+import { attachmentsOf, modelOf, pendingEntries, versionOfLastTurn, type Entry } from "./prompt";
+import type { SentMessage, Thread, ThreadAccess } from "./types";
 
 export type QueuedThread = {
   id: string;
@@ -20,6 +20,7 @@ export type RunningThread = QueuedThread & {
   steps: GrantedStep[];
   model: Model;
   attachments: Attachment[];
+  messages: SentMessage[];
 };
 
 type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: boolean };
@@ -63,13 +64,31 @@ export function threadQueue(changed: () => void) {
   async function historyOf(thread: Thread) {
     const { data: history, error } = await admin
       .from("thread_history")
-      .select("action, detail")
+      .select("action, detail, state_version")
       .eq("thread_id", thread.id)
       .order("state_version")
       .returns<Entry[]>();
     if (error) throw new Error(`Loading the thread history failed: ${error.code}`);
     return history;
   }
+
+  async function messagesOf(threadId: string) {
+    const { data, error } = await admin
+      .from("thread_messages")
+      .select("*")
+      .eq("thread_id", threadId)
+      .order("created_at")
+      .returns<SentMessage[]>();
+    if (error) throw new Error(`Loading the messages failed: ${error.code}`);
+    return data;
+  }
+
+  const exchangeMessages = (threadId: string, stateVersion: number, delivered: string[] = []) =>
+    call<SentMessage[]>("exchange_messages", {
+      p_thread_id: threadId,
+      p_state_version: stateVersion,
+      p_delivered: delivered,
+    });
 
   async function stepsOf(thread: Thread, history: Entry[]) {
     const approval = pendingEntries(history).find(({ action }) => action === "approve")?.detail;
@@ -128,16 +147,20 @@ export function threadQueue(changed: () => void) {
         p_state_version: stateVersion,
       });
       if (!thread) return null;
-      const history = await historyOf(thread);
+      const [history, sent] = await Promise.all([historyOf(thread), messagesOf(thread.id)]);
       const steps = await stepsOf(thread, history);
+      // The conversation of a turn that lost its machine may be gone, and its messages with it.
+      const lastTurn = versionOfLastTurn(history);
+      const inDoubt = sent.filter(({ delivered_version: version }) => version !== null && version > lastTurn);
       await beat(thread.id, thread.state_version, steps[0]?.index);
       return {
         ...queued(thread),
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
         turnId: String(thread.state_version),
         steps,
-        model: modelOf(history, thread.model),
-        attachments: history.flatMap(attachmentsOf),
+        model: modelOf(history, sent, thread.model),
+        attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments }) => attachments)],
+        messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],
       };
     },
 
@@ -151,6 +174,12 @@ export function threadQueue(changed: () => void) {
     },
 
     heartbeat: beat,
+
+    exchangeMessages,
+
+    async hasUndelivered(threadId: string) {
+      return (await messagesOf(threadId)).some(({ delivered_at }) => delivered_at === null);
+    },
 
     finish: (threadId: string, stateVersion: number, response: string, outputs: Record<string, unknown>) =>
       changing("finish_turn", {

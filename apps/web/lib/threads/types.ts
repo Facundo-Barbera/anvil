@@ -14,6 +14,20 @@ export type DeliveryRequest = {
   pullRequest?: { title?: string; body?: string; base?: string; draft?: boolean };
 };
 
+// A message somebody wrote to a thread, as the table keeps it.
+export type SentMessage = {
+  id: string;
+  message: string;
+  model: Model | null;
+  attachments: Attachment[];
+  actor_kind: "owner" | "bot";
+  actor_id: string | null;
+  offered_at: string | null;
+  delivered_at: string | null;
+  delivered_version: number | null;
+  created_at: string;
+};
+
 export type Thread = {
   id: string;
   owner_id: string;
@@ -40,6 +54,7 @@ export type Thread = {
   workflow_step: number;
   recipe_run_id: string | null;
   machine_report?: string | null;
+  undelivered?: Pick<SentMessage, "id" | "message" | "created_at">[];
   created_at: string;
   updated_at: string;
 };
@@ -56,6 +71,13 @@ export type NewThread = {
   idempotency_key?: string;
 };
 
+export type NewMessage = {
+  message: string;
+  model?: Model;
+  attachments?: Attachment[];
+  idempotency_key?: string;
+};
+
 type PlanReference = { plan_version: number; plan_sha256: string };
 type Decision = PlanReference & { delegation_id?: string };
 
@@ -63,7 +85,6 @@ export type Transition =
   | { action: "start" }
   | { action: "finish"; response: string; outputs?: Outputs }
   | { action: "fail"; failure: Failure }
-  | { action: "reply"; message: string; model?: Model; attachments?: Attachment[] }
   | ({ action: "approve"; note?: string } & Decision)
   | ({ action: "request_changes"; comments: { section_id: string; text: string }[] } & Decision)
   | { action: "cancel"; reason?: string };
@@ -71,7 +92,7 @@ export type Transition =
 export type HistoryEntry = {
   thread_id: string;
   state_version: number;
-  action: "create" | "propose" | "requeue" | Transition["action"];
+  action: "create" | "propose" | "reply" | "requeue" | Transition["action"];
   from_state: ThreadState | null;
   to_state: ThreadState;
   actor_kind: Actor["kind"];

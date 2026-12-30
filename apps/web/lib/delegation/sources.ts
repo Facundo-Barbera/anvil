@@ -4,7 +4,7 @@ import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { modelOf } from "@/lib/threads/prompt";
-import type { Actor, HistoryEntry, Thread } from "@/lib/threads/types";
+import type { Actor, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
 
 export type DeliveryOutput = {
   status: "kept" | "published" | "failed";
@@ -24,7 +24,7 @@ export type Project = Named & { repository: string | null; deliver_to_default: b
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
 const DETAIL =
-  "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn";
+  "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at)";
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 
 const SILENT_AFTER = 2 * 60_000;
@@ -67,7 +67,7 @@ type DetailRow = Omit<SummaryRow, "thread_history"> &
     | "model"
     | "latest_plan_sha256"
     | "failure"
-  > & { runs_on: string | null; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { runs_on: string | null; sent: SentMessage[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[], now: number): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -147,6 +147,7 @@ export const threads = {
         .eq("id", threadId)
         .eq("owner_id", ownerId)
         .order("state_version", { referencedTable: "thread_history" })
+        .order("created_at", { referencedTable: "sent" })
         .maybeSingle<DetailRow>(),
       directory.bots(),
       newMachineSeconds(),
@@ -154,7 +155,7 @@ export const threads = {
     if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
     if (!data) return null;
 
-    const nameOf = ({ actor_kind, actor_id }: DetailRow["thread_history"][number]) => {
+    const nameOf = ({ actor_kind, actor_id }: Pick<HistoryEntry, "actor_kind" | "actor_id">) => {
       if (actor_kind === "system") return null;
       return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
     };
@@ -165,12 +166,13 @@ export const threads = {
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
-      model: modelOf(data.thread_history, data.model),
+      model: modelOf(data.thread_history, data.sent, data.model),
       state_version: data.state_version,
       latest_plan_sha256: data.latest_plan_sha256,
       failure: data.failure,
       pushed: data.delivered,
       history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
+      sent: data.sent.map((item) => ({ ...item, by: nameOf(item) })),
     };
   },
 

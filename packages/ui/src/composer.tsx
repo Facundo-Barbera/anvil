@@ -21,7 +21,8 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
   const [sending, setSending] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string>();
-  const ready = !sending && !onStop && (text.trim() !== "" || files.length > 0);
+  const ready = !sending && (text.trim() !== "" || files.length > 0);
+  const showSend = !onStop || sending || ready;
   const attach = (list: FileList) => setFiles((current) => [...current, ...list]);
 
   async function send() {
@@ -105,17 +106,20 @@ export function Composer({ label, autoFocus, onSend, onStop, children }: Compose
             <Paperclip aria-hidden />
           </Button>
           {children}
-          {onStop ? (
-            <Button className="ml-auto" onClick={onStop}>
-              <Square aria-hidden />
-              Stop
-            </Button>
-          ) : (
-            <Button className="ml-auto" variant="default" disabled={!ready} onClick={() => void send()}>
-              <ArrowUp aria-hidden />
-              {sending ? "Sending" : "Send"}
-            </Button>
-          )}
+          <div className="ml-auto flex gap-2">
+            {onStop && (
+              <Button onClick={onStop}>
+                <Square aria-hidden />
+                Stop
+              </Button>
+            )}
+            {showSend && (
+              <Button variant="default" disabled={!ready} onClick={() => void send()}>
+                <ArrowUp aria-hidden />
+                {sending ? "Sending" : "Send"}
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

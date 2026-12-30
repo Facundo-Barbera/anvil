@@ -71,6 +71,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: gr
       return sessionId;
     },
     store: workspace.sessionStore,
+    conversation: async () => (sessionId && (await workspace.sessionStore.conversation(sessionId))) || [],
     beforeStart: (environment: Record<string, string | undefined>) => handOverConfig(environment, user),
     async observe(message: SDKMessage) {
       if ("session_id" in message && message.session_id) sessionId = message.session_id;

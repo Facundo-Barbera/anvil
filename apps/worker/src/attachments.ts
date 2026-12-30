@@ -4,9 +4,9 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { attachmentPath, type TurnGrant } from "@anvil/protocol";
+import { attachmentPath, type AttachedFile } from "@anvil/protocol";
 
-export async function downloadAttachments(attachments: TurnGrant["attachments"], signal: AbortSignal) {
+export async function downloadAttachments(attachments: AttachedFile[], signal: AbortSignal) {
   for (const { id, name, url } of attachments) {
     const file = attachmentPath({ id, name: path.basename(name) });
     if (existsSync(file)) continue;

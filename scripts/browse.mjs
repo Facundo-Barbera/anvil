@@ -78,6 +78,45 @@ async function start(name) {
   return thread;
 }
 
+// Writes to a thread while its agent works, the way a person does, and follows the message until it is read.
+async function writeWhileItWorks() {
+  const [a, b] = [nonce, randomInt(100, 1000)];
+  const page = await open(WIDE);
+  const shot = async (name) => {
+    for (const viewport of [WIDE, NARROW]) {
+      await page.setViewportSize(viewport);
+      await pause(500);
+      await page.screenshot({ path: path.join(FOLDER, `${name}-${viewport.width}x${viewport.height}.png`) });
+    }
+    await page.setViewportSize(WIDE);
+  };
+  await page.waitForLoadState("load");
+  await page.getByLabel("Project", { exact: true }).selectOption({ label: "No project" });
+  await page
+    .getByLabel("Ask for anything")
+    .fill(`Browser check ${nonce} three: run "sleep 45" with Bash, and then "sleep 20" as a separate command. A message arrives meanwhile. Do what it asks, then answer.`);
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.waitForURL(/\/threads\/[^/?]+$/, { timeout: 60_000 });
+  console.log(`Created ${new URL(page.url()).pathname}`);
+  const claude = page.getByRole("article", { name: "Claude" });
+  await claude.filter({ hasText: /Bash|sleep/i }).first().waitFor({ timeout: ANSWER_MS });
+
+  const text = `Add the sum ${a} + ${b} to your answer.`;
+  await page.getByLabel("Write to Claude while it works").fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+  const mine = page.getByRole("article", { name: "Request" }).filter({ hasText: text });
+  await mine.filter({ hasText: "Waiting, not read yet" }).waitFor({ timeout: 20_000 });
+  await shot("5-message-waiting");
+  await mine.filter({ hasText: "Delivered" }).waitFor({ timeout: ANSWER_MS });
+  await page.getByRole("button", { name: "Stop" }).waitFor({ timeout: 1_000 });
+  await shot("6-message-delivered");
+  await claude.filter({ hasText: String(a + b) }).waitFor({ timeout: ANSWER_MS });
+  await shot("7-message-answered");
+  if ((await mine.count()) !== 1) throw new Error(`The message is shown ${await mine.count()} times`);
+  await page.context().close();
+  console.log("A message written while the agent worked was read in that turn");
+}
+
 const showsThread = ({ path: href, prompt, answer }) => ({
   href,
   inside: "[role=log][aria-label=Conversation]",
@@ -238,7 +277,7 @@ const version = deployed();
 console.log(`${SITE} runs ${version}`);
 const problems = [];
 try {
-  const made = await Promise.allSettled([start("one"), start("two")]);
+  const made = await Promise.allSettled([start("one"), start("two"), writeWhileItWorks()]);
   const failed = made.find(({ status }) => status === "rejected");
   if (failed) throw failed.reason;
   const [first, second] = made.map(({ value }) => value);

@@ -26,12 +26,16 @@ type NewThread = {
   idempotencyKey?: string;
 };
 
+// An agent between two steps reads a message within seconds. One inside a long step does not, so nobody waits for it.
+const READ_WITHIN = 8_000;
+const LOOK_AGAIN = 500;
+
 const messages: Partial<Record<ToolErrorCode, string>> = {
   not_found: "There is no such thread.",
   invalid_input: "The thread core refused these values.",
   invalid_state: "The thread's current state does not allow this.",
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
-  approval_pending: "The thread is waiting for approval, not for a reply.",
+  approval_pending: "The thread is waiting for approval, not for a reply. Use approve or request_changes.",
   owned_by_recipe: "A recipe run is using this thread, so only the run continues it. Answer the run or cancel it.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
   own_plan: "You submitted this proposal, so only the owner can decide it. Send them review_url.",
@@ -71,6 +75,7 @@ function present(thread: Thread) {
     outputs: thread.outputs,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
+    undelivered: (thread.undelivered ?? []).map(({ id, message, created_at }) => ({ id, message, sentAt: created_at })),
   };
 }
 
@@ -83,10 +88,12 @@ export async function findProject(bot: BotIdentity, name: string) {
     .from("projects")
     .select("id, repository")
     .eq("owner_id", bot.ownerId)
-    .eq("name", name)
+    .ilike(name.includes("/") ? "repository" : "name", name.replace(/[\\%_]/g, "\\$&"))
+    .order("created_at")
+    .limit(1)
     .maybeSingle<{ id: string; repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
-  if (!data) throw new ToolError("project_not_found", `There is no project named ${name}.`);
+  if (!data) throw new ToolError("project_not_found", `There is no project with the name or repository ${name}. list_projects shows them, and register_project adds one.`);
   return data;
 }
 
@@ -252,10 +259,19 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string) {
-      return present(
-        await translated(core.transition(threadId, { action: "reply", message }, actor(bot))),
+    async reply(bot: BotIdentity, threadId: string, message: string, idempotencyKey?: string) {
+      const sent = await translated(
+        core.send(threadId, { message, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );
+      let thread = await load(bot, threadId);
+      const until = Date.now() + READ_WITHIN;
+      let delivered = sent.delivered_at !== null;
+      while (!delivered && thread.state === "running" && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
+        delivered = await core.isDelivered(sent.id);
+        thread = await load(bot, threadId);
+      }
+      return { ...present(thread), message: { id: sent.id, delivered } };
     },
 
     async artifacts(bot: BotIdentity, threadId: string, filter: { type?: string; cursor?: string }): Promise<ArtifactPage> {

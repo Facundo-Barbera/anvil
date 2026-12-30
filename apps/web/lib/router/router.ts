@@ -7,7 +7,9 @@ import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { saveParts } from "@/lib/threads/parts";
+import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
+import type { SentMessage } from "@/lib/threads/types";
 import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
 import type {
   Delivery,
@@ -20,6 +22,7 @@ import type {
   SavedArtifacts,
   SaveGrant,
   TurnGrant,
+  TurnMessage,
 } from "@anvil/protocol";
 import type { ClaudeSecretAccess, ThreadStorageAccess } from "./aws";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
@@ -209,6 +212,20 @@ export function createRouter({
     }
   }
 
+  const fileLinks = (files: SentMessage["attachments"]) =>
+    Promise.all(files.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })));
+
+  const messagesFor = (sent: SentMessage[]): Promise<TurnMessage[]> =>
+    Promise.all(
+      sent.map(async ({ id, message, model, attachments, offered_at }) => ({
+        id,
+        text: withFiles(message, attachments),
+        model,
+        attachments: await fileLinks(attachments),
+        offered: offered_at !== null,
+      })),
+    );
+
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
     let repository: TurnGrant["repository"];
     try {
@@ -231,9 +248,8 @@ export function createRouter({
         setup,
         desktop,
         artifacts: paths,
-        attachments: await Promise.all(
-          thread.attachments.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })),
-        ),
+        attachments: await fileLinks(thread.attachments),
+        messages: await messagesFor(thread.messages),
         model: thread.model,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
@@ -280,13 +296,19 @@ export function createRouter({
     if (!ticket) return unauthorized();
     const { desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion);
     const until = Date.now() + LISTEN;
+    // A worker from before messages were sent on their own would run the turn without them. It leaves, and the
+    // machine starts again with the current one.
+    const value = await readBody(request);
+    const outdated = !(isRecord(value) && value.messages === true);
     let leave = false;
     let thread: RunningThread | null = null;
     for (;;) {
       const current = await queue.current(ticket.threadId);
       if (!current) return unauthorized();
-      leave = current.state === "canceled";
-      if (current.state === "queued") thread = await queue.start(ticket.threadId, current.stateVersion, "waiting");
+      leave =
+        current.state === "canceled" ||
+        (outdated && current.state === "queued" && (await queue.hasUndelivered(ticket.threadId)));
+      if (current.state === "queued" && !leave) thread = await queue.start(ticket.threadId, current.stateVersion, "waiting");
       if (thread || leave || Date.now() >= until) break;
       await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
     }
@@ -313,7 +335,14 @@ export function createRouter({
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const freeMb = isRecord(value) && Number.isInteger(value.freeMb) ? Number(value.freeMb) : undefined;
     const { working, ...state } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, freeMb);
-    const reply: HeartbeatReply = { continue: working, ...state, workerToken: workerToken(ticket) };
+    const delivered = isRecord(value) && Array.isArray(value.delivered) ? value.delivered.map(String) : [];
+    const messages = await queue.exchangeMessages(ticket.threadId, ticket.stateVersion, delivered);
+    const reply: HeartbeatReply = {
+      continue: working,
+      ...state,
+      messages: await messagesFor(messages),
+      workerToken: workerToken(ticket),
+    };
     return answer(reply);
   }
 

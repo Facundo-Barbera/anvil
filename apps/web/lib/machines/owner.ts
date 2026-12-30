@@ -157,15 +157,9 @@ export async function continueThread(
   ownerId: string,
   threadId: string,
   { prompt: message, model, attachments }: Omit<Launch, "project_id">,
-  stateVersion: number,
 ) {
   const { router } = connected();
-  await threadCore().transition(
-    threadId,
-    { action: "reply", message, model, attachments },
-    { kind: "owner", id: ownerId },
-    stateVersion,
-  );
+  await threadCore().send(threadId, { message, model, attachments }, { kind: "owner", id: ownerId });
   after(() => router.dispatch());
 }
 

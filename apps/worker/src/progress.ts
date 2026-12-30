@@ -68,6 +68,10 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
 
   return {
     flush,
+    got(messageId: string) {
+      writing = null;
+      changed(add({ type: "data-message", id: messageId }));
+    },
     observe(message: SDKMessage) {
       if (message.type === "stream_event" && !message.parent_tool_use_id) {
         const { event } = message;

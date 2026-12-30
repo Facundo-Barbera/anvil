@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
-import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { query, type SDKMessage, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
+import type { Inbox } from "./inbox.js";
 import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
@@ -18,11 +20,15 @@ type AgentRun = {
   session: ThreadSession;
   tools: WorkerTool[];
   planning: boolean;
+  inbox: Inbox;
+  // Asks anvil for messages, right before the agent would end.
+  checkInbox(): Promise<void>;
   observe(message: SDKMessage): void;
 };
 
 const MODELS: Record<Model, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
 const INTERRUPT_LIMIT = 5_000;
+const ANSWER_LIMIT = 60_000;
 
 const ALLOWED_TOOLS = [
   "Agent",
@@ -53,11 +59,36 @@ export async function runAgent({
     run.signal.throwIfAborted();
     const taken = control.taken();
     if (taken.aborted) continue;
-    const text = [control.takeNote(), task].filter(Boolean).join("\n\n");
+    const said = [control.takeNote(), task].filter(Boolean).join("\n\n");
+    const text = said || (run.inbox.unread().length ? "" : "Continue with the work.");
     const { report, started } = await runUntilTaken({ ...run, prompt: text, taken });
     if (report) return report;
     if (started) task = null;
   }
+}
+
+const userMessage = (content: string, uuid: string = randomUUID()): SDKUserMessage => ({
+  type: "user",
+  uuid: uuid as SDKUserMessage["uuid"],
+  parent_tool_use_id: null,
+  priority: "next",
+  message: { role: "user", content },
+});
+
+function reportOf(message: SDKResultMessage, limit: { rejected: boolean; until: number | undefined }): FinishReport {
+  if (message.subtype === "success" && !message.is_error && message.result.trim()) {
+    return { outcome: "done", response: message.result };
+  }
+  const limited = limit.rejected || ("api_error_status" in message && message.api_error_status === 429);
+  const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
+  return {
+    outcome: "failed",
+    failure: {
+      code: limited ? "rate_limited" : "agent_error",
+      message: detail || "The agent ended without a response",
+      ...(limited && limit.until ? { resetsAt: new Date(limit.until * 1000).toISOString() } : {}),
+    },
+  };
 }
 
 async function runUntilTaken({
@@ -71,16 +102,36 @@ async function runUntilTaken({
   session,
   tools,
   planning,
+  inbox,
+  checkInbox,
   observe,
 }: AgentRun): Promise<{ report: FinishReport | null; started: boolean }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
+  const ended = new AbortController();
+  const end = () => ended.abort();
+  const handed = new Set<string>();
   let started = false;
-  let rejectedUntil: number | undefined;
-  let rejected = false;
+  const limit = { rejected: false, until: undefined as number | undefined };
 
+  // Claude Code reads what comes during its work between two steps, and starts another answer for the rest.
+  async function* input() {
+    if (prompt) yield userMessage(prompt);
+    for (let first = true; ; first = false) {
+      for (const { id, text, model: wanted } of inbox.unread()) {
+        if (handed.has(id)) continue;
+        handed.add(id);
+        if (wanted && !first) await messages.setModel(MODELS[wanted]).catch(() => {});
+        yield userMessage(text, id);
+      }
+      if (ended.signal.aborted) return;
+      if (inbox.unread().every(({ id }) => handed.has(id))) await inbox.arrival(ended.signal);
+    }
+  }
+
+  session.store.onStored = inbox.stored;
   const messages = query({
-    prompt,
+    prompt: input(),
     options: {
       abortController: abort,
       cwd: user.workspace,
@@ -88,6 +139,7 @@ async function runUntilTaken({
       model: MODELS[model],
       includePartialMessages: true,
       sessionStore: session.store,
+      sessionStoreFlush: "eager",
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
@@ -113,9 +165,10 @@ async function runUntilTaken({
     },
   });
 
-  let limit: NodeJS.Timeout | undefined;
+  let interrupted: NodeJS.Timeout | undefined;
+  let silent: NodeJS.Timeout | undefined;
   const interrupt = () => {
-    limit = setTimeout(stop, INTERRUPT_LIMIT);
+    interrupted = setTimeout(stop, INTERRUPT_LIMIT);
     messages.interrupt().catch(stop);
   };
   signal.addEventListener("abort", stop);
@@ -124,35 +177,44 @@ async function runUntilTaken({
   let report: FinishReport | null = null;
   try {
     for await (const message of messages) {
+      if (message.type === "stream_event") clearTimeout(silent);
       await session.observe(message);
       observe(message);
       if (message.type === "assistant") started = true;
       if (message.type === "rate_limit_event") {
-        rejected = message.rate_limit_info.status === "rejected";
-        rejectedUntil = message.rate_limit_info.resetsAt;
+        limit.rejected = message.rate_limit_info.status === "rejected";
+        limit.until = message.rate_limit_info.resetsAt;
       }
-      if (message.type !== "result" || report) continue;
+      if (message.type !== "result") continue;
 
-      if (message.subtype === "success" && !message.is_error && message.result.trim()) {
-        report = { outcome: "done", response: message.result };
+      const answered = message.user_message_uuids ?? [];
+      const latest = reportOf(message, limit);
+      if (!report || latest.outcome === "done" || answered.some((id) => handed.has(id))) report = latest;
+      inbox.read(answered);
+      if (taken.aborted) {
+        // Claude Code would go on with the messages it still holds. They wait until control is back.
+        if (inbox.unread().some(({ id }) => handed.has(id))) stop();
+        end();
         continue;
       }
-
-      const limited = rejected || ("api_error_status" in message && message.api_error_status === 429);
-      const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
-      report = {
-        outcome: "failed",
-        failure: {
-          code: limited ? "rate_limited" : "agent_error",
-          message: detail || "The agent ended without a response",
-          ...(limited && rejectedUntil ? { resetsAt: new Date(rejectedUntil * 1000).toISOString() } : {}),
-        },
-      };
+      if (report.outcome === "done") await checkInbox();
+      if (report.outcome === "failed" || !inbox.unread().length) end();
+      else {
+        // A message that Claude Code answered by itself, such as a command, never shows up in the conversation.
+        clearTimeout(silent);
+        silent = setTimeout(() => {
+          inbox.read([...handed]);
+          end();
+        }, ANSWER_LIMIT);
+      }
     }
   } catch (error) {
     if (signal.aborted || (!report && !taken.aborted)) throw error;
   } finally {
-    clearTimeout(limit);
+    clearTimeout(interrupted);
+    clearTimeout(silent);
+    end();
+    session.store.onStored = undefined;
     signal.removeEventListener("abort", stop);
     taken.removeEventListener("abort", interrupt);
   }

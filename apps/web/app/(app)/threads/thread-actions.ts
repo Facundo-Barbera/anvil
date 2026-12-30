@@ -57,10 +57,10 @@ export async function startThread({ projectId, ...input }: Draft & { projectId?:
   });
 }
 
-export async function continueWith(threadId: string, stateVersion: number, input: Draft) {
+export async function continueWith(threadId: string, input: Draft) {
   return perform(async (ownerId) => {
     const { message, ...task } = draft.parse(input);
-    await continueThread(ownerId, threadId, { ...task, prompt: message }, stateVersion);
+    await continueThread(ownerId, threadId, { ...task, prompt: message });
   });
 }
 

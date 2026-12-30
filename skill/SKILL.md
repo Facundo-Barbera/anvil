@@ -13,7 +13,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 - Call `status` with no id first. Do not duplicate an open thread.
 - Write the prompt as a normal message. Nothing else is required; the title comes from its first line.
-- `project`: the project to work on, see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
+- `project`: the project to work on, by its name or its repository ("owner/name"), see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
 - `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/settings/write. If it is false, the delivery fails with `branch_not_allowed`.
@@ -25,8 +25,9 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 # Projects
 
-- `list_projects` takes no arguments and lists every project: `project` (the name to pass to `create_thread`), `repository` (null without one), `write_access`, `write_access_until` and `deliver_to_default`.
+- `list_projects` takes no arguments and lists every project: `project` (its name), `repository` (null without one), `write_access`, `write_access_until` and `deliver_to_default`.
 - `list_available_repos` lists the repositories anvil can see on GitHub, registered or not. `project` is the name to pass to `create_thread`, or null when the repository is not registered.
+- Wherever a tool takes a `project`, its name and its `repository` both work. `project_not_found` means neither is registered.
 - `register_project` with `repository` ("owner/name") registers one. It needs no approval, and calling it again returns the same project.
 - If a repository is not listed, only Facundo can give the GitHub App access: https://github.com/apps/anvil-bixku/installations/new
 
@@ -119,6 +120,17 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | `thread.finished` | The thread is done. Report it, and say so if `delivery.status` is `failed` |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
+
+# Writing to a thread
+
+`reply` with `thread_id` and `message` works in every state but `waiting` (use `approve` or `request_changes`) and `canceled` (final). Do not wait for a turn to end to give feedback.
+
+- queued or running: the agent reads the message in its current turn, between two steps, and keeps its work. If the turn ends first, the message starts the next turn by itself.
+- done or failed: the thread continues with the message.
+- `message_state` in the result is `delivered` if the agent already read it, or `waiting` if it will. Both are stored for good, so never send the same message again to be sure. `status` lists the ones that still wait in `undelivered_messages`.
+- Send an `idempotency_key`, and reuse it if you retry the same `reply` call.
+- A message does not stop a step that is running. To stop everything, use `cancel`.
+- If a turn fails before it read a message that was sent before it started, or Facundo stops the machine, the message stays in `undelivered_messages`. Your next `reply` delivers both.
 
 # When a thread is waiting
 

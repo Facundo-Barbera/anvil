@@ -136,6 +136,7 @@ export function MessageList<Message extends UIMessage>({
 }: MessageListProps<Message>) {
   const log = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
+  const answer = messages.findLast(({ role }) => role === "assistant")?.id;
   const toEnd = () => log.current?.scrollTo({ top: log.current.scrollHeight });
 
   useLayoutEffect(() => {
@@ -164,7 +165,7 @@ export function MessageList<Message extends UIMessage>({
           .map((message) => {
             const { id, role, parts } = message;
             const mine = role === "user";
-            const streaming = status === "streaming" && id === messages.at(-1)?.id;
+            const streaming = status === "streaming" && id === answer;
             const blocks = blocksOf(parts);
             return (
               <article key={id} aria-label={mine ? "Request" : assistant} className={cn("mx-auto grid w-full max-w-192 gap-1", mine && "justify-items-end")}>
