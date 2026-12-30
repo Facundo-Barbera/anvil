@@ -33,7 +33,7 @@ async function change(name: string, work: (email: string) => Promise<ActionResul
   const { email } = await requireAccess("passkey");
   try {
     const result = await work(email);
-    if (!result.error) revalidatePath("/bots");
+    if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");

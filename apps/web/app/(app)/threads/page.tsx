@@ -1,41 +1,22 @@
 import { PageHeader } from "@anvil/ui/page-header";
 import { directory, threads } from "@/lib/delegation/sources";
-import { listMachines } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
-import { Attention } from "./attention";
-import { Machines } from "./machines";
+import { ThreadList } from "../thread-list";
 import { NewThread } from "./new-thread";
-import { Refresh } from "./refresh";
-import { Section } from "./section";
-import { ThreadTable } from "./thread-table";
 
 export const maxDuration = 60;
 
-export default async function Threads() {
+export default async function Threads({ searchParams }: PageProps<"/threads">) {
   const { id: ownerId } = await requireAccess("passkey");
-  const [all, projects, { machines, spend }] = await Promise.all([
-    threads.list(ownerId),
-    directory.projects(),
-    listMachines(ownerId),
-  ]);
-
-  const [last] = all;
+  const [all, projects, query] = await Promise.all([threads.list(ownerId), directory.projects(), searchParams]);
+  const wanted = query.project ?? all[0]?.projectId;
   return (
-    <>
+    <div className="mx-auto grid w-full max-w-192 gap-6 *:min-w-0 md:pt-[20dvh]">
       <PageHeader title="New thread" />
-      <NewThread projects={projects} lastProject={projects.find(({ id }) => id === last?.projectId)?.id} />
-      {all.length > 0 && (
-        <>
-          <div className="grid items-start gap-8 *:min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
-            <Attention threads={all} />
-            <Machines threads={all} machines={machines} spend={spend} />
-          </div>
-          <Section title="All threads">
-            <ThreadTable threads={all} />
-          </Section>
-        </>
-      )}
-      <Refresh />
-    </>
+      <NewThread key={String(query.project)} projects={projects} firstProject={projects.find(({ id }) => id === wanted)?.id ?? ""} />
+      <section aria-label="Your threads" className="grid gap-3 md:hidden">
+        <ThreadList threads={all} />
+      </section>
+    </div>
   );
 }

@@ -87,7 +87,6 @@ export function Files({ files }: { files: ArtifactPage["items"] | null }) {
           </li>
         ))}
       </ul>
-      <p className="text-muted-foreground">Links last 5 minutes. Reload for new ones.</p>
     </section>
   );
 }

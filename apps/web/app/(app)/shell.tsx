@@ -2,80 +2,81 @@
 
 import { AppShell } from "@anvil/ui/app-shell";
 import { Button } from "@anvil/ui/button";
-import { Dialog, DialogContent, DialogTrigger } from "@anvil/ui/dialog";
-import { Bot, KeyRound, Layers, LogOut, MessagesSquare, Server } from "lucide-react";
+import { SidebarRow } from "@anvil/ui/sidebar";
+import { ArrowLeft, Layers, Plus, Server, Settings } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { signOut } from "@/app/actions";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
-import { lookOf } from "./threads/state-label";
+import { sections } from "./settings/sections";
+import { visit } from "./sidebar-state";
+import { ThreadList } from "./thread-list";
+
+const REFRESH_MS = 10_000;
 
 const pages = [
-  { href: "/threads", label: "Threads", icon: MessagesSquare },
   { href: "/plans", label: "Plans", icon: Layers },
   { href: "/machines", label: "Machines", icon: Server },
-  { href: "/bots", label: "Bots", icon: Bot },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-function Account({ email }: { email?: string }) {
-  return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button>
-          <KeyRound aria-hidden />
-          Account
-        </Button>
-      </DialogTrigger>
-      <DialogContent title="Your account" description={`Signed in with your passkey${email ? ` as ${email}` : ""}.`}>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <Link href="/passkey">
-              <KeyRound aria-hidden />
-              Manage passkeys
-            </Link>
-          </Button>
-          <form action={signOut}>
-            <Button type="submit">
-              <LogOut aria-hidden />
-              Sign out
-            </Button>
-          </form>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-const RECENT = 15;
-
-const projectOf = ({ projectName }: ThreadSummary) => projectName ?? "No project";
-
-type Props = { email?: string; threads: ThreadSummary[]; children: ReactNode };
-
-export function Shell({ email, threads, children }: Props) {
+export function Shell({ threads, children }: { threads: ThreadSummary[]; children: ReactNode }) {
   const pathname = usePathname();
-  const recent = threads.slice(0, RECENT);
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const inSettings = pathname.startsWith("/settings");
+
+  useEffect(() => visit(threads, threads.find(({ id }) => pathname === `/threads/${id}`)), [threads, pathname]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) router.refresh();
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [router]);
+
   return (
     <AppShell
       link={Link}
       home="/threads"
       product="anvil"
-      items={pages.map((page) => ({
-        ...page,
-        active: pathname === page.href || pathname.startsWith(`${page.href}/`),
-      }))}
-      groups={[...new Set(recent.map(projectOf))].map((name) => ({
-        name,
-        items: recent
-          .filter((thread) => projectOf(thread) === name)
-          .map((thread) => {
-            const { icon, word } = lookOf(thread);
-            const href = `/threads/${thread.id}`;
-            return { href, label: thread.title, icon, status: word, active: pathname === href };
-          }),
-      }))}
-      account={<Account email={email} />}
+      open={open}
+      onOpenChange={setOpen}
+      action={
+        <Button asChild aria-label="New thread">
+          <Link href="/threads">
+            <Plus aria-hidden />
+          </Link>
+        </Button>
+      }
+      sidebar={
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-3"
+          onClick={({ target }) => {
+            if (target instanceof Element && target.closest("a")) setOpen(false);
+          }}
+        >
+          <Button asChild>
+            <Link href="/threads">
+              {inSettings ? <ArrowLeft aria-hidden /> : <Plus aria-hidden />}
+              {inSettings ? "Back to threads" : "New thread"}
+            </Link>
+          </Button>
+          {inSettings ? (
+            <nav aria-label="Settings" className="grid flex-1 content-start gap-1">
+              {sections.map(({ href, label, icon }) => (
+                <SidebarRow key={href} link={Link} href={href} label={label} icon={icon} active={pathname === href} />
+              ))}
+            </nav>
+          ) : (
+            <ThreadList threads={threads} />
+          )}
+          <nav aria-label="Pages" className="grid gap-0.5 border-t pt-2">
+            {pages.map((page) => (
+              <SidebarRow key={page.href} link={Link} {...page} active={pathname.startsWith(page.href)} />
+            ))}
+          </nav>
+        </div>
+      }
     >
       {children}
     </AppShell>

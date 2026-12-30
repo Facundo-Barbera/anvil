@@ -4,7 +4,6 @@ import { cn } from "./cn";
 const small = {
   title: "max-md:order-first max-md:w-full",
   plain: "",
-  hidden: "max-md:hidden",
   row: "max-md:grid max-md:w-full max-md:grid-cols-[7rem_minmax(0,1fr)] max-md:gap-2 max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]",
 };
 
@@ -30,16 +29,12 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
       <table role="table" aria-label={label} className={cn("w-full border-collapse text-left", block)}>
         <thead role="rowgroup" className={cn(stacked && "max-md:sr-only")}>
           <tr role="row" className="border-b text-muted-foreground">
-            {columns.map(({ header, numeric, onSmall }) => (
+            {columns.map(({ header, numeric }) => (
               <th
                 key={header}
                 role="columnheader"
                 scope="col"
-                className={cn(
-                  "py-2 pr-6 align-top whitespace-nowrap last:pr-0",
-                  numeric && "text-right md:pr-12",
-                  stacked && onSmall === "hidden" && small.hidden,
-                )}
+                className={cn("py-2 pr-6 align-top whitespace-nowrap last:pr-0", numeric && "text-right md:pr-12")}
               >
                 {header}
               </th>

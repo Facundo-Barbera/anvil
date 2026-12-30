@@ -16,7 +16,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `project`: the project to work on, see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
 - `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
-- `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/bots?tab=write. If it is false, the delivery fails with `branch_not_allowed`.
+- `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/settings/write. If it is false, the delivery fails with `branch_not_allowed`.
 - If the default branch moved, anvil puts the commits on top of it first, so `outputs.delivery.commit` can differ from the thread's commit. If that conflicts, the commits go to `anvil/<thread id>` and `outputs.delivery` has `code` "rebase_conflict", the real `branch` and a `message`. Tell Facundo that they are not on the default branch.
 - What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread.
 - It starts and finishes on its own. It waits for a decision only if the project declares an `approval` step, see below.
@@ -57,7 +57,7 @@ artifacts: [screenshots/]
 Write access is per bot and per project, and it is off until Facundo turns it on. In the `list_projects` result, `write_access` says whether it is on, and `write_access_until` when it ends, or null if it has no end.
 
 - Check it before you create a thread with `access` "write". "read" does not need it.
-- If it is off, or a call returns `write_not_granted`, ask Facundo: name the project, say what you want to push and why, and send https://anvil.bixku.dev/bots?tab=write. Only Facundo can turn it on, with a passkey. Then stop until Facundo answers. Do not retry before that.
+- If it is off, or a call returns `write_not_granted`, ask Facundo: name the project, say what you want to push and why, and send https://anvil.bixku.dev/settings/write. Only Facundo can turn it on, with a passkey. Then stop until Facundo answers. Do not retry before that.
 - Facundo can turn it off at any time, even while a thread runs. Then `outputs.delivery` has `status` "failed" and `code` "write_not_granted", and nothing was pushed. Report it and ask.
 
 # After creating a thread

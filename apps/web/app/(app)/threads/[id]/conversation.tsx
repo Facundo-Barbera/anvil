@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ThreadState } from "@/lib/threads/types";
 import { continueWith, stopThread } from "../thread-actions";
+import { duration } from "../format";
 import { ThreadComposer, type Draft } from "../thread-composer";
+import { When } from "../when";
 import { turnMessage, type ThreadMessage } from "./messages";
 
 const LIVE_MS = 500;
@@ -82,18 +84,26 @@ export function Conversation({ threadId, version, state, startSeconds, messages:
         waiting={startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
         className="flex-1"
         messages={messages}
+        footer={({ metadata }) => (
+          <>
+            {metadata?.author}
+            {metadata?.at && <When at={metadata.at} show="clock" />}
+            {metadata?.ms && `Worked for ${duration(metadata.ms)}`}
+          </>
+        )}
         status={answering ? "streaming" : working || sending ? "submitted" : "ready"}
       />
-      {children}
-      {state !== "canceled" && state !== "waiting" && (
-        <ThreadComposer
-          docked
-          label="Ask for a follow-up"
-          model={model}
-          onSend={send}
-          onStop={working ? () => void stopThread(threadId) : undefined}
-        />
-      )}
+      <div className="mx-auto grid w-full max-w-200 gap-2 px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
+        {children}
+        {state !== "canceled" && state !== "waiting" && (
+          <ThreadComposer
+            label="Ask for a follow-up"
+            model={model}
+            onSend={send}
+            onStop={working ? () => void stopThread(threadId) : undefined}
+          />
+        )}
+      </div>
     </>
   );
 }

@@ -8,9 +8,9 @@ import { AddProject } from "../add-project";
 import { startThread } from "./thread-actions";
 import { ThreadComposer } from "./thread-composer";
 
-export function NewThread({ projects, lastProject }: { projects: Named[]; lastProject?: string }) {
+export function NewThread({ projects, firstProject }: { projects: Named[]; firstProject: string }) {
   const router = useRouter();
-  const [projectId, setProjectId] = useState(lastProject ?? projects[0]?.id ?? "");
+  const [projectId, setProjectId] = useState(firstProject);
   return (
     <ThreadComposer
       autoFocus
@@ -23,7 +23,7 @@ export function NewThread({ projects, lastProject }: { projects: Named[]; lastPr
     >
       <Select
         aria-label="Project"
-        className="w-auto max-w-full"
+        className="w-auto max-w-52"
         value={projectId}
         onChange={(event) => setProjectId(event.target.value)}
       >

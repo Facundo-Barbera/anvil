@@ -4,10 +4,6 @@ import { requireAccess } from "@/lib/session";
 import { Shell } from "./shell";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const { id, email } = await requireAccess("passkey");
-  return (
-    <Shell email={email} threads={await threads.list(id)}>
-      {children}
-    </Shell>
-  );
+  const { id } = await requireAccess("passkey");
+  return <Shell threads={await threads.list(id)}>{children}</Shell>;
 }

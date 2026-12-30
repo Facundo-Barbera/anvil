@@ -27,20 +27,18 @@ async function upload(files: File[]): Promise<Attachment[]> {
 type Props = {
   label: string;
   autoFocus?: boolean;
-  docked?: boolean;
   model?: Model;
   onSend: (draft: Draft) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ label, autoFocus, docked, model: first = "sonnet", onSend, onStop, children }: Props) {
+export function ThreadComposer({ label, autoFocus, model: first = "sonnet", onSend, onStop, children }: Props) {
   const [model, setModel] = useState(first);
   return (
     <Composer
       label={label}
       autoFocus={autoFocus}
-      docked={docked}
       onStop={onStop}
       onSend={async (message, files) => {
         const attachments = await upload(files).catch(() => null);
@@ -51,7 +49,7 @@ export function ThreadComposer({ label, autoFocus, docked, model: first = "sonne
       {children}
       <Select
         aria-label="Model"
-        className="w-auto max-w-full"
+        className="w-auto max-md:max-w-44"
         value={model}
         onChange={(event) => setModel(event.target.value as Model)}
       >

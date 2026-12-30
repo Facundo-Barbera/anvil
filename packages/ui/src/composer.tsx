@@ -9,13 +9,12 @@ import { Notice } from "./notice";
 type ComposerProps = {
   label: string;
   autoFocus?: boolean;
-  docked?: boolean;
   onSend: (text: string, files: File[]) => Promise<{ error?: string }>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function Composer({ label, autoFocus, docked, onSend, onStop, children }: ComposerProps) {
+export function Composer({ label, autoFocus, onSend, onStop, children }: ComposerProps) {
   const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -39,7 +38,7 @@ export function Composer({ label, autoFocus, docked, onSend, onStop, children }:
   }
 
   return (
-    <div className={cn("grid gap-2", docked && "border-t bg-card p-3")}>
+    <div className="grid gap-2">
       {error && <Notice kind="error" title={error} />}
       <div
         onDragOver={(event) => {
@@ -52,7 +51,7 @@ export function Composer({ label, autoFocus, docked, onSend, onStop, children }:
           setDragging(false);
           attach(event.dataTransfer.files);
         }}
-        className={cn("grid gap-2", !docked && "rounded-lg border border-input bg-card p-3", dragging && "bg-accent")}
+        className={cn("grid gap-2 rounded-lg border border-input bg-card p-3", dragging && "bg-accent")}
       >
         {files.length > 0 && (
           <ul className="flex flex-wrap gap-2">
@@ -89,7 +88,7 @@ export function Composer({ label, autoFocus, docked, onSend, onStop, children }:
             event.preventDefault();
             void send();
           }}
-          className="field-sizing-content max-h-64 min-h-16 w-full resize-none bg-transparent p-1 placeholder:text-muted-foreground"
+          className="field-sizing-content max-h-64 min-h-16 w-full max-md:min-h-11 resize-none bg-transparent p-1 placeholder:text-muted-foreground"
         />
         <div className="flex flex-wrap items-center gap-2">
           <input

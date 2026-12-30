@@ -26,6 +26,12 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | [`infra`](infra/README.md) | AWS, with CDK |
 | `supabase` | Database migrations |
 
+## Threads in the browser
+
+The sidebar groups threads by project. A thread stays at the top of its project while it works and until you open its result; then it moves to "Finished", which is closed and sorted by day. Threads that wait for you are above all projects. Nothing is archived or deleted. What you opened and which groups are open is kept in that browser only.
+
+In a conversation, tool calls in a row are one line that opens. Settings, at `/settings`, has the account, the theme, bots, write access, approvals and the audit log. The old `/bots` links redirect there.
+
 ## Machines
 
 Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY`, a random key of at least 32 bytes, and `ANVIL_SWEEPER_TOKEN` yourself.
@@ -62,22 +68,26 @@ Threads start and finish on their own. A thread waits for a decision only at an 
 
 - A bot can only see and act on the threads it created. Its token belongs to the bot, not to a project.
 - Every plan needs an owner, taken from the bot or the project of its thread. A thread with neither cannot store a plan.
-- The owner can let a bot decide for one project, under "Approving for you" on `/bots`.
+- The owner can let a bot decide for one project, under "Approving for you" in Settings.
 - A bot can replace the proposal of a thread that is waiting, but cannot make a thread wait.
 - A bot can never decide a plan it submitted itself, even with a delegation. The refusal is `own_plan` and is not logged as a decision.
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoint with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes it under "Webhook" on `/bots`. The Authorization header is stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
+anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoint with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes it under "Webhook" in Settings, "Bots and tokens". The Authorization header is stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
 
 `skill/README.md` explains how to install the skill in a bot.
 
 ## Repository access
 
-A GitHub App gives threads access to chosen repositories. "Add project" in the composer lists what the App can see and registers one; the MCP tools `list_available_repos` and `register_project` do the same, and `list_projects` lists the projects. Threads the owner starts on a project can write: their commits go to the branch `anvil/<thread id>`. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It pushes to the default branch only in projects where the owner allows it under "Write access" on `/bots`, on top of its latest commit; if that conflicts, the commits go to `anvil/<thread id>` instead. It never overwrites history.
+A GitHub App gives threads access to chosen repositories. "Add project" in the composer lists what the App can see and registers one; the MCP tools `list_available_repos` and `register_project` do the same, and `list_projects` lists the projects. Threads the owner starts on a project can write: their commits go to the branch `anvil/<thread id>`. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It pushes to the default branch only in projects where the owner allows it under "Projects and write access" in Settings, on top of its latest commit; if that conflicts, the commits go to `anvil/<thread id>` instead. It never overwrites history.
 
-Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Write access" on `/bots`, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log, along with every token issued or revoked.
+Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Projects and write access" in Settings, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log, along with every token issued or revoked.
 
 1. Create a private GitHub App with repository permissions Contents (read and write), Pull requests (read and write) and Workflows (read and write), and no webhook. With the last one, delivered commits can change `.github/workflows`; every installation has to accept it, or GitHub refuses the token `apps/publisher` asks for and nothing is delivered.
 2. Install it on the chosen repositories only.
 3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail. Afterwards it works without another release.
+
+## Credits
+
+The sidebar, the settings and the conversation view are inspired by [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., published under the [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE). anvil reimplements the experience in its own design and includes no code or brand assets from T3 Code. anvil is not affiliated with or endorsed by T3 Tools Inc.

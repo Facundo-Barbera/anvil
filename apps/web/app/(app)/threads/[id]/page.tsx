@@ -3,7 +3,7 @@ import { Button } from "@anvil/ui/button";
 import { ChatPage } from "@anvil/ui/chat-page";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
-import { ArrowLeft, Ban, FileCheck, GitPullRequest } from "lucide-react";
+import { Ban, FileCheck, GitPullRequest } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { listAudit } from "@/lib/audit/log";
@@ -16,7 +16,6 @@ import { requireAccess } from "@/lib/session";
 import { listParts } from "@/lib/threads/parts";
 import { ActionDialog } from "../../action-dialog";
 import { duration } from "../format";
-import { Refresh } from "../refresh";
 import { StateLabel } from "../state-label";
 import { cancelThread } from "../thread-actions";
 import { Conversation } from "./conversation";
@@ -28,14 +27,6 @@ function Actions({ thread }: { thread: ThreadDetail }) {
   const pullRequest = thread.pushed?.pull_request_url;
   return (
     <>
-      {thread.waitingFor === "approval" && (
-        <Button asChild variant="default">
-          <Link href={`/plans/${thread.id}`}>
-            <FileCheck aria-hidden />
-            Review plan version {thread.latestPlan}
-          </Link>
-        </Button>
-      )}
       {pullRequest && (
         <Button asChild variant="default">
           <a href={pullRequest}>
@@ -73,9 +64,20 @@ const reasons: Record<FailureCode, string> = {
   access_unavailable: "The repository could not be opened",
 };
 
-function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: ThreadDetail }) {
+function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure } }: { thread: ThreadDetail }) {
   return (
     <>
+      {waitingFor === "approval" && (
+        <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
+          <p>The work goes on when you approve it. If you ask for changes, Claude writes a new version.</p>
+          <Button asChild variant="default">
+            <Link href={`/plans/${id}`}>
+              <FileCheck aria-hidden />
+              Review plan
+            </Link>
+          </Button>
+        </Notice>
+      )}
       {silentMs !== null && (
         <Notice kind="warning" title={`The machine last answered ${duration(silentMs)} ago`}>
           <p>After 10 minutes of silence it starts again and continues the work, twice at most.</p>
@@ -126,45 +128,34 @@ export default async function Thread({ params }: PageProps<"/threads/[id]">) {
     listParts(id),
   ]);
 
-  const working = thread.state === "queued" || thread.state === "running";
   return (
-    <>
-      <ChatPage
-        title={thread.title}
-        back={
-          <Link href="/threads" className="inline-flex items-center gap-2">
-            <ArrowLeft aria-hidden className="size-4" />
-            Threads
-          </Link>
-        }
-        actions={
-          <>
-            <StateLabel thread={thread} />
-            <Actions thread={thread} />
-          </>
-        }
-        details={
-          <>
-            <Details thread={thread} cost={cost} />
-            <Files files={files} />
-            <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
-          </>
-        }
+    <ChatPage
+      title={thread.title}
+      about={`${thread.projectName ?? "No project"}, created by ${thread.createdByName}`}
+      actions={
+        <>
+          <StateLabel thread={thread} />
+          <Actions thread={thread} />
+        </>
+      }
+      details={
+        <>
+          <Details thread={thread} cost={cost} />
+          <Files files={files} />
+          <History thread={thread} pushes={audit.entries.filter(({ action }) => action === "write_published")} />
+        </>
+      }
+    >
+      <Conversation
+        threadId={thread.id}
+        version={thread.state_version}
+        state={thread.state}
+        startSeconds={thread.startSeconds}
+        messages={await messagesOf(thread, parts, connection()?.artifacts)}
+        model={thread.model}
       >
-        <Conversation
-          threadId={thread.id}
-          version={thread.state_version}
-          state={thread.state}
-          startSeconds={thread.startSeconds}
-          messages={await messagesOf(thread, parts, connection()?.artifacts)}
-          model={thread.model}
-        >
-          <div className="grid gap-2 px-4 pb-3 empty:hidden">
-            <Notices thread={thread} />
-          </div>
-        </Conversation>
-      </ChatPage>
-      {working && <Refresh />}
-    </>
+        <Notices thread={thread} />
+      </Conversation>
+    </ChatPage>
   );
 }

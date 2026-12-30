@@ -36,11 +36,19 @@ function ago(at: string) {
   return days < 7 ? `${days} ${days === 1 ? "day" : "days"} ago` : calendar(at, false);
 }
 
-export function When({ at, show = "ago" }: { at: string; show?: "ago" | "clock" | "day" }) {
+export function dayOf(at: string) {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / (DAY * MINUTE));
+  if (days < 2) return days < 1 ? "Today" : "Yesterday";
+  return new Date(at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
+}
+
+const short = (at: string) => ago(at).replace("just ", "").replace(" ago", "");
+
+export function When({ at, show = "ago" }: { at: string; show?: "ago" | "short" | "clock" | "day" }) {
   const text = useSyncExternalStore(
     everyMinute,
-    () => (show === "ago" ? ago(at) : calendar(at, show === "clock")),
-    () => (show === "day" ? calendar(at, false) : ago(at)),
+    () => (show === "ago" ? ago(at) : show === "short" ? short(at) : calendar(at, show === "clock")),
+    () => (show === "day" ? calendar(at, false) : show === "short" ? short(at) : ago(at)),
   );
   const title = useSyncExternalStore(
     never,

@@ -28,7 +28,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 ## Bot tokens
 
-`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Bots page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
+`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Settings page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
 
 ## Going back
 
