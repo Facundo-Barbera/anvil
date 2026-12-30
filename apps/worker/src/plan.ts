@@ -1,5 +1,5 @@
 import type { PlanCheck } from "@anvil/protocol";
-import type { WorkerTool } from "./tools.js";
+import { answer, type WorkerTool } from "./tools.js";
 
 type PlanToolOptions = {
   schema: Record<string, unknown>;
@@ -8,7 +8,6 @@ type PlanToolOptions = {
   accept(plan: Record<string, unknown>): void;
 };
 
-const answer = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], isError });
 
 export function planTool({ schema, redact, check, accept }: PlanToolOptions): WorkerTool {
   return {

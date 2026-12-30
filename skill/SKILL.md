@@ -50,7 +50,7 @@ artifacts: [screenshots/]
 
 - `runs-on`: `ec2-small` (default) or `ec2-large`. `setup`: only `docker`. `desktop`: lets Facundo open the machine's screen.
 - `steps` run in order. Each has exactly one of `run`, `agent` or `approval`. At least one is `agent`, and `approval` is never last. A `run` that fails fails the thread.
-- `artifacts`: files or folders inside the repository, kept after each turn.
+- `artifacts`: files or folders inside the repository, kept after each turn. An agent can also keep other files, such as screenshots, if you ask for it.
 - It is read once, when the first machine of a thread starts. A change applies to new threads. If the file is not valid, the thread fails and the reason says what to fix.
 
 # Write access

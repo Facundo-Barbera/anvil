@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
+import { artifactsTool } from "./artifacts.js";
 import { downloadAttachments } from "./attachments.js";
 import { anvilClient, Refused } from "./anvil.js";
 import { inbox } from "./inbox.js";
@@ -22,6 +23,7 @@ import { assertManagedSettings, installManagedSettings } from "./managed-setting
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
 import type { Delivery, FinishReport, TurnGrant, TurnMessage } from "@anvil/protocol";
+import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
@@ -110,6 +112,7 @@ type Turn = {
   grant: TurnGrant;
   anvil: Anvil;
   link: ReturnType<typeof connect>;
+  processes: ReturnType<typeof agentProcesses>;
   open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
 };
 
@@ -124,13 +127,14 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
   }
 }
 
-async function runTurn({ user, grant, anvil, link, open }: Turn) {
+async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   const abort = new AbortController();
   let step = grant.steps[0]?.index ?? 0;
   let canceled = false;
   let over = false;
   let nextBeat: NodeJS.Timeout | undefined;
   let beating = Promise.resolve();
+  const env = commandEnvironment(user, grant.desktop);
   let clean = redactor([]);
   const shown = progress(
     (update) => anvil.progress(link.token(), update),
@@ -178,7 +182,7 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
     report = await runSteps({
       steps: grant.steps,
       user,
-      env: commandEnvironment(user, grant.desktop),
+      env,
       signal: abort.signal,
       begin(index) {
         step = index;
@@ -201,6 +205,10 @@ async function runTurn({ user, grant, anvil, link, open }: Turn) {
           checkInbox: () => beat(),
           observe: shown.observe,
           tools: [
+            ...processes(env),
+            artifactsTool(user.workspace, (paths) =>
+              opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact)),
+            ),
             outputsTool(clean, (given) => {
               outputs = { ...outputs, ...given };
             }),
@@ -267,6 +275,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   const link = connect(anvil, first.workerToken, { show: desktopOf(user), control: ownerControl() });
   holdToken(link.token);
 
+  const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
   const open = async (repository: TurnGrant["repository"]) => {
     session ??= await openSession({
@@ -286,7 +295,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, link, open });
+    const finished = await runTurn({ user, grant, anvil, link, processes, open });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
     grant = finished ? await link.nextTurn() : null;
   }

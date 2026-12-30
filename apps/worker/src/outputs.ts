@@ -1,4 +1,4 @@
-import type { WorkerTool } from "./tools.js";
+import { answer, type WorkerTool } from "./tools.js";
 
 type Outputs = Record<string, unknown>;
 
@@ -15,7 +15,7 @@ export function outputsTool(redact: (text: string) => string, accept: (outputs: 
     },
     async run(input) {
       accept(JSON.parse(redact(JSON.stringify((input as { outputs: Outputs }).outputs))) as Outputs);
-      return { content: [{ type: "text", text: "Stored. Finish with your answer." }], isError: false };
+      return answer("Stored. Finish with your answer.");
     },
   };
 }

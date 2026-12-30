@@ -5,6 +5,7 @@ import { sha256 } from "../lifecycle/checkpoint.js";
 import type { ObjectStore } from "../lifecycle/object-store.js";
 import { shell, toFile, type Repo } from "../lifecycle/run-as.js";
 import { artifactKey, type NewArtifact, type SavedArtifacts } from "@anvil/protocol";
+import { answer, type WorkerTool } from "./tools.js";
 
 const TYPES: Record<string, string> = {
   ".csv": "text/csv",
@@ -40,7 +41,7 @@ export async function saveArtifacts({ paths, threadId, repo, stateDir, objects, 
   const result: SavedArtifacts = { saved: 0, problems: [] };
   const found = (await shell(repo, FIND, ...paths)).split("\0").filter(Boolean).sort();
 
-  const copy = path.join(stateDir, "artifact");
+  const copy = path.join(stateDir, `artifact-${randomUUID()}`);
   for (const file of found) {
     const name = path.posix.normalize(file);
     try {
@@ -57,4 +58,28 @@ export async function saveArtifacts({ paths, threadId, repo, stateDir, objects, 
   }
   await rm(copy, { force: true });
   return result;
+}
+
+export function artifactsTool(workspace: string, save: (paths: string[]) => Promise<SavedArtifacts>): WorkerTool {
+  return {
+    name: "save_artifacts",
+    description:
+      "Keep files of the workspace, such as screenshots, with this thread, where whoever reads it can open them. They are stored at once, so you can delete the files afterwards if they do not belong in the repository.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paths: { type: "array", items: { type: "string" }, minItems: 1, description: "Files or folders in the workspace" },
+      },
+      required: ["paths"],
+      additionalProperties: false,
+    },
+    async run(input) {
+      const paths = (input as { paths: string[] }).paths.map((given) => path.relative(workspace, path.resolve(workspace, given)));
+      if (paths.some((name) => !name || name.split("/")[0] === "..")) {
+        return answer("Only files and folders inside the workspace can be kept. Nothing was stored.", true);
+      }
+      const { saved, problems } = await save(paths);
+      return answer([`${saved} stored.`, ...problems].join("\n"), !saved || problems.length > 0);
+    },
+  };
 }

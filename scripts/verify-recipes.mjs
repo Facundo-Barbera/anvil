@@ -9,7 +9,7 @@ import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql
 const PATIENCE_MS = 40 * 60_000;
 const SOURCES = new URL("../packages/recipes/src/recipes/", import.meta.url);
 // Verify uploads this folder.
-const PICTURES = "recipe-evidence";
+export const PICTURES = "recipe-evidence";
 const SCRATCH = `anvil-check/${Date.now()}`;
 
 const versions = Object.fromEntries(

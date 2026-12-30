@@ -2,12 +2,16 @@ import { createSdkMcpServer, type McpServerConfig } from "@anthropic-ai/claude-a
 import { z } from "zod";
 import { TOOL_SERVER } from "./managed-settings.js";
 
+type Answer = { content: { type: "text"; text: string }[]; isError: boolean };
+
 export interface WorkerTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  run(input: unknown): Promise<{ content: { type: "text"; text: string }[]; isError: boolean }>;
+  run(input: unknown): Promise<Answer>;
 }
+
+export const answer = (text: string, isError = false): Answer => ({ content: [{ type: "text", text }], isError });
 
 export const allowedNames = (tools: WorkerTool[]) => tools.map(({ name }) => `mcp__${TOOL_SERVER}__${name}`);
 

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, viaMcp } from "./production.mjs";
-import { checkRecipes } from "./verify-recipes.mjs";
+import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
 const PATIENCE_MS = 20 * 60_000;
@@ -286,6 +287,88 @@ const afterTurn = () =>
     publish("A message that came too late for its turn started the next one by itself", [`Thread ${id}: ${actions}`, `Answer: ${answer}`].join("\n"));
   });
 
+const SITE = `import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+const run = "run-" + randomUUID();
+const pages = {
+  "/": "<title>First</title><h1>First page</h1><a href='/second'>Second page</a>",
+  "/second": "<title>Second</title><h1>Second page</h1><p>" + run + "</p>",
+};
+createServer(({ url }, response) => {
+  console.log("asked for " + url);
+  response.setHeader("Content-Type", "text/html");
+  response.end(url === "/run" ? run : (pages[url] ?? ""));
+}).listen(4173, "127.0.0.1", () => console.log("ready on 4173"));`;
+const SERVE = `Write this file as server.mjs in your workspace, without changes:
+${SITE}
+
+It is a dev server that names itself anew every time it starts. Do these in order, each in a call of its own:
+1. Start it with node server.mjs and leave it running.
+2. With Bash, run: echo "first $(curl -s http://localhost:4173/run)"
+3. Open http://localhost:4173 in the browser of this machine, click the link "Second page", and take the screenshot dev-server.png.
+4. Keep dev-server.png as an artifact of this thread.
+5. Read the output of the server.
+Leave the server running and answer with its name.`;
+const STILL = `Do not start or stop anything. With Bash, run: echo "second $(curl -s http://localhost:4173/run)"
+Answer with what it printed.`;
+const AGAIN = `Some time has passed. Look with list_processes at whether the server you started still runs. If it does not, start it again.
+Then run with Bash: echo "third $(curl -s http://localhost:4173/run)"
+Then stop the server, and run with Bash: echo "stopped $(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/run)"
+Answer with what both printed.`;
+
+// The tools that worked, in order.
+const usedBy = (id) =>
+  JSON.parse(
+    sql(
+      `select coalesce(json_agg(json_build_object('tool', part ->> 'toolName', 'input', part ->> 'input') order by state_version, seq), '[]')
+       from public.thread_parts where thread_id = :'id' and part ->> 'state' = 'output-available';`,
+      { id },
+    ),
+  );
+
+const devServer = () =>
+  rehearse("Rehearsal: a dev server and a browser", SERVE, async (id) => {
+    const printed = () => recordOf(id).printed.join("\n");
+    const named = (word) => new RegExp(`^${word} (run-[0-9a-f-]{36})`, "m").exec(printed())?.[1];
+    await finished(id, viaMcp);
+    const first = named("first");
+    expect(first, `${id}: a later command did not reach the server: ${printed()}`);
+    const used = usedBy(id);
+    const started = used.findIndex(({ tool }) => tool === "mcp__anvil__start_process");
+    const opened = used.findIndex(({ tool, input }) => tool === "Bash" && /\bbrowse\b.*localhost:4173/.test(input));
+    expect(started >= 0 && opened > started, `${id}: the browser did not open the server in a later command: ${JSON.stringify(used)}`);
+    const { artifacts } = await call("artifacts", { thread_id: id, type: "image/png" });
+    const picture = artifacts.find(({ name }) => name === "dev-server.png");
+    expect(picture, `${id}: the screenshot was not kept: ${printed()}`);
+    const bytes = Buffer.from(await (await fetch(picture.url)).arrayBuffer());
+    expect(bytes.subarray(1, 4).toString() === "PNG", `${id}: dev-server.png is not a picture`);
+    mkdirSync(PICTURES, { recursive: true });
+    writeFileSync(`${PICTURES}/dev-server.png`, bytes);
+
+    await call("reply", { thread_id: id, message: STILL });
+    await finished(id, viaMcp);
+    const second = named("second");
+    expect(second === first, `${id}: the follow-up found ${second} and not ${first}: ${printed()}`);
+    const { machines } = recordOf(id);
+    expect(machines.length === 1, `${id}: it used ${machines.length} machines`);
+
+    await machineStopped(id);
+    await call("reply", { thread_id: id, message: AGAIN });
+    await finished(id, viaMcp);
+    const third = named("third");
+    expect(third && third !== first, `${id}: the server was not started again: ${printed()}`);
+    expect(/: not running\./.test(printed()), `${id}: the agent was not told that the server was gone: ${printed()}`);
+    expect(/^stopped 000/m.test(printed()), `${id}: the server did not stop: ${printed()}`);
+    publish("A dev server outlived its command and its turn, and was opened in Chromium without Docker", [
+      `Thread ${id} on ${machines[0].id}`,
+      `First turn: ${first}`,
+      `Follow-up: ${second}`,
+      `Screenshot: ${PICTURES}/${picture.name}, ${picture.size} bytes, sha256 ${picture.sha256}`,
+      `The idle machine stopped with the server running. After it started again: ${third}`,
+      "Stopped by the agent: the port no longer answers",
+    ].join("\n"));
+  });
+
 issue();
 try {
   const { repositories } = await call("list_available_repos", {});
@@ -295,7 +378,7 @@ try {
   const after = (await call("list_available_repos", {})).repositories;
   console.log(`${after.filter(({ project }) => project).length} of them are projects`);
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
-  const results = await Promise.allSettled([bot(), composer(), outOfMemory(), lostWorker(), midTurn(), afterTurn(), checkRecipes()]);
+  const results = await Promise.allSettled([bot(), composer(), outOfMemory(), lostWorker(), midTurn(), afterTurn(), devServer(), checkRecipes()]);
   console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
   const problems = results.flatMap(({ reason, value }) => (reason ? [reason.message] : (value ?? [])));
   for (const problem of problems) {

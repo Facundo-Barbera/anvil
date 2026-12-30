@@ -37,7 +37,7 @@ The types that `runs-on` accepts, with their prices, are in `packages/protocol/s
 
 ### Images
 
-The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
 
 | Newest image | A new machine |
 | --- | --- |
