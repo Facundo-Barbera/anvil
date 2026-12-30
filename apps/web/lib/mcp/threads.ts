@@ -68,7 +68,7 @@ function present(thread: Thread) {
     waitingFor: thread.waiting_for,
     response: thread.response,
     outputs: thread.outputs,
-    machine: null,
+    machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
   };
 }

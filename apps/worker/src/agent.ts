@@ -3,6 +3,7 @@ import { query, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
+import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
@@ -100,7 +101,7 @@ async function runUntilTaken({
       disallowedTools: planning ? [...DISALLOWED_TOOLS, ...EDITING_TOOLS] : DISALLOWED_TOOLS,
       spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
         session.beforeStart(env);
-        return spawn(command, args, {
+        return spawn("choom", [...FIRST_TO_END, command, ...args], {
           cwd,
           env,
           signal,

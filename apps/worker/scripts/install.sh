@@ -18,7 +18,9 @@ Wants=network-online.target
 Type=exec
 ExecStartPre=/usr/sbin/iptables -I OUTPUT -d 169.254.169.254 -m owner --uid-owner anvil-agent -j REJECT
 ExecStart=/usr/bin/node /opt/anvil/dist/src/main.js
+ExecStopPost=/usr/bin/node /opt/anvil/dist/src/last-words.js
 Restart=no
+OOMPolicy=continue
 LimitCORE=0
 UNIT
 

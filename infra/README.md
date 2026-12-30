@@ -25,7 +25,7 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | Machine | Action |
 | --- | --- |
 | Running with nothing to do and no desktop viewer for 10 minutes | Stop |
-| Running, and its worker silent for 10 minutes | Stop. Web marks the turn as failed |
+| Running, and its worker silent for 10 minutes | Stop. Web queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
 | Stopped with work that is not saved | Start it to save, at most 3 times, 10 minutes apart. Then leave a notice and keep the disk until the owner deletes it |
 | Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
 

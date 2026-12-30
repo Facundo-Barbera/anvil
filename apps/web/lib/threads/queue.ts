@@ -50,11 +50,12 @@ export function threadQueue(changed: () => void) {
     return done;
   }
 
-  async function beat(threadId: string, stateVersion: number, step?: number) {
+  async function beat(threadId: string, stateVersion: number, step?: number, freeMb?: number) {
     const [reply] = await call<Beat[]>("beat_worker", {
       p_thread_id: threadId,
       p_state_version: stateVersion,
       p_step: step ?? null,
+      p_free_mb: freeMb ?? null,
     });
     return reply ?? { working: false, desktop: false, controlled: false };
   }

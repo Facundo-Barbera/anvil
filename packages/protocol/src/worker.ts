@@ -68,6 +68,7 @@ export type StorageReply = SecretCredentials & { expiration: string };
 export type FailureCode =
   | "boot_failed"
   | "agent_error"
+  | "machine_lost"
   | "step_failed"
   | "stopped_by_owner"
   | "rate_limited"

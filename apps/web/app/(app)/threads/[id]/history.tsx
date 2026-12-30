@@ -33,14 +33,14 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [CircleX, "Failed"],
-  requeue: [Clock, "The machine was being stopped, so it starts again"],
+  requeue: [Clock, "The machine stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };
 
 function noteOf({ action, detail }: HistoryItem) {
   if (action === "approve") return detail.note;
   if (action === "cancel") return detail.reason;
-  if (action === "fail") return (detail.failure as { message?: string } | undefined)?.message;
+  if (action === "fail" || action === "requeue") return (detail.failure as { message?: string } | undefined)?.message;
   if (action === "request_changes") {
     return ((detail.comments ?? []) as { text: string }[]).map(({ text }) => text).join("\n");
   }

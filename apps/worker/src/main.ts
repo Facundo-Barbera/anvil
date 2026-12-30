@@ -65,6 +65,11 @@ type Desktop = { show: ReturnType<typeof desktopOf>; control: OwnerControl };
 function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   let token = firstToken;
   let watchful = false;
+  const renew = (next: string) => {
+    token = next;
+    anvil.keep(token);
+  };
+  renew(firstToken);
   const follow = ({ desktop, controlled }: { desktop: boolean; controlled: boolean }) => {
     watchful = desktop;
     control.change(controlled);
@@ -77,7 +82,7 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     async beat(step: number) {
       try {
         const reply = await anvil.heartbeat(token, step);
-        token = reply.workerToken;
+        renew(reply.workerToken);
         follow(reply);
         return reply.continue;
       } catch (error) {
@@ -88,7 +93,7 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
       for (;;) {
         try {
           const reply = await anvil.next(token);
-          token = reply.turn?.workerToken ?? reply.workerToken;
+          renew(reply.turn?.workerToken ?? reply.workerToken);
           follow(reply);
           if (reply.turn || reply.leave) return reply.turn;
         } catch (error) {

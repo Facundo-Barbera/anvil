@@ -64,6 +64,7 @@ function Actions({ thread }: { thread: ThreadDetail }) {
 
 const reasons: Record<FailureCode, string> = {
   boot_failed: "The machine could not start the work",
+  machine_lost: "The machine was lost 3 times",
   agent_error: "Claude stopped before the work was done",
   step_failed: "A step of the project failed",
   stopped_by_owner: "You stopped the machine",
@@ -77,7 +78,7 @@ function Notices({ thread: { silentMs, longTask, turns, failure } }: { thread: T
     <>
       {silentMs !== null && (
         <Notice kind="warning" title={`The machine last answered ${duration(silentMs)} ago`}>
-          <p>After 10 minutes of silence it is cleaned up and the thread fails. You can continue the thread then.</p>
+          <p>After 10 minutes of silence it starts again and continues the work, twice at most.</p>
         </Notice>
       )}
       {longTask && (

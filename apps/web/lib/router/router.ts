@@ -309,7 +309,8 @@ export function createRouter({
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
-    const { working, desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step);
+    const freeMb = isRecord(value) && Number.isInteger(value.freeMb) ? Number(value.freeMb) : undefined;
+    const { working, desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, freeMb);
     const reply: HeartbeatReply = { continue: working, desktop, controlled, workerToken: workerToken(ticket) };
     return answer(reply);
   }
@@ -331,7 +332,7 @@ export function createRouter({
     const current = await queue.current(threadId);
     if (current?.state === "running" && current.stateVersion === stateVersion) {
       await queue.fail(threadId, stateVersion, {
-        code: "agent_error",
+        code: isRecord(value) && value.lost === true ? "machine_lost" : "agent_error",
         message: said ?? "The machine left before the work ended",
       });
     }

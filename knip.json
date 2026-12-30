@@ -12,10 +12,12 @@
     "apps/web": {},
     "apps/worker": {
       "entry": [
-        "src/main.ts"
+        "src/main.ts",
+        "src/last-words.ts"
       ],
       "ignoreBinaries": [
-        "bwrap"
+        "choom",
+        "journalctl"
       ]
     },
     "apps/publisher": {},

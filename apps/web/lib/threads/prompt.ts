@@ -31,6 +31,10 @@ function instruction(entry: Entry, prompt: string): string | null {
       const list = comments.map(({ section_id, text }) => `- ${section_id}: ${text}`).join("\n");
       return `Changes were requested to your proposal. Answer with a new version.\n${list}`;
     }
+    case "requeue": {
+      const { message } = (detail.failure ?? {}) as { message?: string };
+      return message ? `Your machine was lost while you worked on this, and started again. Check what is already done, then continue without causing it again. What is known: ${message}` : null;
+    }
     default:
       return null;
   }

@@ -45,7 +45,7 @@ export function toThreadError(error: PostgrestError) {
 
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
-    let query = client.from("threads").select("*").eq("id", threadId);
+    let query = client.from("threads").select("*, machine_report").eq("id", threadId);
     if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
     if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
@@ -99,7 +99,7 @@ export function createThreadCore(client: SupabaseClient) {
     async listOpen(viewer: Actor): Promise<Thread[]> {
       let query = client
         .from("threads")
-        .select("*")
+        .select("*, machine_report")
         .in("state", ["queued", "running", "waiting"])
         .order("created_at");
       if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);

@@ -42,6 +42,14 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 The token of the worker lasts one hour and is renewed with every heartbeat, so a turn has no time limit.
 
+## When the worker or its machine is lost
+
+If memory runs out, the kernel ends a command of the agent before the worker (`choom`), and `OOMPolicy=continue` keeps systemd from stopping the worker because of it. The agent sees that its command was killed and goes on.
+
+If the worker itself ends without leaving, systemd runs `src/last-words.ts`. It sends anvil the result systemd saw, the last out-of-memory line of the kernel and the last lines of the worker's log. A machine that freezes cannot send anything, so every heartbeat also carries the free memory, and anvil reports the last one after 10 minutes of silence.
+
+In both cases the turn is queued again with the code `machine_lost`, at most twice after each message, and continues from the same disk and conversation. `machine` in the MCP tool `status` shows the machine and every loss with its cause, also after the thread recovered.
+
 ## Where model calls can go
 
 `src/managed-settings.ts` is written to `/etc/claude-code`. It allows only Anthropic's own API, pins the endpoint, proxy and certificate variables, and blanks every setting that runs a helper command. `allowedProviders` alone is not enough: a project `apiKeyHelper` runs with the token in its environment, and a proxy is not checked.

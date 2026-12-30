@@ -16,7 +16,7 @@ function newsOf({ waitingFor, latestPlan, silentMs, longTask, turns, notPushed }
       rank: 1,
       icon: Activity,
       what: "The machine stopped answering",
-      more: `No answer for ${duration(silentMs)}. It is cleaned up after 10 min.`,
+      more: `No answer for ${duration(silentMs)}. It starts again after 10 min.`,
     };
   }
   if (longTask) {

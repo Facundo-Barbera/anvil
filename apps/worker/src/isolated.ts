@@ -3,6 +3,9 @@ import type { AgentUser } from "./environment.js";
 
 const OUTPUT_LIMIT = 1500;
 
+// If memory runs out, the kernel ends what the agent runs before the worker.
+export const FIRST_TO_END = ["-n", "500", "--"];
+
 const SANDBOX = [
   "--bind", "/", "/",
   "--dev-bind", "/dev", "/dev",
@@ -18,7 +21,7 @@ export type Isolated = {
 };
 
 export function isolated(user: AgentUser, command: string[], env: Record<string, string>): Isolated {
-  const child = spawn("bwrap", [...SANDBOX, ...command], {
+  const child = spawn("choom", [...FIRST_TO_END, "bwrap", ...SANDBOX, ...command], {
     cwd: user.workspace,
     env: env as NodeJS.ProcessEnv,
     uid: user.uid,

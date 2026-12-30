@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { freemem } from "node:os";
 import type {
   BootGrant,
   FinishReport,
@@ -14,6 +17,8 @@ const NEXT_TIMEOUT = 60_000;
 const FINISH_TIMEOUT = 290_000;
 const LEAVE_TIMEOUT = 60_000;
 const ATTEMPTS = 6;
+
+export const TOKEN_FILE = "/run/anvil/token.json";
 
 export class Refused extends Error {}
 
@@ -36,11 +41,14 @@ export function anvilClient(address: string) {
   const endpoint = (name: string) => new URL(`/api/worker/${name}`, base);
 
   return {
+    keep(token: string) {
+      writeFileSync(TOKEN_FILE, JSON.stringify({ address, token }), { mode: 0o600 });
+    },
     async boot(code: string) {
       return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
     },
     async heartbeat(workerToken: string, step: number) {
-      return (await (await post(endpoint("heartbeat"), workerToken, { step })).json()) as HeartbeatReply;
+      return (await (await post(endpoint("heartbeat"), workerToken, { step, freeMb: Math.floor(freemem() / 2 ** 20) })).json()) as HeartbeatReply;
     },
     async next(workerToken: string) {
       return (await (await post(endpoint("next"), workerToken, {}, NEXT_TIMEOUT)).json()) as NextReply;
@@ -58,8 +66,9 @@ export function anvilClient(address: string) {
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
     },
-    async leave(token: string, message?: string) {
-      await post(endpoint("leave"), token, { message }, LEAVE_TIMEOUT);
+    async leave(token: string, message?: string, lost = false) {
+      await post(endpoint("leave"), token, { message, lost }, LEAVE_TIMEOUT);
+      await rm(TOKEN_FILE, { force: true });
     },
     async finish(workerToken: string, report: FinishReport) {
       for (let attempt = 1; ; attempt++) {
