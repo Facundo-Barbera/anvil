@@ -78,6 +78,6 @@ A GitHub App gives threads access to chosen repositories. "Add project" in the c
 
 Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Write access" on `/bots`, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log, along with every token issued or revoked.
 
-1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook.
+1. Create a private GitHub App with repository permissions Contents (read and write) and Pull requests (read and write), and no webhook. With these, GitHub refuses any push that changes `.github/workflows`: that also needs Workflows (read and write), both in the App and in the token `apps/publisher` asks for.
 2. Install it on the chosen repositories only.
 3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail. Afterwards it works without another release.

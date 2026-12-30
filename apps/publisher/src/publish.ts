@@ -6,13 +6,13 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { COMMITTER } from "@anvil/git";
-import { RepositoryError } from "@anvil/protocol";
+import { RepositoryError, type Published, type PublishRequest } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
 import { git } from "./git";
-import type { Published, PublishRequest } from "@anvil/protocol";
 
 const HEADER_LIMIT = 64 * 1024;
 const PUSH_ATTEMPTS = 3;
+const REASON_LIMIT = 500;
 const LATEST = "refs/latest/default";
 
 async function download(url: string, file: string) {
@@ -38,14 +38,16 @@ async function prerequisites(bundle: string) {
   }
 }
 
-async function requireBranchName(branch: string) {
-  const ref = `refs/heads/${branch}`;
-  const valid = await git(tmpdir(), ["check-ref-format", ref]).then(
+const succeeds = (work: Promise<unknown>) =>
+  work.then(
     () => true,
     () => false,
   );
-  if (!valid) throw new RepositoryError("branch_not_allowed", "The branch name is not valid");
-  return ref;
+
+async function requireBranchName(branch: string) {
+  const ref = `refs/heads/${branch}`;
+  if (await succeeds(git(tmpdir(), ["check-ref-format", ref]))) return ref;
+  throw new RepositoryError("branch_not_allowed", "The branch name is not valid");
 }
 
 type Push = { app: GitHubApp; request: PublishRequest; token: string };
@@ -79,24 +81,24 @@ async function withCommits<T>(
   }
 }
 
-const rejected = () =>
-  new RepositoryError("push_rejected", "GitHub refused the push. Existing history is never overwritten");
+function refusal({ stderr = "" }: { stderr?: string }) {
+  const lines = stderr.split("\n").filter((line) => !/^(To |hint:|error: failed to push)/.test(line));
+  const reason = lines.join(" ").replace(/(\s|remote:)+/g, " ").trim();
+  return new RepositoryError("push_rejected", `The push failed: ${reason.slice(0, REASON_LIMIT) || "git gave no reason"}`);
+}
+
+const pushCommit = (repository: string, remote: string, commit: string, ref: string, token: string) =>
+  git(repository, ["push", "--quiet", remote, `${commit}:${ref}`], token).catch((error) => {
+    throw refusal(error);
+  });
 
 async function pushBranch(push: Push, ref: string) {
   const { commit, branch } = push.request;
   return withCommits(push, ["--depth=1"], async (repository, remote) => {
-    await git(repository, ["push", "--quiet", remote, `${commit}:${ref}`], push.token).catch(() => {
-      throw rejected();
-    });
+    await pushCommit(repository, remote, commit, ref, push.token);
     return { branch, commit };
   });
 }
-
-const succeeds = (work: Promise<unknown>) =>
-  work.then(
-    () => true,
-    () => false,
-  );
 
 // Returns why the commits cannot go on top of the latest default branch, or null when they now do.
 async function rebase(worktree: string): Promise<string | null> {
@@ -123,11 +125,11 @@ async function pushDefault(push: Push, ref: string, fallbackBranch: string): Pro
     const worktree = `${repository}.work`;
     await git(repository, ["worktree", "add", "--quiet", "--detach", worktree, commit]);
 
-    for (let attempt = 0; attempt < PUSH_ATTEMPTS; attempt++) {
+    for (let attempt = 1; ; attempt++) {
       await git(repository, ["fetch", "--quiet", "--no-tags", remote, `+${ref}:${LATEST}`], token);
       const problem = await rebase(worktree);
       if (problem) {
-        if (!(await succeeds(git(repository, ["push", "--quiet", remote, `${commit}:${fallback}`], token)))) throw rejected();
+        await pushCommit(repository, remote, commit, fallback, token);
         return {
           branch: fallbackBranch,
           commit,
@@ -136,11 +138,13 @@ async function pushDefault(push: Push, ref: string, fallbackBranch: string): Pro
         };
       }
       const rebased = await git(worktree, ["rev-parse", "HEAD"]);
-      if (await succeeds(git(repository, ["push", "--quiet", remote, `${rebased}:${ref}`], token))) {
+      try {
+        await pushCommit(repository, remote, rebased, ref, token);
         return { branch, commit: rebased };
+      } catch (error) {
+        if (attempt === PUSH_ATTEMPTS) throw error;
       }
     }
-    throw rejected();
   });
 }
 
