@@ -100,32 +100,37 @@ export function RunStore({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<StartOptions | null>(null);
   const [forms, setForms] = useState<Store["forms"]>({});
   const unstored = useRef(new Set<string>());
-  // Answers can arrive in another order than they were asked for. Only the newest counts.
-  const asked = useRef(new Map<string, number>());
-  const newest = useCallback((what: string) => {
-    const mine = (asked.current.get(what) ?? 0) + 1;
-    asked.current.set(what, mine);
-    return () => asked.current.get(what) === mine;
+  // Answers can arrive in another order than they were asked for. One counts unless a newer one came before it, so that
+  // a slow answer still shows while the page has already asked again.
+  const asked = useRef(0);
+  const came = useRef(new Map<string, number>());
+  const newer = useCallback((what: string) => {
+    const mine = (asked.current += 1);
+    return () => {
+      if (mine < (came.current.get(what) ?? 0)) return false;
+      came.current.set(what, mine);
+      return true;
+    };
   }, []);
 
   const refresh = useCallback(async () => {
-    const isNewest = newest("list");
+    const isNewer = newer("list");
     const answer = await read<RunSummary[]>("/api/recipes");
-    if (!isNewest()) return;
+    if (!isNewer()) return;
     setStale(!answer?.data);
     if (answer?.data) setKnown(answer.data);
-  }, [newest]);
+  }, [newer]);
 
   const load = useCallback(
     async (id: string) => {
       if (unstored.current.has(id)) return;
-      const isNewest = newest(id);
+      const isNewer = newer(id);
       const answer = await read<RunView>(`/api/recipes/${encodeURIComponent(id)}`);
-      if (!isNewest()) return;
+      if (!isNewer()) return;
       setStale(!answer);
       if (answer) setLoaded((current) => ({ ...current, [id]: answer.data }));
     },
-    [newest],
+    [newer],
   );
 
   const change = useCallback(
@@ -179,17 +184,17 @@ export function RunStore({ children }: { children: ReactNode }) {
   );
 
   const loadOptions = useCallback(async () => {
-    const isNewest = newest("options");
+    const isNewer = newer("options");
     const found = await read<StartOptions>("/api/recipes/start");
-    if (!isNewest()) return;
+    if (!isNewer()) return;
     setStale(!found?.data);
     if (found?.data) setOptions(found.data);
-  }, [newest]);
+  }, [newer]);
 
   const turn = useCallback<Store["turn"]>(
     async (projectId, recipe, on) => {
       // Seen at once. What was asked for before this is older than it, and what anvil says next is final.
-      newest("options");
+      newer("options")();
       setOptions((current) => current && {
         ...current,
         projects: current.projects.map((project) => {
@@ -205,7 +210,7 @@ export function RunStore({ children }: { children: ReactNode }) {
       void loadOptions();
       return result;
     },
-    [loadOptions, newest],
+    [loadOptions, newer],
   );
 
   const write = useCallback((form: string, values: Values) => setForms((current) => ({ ...current, [form]: values })), []);

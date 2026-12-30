@@ -83,6 +83,18 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     ...(await page.evaluate(() => [document.documentElement, document.querySelector("main")].filter((area) => area.scrollWidth > area.clientWidth + 1).map(({ tagName }) => `${tagName} scrolls sideways`))),
   ];
 
+  // Tells a page that waits for anvil from one that draws the wrong thing. A question without an answer is not in it.
+  const whatItShows = (page) =>
+    page
+      .evaluate(() => {
+        const answers = performance
+          .getEntriesByType("resource")
+          .filter(({ name }) => name.includes("/api/recipes"))
+          .map(({ name, startTime, duration, responseStatus, serverTiming }) => `${new URL(name).pathname} ${responseStatus} at ${Math.round(startTime)} after ${Math.round(duration)} ms (${serverTiming.map((part) => `${part.name} ${part.description || Math.round(part.duration)}`).join(", ")})`);
+        return `${location.pathname} ends with "${document.querySelector("main")?.innerText.replace(/\s+/g, " ").slice(-120)}" after ${Math.round(performance.now())} ms. Answers: ${answers.slice(-3).join("; ") || "none"}`;
+      })
+      .catch((error) => `The page could not be read: ${error.message.split("\n")[0]}`);
+
   // Pictures and measured presses take turns, so that drawing one page does not slow down what is measured on another.
   let last = Promise.resolve();
   const alone = (work) => {
@@ -112,6 +124,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
               await keep("-steps");
             }
             return 1;
+          } catch (error) {
+            throw new Error(`${error.message.split("\n")[0]} ${await whatItShows(page)}`, { cause: error });
           } finally {
             await page.context().close();
           }

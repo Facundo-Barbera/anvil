@@ -1,8 +1,10 @@
 import type { ActionResult } from "./action-dialog";
 
-// Without an answer by then the request was lost, and it is sent once more. One that is only slow is waited for: anvil
+// Without an answer by then a question was lost, and it is asked once more. One that is only slow is waited for: anvil
 // finishes it anyway, so a page that asks again for each of its threads makes a slow moment last for everyone.
-const LOST_MS = 30_000;
+const LOST_MS = 10_000;
+// What changes something waits longer, because a copy that arrives late takes back what was done after it.
+const LOST_CHANGE_MS = 30_000;
 const TRIES = 3;
 // The browser finishes a request of this size also when its page closes.
 const KEEPS_ALIVE = 60_000;
@@ -23,13 +25,13 @@ export async function read<T>(path: string): Promise<{ data: T | null } | null> 
 }
 
 // One request that fails would leave a person in front of an empty thread until the next look, 10 s later.
-function surely<T>(ask: () => Promise<T | null>) {
+function surely<T>(ask: () => Promise<T | null>, patience: number) {
   return new Promise<T | null>((resolve) => {
     let [asked, failed] = [0, 0];
     const next = () => {
       if (asked === TRIES) return;
       asked += 1;
-      const lost = setTimeout(next, LOST_MS);
+      const lost = setTimeout(next, patience);
       void ask().then((answer) => {
         clearTimeout(lost);
         if (answer) return resolve(answer);
@@ -42,15 +44,18 @@ function surely<T>(ask: () => Promise<T | null>) {
   });
 }
 
-export const readSurely = <T>(path: string) => surely(() => read<T>(path));
+export const readSurely = <T>(path: string) => surely(() => read<T>(path), LOST_MS);
 
-// Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it.
+// Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it, but
+// one that was lost does not end the asking.
 export function every(ms: number, ask: () => Promise<unknown>) {
-  let waiting = false;
+  let waitsFor: { since: number } | null = null;
   const look = async () => {
-    if (document.hidden || waiting) return;
-    waiting = true;
-    await ask().finally(() => (waiting = false));
+    if (document.hidden || (waitsFor && Date.now() - waitsFor.since < LOST_MS)) return;
+    const mine = (waitsFor = { since: Date.now() });
+    await ask().finally(() => {
+      if (waitsFor === mine) waitsFor = null;
+    });
   };
   const timer = setInterval(look, ms);
   document.addEventListener("visibilitychange", look);
@@ -77,7 +82,7 @@ export async function post<T>(path: string, value: unknown): Promise<Posted<T>> 
     const data = await response.json().catch(() => null);
     if (response.ok) return { data };
     return response.status === 409 ? { error: String(data?.message) } : null;
-  });
+  }, LOST_CHANGE_MS);
   return answer ?? { error: "anvil could not be reached. Try again." };
 }
 
