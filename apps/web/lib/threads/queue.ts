@@ -176,6 +176,8 @@ export function threadQueue(changed: () => void) {
       return turnId === null ? null : { turnId };
     },
 
+    recordSave: (threadId: string, error: string | null) => call<void>("record_save", { p_thread_id: threadId, p_error: error }),
+
     heartbeat: beat,
 
     exchangeMessages,

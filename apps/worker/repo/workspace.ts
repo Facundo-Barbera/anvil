@@ -1,4 +1,4 @@
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { COMMITTER } from "@anvil/git";
 import type { RepositoryGrant } from "@anvil/protocol";
 import { gitLine, gitToFile, shell, tryGit, type Repo } from "../lifecycle/run-as.js";
@@ -50,11 +50,28 @@ export async function removeSandboxLeftovers(directory: string, user: Identity) 
   console.log(`Removed empty files the sandbox left behind: ${leftovers.join(", ")}`);
 }
 
-// Without a repository, the sandbox holds the place of .git with an empty folder. After a power cut it stays on the
-// disk, and Git then refuses the workspace as a broken repository.
-export async function removeEmptyGit(directory: string, user: Identity) {
-  const removed = await shell({ dir: directory, user }, "find . -mindepth 1 -maxdepth 1 -name .git -empty -print -delete");
-  if (removed) console.log("Removed the empty .git the sandbox left behind");
+// The sandbox holds the place of a missing .git with an empty folder, and fills one that exists with files of its own.
+// After a power cut both stay, and Git then refuses the workspace as a broken repository, so no save would ever work.
+const REPAIR_GIT = `[ -L .git ] || chmod -R u+rwX .git
+if [ -n "$(find .git \\( -type l -o -type f -size +0 ! -path .git/commondir ! -path .git/info/exclude \\) -print -quit)" ]; then
+  kept="broken-git-$(date +%s)"
+  mv .git "$kept"
+  echo "Git could not read .git, so it is now $kept"
+else
+  rm -rf .git
+  echo "Removed the .git the sandbox left behind"
+fi`;
+
+// What only the sandbox wrote is removed. Anything else is moved, so that it is saved like any other file.
+export async function repairGit(directory: string, user: Identity) {
+  const repo = { dir: directory, user };
+  if (!(await shell(repo, "find . -mindepth 1 -maxdepth 1 -name .git"))) return;
+  try {
+    await gitLine({ ...repo, gitDir: join(directory, ".git") }, ["rev-parse", "--git-dir"]);
+  } catch (error) {
+    if (!/not a git repository|invalid gitfile/.test(String((error as { stderr?: unknown }).stderr))) throw error;
+    console.log((await shell(repo, REPAIR_GIT)).trim());
+  }
 }
 
 export async function saveCommits(

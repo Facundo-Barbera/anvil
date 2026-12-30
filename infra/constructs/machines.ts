@@ -79,7 +79,7 @@ export class Machines extends Construct {
 
   private allowMachines({ vpc, securityGroup, machineRole, bucket }: MachinesProps) {
     const managed = { StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" } };
-    const { idleSince, savedTurn, stoppedAt, saveAttempts } = machineTags;
+    const { idleSince, savedTurn, stoppedAt, saveAttempts, saveRelease } = machineTags;
 
     const statements = [
       new PolicyStatement({
@@ -110,7 +110,7 @@ export class Machines extends Construct {
         resources: [this.arn("ec2", "instance")],
         conditions: {
           ...managed,
-          "ForAllValues:StringEquals": { "aws:TagKeys": [idleSince, savedTurn, stoppedAt, saveAttempts] },
+          "ForAllValues:StringEquals": { "aws:TagKeys": [idleSince, savedTurn, stoppedAt, saveAttempts, saveRelease] },
           Null: { "aws:TagKeys": "false" },
         },
       }),

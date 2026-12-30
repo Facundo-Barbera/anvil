@@ -77,7 +77,26 @@ async function savedAndOff(id) {
   const latest = () => sql("select state || ' ' || started_at from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id });
   const before = latest();
   await pause(WATCH_MS);
-  expect(latest() === before, `${id}: its machine started again to save its work, so the turn had not saved it`);
+  expect(latest() === before, `${id}: its machine started again to save its work, so the turn had not saved it. The last try to save said: ${saveOf(id).error}`);
+}
+
+// How the last start only to save ended, if it was after the last turn.
+const saveOf = (id) =>
+  JSON.parse(
+    sql(
+      `select json_build_object('at', m.save_tried_at, 'error', m.save_error)
+       from public.machines m join public.threads t on t.id = m.thread_id
+       where t.id = :'id' and m.save_tried_at > t.updated_at order by m.started_at desc limit 1;`,
+      { id },
+    ) || "{}",
+  );
+
+async function savedByItself(id) {
+  for (const started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
+    const { at, error } = saveOf(id);
+    if (at && error === null) return at;
+  }
+  throw new Error(`${id}: the current worker did not save what an earlier one could not. The last try said: ${saveOf(id).error}`);
 }
 
 // Leaves the notice of a machine whose saves failed, as the cleanup does, and waits until anvil has handled it.
@@ -293,24 +312,28 @@ const lostMachine = () =>
     publish("The notice of a test is emailed to nobody", `Thread ${id}, marked as a test: its notice was handled with recipient nobody, and no email was sent`);
   });
 
-// Rehearsals whose work an earlier worker could not save. Nothing deletes such a machine, so one more turn saves it.
+// Rehearsals whose work an earlier worker could not save. The cleanup tries again with the current one, which may have
+// saved them already. Then one more turn has to save too.
 async function saveEarlier() {
   const ids = sql(
     `select t.id from public.threads t join public.clients c on c.id = t.client_id
      where c.name = :'bot' and c.is_test and t.state = 'done'
-       and exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')
-       and exists (select 1 from public.machines m where m.thread_id = t.id and m.state = 'stopped');`,
+       and exists (select 1 from public.machines m where m.thread_id = t.id and m.state <> 'destroyed' and (m.save_tried_at > t.updated_at
+         or exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')));`,
     { bot: BOT },
   ).split("\n").filter(Boolean);
   if (!ids.length) return [];
   const results = await Promise.allSettled(
     ids.map(async (id) => {
+      const at = await savedByItself(id);
+      await machineStopped(id);
       await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools." });
       await finished(id, viaMcp);
       await savedAndOff(id);
+      return `saved by itself at ${at}, and again after one more turn`;
     }),
   );
-  publish("Earlier rehearsals whose saves had failed 3 times", ids.map((id, index) => `${id}: ${results[index].reason?.message ?? "saved"}`).join("\n"));
+  publish("Earlier rehearsals whose saves had failed 3 times", ids.map((id, index) => `${id}: ${results[index].reason?.message ?? results[index].value}`).join("\n"));
   return results.flatMap(({ reason }) => (reason ? [reason.message] : []));
 }
 

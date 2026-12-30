@@ -30,7 +30,9 @@ While a command runs, Claude Code's sandbox holds the place of protected files t
 | Had content in the last commit | Only if it is read-only. The delivery then deletes the file instead of emptying it |
 | Already empty in the last commit | Only if a delivery of anvil added it |
 
-In a workspace without a repository the sandbox also holds the place of `.git`, with an empty folder. When the machine goes off during a command it stays on the disk, and every save would fail because Git finds a broken repository. `removeEmptyGit` deletes it when a session opens and before a save, only while it is empty.
+In a workspace without a repository the sandbox also holds the place of `.git`, with an empty folder, and it writes files of its own into a `.git` that exists. When the machine goes off during a command they stay on the disk, and every save would fail because Git finds a broken repository. `repairGit` runs when a session opens and before a save, and only when Git cannot read `.git`. It deletes a `.git` with nothing but what the sandbox wrote. Any other becomes the folder `broken-git-<time>`, which is saved like the rest of the files.
+
+A machine that was started only to save says how it ended. A failure is in `machines.save_error` and in the `machine` of the thread's status.
 
 ## Messages
 

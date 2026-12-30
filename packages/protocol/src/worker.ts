@@ -88,7 +88,8 @@ export type LostJournal = { turn: number; endedAt: string | null; lines: string 
 
 export type WorkerEnd = "out_of_memory" | "crashed" | "killed";
 
-export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number };
+// "saving" is true when the machine was on only to save. Then a message says why it could not.
+export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number; saving?: boolean };
 
 type MachineState = { crash?: "worker" | "machine" | null; desktop: boolean; controlled: boolean };
 

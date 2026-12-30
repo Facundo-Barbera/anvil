@@ -42,6 +42,10 @@ async function refreshTags(machine: Machine, wanted: Tags) {
   Object.assign(machine.tags, wanted);
 }
 
+// Only the attempts of the current worker count, because it may save what an earlier one could not.
+const attemptsOf = ({ tags }: Machine, facts: MachineFacts | undefined) =>
+  tags[machineTags.saveRelease] === facts?.save_boot?.release.sha256 ? Number(tags[machineTags.saveAttempts] ?? 0) : 0;
+
 async function review(machine: Machine, facts: MachineFacts | undefined, webAnswered: boolean, now: number) {
   const running = machine.state === "running";
   const { tags } = machine;
@@ -74,7 +78,7 @@ async function review(machine: Machine, facts: MachineFacts | undefined, webAnsw
       idleSince: time(tags[machineTags.idleSince]),
       seenAt: webAnswered ? time(facts?.seen_at) : now,
       stoppedAt: time(tags[machineTags.stoppedAt]),
-      saveAttempts: Number(tags[machineTags.saveAttempts] ?? 0),
+      saveAttempts: attemptsOf(machine, facts),
     },
     now,
   );
@@ -85,10 +89,15 @@ async function apply(machine: Machine, action: MachineChange["action"], facts: M
   if (action === "stop") await stop(machine.id);
   if (action === "destroy") await destroy(machine.id);
   if (action === "save") {
-    const attempts = Number(machine.tags[machineTags.saveAttempts] ?? 0) + 1;
-    await tag(machine.id, { [machineTags.saveAttempts]: String(attempts), [machineTags.stoppedAt]: "" });
+    const boot = facts!.save_boot!;
+    const attempts = attemptsOf(machine, facts) + 1;
+    await tag(machine.id, {
+      [machineTags.saveAttempts]: String(attempts),
+      [machineTags.saveRelease]: boot.release.sha256,
+      [machineTags.stoppedAt]: "",
+    });
     try {
-      await start(machine.id, facts!.save_boot!);
+      await start(machine.id, boot);
     } catch (error) {
       if (!noRoomFor(error)) throw error;
       await tag(machine.id, { [machineTags.saveAttempts]: String(attempts - 1) });

@@ -38,6 +38,9 @@ const HEARTBEAT = 3_000;
 const RETRY_PAUSE = 1_000;
 const REPORT_ATTEMPTS = 6;
 
+// Set while the machine is on only to save.
+let saving = false;
+
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
 async function agentUser(): Promise<AgentUser> {
@@ -302,6 +305,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   };
 
   if (first.purpose === "save") {
+    saving = true;
     await (await open(null)).save(first.turnId);
     return;
   }
@@ -333,6 +337,6 @@ try {
 const interrupted = refused ? await interruptedTurn() : null;
 const leaving = interrupted
   ? { message: "The machine started again by itself during the work.", lost: true, turn: interrupted.turn }
-  : { message: problem };
+  : { message: problem, saving };
 await anvil.leave(token(), leaving).catch((error) => console.error(describe(error)));
 process.exit(problem ? 1 : 0);

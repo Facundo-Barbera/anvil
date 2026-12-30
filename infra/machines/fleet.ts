@@ -34,7 +34,13 @@ const subnets = (process.env.SUBNETS ?? "").split(",").filter(Boolean);
 
 const STATES = { pending: "starting", running: "running", stopping: "stopping", stopped: "stopped" } as const;
 const ENDED = ["shutting-down", "terminated"];
-const CLEANUP_TAGS = [machineTags.idleSince, machineTags.savedTurn, machineTags.stoppedAt, machineTags.saveAttempts];
+const CLEANUP_TAGS = [
+  machineTags.idleSince,
+  machineTags.savedTurn,
+  machineTags.stoppedAt,
+  machineTags.saveAttempts,
+  machineTags.saveRelease,
+];
 
 export type Tags = Partial<Record<string, string>>;
 export type Machine = ObservedMachine & { tags: Tags };

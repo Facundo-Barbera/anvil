@@ -6,6 +6,8 @@ export const machineTags = {
   savedTurn: "anvil:saved-turn",
   stoppedAt: "anvil:stopped-at",
   saveAttempts: "anvil:save-attempts",
+  // The worker release that made those attempts.
+  saveRelease: "anvil:save-release",
 } as const;
 
 export const threadSessionTag = "thread_id";

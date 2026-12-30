@@ -380,6 +380,7 @@ export function createRouter({
     const value = await readBody(request);
     const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;
     const { threadId, stateVersion } = ticket;
+    if (isRecord(value) && value.saving === true) await queue.recordSave(threadId, said);
     const lost = isRecord(value) && value.lost === true;
     // A machine that started again by itself only has the boot code of its first turn, and names the turn it lost.
     const turn = lost && Number.isSafeInteger(value.turn) ? Math.max(stateVersion, Number(value.turn)) : stateVersion;
