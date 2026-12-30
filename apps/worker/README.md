@@ -19,7 +19,16 @@ The checks in step 2 run again before every agent step, because the agent could 
 
 ## Saved sessions
 
-`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted, except the empty files that Claude Code's sandbox leaves at the root. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
+`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
+
+While a command runs, Claude Code's sandbox holds the place of protected files that do not exist, such as `.bashrc` or `.mcp.json`, with empty files, and they can stay on the disk. `removeSandboxLeftovers` in `repo/workspace.ts` deletes them when a session opens, before a delivery and before a save, and logs their names. It never deletes a file with content:
+
+| Empty file with one of those names | Deleted |
+| --- | --- |
+| New, at the root | Always |
+| New, in another folder | Only if it is read-only, as the sandbox creates it |
+| Had content in the last commit | Only if it is read-only. The delivery then deletes the file instead of emptying it |
+| Already empty in the last commit | Only if a delivery of anvil added it |
 
 ## Planning turns
 
