@@ -237,8 +237,11 @@ async function stopWhileItWorks() {
   for (const [filter, expected] of [["Stopped", 1], ["Failed", 0]]) {
     await page.getByRole("button", { name: /^Show:/ }).focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("menuitemradio", { name: filter }).waitFor();
+    const option = page.getByRole("menuitemradio", { name: filter });
+    await option.waitFor();
     await page.keyboard.type(filter);
+    // The menu moves the focus a moment after the key. Enter in that same moment would choose what had the focus before.
+    await option.and(page.locator(":focus")).waitFor();
     await page.keyboard.press("Enter");
     await page.getByRole("button", { name: `Show: ${filter}` }).waitFor();
     check(`The filter ${filter} ${expected ? "finds" : "leaves out"} a stopped thread`, (await rowOf(page, href).count()) === expected);
