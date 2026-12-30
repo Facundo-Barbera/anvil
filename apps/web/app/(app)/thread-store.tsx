@@ -155,13 +155,13 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     };
   }, [refresh]);
 
-  // The most recent threads are ready before they are opened.
+  // The most recent threads are ready before they are opened. A slow one holds back only its own place, and not the ones after it.
   useEffect(() => {
-    void (async () => {
-      for (let from = 0; from < RECENT; from += AT_ONCE) {
-        await Promise.all(initial.slice(from, Math.min(from + AT_ONCE, RECENT)).map(({ id }) => load(id)));
-      }
-    })();
+    const waiting = initial.slice(0, RECENT);
+    const next = async () => {
+      for (let thread = waiting.shift(); thread; thread = waiting.shift()) await load(thread.id);
+    };
+    for (let place = 0; place < AT_ONCE; place += 1) void next();
     // Only what the page came with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
