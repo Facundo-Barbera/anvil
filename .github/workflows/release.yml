@@ -382,3 +382,8 @@ jobs:
         run: |
           bash scripts/tag.sh "release-$VERSION"
           echo "Release: release-$VERSION" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show the AWS quotas
+        if: needs.plan.outputs.going_back == 'false'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: bash scripts/quotas.sh

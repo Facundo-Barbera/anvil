@@ -68,7 +68,8 @@ export class Access extends Construct {
     );
   }
 
-  // It can only call the publisher, which the stack grants, and read its name from the outputs of the stack.
+  // It can only call the publisher, which the stack grants, read its name from the outputs of the stack,
+  // and read two quotas and the instances that use them.
   private createReleaseRole() {
     const role = this.createWorkflowRole(
       "ReleaseRole",
@@ -82,6 +83,16 @@ export class Access extends Construct {
         resources: [stack.formatArn({ service: "cloudformation", resource: "stack", resourceName: `${stack.stackName}/*` })],
       }),
     );
+    // For scripts/quotas.sh, which only prints them.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["servicequotas:GetServiceQuota"],
+        resources: ["ec2/L-1216C47A", "ebs/L-7A658B76"].map((resource) =>
+          stack.formatArn({ service: "servicequotas", resource }),
+        ),
+      }),
+    );
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ec2:DescribeInstances"], resources: ["*"] }));
     return role;
   }
 

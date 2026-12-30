@@ -18,7 +18,9 @@ Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImage
 
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
-Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates this tag and the one of the worker, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it and read the outputs of the stack. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit. That is why 3 comes after 2, which deploys the publisher.
+Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates this tag and the one of the worker, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it, read the outputs of the stack, and read what the notice below shows. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit. That is why 3 comes after 2, which deploys the publisher.
+
+The last step prints the notice "AWS quotas" (`scripts/quotas.sh`): the applied quota of On-Demand Standard vCPUs, the vCPUs in use, and the quota of gp3 storage. It is only information. It never stops a release, and anvil limits nothing because of it.
 
 A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time and only one waits: a newer one replaces the waiting one, even if that was started by hand.
 
