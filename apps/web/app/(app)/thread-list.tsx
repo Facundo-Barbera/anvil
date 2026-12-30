@@ -19,6 +19,8 @@ import { When } from "./threads/when";
 
 // How many threads of a project show at first. The rest are one click away.
 const FEW = 8;
+// New results show beyond those, but only the newest: a bot can leave hundreds that nobody opens, and each row costs time.
+const NEW = 30;
 
 const works = ({ state }: ThreadSummary) => state === "queued" || state === "running";
 const needsYou = ({ state, silentMs }: ThreadSummary) => state === "waiting" || silentMs !== null;
@@ -99,7 +101,9 @@ export function ThreadList() {
     if (!items.length) return null;
     const shown = looking || (open[key] ?? !folded);
     const all = looking || (open[`${key}:all`] ?? false);
-    const rows = all ? items : items.filter((thread, index) => index < FEW || works(thread) || isNew(thread) || isOpen(thread));
+    const fresh = new Set(items.filter(isNew).slice(0, NEW));
+    const rows = all ? items : items.filter((thread, index) => index < FEW || works(thread) || fresh.has(thread) || isOpen(thread));
+    const rest = items.length - rows.length;
     const urgent = items.find(isNew) ?? items.find(works);
     return (
       <SidebarGroup
@@ -121,10 +125,10 @@ export function ThreadList() {
         }
       >
         {(shown ? rows : items.filter(isOpen)).map(row)}
-        {shown && !looking && items.length > FEW && (all || rows.length < items.length) && (
+        {shown && !looking && items.length > FEW && (all || rest > 0) && (
           <SidebarButton
             icon={all ? ChevronUp : ChevronDown}
-            label={all ? "Show fewer" : `${items.length - rows.length} more`}
+            label={all ? "Show fewer" : `${rest} more`}
             onClick={() => setOpen(`${key}:all`, !all)}
           />
         )}

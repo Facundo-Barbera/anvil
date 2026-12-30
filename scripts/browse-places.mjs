@@ -103,14 +103,13 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
   const rowOf = (page, id) => listOf(page).locator(`a[href="${hrefOf(id)}"]`);
   const inSection = (page, title, id) => listOf(page).locator(`section[aria-label="${title}"] a[href="${hrefOf(id)}"]`);
 
-  async function byHand(viewport, colorScheme) {
+  async function byHand(view, viewport, colorScheme) {
     const touch = viewport.width < 1000;
     const size = `${viewport.width}x${viewport.height}`;
     const on = `at ${size}, ${colorScheme}`;
     const [settled, pinned, snoozed] = ["settled", "pinned", "snoozed"].map((what) => create(`${what} ${size} ${colorScheme}`, ending(done())));
     const rehearsal = create(`rehearsal ${size} ${colorScheme}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
-    const page = await open(viewport, hrefOf(settled), { colorScheme, ...(touch ? phone : {}) });
-    page.setDefaultTimeout(30_000);
+    const page = await view(viewport, hrefOf(settled), { colorScheme, ...(touch ? phone : {}) });
     const keep = async (picture) => {
       await pause(400);
       await page.screenshot({ path: path.join(folder, `places-${picture}-${size}-${colorScheme}.png`) });
@@ -203,11 +202,10 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     const alone = (await rowOf(page, pinned).count()) === 0;
     await keep("9-tests");
     check(`Tests are not in the list, and a filter shows them ${on}`, hidden && alone);
-    await page.context().close();
   }
 
   // What must stay is as old as what settles, and the same run of the job looks at all of it.
-  async function byItself() {
+  async function byItself(view) {
     const works = `thr_${randomUUID().replaceAll("-", "")}`;
     const stored = await fetch(`${site}/api/threads`, {
       method: "POST",
@@ -252,8 +250,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
       check(`The job does not settle a thread when ${why}`, place === (why === "it is snoozed" ? "snoozed" : "current"), place);
     }
 
-    const page = await open(NARROWEST, hrefOf(works), phone);
-    page.setDefaultTimeout(30_000);
+    const page = await view(NARROWEST, hrefOf(works), phone);
     const oneLine = async (when) => {
       const area = page.locator("[data-fill] textarea");
       await area.waitFor();
@@ -272,7 +269,6 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     await page.screenshot({ path: path.join(folder, `places-composer-${NARROWEST.width}x${NARROWEST.height}.png`) });
     const after = await become(landed, "settled landed", JOB_MS);
     check("The job settles a thread whose change is in main once its result was read", after === "settled landed", after);
-    await page.context().close();
 
     const wakes = {
       "comes back early when it fails": [create("snoozed fails", LATER, ending(failed)), "current"],
@@ -288,41 +284,34 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     check("A message wakes a snoozed thread", sent.ok && awake === "current", `${sent.status}, ${awake}`);
   }
 
-  async function inSettings() {
+  async function inSettings(view, viewport, colorScheme) {
     const saved = () => sql("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
-    for (const viewport of SIZES) {
-      for (const colorScheme of THEMES) {
-        const size = `${viewport.width}x${viewport.height}`;
-        const page = await open(viewport, "/settings", { colorScheme, ...(viewport.width < 1000 ? phone : {}) });
-        page.setDefaultTimeout(30_000);
-        const days = page.getByRole("button", { name: /^Settle without activity:/ });
-        const found = [await days.innerText()];
-        for (const [label, wanted] of [["Never", "never"], ["After 2 days", "2"]]) {
-          await days.click();
-          await page.getByRole("menuitemradio", { name: label }).click();
-          for (const from = Date.now(); saved() !== wanted && Date.now() - from < 15_000; ) await pause(500);
-          found.push(saved());
-          await page.reload();
-          await page.getByRole("button", { name: `Settle without activity: ${label}` }).waitFor();
-        }
-        await days.scrollIntoViewIfNeeded();
-        await pause(300);
-        await page.screenshot({ path: path.join(folder, `places-10-settings-${size}-${colorScheme}.png`) });
-        check(`Settings keeps when threads settle, also never, at ${size}, ${colorScheme}`, found.map((text) => text.trim()).join() === "After 2 days,never,2", found.join(", "));
-        await page.context().close();
-      }
+    const size = `${viewport.width}x${viewport.height}`;
+    const page = await view(viewport, "/settings", { colorScheme, ...(viewport.width < 1000 ? phone : {}) });
+    const days = page.getByRole("button", { name: /^Settle without activity:/ });
+    const found = [await days.innerText()];
+    for (const [label, wanted] of [["Never", "never"], ["After 2 days", "2"]]) {
+      await days.click();
+      await page.getByRole("menuitemradio", { name: label }).click();
+      for (const from = Date.now(); saved() !== wanted && Date.now() - from < 15_000; ) await pause(500);
+      found.push(saved());
+      await page.reload();
+      await page.getByRole("button", { name: `Settle without activity: ${label}` }).waitFor();
     }
+    await days.scrollIntoViewIfNeeded();
+    await pause(300);
+    await page.screenshot({ path: path.join(folder, `places-10-settings-${size}-${colorScheme}.png`) });
+    check(`Settings keeps when threads settle, also never, at ${size}, ${colorScheme}`, found.map((text) => text.trim()).join() === "After 2 days,never,2", found.join(", "));
   }
 
   // Chromium says what a screen reader would miss only when it has one to serve.
-  async function withAScreenReader() {
+  async function withAScreenReader(view) {
     const id = create("menus", ending(done()));
     const browser = await launch({ args: ["--force-renderer-accessibility"] });
     try {
       for (const viewport of SIZES) {
         const touch = viewport.width < 1000;
-        const page = await open(viewport, hrefOf(id), touch ? phone : {}, browser);
-        page.setDefaultTimeout(30_000);
+        const page = await view(viewport, hrefOf(id), touch ? phone : {}, browser);
         const said = [];
         page.on("console", (message) => ["warning", "error"].includes(message.type()) && said.push(message.text().slice(0, 200)));
         const shown = (words) => page.getByRole("button", { name: words }).locator("visible=true").first();
@@ -351,14 +340,12 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
           await menu.waitFor({ state: "detached" });
         }
         check(`Using the menus logs no warning at ${viewport.width}x${viewport.height}`, !said.length, [...new Set(said)].join("; "));
-        await page.context().close();
       }
     } finally {
       await browser.close();
     }
 
-    const page = await open(SIDEWAYS, hrefOf(id), phone);
-    page.setDefaultTimeout(30_000);
+    const page = await view(SIDEWAYS, hrefOf(id), phone);
     await page.getByLabel("Ask for a follow-up").tap();
     await page.setViewportSize({ width: SIDEWAYS.width, height: SIDEWAYS.height - KEYBOARD_PX });
     await pause(400);
@@ -369,7 +356,6 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     });
     await page.screenshot({ path: path.join(folder, "places-title-beside-keyboard-852x393.png") });
     check("The title does not touch the edge beside a keyboard at 852x393", above >= 4, `${above} px above it, ${log} px of conversation`);
-    await page.context().close();
   }
 
   // Nothing is deleted. The list of the e2e user stays as short as it was.
@@ -383,17 +369,38 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
   }
 
   const problems = [];
-  const attempt = (what, work) => work().catch((error) => problems.push(`${what}: ${error.message}`));
+  // A page that failed does not stay open, because it would go on asking anvil for the list beside the other checks.
+  async function attempt(what, work) {
+    const pages = [];
+    const view = async (...how) => {
+      const page = await open(...how);
+      pages.push(page);
+      page.setDefaultTimeout(30_000);
+      // The server draws the page, so its buttons are there before they do anything.
+      await page.waitForLoadState("load");
+      return page;
+    };
+    try {
+      await work(view);
+    } catch (error) {
+      problems.push(`${what}: ${error.message}`);
+    } finally {
+      await Promise.all(pages.map((page) => page.context().close().catch(() => {})));
+    }
+  }
+  const everySize = async (what, work) => {
+    for (const viewport of SIZES) for (const theme of THEMES) await attempt(`${what} at ${viewport.width}, ${theme}`, (view) => work(view, viewport, theme));
+  };
   try {
     await Promise.all([
       attempt("Settling by itself", byItself),
       (async () => {
-        for (const viewport of SIZES) for (const theme of THEMES) await attempt(`Places at ${viewport.width}, ${theme}`, () => byHand(viewport, theme));
+        await everySize("Places", byHand);
         await attempt("Menus", withAScreenReader);
       })(),
     ]);
     // After the rest, because Never also keeps the job from settling what is checked there.
-    await attempt("Settings", inSettings);
+    await everySize("Settings", inSettings);
   } finally {
     await attempt("Putting the threads away", putAway);
   }

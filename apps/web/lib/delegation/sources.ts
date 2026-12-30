@@ -99,6 +99,10 @@ const newMachineSeconds = cache(async () => {
   return (data as number | null) ?? NEW_MACHINE_SECONDS;
 });
 
+// Only a thread that waits for a machine says how long that takes, so the others do not ask.
+const newMachineFor = (rows: Pick<SummaryRow, "state">[]) =>
+  rows.some(({ state }) => state === "queued") ? newMachineSeconds() : NEW_MACHINE_SECONDS;
+
 function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines">, now: number, newMachine: number) {
   if (state !== "queued") return null;
   const machine = machines.find(({ state }) => state !== "destroyed");
@@ -159,24 +163,24 @@ const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system:
 export const threads = {
   // What is not settled comes first. Rehearsals are left out unless they are asked for.
   list: cache(async (ownerId: string, rehearsals = false) => {
-    const [{ data, error }, newMachine] = await Promise.all([
-      adminClient()
-        .from("threads")
-        .select(`${SUMMARY}, thread_history(${STEP})`)
-        .eq("owner_id", ownerId)
-        .in("is_rehearsal", rehearsals ? [true, false] : [false])
-        .order("settled_at", { ascending: false, nullsFirst: true })
-        .order("updated_at", { ascending: false })
-        .order("state_version", { referencedTable: "thread_history" })
-        .returns<SummaryRow[]>(),
-      newMachineSeconds(),
-    ]);
+    const { data, error } = await adminClient()
+      .from("threads")
+      .select(`${SUMMARY}, thread_history(${STEP})`)
+      .eq("owner_id", ownerId)
+      .in("is_rehearsal", rehearsals ? [true, false] : [false])
+      .order("settled_at", { ascending: false, nullsFirst: true })
+      .order("updated_at", { ascending: false })
+      // The list only says how long a thread has been running, and the last step has that. A thread has all of them.
+      .order("state_version", { referencedTable: "thread_history", ascending: false })
+      .limit(1, { referencedTable: "thread_history" })
+      .returns<SummaryRow[]>();
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
+    const newMachine = await newMachineFor(data);
     return data.map((row) => summary(row, newMachine));
   }),
 
   async get(ownerId: string, threadId: string) {
-    const [{ data, error }, bots, newMachine] = await Promise.all([
+    const [{ data, error }, bots] = await Promise.all([
       adminClient()
         .from("threads")
         .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
@@ -186,7 +190,6 @@ export const threads = {
         .order("created_at", { referencedTable: "sent" })
         .maybeSingle<DetailRow>(),
       directory.bots(),
-      newMachineSeconds(),
     ]);
     if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
     if (!data) return null;
@@ -196,7 +199,7 @@ export const threads = {
       return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
     };
     return {
-      ...summary(data, newMachine),
+      ...summary(data, await newMachineFor([data])),
       prompt: data.prompt,
       runsOn: data.runs_on,
       repository: data.repository,
