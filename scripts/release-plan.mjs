@@ -4,9 +4,11 @@ import { appendFileSync } from "node:fs";
 const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8" }).trim();
 const list = (...args) => run("git", "tag", "--list", ...args).split("\n").filter(Boolean);
 
-const { FORCE_ALL, WORKER_VERSION = "", INFRA_FROM = "" } = process.env;
+const { FORCE_ALL, WORKER_VERSION = "", INFRA_FROM = "", CI_COMMIT = "" } = process.env;
 const [last] = list("release-*", "--sort=-version:refname");
 const goingBack = Boolean(WORKER_VERSION || INFRA_FROM);
+const head = run("git", "rev-parse", "HEAD");
+const superseded = Boolean(CI_COMMIT) && CI_COMMIT !== head;
 
 for (const [tag, pattern] of [
   [WORKER_VERSION, /^worker-v\d{8}-\d+$/],
@@ -23,6 +25,7 @@ function changedPackages() {
 }
 
 function changedParts() {
+  if (superseded) return { migrations: false, worker: false, infra: false, web: false };
   if (goingBack) return { migrations: false, worker: false, infra: Boolean(INFRA_FROM), web: true };
   if (!last || FORCE_ALL === "true") return { migrations: true, worker: true, infra: true, web: true };
   const packages = changedPackages();
@@ -46,13 +49,15 @@ const outputs = {
   ...parts,
   any: Object.values(parts).some(Boolean),
   going_back: goingBack,
-  source: run("git", "rev-parse", goingBack ? `${last}^{commit}` : "HEAD"),
+  source: goingBack ? run("git", "rev-parse", `${last}^{commit}`) : head,
   version: nextVersion(),
 };
 
 const summary = [
   `### Release ${goingBack ? "to go back" : outputs.version}`,
-  `Compared with ${last ?? "nothing, because this is the first release"}.`,
+  superseded
+    ? `Nothing runs: main already has a commit newer than ${CI_COMMIT}.`
+    : `Compared with ${last ?? "nothing, because this is the first release"}.`,
   "",
   "| Step | |",
   "| --- | --- |",

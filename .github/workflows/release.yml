@@ -1,6 +1,10 @@
 name: Release
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       force_all:
@@ -19,7 +23,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: production-release
+  group: ${{ github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && github.run_id || 'production-release' }}
   cancel-in-progress: false
 
 defaults:
@@ -32,7 +36,10 @@ env:
 jobs:
   plan:
     name: Plan
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -51,6 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -64,6 +72,7 @@ jobs:
           FORCE_ALL: ${{ inputs.force_all }}
           WORKER_VERSION: ${{ inputs.worker_version }}
           INFRA_FROM: ${{ inputs.infra_from }}
+          CI_COMMIT: ${{ github.event.workflow_run.head_sha }}
         run: node scripts/release-plan.mjs
       - name: Check that CI passed for this commit
         env:

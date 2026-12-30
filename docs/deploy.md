@@ -1,6 +1,9 @@
 # Deploy
 
-Every deploy goes through the `Release` workflow (`.github/workflows/release.yml`). Nobody deploys from a personal machine, and pushing never deploys. The workflow starts only by hand, only on `main`.
+Every deploy goes through the `Release` workflow (`.github/workflows/release.yml`). Nobody deploys from a personal machine. The workflow runs only on `main`, and starts in two ways:
+
+- By itself, when `CI` succeeds for a push to `main`. It releases only the head of `main`: if a newer commit is already there, it deploys nothing and that commit gets its own release after its `CI`. **Every push to `main` that passes `CI` therefore reaches production.**
+- By hand, with "Run workflow". `force_all` and going back work only this way.
 
 It has two jobs. `Plan` has no secrets: it compares `main` with the last release and lists what will run. It also waits for `CI` on that commit and stops if it did not pass. `Deploy` starts right after it, **without asking for approval**, and runs only the steps in that list, in this order:
 
@@ -15,11 +18,11 @@ Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
 
-A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time.
+A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time and only one waits: a newer one replaces the waiting one, even if that was started by hand.
 
 ## Verify
 
-`Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It is started by hand and blocks nothing. It uses the bot `release-check`, whose token lasts for that run only. With `register_all` it also registers every repository the GitHub App can see.
+`Verify` (`.github/workflows/verify.yml`) runs real threads against production: one through the MCP server with a follow-up, and one created the way the composer does. It starts by itself after every successful `Release`, also one that had nothing to deploy, and can be started by hand. It blocks nothing, and only one runs at a time. It uses the bot `release-check`, whose token lasts for that run only. With `register_all`, only by hand, it also registers every repository the GitHub App can see.
 
 ## Bot tokens
 
@@ -34,7 +37,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 | AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
 | Database | Write a new migration. |
 
-With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. They cannot be combined with `force_all`. That part stays on the earlier version until it changes again or a release uses `force_all`.
+With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. They cannot be combined with `force_all`. That part stays on the earlier version until it changes again or a release uses `force_all`. Releases start by themselves, so also revert the cause on `main`, or the next change to that part deploys it again.
 
 `CI` checks pushes to `main` and pull requests. It has no secrets and no environment.
 
@@ -44,7 +47,7 @@ The repository has to stay public, because machines download `worker.tgz` withou
 
 In Settings, Environments, create `production`:
 
-- No required reviewers. Whoever can run the workflow on `main` can release.
+- No required reviewers. Whoever can push to `main` or run the workflow on it can release.
 - Turn off "Allow administrators to bypass configured protection rules".
 - Deployment branches and tags: "Selected branches and tags", with only the branch `main`.
 

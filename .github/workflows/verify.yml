@@ -1,6 +1,10 @@
 name: Verify
 
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       register_all:
@@ -13,7 +17,14 @@ permissions: {}
 jobs:
   verify:
     name: Run real threads in production
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    concurrency:
+      group: verify
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     environment: production

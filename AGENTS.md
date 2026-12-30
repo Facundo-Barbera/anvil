@@ -29,3 +29,5 @@
 ## Before pushing
 - npm run check: boundaries, types, lint, build, knip and size budgets
 - No test suites. No secrets. No deploys outside the Release workflow
+- A push to main deploys: Release starts when CI succeeds there, and
+  Verify after it. See docs/deploy.md
