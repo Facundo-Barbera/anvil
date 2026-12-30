@@ -1,4 +1,5 @@
 import "server-only";
+import type { DeliveryOutput } from "../delegation/sources";
 import { threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
 import { adminClient } from "../supabase/admin";
@@ -28,7 +29,7 @@ type ClaimedEvent = {
 type Attempt = { accepted: boolean; status: number | null; failure: string | null };
 
 type Change = {
-  detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string } };
+  detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string }; outputs?: { delivery?: DeliveryOutput } };
   thread: { project: { name: string } | null };
 };
 
@@ -47,13 +48,14 @@ async function describe({ thread_id, state_version }: ClaimedEvent) {
     .single<Change>();
   if (error) throw new Error(`Loading the thread of a webhook failed: ${error.code}`);
 
-  const { response, failure, reason, plan_version } = data.detail;
+  const { response, failure, reason, plan_version, outputs } = data.detail;
   const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
   const text = response ?? failure?.message ?? reason ?? plan?.summary;
-  return { project: data.thread.project?.name ?? null, summary: text ? shorten(text) : null };
+  const summary = text ? shorten(text) : null;
+  return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? null };
 }
 
-function eventBody(event: ClaimedEvent, { project, summary }: Awaited<ReturnType<typeof describe>>) {
+function eventBody(event: ClaimedEvent, { project, summary, delivery }: Awaited<ReturnType<typeof describe>>) {
   return JSON.stringify({
     type: event.type,
     id: event.id,
@@ -67,6 +69,7 @@ function eventBody(event: ClaimedEvent, { project, summary }: Awaited<ReturnType
       waiting_for: event.waiting_for,
       state_version: event.state_version,
       summary,
+      delivery,
     },
     next: {
       tool: event.waiting_for === "approval" ? "plan" : "status",

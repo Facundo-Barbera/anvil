@@ -91,13 +91,15 @@ anvil sends a `POST` with this JSON:
     "state": "done",
     "waiting_for": null,
     "state_version": 3,
-    "summary": "The login page works again."
+    "summary": "The login page works again.",
+    "delivery": { "status": "published", "branch": "main", "commit": "...", "pull_request_url": null }
   },
   "next": { "tool": "status", "args": { "thread_id": "thr_..." } }
 }
 ```
 
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
+- `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why.
 - Any 2xx answer within 10 seconds counts as delivered. Otherwise anvil tries again after about 5 minutes, 15 minutes, 1 hour and 6 hours.
 - `webhook-id`, `webhook-timestamp` and `webhook-signature` follow Standard Webhooks, signed with `signing_secret`. Checking them is optional.
 
@@ -114,7 +116,7 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | --- | --- |
 | `plan.ready` | A proposal is waiting and you may approve it. Review and decide |
 | `approval.needed` | A proposal is waiting for Facundo. Send a summary and the link |
-| `thread.finished` | The thread is done. Report it |
+| `thread.finished` | The thread is done. Report it, and say so if `delivery.status` is `failed` |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
 
