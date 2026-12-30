@@ -1,0 +1,172 @@
+"use client";
+
+import type { FailureCode } from "@anvil/protocol";
+import { Button } from "@anvil/ui/button";
+import { ChatPage } from "@anvil/ui/chat-page";
+import { Field, Textarea } from "@anvil/ui/field";
+import { MessageList } from "@anvil/ui/message-list";
+import { Notice } from "@anvil/ui/notice";
+import { Ban, FileCheck, GitPullRequest } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { ThreadDetail } from "@/lib/delegation/sources";
+import { ActionDialog, type ActionResult } from "../../action-dialog";
+import { useThreads, type Change } from "../../thread-store";
+import { duration } from "../format";
+import { StateLabel } from "../state-label";
+import { cancelThread, stopThread } from "../thread-actions";
+import { Conversation } from "./conversation";
+import { Details, Files } from "./facts";
+import { History } from "./history";
+import { MissingThread } from "./missing";
+
+const WORKING_MS = 10_000;
+const LINKS_MS = 4 * 60_000;
+
+function Actions({ thread, onCancel }: { thread: ThreadDetail; onCancel: (form: FormData) => void }) {
+  const pullRequest = thread.pushed?.pull_request_url;
+  return (
+    <>
+      {pullRequest && (
+        <Button asChild variant="default">
+          <a href={pullRequest}>
+            <GitPullRequest aria-hidden />
+            Open pull request
+          </a>
+        </Button>
+      )}
+      {["queued", "running", "waiting"].includes(thread.state) && (
+        <ActionDialog
+          trigger="Cancel thread"
+          icon={<Ban aria-hidden />}
+          title="Cancel this thread?"
+          description="The work stops. A canceled thread cannot be continued."
+          cancel="Keep thread"
+          action={async (form) => {
+            onCancel(form);
+            return {};
+          }}
+        >
+          <Field label="Reason" note="optional">
+            <Textarea name="reason" />
+          </Field>
+        </ActionDialog>
+      )}
+    </>
+  );
+}
+
+const reasons: Record<FailureCode, string> = {
+  boot_failed: "The machine could not start the work",
+  machine_lost: "The machine was lost 3 times",
+  agent_error: "Claude stopped before the work was done",
+  step_failed: "A step of the project failed",
+  stopped_by_owner: "You stopped the machine",
+  rate_limited: "Claude reached its usage limit",
+  workflow_invalid: "The project's workflow file has a mistake",
+  access_unavailable: "The repository could not be opened",
+};
+
+function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure } }: { error?: string; thread: ThreadDetail }) {
+  return (
+    <>
+      {error && <Notice kind="error" title={error} />}
+      {waitingFor === "approval" && (
+        <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
+          <p>The work goes on when you approve it. If you ask for changes, Claude writes a new version.</p>
+          <Button asChild variant="default">
+            <Link href={`/plans/${id}`}>
+              <FileCheck aria-hidden />
+              Review plan
+            </Link>
+          </Button>
+        </Notice>
+      )}
+      {silentMs !== null && (
+        <Notice kind="warning" title={`The machine last answered ${duration(silentMs)} ago`}>
+          <p>After 10 minutes of silence it starts again and continues the work, twice at most.</p>
+        </Notice>
+      )}
+      {longTask && (
+        <Notice kind="info" title={`This task has been running for ${duration(turns.at(-1)?.ms ?? 0)}`}>
+          <p>It keeps going by itself.</p>
+        </Notice>
+      )}
+      {failure && (
+        <Notice
+          kind={failure.code === "stopped_by_owner" ? "info" : "error"}
+          title={reasons[failure.code as FailureCode] ?? "The work stopped before it was done"}
+        >
+          {failure.code !== "stopped_by_owner" && <p>{failure.message}</p>}
+          <p>The thread is kept. Continue it with a new message and its machine starts again.</p>
+        </Notice>
+      )}
+    </>
+  );
+}
+
+export function ThreadScreen({ id }: { id: string }) {
+  const { threads, views, load, act } = useThreads();
+  const [error, setError] = useState<string>();
+  const view = views[id];
+  const summary = threads.find((thread) => thread.id === id);
+  const state = view?.thread.state ?? summary?.state;
+  const working = state === "queued" || state === "running";
+  const loaded = view !== undefined;
+
+  useEffect(() => void load(id), [id, load]);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) void load(id);
+    }, working || !loaded ? WORKING_MS : LINKS_MS);
+    return () => clearInterval(timer);
+  }, [id, working, loaded, load]);
+
+  // Shows the result at once, and what really happened when anvil answers.
+  const run = (change: Change, work: () => Promise<ActionResult>) => {
+    setError(undefined);
+    void act(id, { startSeconds: null, silentMs: null, ...change }, work).then((result) => setError(result.error));
+  };
+
+  if (view === null && !summary) return <MissingThread />;
+  const known = view?.thread ?? summary;
+  return (
+    <ChatPage
+      title={known?.title ?? "Thread"}
+      about={known ? `${known.projectName ?? "No project"}, created by ${known.createdByName}` : "Opening"}
+      actions={
+        <>
+          {known && <StateLabel thread={known} />}
+          {view && (
+            <Actions
+              thread={view.thread}
+              onCancel={(form) => run({ state: "canceled", waitingFor: null }, () => cancelThread(id, form))}
+            />
+          )}
+        </>
+      }
+      details={
+        view && (
+          <>
+            <Details thread={view.thread} cost={view.cost} />
+            <Files files={view.files} />
+            <History thread={view.thread} pushes={view.pushes} />
+          </>
+        )
+      }
+    >
+      {view ? (
+        <Conversation
+          view={view}
+          onStop={() =>
+            run({ state: "failed", failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, () => stopThread(id))
+          }
+        >
+          <Notices thread={view.thread} error={error} />
+        </Conversation>
+      ) : (
+        <MessageList assistant="Claude" waiting="Opening the conversation" className="flex-1" messages={[]} status="submitted" />
+      )}
+    </ChatPage>
+  );
+}

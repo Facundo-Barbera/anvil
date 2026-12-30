@@ -17,10 +17,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { describeAudit, type AuditEntry } from "@/lib/audit/log";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { duration } from "../format";
 import { When } from "../when";
+import type { ThreadView } from "./load";
 
 type HistoryItem = ThreadDetail["history"][number];
 
@@ -84,7 +84,7 @@ function Now({ thread: { state, silentMs, startSeconds } }: { thread: ThreadDeta
 
 type Row = { key: string; at: string; icon: LucideIcon; title: string; children?: ReactNode };
 
-export function History({ thread, pushes }: { thread: ThreadDetail; pushes: AuditEntry[] }) {
+export function History({ thread, pushes }: { thread: ThreadDetail; pushes: ThreadView["pushes"] }) {
   const ran = new Set(thread.turns.map(({ version }) => version));
   const rows: Row[] = [
     ...thread.history
@@ -99,12 +99,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Audi
           children: <Details entry={entry} thread={thread} />,
         };
       }),
-    ...pushes.map((entry) => ({
-      key: `push-${entry.id}`,
-      at: entry.occurred_at,
-      icon: Upload,
-      title: describeAudit(entry),
-    })),
+    ...pushes.map(({ id, at, title }) => ({ key: `push-${id}`, at, icon: Upload, title })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   return (

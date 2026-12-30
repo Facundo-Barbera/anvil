@@ -1,7 +1,6 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attachment } from "@/lib/artifacts";
 import { continueThread, launchThread, OwnerError, stopMachine } from "@/lib/machines/owner";
@@ -36,7 +35,6 @@ async function perform(work: (ownerId: string) => Promise<string | void>): Promi
     console.error("A thread action failed", error instanceof Error ? error.message : "unknown");
     return { error: "This did not finish. Try again." };
   }
-  revalidatePath("/threads", "layout");
   return id ? { id } : {};
 }
 

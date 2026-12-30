@@ -15,7 +15,7 @@ export default async function Threads({ searchParams }: PageProps<"/threads">) {
       <PageHeader title="New thread" />
       <NewThread key={String(query.project)} projects={projects} firstProject={projects.find(({ id }) => id === wanted)?.id ?? ""} />
       <section aria-label="Your threads" className="grid gap-3 md:hidden">
-        <ThreadList threads={all} />
+        <ThreadList />
       </section>
     </div>
   );

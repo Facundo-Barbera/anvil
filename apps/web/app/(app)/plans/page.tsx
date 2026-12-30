@@ -6,7 +6,10 @@ import { Layers, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
+import { Revalidate } from "../revalidate";
 import { PlanStatus } from "./plan-status";
+
+const now = () => Date.now();
 
 export default async function Plans() {
   const { id } = await requireAccess("passkey");
@@ -15,6 +18,7 @@ export default async function Plans() {
   return (
     <>
       <PageHeader title="Plans" />
+      <Revalidate at={now()} />
       {planned.length === 0 ? (
         <EmptyState
           title="No plans yet"

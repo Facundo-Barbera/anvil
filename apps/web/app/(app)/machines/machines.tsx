@@ -37,11 +37,17 @@ export function Machines({ initial, loadedAt }: Props) {
   }, []);
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const look = () => {
       if (!document.hidden) void refresh();
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [refresh]);
+    };
+    // The page may have been fetched ahead a while ago.
+    const first = setTimeout(look, Math.max(0, loadedAt + REFRESH_MS - Date.now()));
+    const timer = setInterval(look, REFRESH_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [refresh, loadedAt]);
 
   async function act(action: MachineAction): Promise<ActionResult> {
     const response = await fetch("/api/machines", {

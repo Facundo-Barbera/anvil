@@ -6,7 +6,8 @@ export type SidebarLink = ComponentType<{
   href: string;
   className?: string;
   children: ReactNode;
-  prefetch?: false;
+  onPointerEnter?: () => void;
+  onFocus?: () => void;
   title?: string;
   "aria-label"?: string;
   "aria-current"?: "page";
@@ -22,13 +23,15 @@ type SidebarRowProps = {
   status?: string;
   detail?: string;
   time?: ReactNode;
+  onReach?: () => void;
 };
 
-export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, status, detail, time }: SidebarRowProps) {
+export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, status, detail, time, onReach }: SidebarRowProps) {
   return (
     <Link
       href={href}
-      prefetch={false}
+      onPointerEnter={onReach}
+      onFocus={onReach}
       title={label}
       aria-current={active ? "page" : undefined}
       className="group grid min-h-8 grid-cols-[1rem_minmax(0,1fr)_auto] content-center items-center gap-x-2 rounded-md px-2 py-1 text-sm text-foreground no-underline hover:bg-accent aria-[current]:bg-primary aria-[current]:text-primary-foreground max-md:min-h-11"

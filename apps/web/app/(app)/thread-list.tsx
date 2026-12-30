@@ -4,11 +4,11 @@ import { Button } from "@anvil/ui/button";
 import { Input, Select } from "@anvil/ui/field";
 import { SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
 import { Plus } from "lucide-react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
+import { AppLink, useGoing } from "./going";
 import { setOpen, useSidebarState } from "./sidebar-state";
+import { useThreads } from "./thread-store";
 import { lookOf } from "./threads/state-label";
 import { dayOf, When } from "./threads/when";
 
@@ -24,8 +24,9 @@ const filters: Record<string, (thread: ThreadSummary) => boolean> = {
   Finished: (thread) => !works(thread) && !needsYou(thread),
 };
 
-export function ThreadList({ threads }: { threads: ThreadSummary[] }) {
-  const pathname = usePathname();
+export function ThreadList() {
+  const { path } = useGoing();
+  const { threads, load, views } = useThreads();
   const { since, seen, open } = useSidebarState();
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
@@ -36,7 +37,7 @@ export function ThreadList({ threads }: { threads: ThreadSummary[] }) {
     return filters[filter](thread) && words.every((word) => text.includes(word));
   });
 
-  const isOpen = (thread: ThreadSummary) => pathname === `/threads/${thread.id}`;
+  const isOpen = (thread: ThreadSummary) => path === `/threads/${thread.id}`;
   const isNew = ({ id, state, updatedAt }: ThreadSummary) =>
     (state === "done" || state === "failed") && since !== undefined && updatedAt > since && seen[id] !== updatedAt;
 
@@ -47,7 +48,8 @@ export function ThreadList({ threads }: { threads: ThreadSummary[] }) {
     return (
       <SidebarRow
         key={thread.id}
-        link={Link}
+        link={AppLink}
+        onReach={() => views[thread.id] === undefined && void load(thread.id)}
         href={`/threads/${thread.id}`}
         label={thread.title}
         icon={icon}
@@ -75,9 +77,9 @@ export function ThreadList({ threads }: { threads: ThreadSummary[] }) {
         action={
           project !== undefined && (
             <Button asChild aria-label={`New thread in ${name}`} className="border-transparent bg-transparent px-2">
-              <Link href={`/threads?project=${project}`}>
+              <AppLink href={`/threads?project=${project}`}>
                 <Plus aria-hidden />
-              </Link>
+              </AppLink>
             </Button>
           )
         }

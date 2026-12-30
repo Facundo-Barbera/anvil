@@ -1,27 +1,17 @@
 "use client";
 
-import type { Model, ThreadPart } from "@anvil/protocol";
+import type { ThreadPart } from "@anvil/protocol";
 import { MessageList } from "@anvil/ui/message-list";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import type { ThreadState } from "@/lib/threads/types";
-import { continueWith, stopThread } from "../thread-actions";
+import { useThreads } from "../../thread-store";
+import { continueWith } from "../thread-actions";
 import { duration } from "../format";
 import { ThreadComposer, type Draft } from "../thread-composer";
 import { When } from "../when";
-import { turnMessage, type ThreadMessage } from "./messages";
+import type { ThreadView } from "./load";
+import { turnMessage } from "./messages";
 
 const LIVE_MS = 500;
-
-type Props = {
-  threadId: string;
-  version: number;
-  state: ThreadState;
-  startSeconds: number | null;
-  messages: ThreadMessage[];
-  model?: Model;
-  children?: ReactNode;
-};
 
 type Live = { version: number; parts: ThreadPart[] };
 
@@ -30,8 +20,9 @@ const settledUntil = (parts: ThreadPart[]) => {
   return Math.max(0, Math.min(open === -1 ? Infinity : open, parts.length - 1));
 };
 
-export function Conversation({ threadId, version, state, startSeconds, messages: saved, model, children }: Props) {
-  const router = useRouter();
+export function Conversation({ view, onStop, children }: { view: ThreadView; onStop: () => void; children?: ReactNode }) {
+  const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
+  const { load, act } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [sent, setSent] = useState<{ version: number; message: string }>();
   const working = state === "queued" || state === "running";
@@ -48,7 +39,7 @@ export function Conversation({ threadId, version, state, startSeconds, messages:
             .then((response) => (response.ok ? response.json() : null))
             .catch(() => null);
       if (over) return;
-      if (next && next.version !== version) router.refresh();
+      if (next && next.version !== version) void load(threadId);
       else if (next?.parts.length) {
         parts = [...parts.slice(0, settledUntil(parts)), ...next.parts];
         setLive({ version, parts });
@@ -60,9 +51,9 @@ export function Conversation({ threadId, version, state, startSeconds, messages:
       over = true;
       clearTimeout(timer);
     };
-  }, [threadId, version, working, router]);
+  }, [threadId, version, working, load]);
 
-  const messages = saved.filter(({ id }) => live.version !== version || id !== String(version));
+  const messages = view.messages.filter(({ id }) => live.version !== version || id !== String(version));
   if (live.version === version && live.parts.length) messages.push(turnMessage(version, live.parts));
   const sending = sent?.version === version;
   if (sending) messages.push({ id: "sent", role: "user", parts: [{ type: "text", text: sent.message }] });
@@ -70,9 +61,7 @@ export function Conversation({ threadId, version, state, startSeconds, messages:
 
   async function send(draft: Draft) {
     setSent({ version, message: draft.message });
-    const result = await continueWith(threadId, version, draft).catch(() => ({
-      error: "anvil could not be reached. Your message is still here, so try again.",
-    }));
+    const result = await act(threadId, { state: "queued", failure: null }, () => continueWith(threadId, version, draft));
     if (result.error) setSent(undefined);
     return result;
   }
@@ -100,7 +89,7 @@ export function Conversation({ threadId, version, state, startSeconds, messages:
             label="Ask for a follow-up"
             model={model}
             onSend={send}
-            onStop={working ? () => void stopThread(threadId) : undefined}
+            onStop={working ? onStop : undefined}
           />
         )}
       </div>

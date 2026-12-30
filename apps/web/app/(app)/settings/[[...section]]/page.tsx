@@ -15,6 +15,7 @@ import { requireAccess } from "@/lib/session";
 import { listBots } from "@/lib/tokens/bots";
 import { ActionDialog } from "../../action-dialog";
 import { AddProject } from "../../add-project";
+import { Revalidate } from "../../revalidate";
 import { AuditList } from "../../threads/audit-list";
 import { addBot, delegate } from "../actions";
 import { Approvals } from "../approvals";
@@ -24,6 +25,8 @@ import { sections } from "../sections";
 import { WriteAccess } from "../write-access";
 
 export const metadata: Metadata = { title: "Settings - anvil" };
+
+const now = () => Date.now();
 
 const intro = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground";
 
@@ -187,6 +190,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
   return (
     <>
       <PageHeader title={current.label} />
+      <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General email={email} />}
         {current.id === "tokens" && <BotTokens />}

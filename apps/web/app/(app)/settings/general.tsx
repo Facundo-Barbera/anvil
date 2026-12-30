@@ -1,11 +1,10 @@
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardTitle } from "@anvil/ui/card";
-import { Check, KeyRound, LogOut, Palette } from "lucide-react";
+import { KeyRound, LogOut, Palette } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { setTheme, signOut } from "@/app/actions";
-
-const themes = { system: "Same as this device", dark: "Dark", light: "Light" };
+import { signOut } from "@/app/actions";
+import { Theme } from "./theme";
 
 export async function General({ email }: { email: string }) {
   const current = (await cookies()).get("theme")?.value ?? "system";
@@ -37,14 +36,7 @@ export async function General({ email }: { email: string }) {
           <Palette aria-hidden />
           Theme
         </CardTitle>
-        <form action={setTheme} className="flex flex-wrap gap-2">
-          {Object.entries(themes).map(([id, name]) => (
-            <Button key={id} type="submit" name="theme" value={id} aria-pressed={id === current} variant={id === current ? "default" : "outline"}>
-              {id === current && <Check aria-hidden />}
-              {name}
-            </Button>
-          ))}
-        </form>
+        <Theme saved={current} />
       </Card>
     </>
   );
