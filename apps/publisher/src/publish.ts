@@ -152,7 +152,7 @@ export async function publish(app: GitHubApp, request: PublishRequest): Promise<
   const { repository, branch, pullRequest, toDefault } = request;
   const ref = await requireBranchName(branch);
 
-  const { base, ...pushed } = await app.withToken(repository, { contents: "write" }, async (token) => {
+  const { base, ...pushed } = await app.withToken(repository, { contents: "write", workflows: "write" }, async (token) => {
     const defaultBranch = await app.defaultBranch(repository, token);
     const base = pullRequest?.base ?? defaultBranch;
     const push = { app, request, token };
