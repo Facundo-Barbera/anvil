@@ -103,9 +103,29 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     return mine;
   };
 
+  // A picture loads once it is in sight, so each one is brought there and waited for. Then the page is as it was.
+  async function seePictures(area) {
+    const from = Date.now();
+    const pictures = await area.locator("img:visible").all();
+    const scrolled = await main(area.page()).evaluate((page) => page.scrollTop);
+    for (const picture of pictures) {
+      await picture.scrollIntoViewIfNeeded();
+      await picture.evaluate(async (image) => {
+        for (const from = performance.now(); !(image.complete && image.naturalWidth); ) {
+          if (performance.now() - from > 30_000) throw new Error(`The picture ${image.src} did not load within 30 s`);
+          await new Promise(requestAnimationFrame);
+        }
+        await image.decode();
+      });
+    }
+    if (pictures.length) await main(area.page()).evaluate((page, top) => page.scrollTo({ top, behavior: "instant" }), scrolled);
+    return { count: pictures.length, ms: Date.now() - from };
+  }
+
   // Both sizes, light and dark. A run may move on before its picture is taken, and then there is none.
   const shoot = (name, address, prepare) => alone(async () => {
     const wrong = [];
+    const seen = [];
     const made = await Promise.all(
       [false, true].flatMap((small) =>
         themes.map(async (colorScheme) => {
@@ -114,6 +134,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
           const keep = (part) => page.screenshot({ path: path.join(folder, `flows-${name}${part}-${width}x${height}-${colorScheme}.png`) });
           try {
             if ((await prepare(page)) === false) return 0;
+            seen.push(await seePictures(main(page)));
             await pause(500);
             await keep("");
             wrong.push(...(await wrongOn(page, small)).map((found) => `${width}x${height}: ${found}`));
@@ -135,6 +156,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const total = made.reduce((sum, one) => sum + one, 0);
     if (!total) return console.log(`No picture of ${name}: it had moved on`);
     check(`Flows, ${name}: fits 1440x900 and 393x852, light and dark`, !wrong.length, [...new Set(wrong)].slice(0, 3).join(", "));
+    return seen;
   });
 
   const says = (page, word) => main(page).locator("header").getByText(word, { exact: true });
@@ -206,19 +228,9 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   async function readQuestion(card, kind) {
     await card.getByText("What was asked").waitFor();
     if (kind === "pictures") {
-      const pictures = card.getByRole("list", { name: "Pictures" }).locator("img");
-      await pictures.first().waitFor();
-      for (const picture of await pictures.all()) {
-        await picture.scrollIntoViewIfNeeded();
-        // It loads once it is in sight.
-        await picture.evaluate(async (image) => {
-          for (const from = performance.now(); !(image.complete && image.naturalWidth); ) {
-            if (performance.now() - from > 30_000) throw new Error(`The picture ${image.src} did not load within 30 s`);
-            await new Promise(requestAnimationFrame);
-          }
-        });
-      }
-      return `${await pictures.count()} pictures`;
+      const pictures = card.getByRole("list", { name: "Pictures" });
+      await pictures.locator("img").first().waitFor();
+      return `${(await seePictures(pictures)).count} pictures`;
     }
     await card.getByRole("link", { name: /^Pull request #\d+$/ }).waitFor();
     const changes = card.getByRole("region", { name: "Changes" });
@@ -429,7 +441,9 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
           wait: own ? "change/review-9" : "evidence/review-9",
           ask: own ? `Merge ${pullRequest?.url} at ${commit}?` : `Open the pull request for ${commit}?`,
           choices: own ? ["merge", "change", "leave open"] : ["open", "change", "stop"],
-          noteFor: ["change"], shownSha256: null, pictures, since: run.updatedAt, pullRequest: own ? pullRequest : null,
+          noteFor: ["change"], shownSha256: null, pictures,
+          // The one that waits longest is open, and that is the one with the pictures.
+          since: own ? new Date().toISOString() : run.updatedAt, pullRequest: own ? pullRequest : null,
           said: "The sentence is there.", commit,
         }],
       };
@@ -453,7 +467,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       await main(page).locator("[data-question]").waitFor();
       await tab(page, /^Needs you/);
     };
-    await shoot("needs-you-rehearsed", "/threads", pretend);
+    const seen = await shoot("needs-you-rehearsed", "/threads", pretend);
+    check("The question shows its pictures at 1440x900 and 393x852, light and dark, rehearsed", seen.length === 4 && seen.every(({ count }) => count === 6), seen.map(({ count, ms }) => `${count} after ${ms} ms`).join(", "));
     for (const small of [false, true]) {
       const size = small ? "393x852" : "1440x900";
       const page = await openOn(small, "/threads");
