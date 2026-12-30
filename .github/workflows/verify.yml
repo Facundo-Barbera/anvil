@@ -35,39 +35,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Check that this commit is the one that is deployed
-        id: live
-        env:
-          RELEASED: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          live="$(git ls-remote --tags --sort=-version:refname origin 'refs/tags/release-*' | head -n 1 | cut -f 1)"
-          if [ -n "$RELEASED" ] && [ "$RELEASED" != "$live" ]; then
-            echo "::notice::Not used in a browser: $RELEASED was not deployed, $live is"
-            exit 0
-          fi
-          echo "check=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.live.outputs.check
         with:
           node-version: 22
           package-manager-cache: false
+      - if: github.event_name == 'workflow_run'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      # The same comparison as below. A commit that only changes this check gets no release tag, and is used too.
+      - name: Compare with the last release
+        id: deployed
+        if: github.event_name == 'workflow_run'
+        run: GITHUB_STEP_SUMMARY= node scripts/release-plan.mjs
+      - name: Say why the website is not used
+        if: steps.deployed.outputs.any == 'true'
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          echo "::notice::Not used in a browser: $COMMIT is not what is deployed. The Release of a newer commit starts its own Verify."
       - name: Install the browser
-        if: steps.live.outputs.check
+        if: steps.deployed.outputs.any != 'true'
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
           playwright install --with-deps chromium-headless-shell
       - name: Sign in to AWS, only to read the e2e token
-        if: steps.live.outputs.check
+        if: steps.deployed.outputs.any != 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
           aws-region: us-east-1
       - name: Create threads, read them, open settings and measure
-        if: steps.live.outputs.check
+        if: steps.deployed.outputs.any != 'true'
         run: NODE_PATH="$(npm root --global)" node scripts/browse.mjs browser-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.live.outputs.check
+        if: always() && steps.deployed.outputs.any != 'true'
         with:
           name: browser-evidence
           path: browser-evidence/
