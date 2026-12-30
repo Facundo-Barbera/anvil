@@ -10,15 +10,15 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
 | 1. Migrations | `supabase/migrations` | `supabase db push` |
-| 2. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
-| 3. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
+| 2. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
+| 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
 
 Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from. When the worker, its package list or the image definition changed, it builds them and waits, which should take 10 to 20 minutes; otherwise nothing changes. If that fails, the release shows a warning and goes on: machines keep starting from the earlier images, or install everything themselves. The next worker release builds them again, or `force_all` does.
 
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
-Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates the tag, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it and read the outputs of the stack. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit.
+Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates this tag and the one of the worker, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it and read the outputs of the stack. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit. That is why 3 comes after 2, which deploys the publisher.
 
 A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time and only one waits: a newer one replaces the waiting one, even if that was started by hand.
 
