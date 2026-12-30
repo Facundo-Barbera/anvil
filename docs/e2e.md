@@ -4,7 +4,7 @@ A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`
 
 ## Get a session
 
-`POST /api/e2e/session` with the token as a bearer. The token is the secret `anvil/e2e-token` in AWS Secrets Manager. The answer sets the normal session cookies, which work for 24 hours.
+`POST /api/e2e/session` with the token as a bearer. The token is the secret `anvil/e2e-token` in AWS Secrets Manager. The answer sets the normal session cookies, which work for 24 hours. Any number of sign-ins at the same time work: a user has one sign-in link at a time, so one that was replaced by a newer one asks again.
 
 Never print the token or the cookies, and do not pass the token as an argument of a command. With curl:
 
