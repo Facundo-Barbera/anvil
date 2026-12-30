@@ -7,6 +7,7 @@ export default function SignIn() {
   return (
     <>
       <PageHeader title="Sign in to anvil" />
+      <p className="text-sm text-muted-foreground">anvil runs coding agents that plan and build your software.</p>
       <Card>
         <PasskeyButton />
       </Card>
