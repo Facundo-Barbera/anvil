@@ -55,6 +55,7 @@ const recipeStatus = z.object({
       wait: z.string(),
       ask: z.string(),
       choices: z.array(z.string()),
+      note_for: z.array(z.string()).describe("The choices that need outputs.note"),
       show: z.array(z.object({ thread_id: threadId, name: z.string(), type: z.string(), sha256: z.string() })),
       shown_sha256: z.string().nullable(),
     }),

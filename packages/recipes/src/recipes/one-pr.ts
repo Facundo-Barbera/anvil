@@ -1,19 +1,30 @@
 import { z } from "zod";
 import { mergePr, openPr, pushed } from "../actions.js";
+import { base, model, pullRequestTitle } from "../fields.js";
 import { recipe } from "../tools.js";
 
 const input = z.strictObject({
-  request: z.string().trim().min(1).describe("What to change"),
-  title: z.string().optional().describe("Title of the pull request"),
-  base: z.string().optional().describe("Branch the pull request goes to: the default branch if not given"),
-  model: z.enum(["sonnet", "opus"]).default("sonnet"),
-  rounds: z.int().positive().default(3).describe("Times CI or the reviewer can send it back"),
+  request: z.string().trim().min(1).meta({ title: "What should change?", description: "What to change", long: true }),
+  title: z.string().optional().meta(pullRequestTitle),
+  base: z.string().optional().meta(base),
+  model: z.enum(["sonnet", "opus"]).default("sonnet").meta(model),
+  rounds: z.int().positive().default(3).meta({ title: "How often it can go back", description: "Times CI or the reviewer can send it back" }),
 });
 
 export const onePr = recipe({
   name: "one-pr",
   version: 1,
-  description: "One thread makes the change, CI checks its pull request, and a person merges it, sends it back or leaves it open.",
+  title: "One pull request",
+  description: "One thread makes the change, GitHub checks its pull request, and a person merges it, sends it back or leaves it open.",
+  asked: ({ request }) => request,
+  steps: [
+    { names: { "change/implement": "Make the change" } },
+    { names: { "change/open-pr": "Open the pull request" } },
+    { names: { "change/fix": "Work on what came back" }, sometimes: true },
+    { names: { "change/ci": "Checks on GitHub" } },
+    { names: { "change/review": "Your answer" } },
+    { names: { "change/merge-pr": "Merge it" } },
+  ],
   input,
   jobs: {
     change: {
@@ -34,6 +45,7 @@ export const onePr = recipe({
             const { outputs: review } = await wait(`review-${round}`, {
               ask: `Merge ${pr.outputs.url} at ${commit}?`,
               choices: ["merge", "change", "leave open"],
+              note_for: ["change"],
             });
             if (review.choice === "leave open") return pr;
             if (review.choice === "merge") return mergePr({ step }, { pr, commit });

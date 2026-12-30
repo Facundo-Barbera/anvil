@@ -27,10 +27,15 @@ export function useGoing() {
 
 export const threadIn = (path: string) => /^\/threads\/([^/]+)$/.exec(path)?.[1];
 
+export const runIn = (path: string) => /^\/flows\/([^/]+)$/.exec(path)?.[1];
+
+// The browser draws these by itself, from what it keeps.
+const isDrawn = (href: string) => threadIn(href) !== undefined || href === "/flows" || runIn(href) !== undefined;
+
 const isHere = (href: string) => href === location.pathname + location.search;
 
-// The screen changes with the click. The address follows when the router is done, and at once for a thread, because
-// the browser draws threads by itself.
+// The screen changes with the click. The address follows when the router is done, and at once for what the browser
+// draws by itself.
 //
 // An open layer has an entry of its own in the history, so that Back closes it and stays on the page. Closing it in any
 // other way goes back too, and going somewhere takes the place of that entry.
@@ -77,7 +82,7 @@ export function Going({ children }: { children: ReactNode }) {
     (href: string) => {
       if (isHere(href)) return hide();
       leave(href);
-      if (threadIn(href)) history[layer ? "replaceState" : "pushState"](null, "", href);
+      if (isDrawn(href)) history[layer ? "replaceState" : "pushState"](null, "", href);
       else router[layer ? "replace" : "push"](href);
     },
     [layer, hide, leave, router],
@@ -91,16 +96,16 @@ export function Going({ children }: { children: ReactNode }) {
   return <Context value={value}>{children}</Context>;
 }
 
-// Threads are drawn from the store, so only the other pages are worth fetching ahead.
+// Threads and flows are drawn from a store, so only the other pages are worth fetching ahead.
 export function AppLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const { go, leave, layer } = useGoing();
   return (
     <Link
       href={href}
-      prefetch={!threadIn(href)}
+      prefetch={!isDrawn(href)}
       replace={layer !== null}
       onNavigate={(event) => {
-        if (!threadIn(href) && !isHere(href)) return leave(href);
+        if (!isDrawn(href) && !isHere(href)) return leave(href);
         event.preventDefault();
         go(href);
       }}

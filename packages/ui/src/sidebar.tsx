@@ -30,13 +30,15 @@ type SidebarRowProps = {
   status?: string;
   // A phone keeps its width for the label.
   end?: ReactNode;
+  // How many things wait there, also on a phone.
+  count?: number;
   // Buttons beside the link.
   actions?: ReactNode;
   onReach?: () => void;
 };
 
 // The open row has a bar at its start and heavier text, so that it does not depend on its color.
-export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, fresh, status, end, actions, onReach }: SidebarRowProps) {
+export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, fresh, status, end, count, actions, onReach }: SidebarRowProps) {
   const row = (
     <Link
       href={href}
@@ -55,6 +57,7 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
       {status && <span className="sr-only">{status}</span>}
       {fresh && <Circle aria-hidden className="size-2 shrink-0 fill-current" />}
       {end && <span className="shrink-0 text-xs font-normal text-muted-foreground phone:hidden">{end}</span>}
+      {count !== undefined && <span className="shrink-0 text-xs font-medium">{count}</span>}
     </Link>
   );
   if (!actions) return row;

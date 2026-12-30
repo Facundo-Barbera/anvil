@@ -27,6 +27,10 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | [`infra`](infra/README.md) | AWS, with CDK |
 | `supabase` | Database migrations |
 
+## Flows
+
+`/flows` starts, follows and answers [recipe](docs/recipes.md) runs on the screen: what needs an answer, every run with its steps, and a form for each recipe. Bots do the same over MCP.
+
 ## Threads in the browser
 
 The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects, and pinned ones come next. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Which groups and details are open, and what you wrote and did not send, is kept in that browser only.
@@ -106,4 +110,4 @@ Write access is off by default and belongs to one bot on one project. The owner 
 
 ## Credits
 
-The sidebar, the settings and the conversation view are inspired by [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., published under the [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE). anvil reimplements the experience in its own design and includes no code or brand assets from T3 Code. anvil is not affiliated with or endorsed by T3 Tools Inc.
+The sidebar, the settings, the conversation view and Flows are inspired by [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., published under the [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE). anvil reimplements the experience in its own design and includes no code or brand assets from T3 Code. anvil is not affiliated with or endorsed by T3 Tools Inc.

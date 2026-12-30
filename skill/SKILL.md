@@ -186,7 +186,7 @@ A recipe runs several threads, code and waits in order, such as "change it, wait
 | `recipe.finished` | Report `outputs` |
 | `recipe.failed` | Report `failure`, and the thread it names |
 
-- To answer, call `reply` with `recipe_run_id`, `wait` and `outputs`: `choice` is one of its `choices`, and `note` says what to change. If the wait has `shown_sha256`, look at the files in `show` first (`artifacts` of their `thread_id`) and send that value back.
+- To answer, call `reply` with `recipe_run_id`, `wait` and `outputs`: `choice` is one of its `choices`. A choice in `note_for` also needs a `note` that says what to change. Facundo can also answer on the page Flows of anvil, and the first answer counts. If the wait has `shown_sha256`, look at the files in `show` first (`artifacts` of their `thread_id`) and send that value back.
 - `owned_by_recipe` means an open run is using that thread. Answer or cancel the run instead.
 - `cancel` with `recipe_run_id` stops the run and all its open threads.
 

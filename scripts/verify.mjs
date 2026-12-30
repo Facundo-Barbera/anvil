@@ -369,6 +369,15 @@ async function marks() {
   ).split("|");
   publish("Threads marked as tests", `Marked: ${marked}. Tests without the mark: ${missed}. Marked, but made by someone else: ${mistaken}`);
   expect(missed === "0" && mistaken === "0", "The marks of the tests are wrong");
+  // Flows shows a person only runs without the mark, and the user of the checks only those with it.
+  const [tests, unmarked, taken] = sql(
+    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test)
+     from (select r.is_test, coalesce(c.name = :'bot', false) or u.email = :'e2e' as of_test
+       from public.recipe_runs r join auth.users u on u.id = r.owner_id left join public.clients c on c.id = r.client_id) as made;`,
+    { bot: BOT, e2e: E2E },
+  ).split("|");
+  publish("Recipe runs marked as tests", `Marked: ${tests}. Tests without the mark: ${unmarked}. Marked, but made by someone else: ${taken}`);
+  expect(unmarked === "0" && taken === "0", "The marks of the recipe runs are wrong");
 }
 
 // The list of the owner, as the website reads it. Only counts, because this log is public.

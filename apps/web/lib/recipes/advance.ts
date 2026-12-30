@@ -17,7 +17,7 @@ import { hasWriteGrant } from "@/lib/github/write-grants";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { deliverDue } from "@/lib/webhooks/deliver";
-import { call, findRecipe, RecipeError, recordsOf, startRun, type RecipeRecord, type RecipeRun } from "./runs";
+import { call, findRecipe, RecipeError, recordsOf, startRun, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 
 const LEASE_MS = 5 * 60_000;
 
@@ -32,6 +32,9 @@ async function projectOf(run: Pick<RecipeRun, "project_id">) {
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   return data;
 }
+
+// What a person starts can write, as their threads can. A bot needs its grant.
+const mayWrite = async (run: RecipeRun) => run.client_id === null || hasWriteGrant(run.project_id, run.client_id);
 
 const describeChange = ({ kind, ...values }: RepositoryChange) => {
   const target = "number" in values ? `#${values.number}` : values.branch;
@@ -64,7 +67,7 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
       const { repository, repositories } = connected();
       const missing = NEEDED[change.kind].filter((permission) => !permissions.github?.includes(permission));
       if (missing.length) throw new Error(`The job does not declare ${missing.join(", ")}, which ${change.kind} needs`);
-      if (!(await hasWriteGrant(run.project_id, run.client_id))) throw new RepositoryError("write_not_granted", "This bot has no write access to the project");
+      if (!(await mayWrite(run))) throw new RepositoryError("write_not_granted", "This bot has no write access to the project");
       await call("record_recipe_write", { p_run_id: run.id, p_change: describeChange(change) });
       return repositories.change(repository, project.deliver_to_default, change);
     },
@@ -77,16 +80,19 @@ const shownHash = (files: StoredArtifact[]) =>
 function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null): Host<Tools> {
   const at = ({ job, name }: { job: string; name: string }) => ({ p_run_id: run.id, p_job: job, p_name: name });
   const titled = (name: string) => `${run.recipe}: ${name}`;
+  const started = (key: { job: string; name: string }, args: Record<string, unknown>) =>
+    call<void>("start_recipe_thread", { ...at(key), ...args }).catch((error) => {
+      throw error instanceof RecipeError ? new RecipeError(error.code, error.message, stepId(key)) : error;
+    });
   return {
     tools: (permissions) => ({ github: gitHubFor(run, project, repositories, permissions) }),
 
     async startThread(key, options) {
       const access = options.access ?? (project.repository ? "read" : "none");
-      if (access === "write" && !(await hasWriteGrant(run.project_id, run.client_id))) {
-        throw new RecipeError("invalid_state", `${key.name} needs write access to the project, and this bot has none`);
+      if (access === "write" && !(await mayWrite(run))) {
+        throw new RecipeError("invalid_state", `${key.name} needs write access to the project, and this bot has none`, stepId(key));
       }
-      return call("start_recipe_thread", {
-        ...at(key),
+      return started(key, {
         p_kind: "thread",
         p_prompt: options.prompt,
         p_title: options.title ?? titled(key.name),
@@ -99,8 +105,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
     },
 
     startMachine: (key, { runsOn, setup, commands, artifacts }) =>
-      call("start_recipe_thread", {
-        ...at(key),
+      started(key, {
         p_kind: "step",
         p_prompt: commands.map((command) => (command.length > 500 ? `${command.slice(0, 500)}…` : command)).join("\n"),
         p_title: titled(key.name),
@@ -153,7 +158,7 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
     await startFollowing(run, outcome.outputs);
     await save(run, "done", { p_outputs: outcome.outputs });
   } else if (outcome.state === "failed") {
-    await save(run, "failed", { p_failure: outcome.failure });
+    await save(run, "failed", { p_failure: outcome.failure, p_failed_step: outcome.step });
   } else {
     const waits = (await recordsOf([run.id])).some(({ kind, state }) => kind === "wait" && state === "pending");
     await save(run, waits ? "waiting" : "running");
@@ -201,7 +206,7 @@ async function advanceRecipes() {
       await pass(run, connected.repositories);
     } catch (error) {
       if (error instanceof RecipeError) {
-        await save(run, "failed", { p_failure: error.message });
+        await save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
         continue;
       }
       // The lease stays, so the run is taken again when it ends.

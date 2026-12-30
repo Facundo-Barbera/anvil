@@ -138,16 +138,18 @@ export async function listMachines(ownerId: string) {
   };
 }
 
-export async function threadCost(threadId: string) {
+export async function threadCosts(threadIds: string[]) {
   const { data, error } = await adminClient()
     .from("machines")
-    .select(COST_COLUMNS)
-    .eq("thread_id", threadId)
-    .returns<CostRow[]>();
+    .select(`thread_id, ${COST_COLUMNS}`)
+    .in("thread_id", threadIds)
+    .returns<(CostRow & { thread_id: string })[]>();
   if (error) throw new Error(`The cost could not be loaded: ${error.code}`);
   const now = Date.now();
-  return data.reduce((total, row) => total + costOf(row, now), 0);
+  return (threadId: string) => data.reduce((total, row) => total + (row.thread_id === threadId ? costOf(row, now) : 0), 0);
 }
+
+export const threadCost = async (threadId: string) => (await threadCosts([threadId]))(threadId);
 
 type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
 

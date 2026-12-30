@@ -9,7 +9,8 @@ type WriteAction =
   | "write_published"
   | "default_branch_allowed"
   | "default_branch_blocked"
-  | "recipe_write";
+  | "recipe_write"
+  | "recipe_answered";
 
 export type AuditEntry = {
   id: number;
@@ -24,6 +25,7 @@ export type AuditEntry = {
   client_name: string | null;
   thread_id: string | null;
   thread_client_id: string | null;
+  recipe_run_id: string | null;
   plan_version: number | null;
   plan_sha256: string | null;
   note: string | null;
@@ -39,7 +41,7 @@ export async function listAudit(owner: string, filter: { threadId?: string; befo
   let query = adminClient()
     .from("audit_log")
     .select(
-      "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
+      "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, recipe_run_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
     )
     .or(`actor_id.eq."${owner}",on_behalf_of.eq."${owner}"`)
     .order("id", { ascending: false })
@@ -86,7 +88,9 @@ export function describeAudit(entry: AuditEntry): string {
     case "machine_delete_requested":
       return "You asked to delete the machine and its disk, with work that was not saved";
     case "recipe_write":
-      return `A recipe of ${entry.actor_name} changed the repository`;
+      return `${entry.actor_kind === "bot" ? `A flow of ${entry.actor_name}` : "Your flow"} changed the repository`;
+    case "recipe_answered":
+      return entry.actor_kind === "bot" ? `${entry.actor_name} answered a flow on your behalf` : "You answered a flow";
     case "write_started":
       return `${writer(entry)} started a push to branch ${entry.branch}`;
     case "write_published":

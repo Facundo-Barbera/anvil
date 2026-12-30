@@ -3,6 +3,7 @@ import { z } from "zod";
 import { attachment } from "@/lib/artifacts";
 import { answer, isOwnPage } from "@/lib/http";
 import { OwnerError } from "@/lib/machines/owner";
+import { RecipeError } from "@/lib/recipes/runs";
 import { requireAccess, type Owner } from "@/lib/session";
 import { withTimes } from "@/lib/timing";
 import { ThreadError } from "./core";
@@ -13,10 +14,20 @@ export const draft = z.object({
   attachments: z.array(attachment),
 });
 
+// The words of a RecipeError are for bots, except where it says what to write.
+const recipeRefusals: Record<RecipeError["code"], string | null> = {
+  invalid_input: null,
+  not_found: "This is no longer there. Reload the page.",
+  invalid_state: "This has an answer already, or the flow has ended.",
+  idempotency_conflict: "This flow was already started with something else.",
+  stale_plan: "The pictures changed after you opened this. Look at them again.",
+};
+
 function refusalOf(error: unknown) {
+  if (error instanceof RecipeError) return recipeRefusals[error.code] ?? error.message;
   if (error instanceof OwnerError) return error.message;
   if (!(error instanceof ThreadError) || error.code === "internal") return null;
-  if (error.code === "owned_by_recipe") return "A recipe is using this thread. Continue it when the recipe has ended.";
+  if (error.code === "owned_by_recipe") return "A flow is using this thread. Continue it when the flow has ended.";
   return "This thread changed. Reload the page.";
 }
 

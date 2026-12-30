@@ -1,5 +1,4 @@
 import { Card, CardFooter, CardHeader, CardTitle } from "@anvil/ui/card";
-import { CopyText } from "@anvil/ui/copy-text";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Facts } from "@anvil/ui/facts";
 import { Item, ItemList } from "@anvil/ui/item-list";
@@ -33,9 +32,9 @@ const events: Record<string, string> = {
   "thread.finished": "The thread is done",
   "thread.failed": "The thread failed",
   "thread.canceled": "The thread was canceled",
-  "input.needed": "A recipe asks something",
-  "recipe.finished": "A recipe is done",
-  "recipe.failed": "A recipe failed",
+  "input.needed": "A flow asks something",
+  "recipe.finished": "A flow is done",
+  "recipe.failed": "A flow failed",
 };
 
 function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
@@ -74,9 +73,7 @@ function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
               {event.thread_id ? (
                 <Link href={`/threads/${encodeURIComponent(event.thread_id)}`} className="target">Open thread</Link>
               ) : (
-                <p className="text-sm">
-                  Recipe run <CopyText label="recipe run" value={event.recipe_run_id} />
-                </p>
+                <Link href={`/flows/${encodeURIComponent(event.recipe_run_id ?? "")}`} className="target">Open flow</Link>
               )}
               <p className="text-sm text-muted-foreground">
                 <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}

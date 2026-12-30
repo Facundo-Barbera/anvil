@@ -7,9 +7,12 @@ import { SidebarButton, SidebarRow } from "@anvil/ui/sidebar";
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Named, ThreadSummary } from "@/lib/delegation/sources";
-import { AppLink, Going, threadIn, useGoing } from "./going";
+import { FlowsScreen } from "./flows/flows-screen";
+import { RunScreen } from "./flows/run-screen";
+import { AppLink, Going, runIn, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
 import { pages } from "./pages";
+import { RunStore, useRuns } from "./run-store";
 import { sections } from "./settings/sections";
 import { takeSeen } from "./sidebar-state";
 import { ThreadList } from "./thread-list";
@@ -20,6 +23,9 @@ function Screen({ children }: { children: ReactNode }) {
   const { path, arrived } = useGoing();
   const thread = threadIn(path);
   if (thread) return <ThreadScreen key={thread} id={decodeURIComponent(thread)} />;
+  const run = runIn(path);
+  if (run) return <RunScreen key={run} id={decodeURIComponent(run)} />;
+  if (path === "/flows") return <FlowsScreen />;
   if (arrived) return children;
   const label = [...sections, ...pages].find(({ href }) => href === path)?.label ?? "New thread";
   return (
@@ -37,6 +43,7 @@ const never = () => () => {};
 function Frame({ projects, children }: { projects: Named[]; children: ReactNode }) {
   const { path, layer, show, hide } = useGoing();
   const { threads, refresh, see } = useThreads();
+  const { owed } = useRuns();
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
@@ -88,9 +95,15 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
             ) : (
               <ThreadList />
             )}
-            <nav aria-label="Pages" className="grid gap-px border-t pt-2 phone:grid-cols-[repeat(3,auto)] phone:pt-1">
+            <nav aria-label="Pages" className="grid gap-px border-t pt-2 phone:grid-cols-2 phone:pt-1">
               {pages.map((page) => (
-                <SidebarRow key={page.href} link={AppLink} {...page} active={!inSettings && path.startsWith(page.href)} />
+                <SidebarRow
+                  key={page.href}
+                  link={AppLink}
+                  {...page}
+                  active={!inSettings && path.startsWith(page.href)}
+                  {...(page.href === "/flows" && owed > 0 && { strong: true, count: owed, status: owed === 1 ? "1 needs your answer" : `${owed} need your answer` })}
+                />
               ))}
             </nav>
           </div>
@@ -109,7 +122,9 @@ export function Shell({ threads, projects, children }: ShellProps) {
   return (
     <Going>
       <ThreadStore initial={threads}>
-        <Frame projects={projects}>{children}</Frame>
+        <RunStore>
+          <Frame projects={projects}>{children}</Frame>
+        </RunStore>
       </ThreadStore>
     </Going>
   );

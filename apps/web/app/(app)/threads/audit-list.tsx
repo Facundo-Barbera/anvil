@@ -1,6 +1,6 @@
 import { CopyText } from "@anvil/ui/copy-text";
 import { Item, ItemList } from "@anvil/ui/item-list";
-import { Ban, Bot, CircleCheck, KeyRound, Pencil, Play, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Ban, Bot, CircleCheck, KeyRound, MessageSquareReply, Pencil, Play, Send, Trash2, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { describeAudit, type AuditEntry } from "@/lib/audit/log";
 import { When } from "./when";
@@ -20,6 +20,7 @@ const icons: Record<AuditEntry["action"], LucideIcon> = {
   default_branch_blocked: Ban,
   machine_delete_requested: Trash2,
   recipe_write: Send,
+  recipe_answered: MessageSquareReply,
 };
 
 export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; linkThreads?: boolean }) {
@@ -47,6 +48,7 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
             {linkThreads && entry.thread_id && (
               <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`} className="target">Open thread</Link>
             )}
+            {entry.recipe_run_id && <Link href={`/flows/${encodeURIComponent(entry.recipe_run_id)}`} className="target">Open flow</Link>}
             {entry.pull_request_url && <a href={entry.pull_request_url} className="target">Pull request for {entry.branch}</a>}
             {references.map(
               ({ label, value }) =>

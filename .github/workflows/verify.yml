@@ -26,7 +26,8 @@ jobs:
       group: verify-browser
       cancel-in-progress: false
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    # A new version of a recipe is run on the screen, and takes as long as its threads and the checks of GitHub do.
+    timeout-minutes: 150
     environment: production
     permissions:
       contents: read

@@ -11,6 +11,18 @@ A recipe is a versioned script that runs threads, code and waits in order. anvil
 | `ten-one-two-one` | One thread for each part, all at once. One merges, two test, one integrates |
 | `tidy` | Deletes branches that anvil made and nobody needs |
 
+## Flows
+
+On screen a recipe is called a flow, so nobody confuses it with a GitHub workflow. In MCP, code and docs it stays recipe. `/flows` has three parts, and `/flows/<run id>` shows one run:
+
+- **Needs you**: every open wait with what is needed to decide it, and a button for each choice. It is the same answer as `reply`, with the same rules. The audit log says who gave it.
+- **Runs**: the runs of the person and of all their bots. An open one shows its steps in order, and those that ran at the same time together. Which steps are still to come is only known from `steps` of the recipe.
+- **Start**: turns a recipe on for a project and starts it, with a form made from its `input`.
+
+A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_id` says which bot started it, and null means the person did. The browser names the runs it starts, so a run shows before anvil stored it and a start that arrives twice counts once. A run that a person started writes with the rights of that person, as a thread from the composer does. Runs of checks have `is_test`: they send no email, and only the user of the checks has them in the list.
+
+## Over MCP
+
 A project uses a recipe after `activate_recipe`, which can also store its default inputs. `start_recipe` starts a run. `status`, `reply` and `cancel` take its `recipe_run_id`.
 
 ## The three verbs
@@ -33,4 +45,14 @@ A project uses a recipe after `activate_recipe`, which can also store its defaul
 
 ## Adding one
 
-Write it in `packages/recipes/src/recipes` and list it in `src/index.ts`. Raise `version` when a change would confuse a run that already started. `Verify` runs each version of a recipe once in production, until it passes. See `scripts/verify-recipes.mjs`.
+Write it in `packages/recipes/src/recipes` and list it in `src/index.ts`. These parts are what a person reads in Flows:
+
+| Part | What it says |
+| --- | --- |
+| `title`, `description` | Its name, and one sentence about what it does |
+| `asked` | What a run was asked, made from its inputs. Its first line names the run |
+| `steps` | The steps in order with their labels, as `job/name` without the number of a round. Names in one entry run at the same time. `sometimes` marks steps that a run may not need |
+| `.meta({ title })` of an input | Its label in the form. An input without a title is not in the form and keeps its default |
+| `note_for` of a wait | The choices that need a note |
+
+Raise `version` when a change would confuse a run that already started. `Verify` runs each version of a recipe once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.

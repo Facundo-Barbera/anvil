@@ -1,6 +1,6 @@
 import "server-only";
 import type { Outputs } from "@anvil/recipes";
-import { activeRecipes, call, RecipeError, recordsOf, setActive, startRun, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
+import { activeRecipes, answerWait, call, RecipeError, recordsOf, setActive, startRun, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { ToolError } from "./errors";
@@ -18,8 +18,6 @@ async function translated<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-const waitId = ({ job, name }: Pick<RecipeRecord, "job" | "name">) => `${job}/${name}`;
-
 function present(run: Listed, records: RecipeRecord[]) {
   return {
     recipe_run_id: run.id,
@@ -35,16 +33,17 @@ function present(run: Listed, records: RecipeRecord[]) {
       if (record.state !== "pending" || !("ask" in options)) return [];
       return [
         {
-          wait: waitId(record),
+          wait: stepId(record),
           ask: options.ask,
           choices: options.choices,
+          note_for: options.note_for ?? [],
           show: (options.show ?? []).map(({ thread_id, name, type, sha256 }) => ({ thread_id, name, type, sha256 })),
           shown_sha256: options.shown_sha256 ?? null,
         },
       ];
     }),
     records: records.map((record) => ({
-      name: waitId(record),
+      name: stepId(record),
       kind: record.kind,
       state: record.state,
       thread_id: record.thread_id,
@@ -97,24 +96,7 @@ export const botRecipes = {
 
   async answer(bot: BotIdentity, id: string, wait: string, outputs: Outputs, shown?: string) {
     await load(bot, id);
-    const record = (await recordsOf([id])).find((item) => waitId(item) === wait && item.kind === "wait");
-    if (!record || !("ask" in record.options)) throw new ToolError("not_found", `This run asks nothing named ${wait}.`);
-    const { choices, shown_sha256 } = record.options;
-    if (!choices.includes(String(outputs.choice))) {
-      throw new ToolError("invalid_input", `outputs.choice must be one of: ${choices.join(", ")}.`);
-    }
-    if (shown_sha256 && shown !== shown_sha256) {
-      throw new ToolError("stale_plan", "shown_sha256 is not the one of the files this wait shows. Read them again with status and artifacts.");
-    }
-    const answered = await translated(
-      call<boolean>("settle_recipe_wait", {
-        p_run_id: id,
-        p_job: record.job,
-        p_name: record.name,
-        p_result: { outputs, artifacts: [], answered_by: `bot ${bot.id}` },
-      }),
-    );
-    if (!answered) throw new ToolError("invalid_state", "This wait already has an answer.");
+    await translated(answerWait({ runId: id, wait, outputs, shown, clientId: bot.id }));
     return get(bot, id);
   },
 

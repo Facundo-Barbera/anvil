@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { discard, enqueue, mergeQueue, pushed } from "../actions.js";
+import { model } from "../fields.js";
 import { recipe } from "../tools.js";
 
-const target = z.string().optional().describe("Branch the queue goes to: the default branch if not given");
+const target = z
+  .string()
+  .optional()
+  .meta({ title: "Branch it goes to", description: "Branch the queue goes to: the default branch if not given", example: "The default branch" });
 
 const FOCUS = {
   correctness: "correctness: does it do everything the specification asks, and does it work",
@@ -12,11 +16,20 @@ const FOCUS = {
 export const blindBuild = recipe({
   name: "blind-build",
   version: 1,
-  description: "Two threads build the same specification without seeing each other, one picks, two review it blind, and the result joins the queue that land empties.",
+  title: "Two builds, one pick",
+  description: "Two threads build the same thing without seeing each other, one picks, two review it blind, and the result joins the queue of commits to land.",
+  asked: ({ spec }) => spec,
+  steps: [
+    { names: { "build/build-a": "First build", "build/build-b": "Second build" } },
+    { names: { "build/pick": "Pick the better one" } },
+    { names: { "review/review-correctness": "Review: does it work", "review/review-security": "Review: is it safe" } },
+    { names: { "queue/enqueue": "Join the queue" } },
+    { names: { "queue/discard": "Delete the work branches" } },
+  ],
   input: z.strictObject({
-    spec: z.string().trim().min(1).describe("What to build"),
+    spec: z.string().trim().min(1).meta({ title: "What should be built?", description: "What to build", long: true }),
     target,
-    model: z.enum(["sonnet", "opus"]).default("sonnet"),
+    model: z.enum(["sonnet", "opus"]).default("sonnet").meta(model),
   }),
   jobs: {
     build: {
@@ -87,8 +100,15 @@ Call set_outputs with "verdict", "pass" or "fail". Fail it only for a real defec
 export const land = recipe({
   name: "land",
   version: 1,
-  description: "Empties the queue, one run at a time: merges up to max commits together, waits for CI, and moves the target to what passed. Starts by itself after blind-build.",
-  input: z.strictObject({ target, max: z.int().positive().default(3).describe("Commits checked together") }),
+  title: "Land the queue",
+  description: "Merges the commits that two builds left in the queue, checks them together and moves the target branch to what passed, by itself after each of those builds.",
+  asked: ({ target }) => `Land what waits for ${target ?? "the default branch"}`,
+  steps: [
+    { names: { "land/stage": "Merge what waits in the queue" } },
+    { names: { "land/ci": "Checks on GitHub" } },
+    { names: { "land/settle": "Move the branch to what passed" } },
+  ],
+  input: z.strictObject({ target, max: z.int().positive().default(3).meta({ title: "Commits checked together", description: "Commits checked together" }) }),
   on: { recipe: "blind-build", state: "done" },
   concurrency: { group: "land", limit: 1 },
   jobs: {

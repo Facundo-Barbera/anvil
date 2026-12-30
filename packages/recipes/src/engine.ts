@@ -32,7 +32,8 @@ type ThreadOptions = {
 type MachineCode = { runsOn: RunsOn; setup: Setup[]; commands: string[]; artifacts: string[] };
 
 export type WaitOptions =
-  | { ask: string; choices: string[]; show?: StoredArtifact[] }
+  // note_for names the choices that mean nothing without a note.
+  | { ask: string; choices: string[]; note_for?: string[]; show?: StoredArtifact[] }
   | { event: string; match: Record<string, string> };
 
 export type Permissions = Record<string, string[]>;
@@ -63,11 +64,30 @@ type Job<Tools, Input> = {
 export type Recipe<Tools, Input = Outputs> = {
   name: string;
   version: number;
+  // For people: a name, one sentence, what a run was asked in their words, and what its steps are called, in the order
+  // they come. Steps in one entry run at the same time. A step is named job/name, without the number of its round.
+  title: string;
   description: string;
+  asked(input: Input): string;
+  steps: { names: Record<string, string>; sometimes?: true }[];
+  // The meta of each input is what its field on the screen says, see InputMeta.
   input: z.ZodType<Input>;
   on?: { recipe: string; state: "done" };
   concurrency?: { group: string; limit: number };
   jobs: Record<string, Job<Tools, Input>>;
+};
+
+export type InputMeta = {
+  title: string;
+  description?: string;
+  // Text of more than one line.
+  long?: true;
+  // What each choice is called.
+  words?: Record<string, string>;
+  // Shown in the empty field.
+  example?: string;
+  // Taken from a thread that pushed its work, when the person picks one.
+  from?: "branch" | "commit" | "thread" | "title";
 };
 
 export type StoredRecord = Key & {
@@ -86,7 +106,8 @@ export interface Host<Tools> {
 
 type Outcome =
   | { state: "done"; outputs: Record<string, Outputs> }
-  | { state: "failed"; failure: string }
+  // step is where it failed, as job/name, if it was at one.
+  | { state: "failed"; failure: string; step: string | null }
   | { state: "open" };
 
 const NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -105,6 +126,13 @@ export async function advance<Tools, Input>(
   const used = new Set<string>();
   const working = new Set<Promise<unknown>>();
   let broken: { error: unknown } | null = null;
+  const failedAt = new Map<unknown, string>();
+  // The last result each job got. What the script does with a result can fail too.
+  const reached = new Map<string, string>();
+  const failsAt = (error: unknown, id?: string) => {
+    if (id && !failedAt.has(error)) failedAt.set(error, id);
+    return error;
+  };
 
   async function track<T>(work: Promise<T>) {
     working.add(work);
@@ -130,7 +158,8 @@ export async function advance<Tools, Input>(
     const record = stored.get(id);
     if (!record) return start();
     if (record.state === "pending") return forever;
-    if (record.state === "failed" || !record.result) throw new Error(record.error ?? `${id} has no result`);
+    if (record.state === "failed" || !record.result) throw failsAt(new Error(record.error ?? `${id} has no result`), id);
+    reached.set(key.job, id);
     return record.result;
   }
 
@@ -145,9 +174,12 @@ export async function advance<Tools, Input>(
     step: (name, code) =>
       verb({ job, name }, async () => {
         if (typeof code !== "function") return hold(host.startMachine({ job, name }, code));
-        const { outputs } = await track(code(host.tools(permissions)));
+        const { outputs } = await track(code(host.tools(permissions))).catch((error) => {
+          throw failsAt(error, `${job}/${name}`);
+        });
         const result: Result = { outputs, artifacts: [] };
         await keep(host.saveStep({ job, name }, result));
+        reached.set(job, `${job}/${name}`);
         return result;
       }),
   });
@@ -163,7 +195,9 @@ export async function advance<Tools, Input>(
       const needs = Object.fromEntries(
         await Promise.all(wanted.map(async (need) => [need, await jobOutputs(need)] as const)),
       );
-      const { outputs } = await job.run({ input, event, needs, ...verbsOf(name, job.permissions ?? {}) });
+      const { outputs } = await job.run({ input, event, needs, ...verbsOf(name, job.permissions ?? {}) }).catch((error) => {
+        throw failsAt(error, reached.get(name));
+      });
       return outputs;
     })();
     running.set(name, started);
@@ -173,7 +207,7 @@ export async function advance<Tools, Input>(
   let outcome: Outcome = { state: "open" };
   Promise.all(Object.keys(recipe.jobs).map(async (name) => [name, await jobOutputs(name)] as const)).then(
     (all) => (outcome = { state: "done", outputs: Object.fromEntries(all) }),
-    (error) => (outcome = { state: "failed", failure: describe(error) }),
+    (error) => (outcome = { state: "failed", failure: describe(error), step: failedAt.get(error) ?? null }),
   );
   for (;;) {
     await turn();

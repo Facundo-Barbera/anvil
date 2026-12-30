@@ -1,16 +1,17 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "./cn";
 
 export function ItemList({ children }: { children: ReactNode }) {
   return <ul className="divide-y">{children}</ul>;
 }
 
-type ItemProps = { icon: LucideIcon; title: ReactNode; action?: ReactNode; children?: ReactNode };
+type ItemProps = { icon: LucideIcon; busy?: boolean; title: ReactNode; action?: ReactNode; children?: ReactNode };
 
-export function Item({ icon: Icon, title, action, children }: ItemProps) {
+export function Item({ icon: Icon, busy, title, action, children }: ItemProps) {
   return (
     <li className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-3 py-4 desk:grid-cols-[1rem_minmax(0,1fr)_auto]">
-      <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
+      <Icon aria-hidden className={cn("mt-0.5 size-4 text-muted-foreground", busy && "motion-safe:animate-spin")} />
       <div className="grid gap-1 wrap-anywhere">
         <strong className="font-medium text-balance">{title}</strong>
         {children}

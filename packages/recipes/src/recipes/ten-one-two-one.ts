@@ -1,18 +1,41 @@
 import { z } from "zod";
 import { checkCommit, discard, openPr, pushed, pushMain } from "../actions.js";
+import { base, model, pullRequestTitle } from "../fields.js";
 import { recipe } from "../tools.js";
 
 export const tenOneTwoOne = recipe({
   name: "ten-one-two-one",
   version: 1,
-  description: "One thread for each part, all at once. One merges them, two test the result on machines of their own, and one integrates it.",
+  title: "Many parts at once",
+  description: "One thread makes each part, all at once, one merges them, two test the result on machines of their own, and one integrates it.",
+  asked: ({ parts }) => parts.map((part, index) => `${index + 1}. ${part}`).join("\n"),
+  steps: [
+    { names: { "work/work": "Part" } },
+    { names: { "merge/merge": "Merge the parts" } },
+    { names: { "test/test-a": "Test on one machine", "test/test-b": "Test on another machine" } },
+    { names: { "integrate/integrate": "Fix what the tests found" } },
+    { names: { "integrate/stage-commit": "Send it to the checks" } },
+    { names: { "integrate/ci": "Checks on GitHub" } },
+    { names: { "integrate/unstage-commit": "Clean up the checks" } },
+    { names: { "integrate/open-pr": "Open the pull request", "integrate/push-main": "Push to the default branch" }, sometimes: true },
+    { names: { "integrate/discard": "Delete the work branches" } },
+  ],
   input: z.strictObject({
-    parts: z.array(z.string().trim().min(1)).min(1).describe("One prompt for each part, as many as needed"),
-    test: z.string().default("Run the checks of the project.").describe("What the two test threads do"),
-    deliver: z.enum(["pr", "main"]).default("pr"),
-    title: z.string().default("Merge the parts of one piece of work"),
-    base: z.string().optional().describe("Branch the pull request goes to: the default branch if not given"),
-    model: z.enum(["sonnet", "opus"]).default("sonnet"),
+    parts: z
+      .array(z.string().trim().min(1))
+      .min(1)
+      .meta({ title: "Part", description: "One prompt for each part, as many as needed", long: true }),
+    test: z
+      .string()
+      .default("Run the checks of the project.")
+      .meta({ title: "How should it be tested?", description: "What the two test threads do", long: true }),
+    deliver: z
+      .enum(["pr", "main"])
+      .default("pr")
+      .meta({ title: "Where it goes", words: { pr: "A pull request", main: "Straight to the default branch" } }),
+    title: z.string().default("Merge the parts of one piece of work").meta(pullRequestTitle),
+    base: z.string().optional().meta(base),
+    model: z.enum(["sonnet", "opus"]).default("sonnet").meta(model),
   }),
   jobs: {
     work: {

@@ -51,6 +51,9 @@ export function artifactStore(access: AwsAccess, bucket: string) {
 
     attachmentUrl: (item: Attachment) => download(attachmentKey(item.id), item, TRANSFER_SECONDS),
 
+    artifactUrl: (threadId: string, { id, ...file }: Pick<NewArtifact, "id" | "name" | "type">) =>
+      download(artifactKey(threadId, id), file, LINK_SECONDS),
+
     async record(threadId: string, value: unknown) {
       const artifact = newArtifact.safeParse(value);
       if (!artifact.success) return false;
