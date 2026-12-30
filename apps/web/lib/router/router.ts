@@ -33,7 +33,7 @@ const BOOT_WINDOW = 10 * MINUTE;
 const WORKER_TOKEN_LIFE = 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
 const LISTEN = 10_000;
-const LOOK_AGAIN = 300;
+const LOOK_AGAIN = 1_000;
 
 type RouterOptions = {
   ticketKey: string;
@@ -301,6 +301,12 @@ export function createRouter({
     return grant ? answer(grant) : answer({ code: "internal" }, 409);
   }
 
+  async function resume({ threadId, stateVersion }: Ticket) {
+    const current = await queue.current(threadId);
+    const missed = current?.state === "running" && current.stateVersion > stateVersion;
+    return missed ? queue.start(threadId, current.stateVersion - 1, "waiting") : null;
+  }
+
   async function next(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -312,8 +318,9 @@ export function createRouter({
     // machine starts again with the current one.
     const outdated = !(isRecord(value) && value.messages === true);
     let leave = false;
-    let thread: RunningThread | null = null;
-    for (;;) {
+    // A turn that started while the worker did not hear the answer is still for it.
+    let thread = await resume(ticket);
+    while (!thread) {
       const current = await queue.current(ticket.threadId);
       if (!current) return unauthorized();
       leave =

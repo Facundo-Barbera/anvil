@@ -8,7 +8,7 @@ Run `npm run check` at the root of the repository. The messages it exchanges wit
 
 ## Boot
 
-1. The user data of the machine holds a single-use boot code that expires in 10 minutes. The worker reads it from `/run/anvil/boot.json` and deletes the file.
+1. The user data of the machine holds a boot code that expires in 10 minutes. It gives the same turn again until the worker sent its first heartbeat, in case the answer was lost, and nothing after that. The worker reads it from `/run/anvil/boot.json` and deletes the file.
 2. Credentials that outrank the Claude token are removed, the managed settings are written, and both are checked. If a check fails, the worker leaves and never asks for the token.
 3. The boot code is exchanged at `/api/worker/boot` for the steps, a token for this thread, and 15-minute STS credentials that can read one secret.
 4. The Claude token is read once, kept in memory, and given to the official binary as `CLAUDE_CODE_OAUTH_TOKEN`.
