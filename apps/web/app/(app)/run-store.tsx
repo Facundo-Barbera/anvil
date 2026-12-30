@@ -5,7 +5,7 @@ import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/v
 import { isOpen } from "@/lib/recipes/steps";
 import { shortTitle } from "@/lib/threads/title";
 import type { ActionResult } from "./action-dialog";
-import { post, read } from "./ask";
+import { every, post, read } from "./ask";
 import { useGoing } from "./going";
 
 const LIST_MS = 10_000;
@@ -236,17 +236,7 @@ export function RunStore({ children }: { children: ReactNode }) {
   const owed = useMemo(() => (runs ?? []).reduce((total, { asks, plans }) => total + asks.length + plans.length, 0), [runs]);
 
   const pace = path.startsWith("/flows") && runs?.some(isOpen) ? CLOSE_MS : LIST_MS;
-  useEffect(() => {
-    const look = () => {
-      if (!document.hidden) void refresh();
-    };
-    const timer = setInterval(look, pace);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [refresh, pace]);
+  useEffect(() => every(pace, refresh), [refresh, pace]);
   // Once at the start, and again with each page.
   useEffect(() => void Promise.resolve().then(refresh), [refresh, path]);
 

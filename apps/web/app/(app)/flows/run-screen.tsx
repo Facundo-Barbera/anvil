@@ -13,6 +13,7 @@ import { ArrowLeft, Ban, Check, FileCheck, GitCommitHorizontal, GitPullRequest, 
 import { useEffect, useState, type ReactNode } from "react";
 import { isOpen, type Step as RunStep } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
+import { every } from "../ask";
 import { AppLink, useGoing } from "../going";
 import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
@@ -131,12 +132,8 @@ export function RunScreen({ id }: { id: string }) {
   const open = known ? isOpen(known) : false;
 
   useEffect(() => void load(id), [id, load]);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!document.hidden) void load(id);
-    }, open || !known ? OPEN_MS : ENDED_MS);
-    return () => clearInterval(timer);
-  }, [id, open, known, load]);
+  const pace = open || !known ? OPEN_MS : ENDED_MS;
+  useEffect(() => every(pace, () => load(id)), [id, pace, load]);
 
   const back = (
     <Button asChild variant="ghost" className="-ml-2">

@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { Placing } from "@/lib/threads/types";
 import type { ActionResult } from "./action-dialog";
-import { errand, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
+import { errand, every, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
 import type { ThreadView } from "./threads/[id]/load";
 import { changeOf, whereItWas, wordsOf } from "./threads/place";
 import { viewOf, type Starting } from "./threads/starting";
@@ -13,6 +13,9 @@ import { deliver, type Written } from "./threads/thread-composer";
 const LIST_MS = 10_000;
 const RECENT = 8;
 const AT_ONCE = 4;
+// Who leaves a page before this does not need them. The server would finish them all the same, and the next page would
+// wait behind them.
+const STAYS_MS = 1_000;
 const UNDO_MS = 10_000;
 
 export type Change = Partial<ThreadView["thread"]>;
@@ -254,17 +257,7 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, [known, starting]);
   const views = useMemo(() => ({ ...starting, ...loaded }), [starting, loaded]);
 
-  useEffect(() => {
-    const look = () => {
-      if (!document.hidden) void refresh();
-    };
-    const timer = setInterval(look, LIST_MS);
-    document.addEventListener("visibilitychange", look);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", look);
-    };
-  }, [refresh]);
+  useEffect(() => every(LIST_MS, refresh), [refresh]);
 
   // The most recent threads are ready before they are opened. A slow one holds back only its own place, and not the ones after it.
   useEffect(() => {
@@ -272,7 +265,10 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     const next = async () => {
       for (let thread = waiting.shift(); thread; thread = waiting.shift()) await load(thread.id);
     };
-    for (let place = 0; place < AT_ONCE; place += 1) void next();
+    const stays = setTimeout(() => {
+      for (let place = 0; place < AT_ONCE; place += 1) void next();
+    }, STAYS_MS);
+    return () => clearTimeout(stays);
     // Only what the page came with.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

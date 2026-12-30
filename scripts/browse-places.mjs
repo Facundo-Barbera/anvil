@@ -77,6 +77,21 @@ const press = (page, words, inside, text) =>
     { words, inside, text },
   );
 
+// Tells a slow database from a slow website, at the moment of a failure. Only names of tables and functions and counts,
+// because the log is public.
+function whatTheDatabaseDoes() {
+  try {
+    return sql(
+      `with asked as (
+         select coalesce(substring(query from '"public"\\."(\\w+)"'), 'other') as what, wait_event_type as waits, clock_timestamp() - query_start as since
+         from pg_stat_activity where usename = 'authenticator' and state = 'active'
+       ) select 'The database works on ' || count(*) || ' requests of the website' || coalesce(': ' || string_agg(what || ' for ' || round(extract(epoch from since)::numeric, 1) || ' s' || coalesce(', waits for ' || waits, ''), '; '), '') from asked;`,
+    ).trim();
+  } catch (error) {
+    return `The database did not answer the check: ${error.message.split("\n")[0]}`;
+  }
+}
+
 // The last pull request that was merged, and the last one that was closed without it.
 async function endedPullRequests() {
   const token = process.env.GITHUB_TOKEN;
@@ -383,7 +398,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     try {
       await work(view);
     } catch (error) {
-      problems.push(`${what}: ${error.message}`);
+      problems.push(`${what}: ${error.message}\n${whatTheDatabaseDoes()}`);
     } finally {
       await Promise.all(pages.map((page) => page.context().close().catch(() => {})));
     }

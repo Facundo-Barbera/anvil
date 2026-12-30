@@ -1,7 +1,8 @@
 import type { ActionResult } from "./action-dialog";
 
-// An answer that takes this long is asked for once more, and the first one to come is used.
-const SLOW_MS = 2_500;
+// Without an answer by then the request was lost, and it is sent once more. One that is only slow is waited for: anvil
+// finishes it anyway, so a page that asks again for each of its threads makes a slow moment last for everyone.
+const LOST_MS = 30_000;
 const TRIES = 3;
 // The browser finishes a request of this size also when its page closes.
 const KEEPS_ALIVE = 60_000;
@@ -21,16 +22,16 @@ export async function read<T>(path: string): Promise<{ data: T | null } | null> 
   return data && { data };
 }
 
-// One request that fails or hangs would leave a person in front of an empty thread until the next look, 10 s later.
-function surely<T>(ask: () => Promise<T | null>, patience = SLOW_MS) {
+// One request that fails would leave a person in front of an empty thread until the next look, 10 s later.
+function surely<T>(ask: () => Promise<T | null>) {
   return new Promise<T | null>((resolve) => {
     let [asked, failed] = [0, 0];
     const next = () => {
       if (asked === TRIES) return;
       asked += 1;
-      const slow = setTimeout(next, patience);
+      const lost = setTimeout(next, LOST_MS);
       void ask().then((answer) => {
-        clearTimeout(slow);
+        clearTimeout(lost);
         if (answer) return resolve(answer);
         failed += 1;
         if (failed === TRIES) resolve(null);
@@ -43,10 +44,26 @@ function surely<T>(ask: () => Promise<T | null>, patience = SLOW_MS) {
 
 export const readSurely = <T>(path: string) => surely(() => read<T>(path));
 
+// Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it.
+export function every(ms: number, ask: () => Promise<unknown>) {
+  let waiting = false;
+  const look = async () => {
+    if (document.hidden || waiting) return;
+    waiting = true;
+    await ask().finally(() => (waiting = false));
+  };
+  const timer = setInterval(look, ms);
+  document.addEventListener("visibilitychange", look);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", look);
+  };
+}
+
 type Posted<T> = { data: T } | { error: string };
 
 // Everything that is posted this way can arrive twice and still happens once.
-export async function post<T>(path: string, value: unknown, patience?: number): Promise<Posted<T>> {
+export async function post<T>(path: string, value: unknown): Promise<Posted<T>> {
   const body = JSON.stringify(value);
   const answer = await surely<Posted<T>>(async () => {
     const response = await fetch(path, {
@@ -60,7 +77,7 @@ export async function post<T>(path: string, value: unknown, patience?: number): 
     const data = await response.json().catch(() => null);
     if (response.ok) return { data };
     return response.status === 409 ? { error: String(data?.message) } : null;
-  }, patience);
+  });
   return answer ?? { error: "anvil could not be reached. Try again." };
 }
 
@@ -69,8 +86,6 @@ export async function post<T>(path: string, value: unknown, patience?: number): 
 export type Errand = { key: string; thread: string; at: number; body: { action: "start" | "send" | "stop" | "cancel" | "place"; message?: string; [field: string]: unknown } };
 
 const KEY = "anvil.outbox";
-// A stop takes as long as AWS does.
-const STOP_MS = 30_000;
 // A stop, or a place in the list, was meant for the thread of that moment, and not for what it does much later.
 const MOMENT_MS = 5 * 60_000;
 
@@ -99,7 +114,7 @@ export const leftErrands = () => kept().filter((errand) => !(stops(errand) || er
 export async function run(errand: Errand): Promise<ActionResult> {
   const { key, thread, body } = errand;
   const path = body.action === "start" ? "/api/threads" : `/api/threads/${encodeURIComponent(thread)}`;
-  const answer = await post(path, body, stops(errand) ? STOP_MS : undefined);
+  const answer = await post(path, body);
   const error = "error" in answer ? answer.error : undefined;
   // A thread that could not begin stays until it does or is taken back. Other words go back to where they were written.
   if (!error || body.action !== "start") forget(key);
