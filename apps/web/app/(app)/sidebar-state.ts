@@ -5,11 +5,11 @@ import type { ThreadSummary } from "@/lib/delegation/sources";
 
 const KEY = "anvil.sidebar";
 
-// What this browser remembers: when it first came here, which results were opened, which groups are open, and
-// whether the details of a thread are.
-type Saved = { since?: string; seen: Record<string, string>; open: Record<string, boolean>; details?: boolean };
+// What this browser remembers: which groups are open, and whether the details of a thread are. `seen` is from when it
+// also remembered which results were opened.
+type Saved = { seen?: Record<string, string>; open: Record<string, boolean>; details?: boolean };
 
-const nothing: Saved = { seen: {}, open: {} };
+const nothing: Saved = { open: {} };
 
 function read() {
   try {
@@ -50,10 +50,10 @@ export const setOpen = (group: string, open: boolean) => save({ open: { ...parse
 
 export const setDetails = (details: boolean) => save({ details });
 
-export function visit(threads: ThreadSummary[], current?: ThreadSummary) {
-  const { since, seen } = parse(read());
-  if (!since) save({ since: new Date().toISOString() });
-  if (!current || seen[current.id] === current.updatedAt) return;
-  const known = threads.flatMap(({ id }) => (seen[id] ? [[id, seen[id]]] : []));
-  save({ seen: { ...Object.fromEntries(known), [current.id]: current.updatedAt } });
+// The results that were opened here before anvil itself remembered it. It is asked once.
+export function takeSeen(threads: ThreadSummary[]) {
+  const { seen } = parse(read());
+  if (!seen) return [];
+  save({ seen: undefined });
+  return threads.filter(({ id, unread, updatedAt }) => unread && seen[id] === updatedAt);
 }

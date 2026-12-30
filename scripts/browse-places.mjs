@@ -1,0 +1,401 @@
+// Where threads are in the list: settle, pin, snooze, tests, and what the job of every minute settles by itself. Most of
+// the threads are made in the database, each in one transaction that also ends it, so that no machine starts for them.
+import { execFileSync } from "node:child_process";
+import { randomUUID, createHash } from "node:crypto";
+import path from "node:path";
+import { E2E, pause, REPOSITORY, sql } from "./production.mjs";
+
+const SIZES = [{ width: 1440, height: 900 }, { width: 393, height: 852 }];
+const THEMES = ["light", "dark"];
+const SIDEWAYS = { width: 852, height: 393 };
+const KEYBOARD_PX = 157;
+const NARROWEST = { width: 320, height: 640 };
+const ONE_LINE_PX = 48;
+// The job runs every minute.
+const JOB_MS = 4 * 60_000;
+const LIST_MS = 25_000;
+const START_MS = 5 * 60_000;
+
+const PLAN = "<h1>Plan</h1><p>Nothing to do.</p>";
+const BROKE = { failure: { code: "agent_error", message: "It broke, for this check." } };
+const done = (delivery) => ["finish", { response: "Done.", outputs: delivery ? { delivery } : {} }];
+const failed = ["fail", BROKE];
+
+const ending = ([action, detail]) =>
+  `select state from public.transition_thread(:'id', '${action}', 'system', p_detail => '${JSON.stringify(detail)}'::jsonb) \\gset ended_`;
+const placing = (place) => `select state from public.place_thread(:'id', '${JSON.stringify(place)}'::jsonb) \\gset placed_`;
+const LATER = placing({ snoozed_until: "2099-01-01T00:00:00Z" });
+const READ = "update public.threads set read_version = state_version, read_at = now() where id = :'id';";
+const DAYS_AGO = "update public.threads set updated_at = now() - interval '3 days', read_at = null, used_at = null where id = :'id';";
+const WAITS = `select state from public.submit_plan(:'id', 1, '{"goal": "A check"}', '${PLAN}', '${createHash("sha256").update(PLAN).digest("hex")}',
+  'Nothing to do', '[]', 'system', p_state_version => 2) \\gset planned_`;
+
+// What happens to a thread after it began, in one transaction.
+const make = (title, ...then) =>
+  sql(
+    `begin;
+select id from public.create_thread(p_prompt => :'title', p_profile => 'code',
+  p_owner_id => (select id from auth.users where email = :'e2e'),
+  p_project_id => (select p.id from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository')) \\gset
+select state from public.transition_thread(:'id', 'start', 'system') \\gset began_
+${then.join("\n")}
+select :'id';
+commit;`,
+    { title, e2e: E2E, repository: REPOSITORY },
+  );
+
+const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
+const placeOf = (id) => sql("select public.place(t) || coalesce(' ' || settled_because, '') from public.threads t where id = :'id';", { id });
+
+async function become(id, wanted, patience = 15_000) {
+  for (const from = Date.now(); ; await pause(500)) {
+    const place = placeOf(id);
+    if (place === wanted || Date.now() - from > patience) return place;
+  }
+}
+
+// Presses the button with these words, or what starts with them in a menu, where a time follows. Then it looks once per
+// frame until the page says the result.
+const press = (page, words, inside, text) =>
+  page.evaluate(
+    async (what) => {
+      const seen = (selector) =>
+        [...document.querySelectorAll(selector)].filter((found) => found.checkVisibility({ visibilityProperty: true }) && found.getBoundingClientRect().width);
+      const button =
+        seen("[role=menuitem]").find((found) => found.textContent.startsWith(what.words)) ?? seen("button").find((found) => found.textContent.trim() === what.words);
+      if (!button) throw new Error(`There is no ${what.words}`);
+      const from = performance.now();
+      button.click();
+      const frame = () => new Promise(requestAnimationFrame);
+      while (!seen(what.inside).some(({ innerText }) => innerText.includes(what.text))) {
+        if (performance.now() - from > 10_000) throw new Error(`${what.words} did not show ${what.text} within 10 s`);
+        await frame();
+      }
+      await frame();
+      return Math.round(performance.now() - from);
+    },
+    { words, inside, text },
+  );
+
+// The last pull request that was merged, and the last one that was closed without it.
+async function endedPullRequests() {
+  const token = process.env.GITHUB_TOKEN;
+  const response = await fetch(`https://api.github.com/repos/${REPOSITORY}/pulls?state=closed&sort=updated&direction=desc&per_page=100`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for the pull requests`);
+  const pulls = await response.json();
+  return { merged: pulls.find(({ merged_at }) => merged_at), closed: pulls.find(({ merged_at }) => !merged_at) };
+}
+
+export async function usePlaces({ open, launch, check, site, headers, folder, nonce, atOnce }) {
+  const made = [];
+  const name = (what) => `Browser check ${nonce} ${what}`;
+  const create = (what, ...then) => {
+    const id = make(name(what), ...then);
+    made.push(id);
+    return id;
+  };
+  const hrefOf = (id) => `/threads/${id}`;
+  const post = (id, body) => fetch(`${site}/api/threads/${id}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const phone = { isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
+  const listOf = (page) => page.locator("nav[aria-label=Threads]:visible");
+  const rowOf = (page, id) => listOf(page).locator(`a[href="${hrefOf(id)}"]`);
+  const inSection = (page, title, id) => listOf(page).locator(`section[aria-label="${title}"] a[href="${hrefOf(id)}"]`);
+
+  async function byHand(viewport, colorScheme) {
+    const touch = viewport.width < 1000;
+    const size = `${viewport.width}x${viewport.height}`;
+    const on = `at ${size}, ${colorScheme}`;
+    const [settled, pinned, snoozed] = ["settled", "pinned", "snoozed"].map((what) => create(`${what} ${size} ${colorScheme}`, ending(done())));
+    const rehearsal = create(`rehearsal ${size} ${colorScheme}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
+    const page = await open(viewport, hrefOf(settled), { colorScheme, ...(touch ? phone : {}) });
+    page.setDefaultTimeout(30_000);
+    const keep = async (picture) => {
+      await pause(400);
+      await page.screenshot({ path: path.join(folder, `places-${picture}-${size}-${colorScheme}.png`) });
+    };
+    const header = page.locator("[data-fill] header");
+    const says = (words) => header.getByText(words, { exact: true });
+    const openActions = async (button) => {
+      await button.click();
+      await page.getByRole("menu").waitFor();
+    };
+    const actionsOf = (id) => listOf(page).locator(`div:has(> a[href="${hrefOf(id)}"]) > button[aria-haspopup=menu]`);
+
+    // The answer is held back, so what shows cannot come from anvil.
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const address = `${site}/api${hrefOf(settled)}`;
+    await page.route(address, async (route) => {
+      if (/"settled"/.test(route.request().postData() ?? "")) await held;
+      await route.continue().catch(() => {});
+    });
+    await page.getByRole("article", { name: "Claude" }).first().waitFor();
+    const settle = async (picture) => {
+      if (touch) {
+        await openActions(header.getByRole("button", { name: /^More for/ }));
+        if (picture) await keep(picture);
+      }
+      return press(page, "Settle", "[data-fill] header", "Settled");
+    };
+    const settleMs = await settle("1-actions");
+    await page.getByRole("button", { name: "Undo" }).locator("visible=true").first().waitFor();
+    const before = placeOf(settled);
+    await keep("2-settled");
+    const from = Date.now();
+    await page.getByRole("button", { name: "Undo" }).locator("visible=true").first().click();
+    await says("Settled").waitFor({ state: "detached" });
+    const undoMs = Date.now() - from;
+    // Undo goes through the pointer of Playwright, which waits until the button is still, so it is given more.
+    check(`Settle and Undo show at once and do not wait for anvil ${on}`, settleMs <= atOnce && undoMs <= 1000 && before === "current", `${settleMs} ms, Undo ${undoMs} ms with the click`);
+    release();
+    await page.unroute(address);
+    await pause(1500);
+    check(`Undo keeps a thread in the list ${on}`, (await become(settled, "current")) === "current");
+
+    await settle();
+    const stored = await become(settled, "settled owner");
+    await page.goto(`${site}/threads`);
+    await rowOf(page, pinned).waitFor();
+    const fold = listOf(page).getByRole("button", { name: /^Settled \d+/ });
+    const folded = (await fold.getAttribute("aria-expanded")) === "false" && (await rowOf(page, settled).count()) === 0;
+    check(`A settled thread leaves the list, also after the page loads again ${on}`, stored === "settled owner" && folded, stored);
+    await keep("3-list");
+
+    await page.getByRole("searchbox", { name: "Filter threads" }).locator("visible=true").fill(name(`settled ${size} ${colorScheme}`));
+    await rowOf(page, settled).waitFor();
+    const found = await rowOf(page, settled).getAttribute("title");
+    check(`Search finds a settled thread and says that it is settled ${on}`, /, settled/.test(found) && (await rowOf(page, pinned).count()) === 0);
+    await keep("4-search");
+    await rowOf(page, settled).click();
+    await says("Settled").waitFor();
+    await page.getByLabel("Ask for a follow-up").fill("Reply only with the word back. Use no tools.");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await says("Settled").waitFor({ state: "detached" });
+    const returned = await become(settled, "current");
+    await keep("5-message");
+    await post(settled, { action: "stop" });
+    check(`A message brings a settled thread back ${on}`, returned === "current", returned);
+
+    await page.goto(`${site}/threads`);
+    await openActions(actionsOf(pinned));
+    const pinMs = await press(page, "Pin", "[role=status]", "Pinned");
+    await inSection(page, "Pinned", pinned).waitFor();
+    await keep("6-pinned");
+    await openActions(actionsOf(snoozed));
+    const snoozeMs = await press(page, "Snooze until tomorrow", "[role=status]", "Snoozed until");
+    await rowOf(page, snoozed).waitFor({ state: "detached" });
+    await listOf(page).getByRole("button", { name: /^Snoozed \d+/ }).click();
+    await inSection(page, "Snoozed", snoozed).waitFor();
+    await keep("7-snoozed");
+    check(`Pin and snooze show at once ${on}`, Math.max(pinMs, snoozeMs) <= atOnce, `${pinMs} and ${snoozeMs} ms`);
+    const slept = await become(snoozed, "snoozed");
+    sql("update public.threads set snoozed_until = now() - interval '1 second' where id = :'id';", { id: snoozed });
+    await inSection(page, "anvil", snoozed).waitFor({ timeout: LIST_MS });
+    await keep("8-awake");
+    check(`A snoozed thread comes back when its time is over ${on}`, slept === "snoozed" && placeOf(snoozed) === "current", slept);
+
+    const hidden = (await rowOf(page, rehearsal).count()) === 0;
+    await page.getByRole("button", { name: /^Show:/ }).locator("visible=true").click();
+    await page.getByRole("menuitemradio", { name: /^Tests/ }).click();
+    await rowOf(page, rehearsal).waitFor();
+    const alone = (await rowOf(page, pinned).count()) === 0;
+    await keep("9-tests");
+    check(`Tests are not in the list, and a filter shows them ${on}`, hidden && alone);
+    await page.context().close();
+  }
+
+  // What must stay is as old as what settles, and the same run of the job looks at all of it.
+  async function byItself() {
+    const works = `thr_${randomUUID().replaceAll("-", "")}`;
+    const stored = await fetch(`${site}/api/threads`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "start", id: works, message: `${name("works")}: run "sleep 280" with Bash, then say done.`, model: "sonnet", attachments: [] }),
+    });
+    if (!stored.ok) throw new Error(`The thread that works was not stored: ${stored.status}`);
+    made.push(works);
+    for (const from = Date.now(); stateOf(works) !== "running"; await pause(2000)) {
+      if (Date.now() - from > START_MS) throw new Error("The thread that works did not start");
+    }
+
+    const inRepository = `update public.threads set repository = '${REPOSITORY}' where id = :'id';`;
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const stays = {
+      "it waits for an answer": create("waits", WAITS, DAYS_AGO),
+      "it failed and nobody saw it": create("failed", ending(failed), DAYS_AGO),
+      "its commits were not pushed and nobody saw it": create("not pushed", ending(done({ status: "failed", message: "Not pushed, for this check." })), DAYS_AGO),
+      "it is pinned": create("kept", ending(done()), placing({ pinned: true }), DAYS_AGO),
+      "it is snoozed": create("asleep", ending(done()), LATER, DAYS_AGO),
+      "it was used today": create("fresh", ending(done())),
+      "its change is in main and its result was not read": create("landed", ending(done({ status: "published", branch: "main", commit })), inRepository),
+      "it works": works,
+    };
+    sql("update public.threads set updated_at = now() - interval '3 days' where id = :'id';", { id: works });
+    const goes = {
+      "it was read and is old": [create("old", ending(done()), READ, DAYS_AGO), "settled inactive"],
+      "it was not read and is old": [create("old unread", ending(done()), DAYS_AGO), "settled inactive"],
+      "it failed, was seen and is old": [create("failed seen", ending(failed), READ, DAYS_AGO), "settled inactive"],
+    };
+    // These ended before their real pull request did, and were used just now, so that only GitHub can settle them.
+    for (const [how, pull] of Object.entries(await endedPullRequests())) {
+      if (!pull) throw new Error(`There is no pull request that was ${how}`);
+      const { closed_at, head } = pull;
+      const ended = `update public.threads set updated_at = '${closed_at}'::timestamptz - interval '1 hour', used_at = now() where id = :'id';`;
+      goes[`its pull request was ${how}`] = [create(how, ending(done({ status: "published", branch: head.ref, commit: head.sha })), inRepository, ended), "settled landed"];
+    }
+    const ends = await Promise.all(Object.entries(goes).map(async ([why, [id, wanted]]) => ({ why, wanted, place: await become(id, wanted, JOB_MS) })));
+    for (const { why, wanted, place } of ends) check(`The job settles a thread by itself when ${why}`, place === wanted, place);
+    for (const [why, id] of Object.entries(stays)) {
+      const place = placeOf(id);
+      check(`The job does not settle a thread when ${why}`, place === (why === "it is snoozed" ? "snoozed" : "current"), place);
+    }
+
+    const page = await open(NARROWEST, hrefOf(works), phone);
+    page.setDefaultTimeout(30_000);
+    const oneLine = async (when) => {
+      const area = page.locator("[data-fill] textarea");
+      await area.waitFor();
+      const high = await area.evaluate(({ clientHeight }) => clientHeight);
+      check(`The words of the empty composer take one line at 320 px, ${when}`, high <= ONE_LINE_PX, `${high} px high`);
+    };
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await oneLine("while the thread works");
+    await post(works, { action: "stop" });
+
+    // Opening it is reading it, and the next run of the job settles it.
+    const landed = stays["its change is in main and its result was not read"];
+    await page.goto(`${site}${hrefOf(landed)}`);
+    await page.getByRole("article", { name: "Claude" }).first().waitFor();
+    await oneLine("when it is done");
+    await page.screenshot({ path: path.join(folder, `places-composer-${NARROWEST.width}x${NARROWEST.height}.png`) });
+    const after = await become(landed, "settled landed", JOB_MS);
+    check("The job settles a thread whose change is in main once its result was read", after === "settled landed", after);
+    await page.context().close();
+
+    const wakes = {
+      "comes back early when it fails": [create("snoozed fails", LATER, ending(failed)), "current"],
+      "comes back early when it needs an answer": [create("snoozed waits", LATER, WAITS), "current"],
+      "stays snoozed when it is done": [create("snoozed done", LATER, ending(done())), "snoozed"],
+    };
+    for (const [what, [id, wanted]] of Object.entries(wakes)) check(`A snoozed thread that works ${what}`, placeOf(id) === wanted, placeOf(id));
+    const written = create("snoozed gets a message", ending(done()), LATER);
+    const key = randomUUID();
+    const sent = await post(written, { action: "send", key, message: "Reply only with the word awake. Use no tools.", model: "sonnet", attachments: [] });
+    const awake = placeOf(written);
+    await post(written, { action: "stop" });
+    check("A message wakes a snoozed thread", sent.ok && awake === "current", `${sent.status}, ${awake}`);
+  }
+
+  async function inSettings() {
+    const saved = () => sql("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
+    for (const viewport of SIZES) {
+      for (const colorScheme of THEMES) {
+        const size = `${viewport.width}x${viewport.height}`;
+        const page = await open(viewport, "/settings", { colorScheme, ...(viewport.width < 1000 ? phone : {}) });
+        page.setDefaultTimeout(30_000);
+        const days = page.getByRole("button", { name: /^Settle without activity:/ });
+        const found = [await days.innerText()];
+        for (const [label, wanted] of [["Never", "never"], ["After 2 days", "2"]]) {
+          await days.click();
+          await page.getByRole("menuitemradio", { name: label }).click();
+          for (const from = Date.now(); saved() !== wanted && Date.now() - from < 15_000; ) await pause(500);
+          found.push(saved());
+          await page.reload();
+          await page.getByRole("button", { name: `Settle without activity: ${label}` }).waitFor();
+        }
+        await days.scrollIntoViewIfNeeded();
+        await pause(300);
+        await page.screenshot({ path: path.join(folder, `places-10-settings-${size}-${colorScheme}.png`) });
+        check(`Settings keeps when threads settle, also never, at ${size}, ${colorScheme}`, found.map((text) => text.trim()).join() === "After 2 days,never,2", found.join(", "));
+        await page.context().close();
+      }
+    }
+  }
+
+  // Chromium says what a screen reader would miss only when it has one to serve.
+  async function withAScreenReader() {
+    const id = create("menus", ending(done()));
+    const browser = await launch({ args: ["--force-renderer-accessibility"] });
+    try {
+      for (const viewport of SIZES) {
+        const touch = viewport.width < 1000;
+        const page = await open(viewport, hrefOf(id), touch ? phone : {}, browser);
+        page.setDefaultTimeout(30_000);
+        const said = [];
+        page.on("console", (message) => ["warning", "error"].includes(message.type()) && said.push(message.text().slice(0, 200)));
+        const shown = (words) => page.getByRole("button", { name: words }).locator("visible=true").first();
+        const use = (words) => (touch ? shown(words).tap() : shown(words).click());
+        const menu = page.getByRole("dialog", { name: "Threads and pages" });
+        const openMenu = async () => {
+          await use("Open the menu");
+          await menu.waitFor();
+          await pause(400);
+        };
+        await page.getByRole("article", { name: "Claude" }).first().waitFor();
+        const closings = [() => use("Close the menu"), () => page.keyboard.press("Escape"), () => page.goBack()];
+        for (const close of touch ? closings : []) {
+          await openMenu();
+          await close();
+          await menu.waitFor({ state: "detached" });
+          await pause(400);
+        }
+        for (const [words, inMenu] of [["Go to", true], [/^Show:/, true], [/^More for/, true], [/^(Files and model|Model):/, false]]) {
+          if (touch && inMenu) await openMenu();
+          await use(words);
+          await pause(400);
+          await page.keyboard.press("Escape");
+          await pause(400);
+          if (await menu.count()) await page.keyboard.press("Escape");
+          await menu.waitFor({ state: "detached" });
+        }
+        check(`Using the menus logs no warning at ${viewport.width}x${viewport.height}`, !said.length, [...new Set(said)].join("; "));
+        await page.context().close();
+      }
+    } finally {
+      await browser.close();
+    }
+
+    const page = await open(SIDEWAYS, hrefOf(id), phone);
+    page.setDefaultTimeout(30_000);
+    await page.getByLabel("Ask for a follow-up").tap();
+    await page.setViewportSize({ width: SIDEWAYS.width, height: SIDEWAYS.height - KEYBOARD_PX });
+    await pause(400);
+    const { above, log } = await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector("[data-fill] h1"));
+      return { above: Math.round(range.getBoundingClientRect().top), log: document.querySelector("[role=log]").clientHeight };
+    });
+    await page.screenshot({ path: path.join(folder, "places-title-beside-keyboard-852x393.png") });
+    check("The title does not touch the edge beside a keyboard at 852x393", above >= 4, `${above} px above it, ${log} px of conversation`);
+    await page.context().close();
+  }
+
+  // Nothing is deleted. The list of the e2e user stays as short as it was.
+  async function putAway() {
+    for (const id of made) {
+      const state = stateOf(id);
+      if (state === "waiting") await post(id, { action: "cancel" });
+      else if (state === "queued" || state === "running") await post(id, { action: "stop" });
+      sql(placing({ settled: true }), { id });
+    }
+  }
+
+  const problems = [];
+  const attempt = (what, work) => work().catch((error) => problems.push(`${what}: ${error.message}`));
+  try {
+    await Promise.all([
+      attempt("Settling by itself", byItself),
+      (async () => {
+        for (const viewport of SIZES) for (const theme of THEMES) await attempt(`Places at ${viewport.width}, ${theme}`, () => byHand(viewport, theme));
+        await attempt("Menus", withAScreenReader);
+      })(),
+    ]);
+    // After the rest, because Never also keeps the job from settling what is checked there.
+    await attempt("Settings", inSettings);
+  } finally {
+    await attempt("Putting the threads away", putAway);
+  }
+  return problems;
+}

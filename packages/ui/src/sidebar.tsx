@@ -14,7 +14,7 @@ export type SidebarLink = ComponentType<{
 }>;
 
 const line =
-  "relative flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-tint touch:min-h-11";
+  "relative flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-tint touch:min-h-11";
 
 type SidebarRowProps = {
   link: SidebarLink;
@@ -28,13 +28,16 @@ type SidebarRowProps = {
   // Nobody looked at it yet. It has a dot, which `status` has to put in words.
   fresh?: boolean;
   status?: string;
+  // A phone keeps its width for the label.
   end?: ReactNode;
+  // Buttons beside the link.
+  actions?: ReactNode;
   onReach?: () => void;
 };
 
 // The open row has a bar at its start and heavier text, so that it does not depend on its color.
-export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, fresh, status, end, onReach }: SidebarRowProps) {
-  return (
+export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, fresh, status, end, actions, onReach }: SidebarRowProps) {
+  const row = (
     <Link
       href={href}
       onPointerEnter={onReach}
@@ -51,8 +54,15 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {status && <span className="sr-only">{status}</span>}
       {fresh && <Circle aria-hidden className="size-2 shrink-0 fill-current" />}
-      {end && <span className="shrink-0 text-xs font-normal text-muted-foreground">{end}</span>}
+      {end && <span className="shrink-0 text-xs font-normal text-muted-foreground phone:hidden">{end}</span>}
     </Link>
+  );
+  if (!actions) return row;
+  return (
+    <div className="group/row flex min-w-0 items-center">
+      {row}
+      {actions}
+    </div>
   );
 }
 
@@ -68,16 +78,18 @@ export function SidebarButton({ icon: Icon, label, end, onClick }: Pick<SidebarR
 
 type SidebarGroupProps = {
   name: string;
+  icon?: LucideIcon;
   count: number;
   open: boolean;
   onToggle: () => void;
   // What to know about the group while it is closed.
   status?: string;
   action?: ReactNode;
+  // What shows now, also while it is closed.
   children: ReactNode;
 };
 
-export function SidebarGroup({ name, count, open, onToggle, status, action, children }: SidebarGroupProps) {
+export function SidebarGroup({ name, icon: Icon, count, open, onToggle, status, action, children }: SidebarGroupProps) {
   return (
     <section aria-label={name} className="grid gap-px *:min-w-0">
       <div className="flex items-center">
@@ -87,6 +99,7 @@ export function SidebarGroup({ name, count, open, onToggle, status, action, chil
           onClick={onToggle}
           className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:text-foreground touch:min-h-11"
         >
+          {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
           <span className="truncate font-medium">{name}</span>
           <span>{count}</span>
           <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
@@ -94,7 +107,7 @@ export function SidebarGroup({ name, count, open, onToggle, status, action, chil
         </button>
         {action}
       </div>
-      {open && children}
+      {children}
     </section>
   );
 }

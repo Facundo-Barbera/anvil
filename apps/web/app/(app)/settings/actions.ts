@@ -7,6 +7,7 @@ import { directory } from "@/lib/delegation/sources";
 import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
+import { setSettleAfterDays } from "@/lib/threads/settling";
 import { createToken } from "@/lib/tokens/token";
 import { removeEndpoint } from "@/lib/webhooks/endpoints";
 import type { ActionResult } from "../action-dialog";
@@ -29,10 +30,10 @@ const writeErrors: Record<GrantWriteError, string> = {
   not_found: "That bot or project no longer exists.",
 };
 
-async function change(name: string, work: (email: string) => Promise<ActionResult>): Promise<ActionResult> {
-  const { email } = await requireAccess("passkey");
+async function change(name: string, work: (email: string, id: string) => Promise<ActionResult>): Promise<ActionResult> {
+  const { email, id } = await requireAccess("passkey");
   try {
-    const result = await work(email);
+    const result = await work(email, id);
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
@@ -51,6 +52,13 @@ function insertResult(kind: string, error: { code: string } | null): ActionResul
 function lastDay(form: FormData) {
   const until = form.get("until");
   return until ? new Date(String(until)) : null;
+}
+
+export async function settleAfter(days: number | null) {
+  return change("Changing when threads settle", async (_, id) => {
+    await setSettleAfterDays(id, days);
+    return {};
+  });
 }
 
 export async function addBot(form: FormData) {

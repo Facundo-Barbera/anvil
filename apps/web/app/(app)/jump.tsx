@@ -5,12 +5,14 @@ import { FolderGit2, Plus } from "lucide-react";
 import { useEffect } from "react";
 import type { Named } from "@/lib/delegation/sources";
 import { useGoing } from "./going";
-import { pages } from "./pages";
+import { addressOf, pages } from "./pages";
 import { sections } from "./settings/sections";
 import { useThreads } from "./thread-store";
 import { lookOf } from "./threads/state-label";
 
 const RECENT = 6;
+// What matters now comes first, and what was put away can still be found.
+const ORDER = ["current", "snoozed", "settled", "run"];
 
 type Props = { projects: Named[]; open: boolean; onOpenChange: (open: boolean) => void };
 
@@ -28,18 +30,19 @@ export function Jump({ projects, open, onOpenChange }: Props) {
     return () => removeEventListener("keydown", listen);
   }, [open, onOpenChange]);
 
+  const known = threads.filter(({ place }) => place !== "rehearsal").sort((one, other) => ORDER.indexOf(one.place) - ORDER.indexOf(other.place));
   const page = ({ href, label, icon }: (typeof pages)[number], note?: string) => ({ id: href, label, icon, note, onSelect: () => go(href) });
   const groups: PaletteGroup[] = [
     {
       name: "Threads",
-      few: RECENT,
-      items: threads.map((thread) => ({
+      few: Math.min(RECENT, known.filter(({ place }) => place === "current").length),
+      items: known.map((thread) => ({
         id: thread.id,
         label: thread.title,
         icon: lookOf(thread).icon,
-        note: `${thread.projectName ?? "No project"}, ${lookOf(thread).short}`,
+        note: `${thread.projectName ?? "No project"}, ${lookOf(thread).short}${thread.place === "settled" || thread.place === "snoozed" ? `, ${thread.place}` : ""}`,
         words: `${thread.opening} ${thread.id}`,
-        onSelect: () => go(`/threads/${thread.id}`),
+        onSelect: () => go(addressOf(thread)),
       })),
     },
     {

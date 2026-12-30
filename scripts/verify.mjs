@@ -121,11 +121,29 @@ async function bot() {
   const hot = await followUp(id, "Hot follow-up");
   if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
   await machineStopped(id);
+
+  const settled = [await call("settle", { thread_id: id }), await call("settle", { thread_id: id }), await viaMcp(id)];
+  const back = [await call("unsettle", { thread_id: id }), await viaMcp(id)];
+  await call("settle", { thread_id: id });
   await followUp(id, "Follow-up after the idle stop");
+  const after = await viaMcp(id);
+  const found = [settled, back, [after]].map((all) => all.map((thread) => thread.settled).join(" "));
+  publish("A bot settles a thread and brings it back", `After settle, twice, and in status: ${found[0]}. After unsettle: ${found[1]}. After a message to it when it was settled: ${found[2]}`);
+  expect(found.join() === "true true true,false false,false", `${id}: settle and unsettle did not do what they say`);
+}
+
+// A thread that works cannot be put away.
+async function refusedWhileItWorks() {
+  const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: 'Run "sleep 20" with Bash, then say done.' });
+  const refusal = await call("settle", { thread_id: id }).then(() => null, ({ message }) => message);
+  await finished(id, viaMcp);
+  publish("A bot cannot settle a thread that works", refusal ?? "It was settled");
+  expect(refusal?.includes("state does not allow this"), `${id}: settle was not refused while it worked: ${refusal}`);
 }
 
 // The same call the composer makes for the owner, who can only sign in with a passkey. It is the one thread here that is
-// not marked as a test, so its notices go the way of a real one. Only their address is replaced, before it has any.
+// not marked as a test, so its notices go the way of a real one. Only their address is replaced, before it has any. It is
+// a rehearsal, which keeps it out of the list of the owner and changes nothing about its notices.
 async function composer() {
   const id = sql(
     `begin;
@@ -133,7 +151,7 @@ select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', 
        p_delivery => '{}', p_repository => :'repository',
        p_project_id => (select id from public.projects where repository = :'repository'
          and owner_id in (select id from auth.users where email <> :'e2e') limit 1)) \\gset
-update public.threads set rehearsed_recipient = 'delivered@resend.dev' where id = :'id';
+update public.threads set rehearsed_recipient = 'delivered@resend.dev', is_rehearsal = true where id = :'id';
 select :'id';
 commit;`,
     { prompt: PROMPT, repository: REPOSITORY, e2e: E2E },
@@ -351,6 +369,68 @@ async function marks() {
   ).split("|");
   publish("Threads marked as tests", `Marked: ${marked}. Tests without the mark: ${missed}. Marked, but made by someone else: ${mistaken}`);
   expect(missed === "0" && mistaken === "0", "The marks of the tests are wrong");
+}
+
+// The list of the owner, as the website reads it. Only counts, because this log is public.
+const ownersList = () =>
+  JSON.parse(
+    sql(
+      `with listed as (
+         select t.*, public.place(t) as place, public.unread(t) as unread from public.threads t
+         join auth.users u on u.id = t.owner_id where u.email <> :'e2e' and public.place(t) in ('current', 'snoozed', 'settled')
+       )
+       select json_build_object('at', clock_timestamp(), 'all', count(*), 'current', count(*) filter (where place = 'current'),
+         'snoozed', count(*) filter (where place = 'snoozed'), 'settled', count(*) filter (where place = 'settled'),
+         'without a project', count(*) filter (where place = 'current' and project_id is null),
+         'working', count(*) filter (where place = 'current' and state in ('queued', 'running')),
+         'waiting', count(*) filter (where place = 'current' and state = 'waiting'),
+         'failed', count(*) filter (where place = 'current' and state = 'failed'),
+         'unread', count(*) filter (where place = 'current' and unread)) from listed;`,
+      { e2e: E2E },
+    ),
+  );
+
+const inWords = (counts) => Object.entries(counts).flatMap(([name, count]) => (name === "at" ? [] : [`${name} ${count}`])).join(", ");
+
+// The threads of this run are in the account of the owner. Not one of them may be in its list. What the owner or another
+// bot started meanwhile is counted apart, so that using anvil during the check does not make it fail.
+async function listAsBefore(before) {
+  const [mine, shown, others] = sql(
+    `select count(*) filter (where mine), count(*) filter (where mine and listed), count(*) filter (where listed and not mine)
+     from (select public.place(t) in ('current', 'snoozed', 'settled') as listed,
+         coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or t.rehearsed_recipient is not null as mine
+       from public.threads t
+       join auth.users u on u.id = t.owner_id
+       left join public.clients c on c.id = t.client_id
+       left join public.recipe_runs run on run.id = t.recipe_run_id
+       left join public.clients r on r.id = run.client_id
+       where u.email <> :'e2e' and t.created_at > :'at') as made;`,
+    { bot: BOT, e2e: E2E, at: before.at },
+  ).split("|").map(Number);
+  const after = ownersList();
+  publish("The list of the owner before and after this run", [
+    `Before: ${inWords(before)}`,
+    `After: ${inWords(after)}`,
+    `This run made ${mine} threads in that account, and ${shown} of them are in the list`,
+    `Threads that somebody else started meanwhile: ${others}`,
+  ].join("\n"));
+  expect(mine > 0 && shown === 0 && after.all === before.all + others, "Running Verify changed the list of the owner");
+}
+
+// The migration settled what had ended. Until then the list had every thread.
+function cleanup() {
+  const [before, loose, settled, rehearsals, runs, kept] = sql(
+    `with cleaned as (select min(settled_at) as at from public.threads where settled_because = 'cleanup'),
+       old as (select t.*, public.place(t) as place from public.threads t join auth.users u on u.id = t.owner_id, cleaned
+         where u.email <> :'e2e' and t.created_at < cleaned.at)
+     select count(*), count(*) filter (where project_id is null), count(*) filter (where place = 'settled'),
+       count(*) filter (where place = 'rehearsal'), count(*) filter (where place = 'run'), count(*) filter (where place in ('current', 'snoozed')) from old;`,
+    { e2e: E2E },
+  ).split("|");
+  publish("The threads of the owner from before the cleanup", [
+    `In the list before it: ${before}, of them without a project: ${loose}`,
+    `Where they are now: ${kept} on top, ${settled} settled, ${rehearsals} rehearsals, ${runs} of recipe runs. None was deleted`,
+  ].join("\n"));
 }
 
 const keptFile = () => {
@@ -583,8 +663,10 @@ const devServer = () =>
     ].join("\n"));
   });
 
+const before = ownersList();
 issue();
 try {
+  cleanup();
   const { repositories } = await call("list_available_repos", {});
   console.log(`The GitHub App can see ${repositories.length} repositories`);
   const wanted = process.env.REGISTER_ALL === "true" ? repositories.map(({ repository }) => repository) : [REPOSITORY];
@@ -594,6 +676,7 @@ try {
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
   const results = await Promise.allSettled([
     bot(),
+    refusedWhileItWorks(),
     composer(),
     outOfMemory(),
     lostWorker(),
@@ -606,7 +689,7 @@ try {
     checkRecipes(),
     saveEarlier(),
   ]);
-  results.push(...(await Promise.allSettled([marks()])));
+  results.push(...(await Promise.allSettled([marks(), listAsBefore(before)])));
   console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
   const problems = results.flatMap(({ reason, value }) => (reason ? [reason.message] : (value ?? [])));
   for (const problem of problems) {

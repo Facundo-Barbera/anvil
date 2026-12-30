@@ -17,7 +17,7 @@ export async function runAction(
       throw new RepositoryError("invalid_input", "The repository must be written as owner/name");
     }
     if (request.action === "read-token") {
-      const token = await app.readToken(request.repository);
+      const token = await app.readToken(request.repository, request.pullRequests);
       return { ok: true, result: { ...token, cloneUrl: app.cloneUrl(request.repository) } };
     }
     if (request.action === "create-tag") return { ok: true, result: await createTag(app, request) };

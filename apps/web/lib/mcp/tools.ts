@@ -23,6 +23,7 @@ const threadStatus = z.object({
   waiting_for: z.enum(["approval"]).nullable(),
   response: z.string().nullable(),
   outputs: z.record(z.string(), z.unknown()),
+  settled: z.boolean().describe("Put away in the owner's list. A new message brings it back"),
   machine: z.string().nullable(),
   next_action: nextAction,
   failure: z.string().nullable(),
@@ -136,6 +137,7 @@ function statusOf(thread: BotThread): z.input<typeof threadStatus> {
     waiting_for: thread.waitingFor,
     response: thread.response,
     outputs: thread.outputs,
+    settled: thread.settled,
     machine: thread.machine,
     next_action: nextFor(thread),
     failure: thread.failure,
@@ -472,6 +474,29 @@ export const tools = [
       wakeRecipes();
       if (input.recipe_run_id) return stateOfRun(await botRecipes.cancel(bot, input.recipe_run_id, input.reason));
       return changeOf(await threads.cancel(bot, input.thread_id!, input.reason));
+    },
+  }),
+  tool({
+    name: "settle",
+    description:
+      "Put a thread that is done, failed or canceled away in the owner's list, once its result needs nobody any more. Nothing is deleted: search finds it, and a new message brings it back. A thread that is queued, running or waiting cannot be settled.",
+    input: z.strictObject({ thread_id: threadId }),
+    output: stateChange.extend({ settled: z.boolean() }),
+    annotations: { ...writes, idempotentHint: true },
+    async run(input, { bot, threads }) {
+      const thread = await threads.settle(bot, input.thread_id, true);
+      return { ...changeOf(thread), settled: thread.settled };
+    },
+  }),
+  tool({
+    name: "unsettle",
+    description: "Bring a settled thread back to the owner's list without writing to it.",
+    input: z.strictObject({ thread_id: threadId }),
+    output: stateChange.extend({ settled: z.boolean() }),
+    annotations: { ...writes, idempotentHint: true },
+    async run(input, { bot, threads }) {
+      const thread = await threads.settle(bot, input.thread_id, false);
+      return { ...changeOf(thread), settled: thread.settled };
     },
   }),
   tool({

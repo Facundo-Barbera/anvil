@@ -1,6 +1,7 @@
-import { Activity, Ban, Check, Clock, Hourglass, LoaderCircle, OctagonX, Pause, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, Archive, Ban, Check, Clock, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { duration } from "./format";
+import { until } from "./place";
 
 // Each state has a shape of its own, because the list shows only the icon and colors are not for everyone. `short` is
 // for where there is room for a word.
@@ -31,6 +32,18 @@ export function StateLabel({ thread }: { thread: ThreadSummary }) {
     <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
       <Icon aria-hidden className="size-3.5 shrink-0" />
       {word}
+    </span>
+  );
+}
+
+// Where it is in the list, if it is not where every thread is.
+export function PlaceLabel({ thread: { settledAt, snoozedUntil, pinned } }: { thread: ThreadSummary }) {
+  if (!settledAt && !snoozedUntil && !pinned) return null;
+  const Icon = settledAt ? Archive : snoozedUntil ? AlarmClock : Pin;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {settledAt ? "Settled" : snoozedUntil ? `Snoozed until ${until(snoozedUntil)}` : "Pinned"}
     </span>
   );
 }

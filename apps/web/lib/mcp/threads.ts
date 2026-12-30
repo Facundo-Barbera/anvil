@@ -73,6 +73,7 @@ function present(thread: Thread) {
     waitingFor: thread.waiting_for,
     response: thread.response,
     outputs: thread.outputs,
+    settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
     undelivered: (thread.undelivered ?? []).map(({ id, message, created_at }) => ({ id, message, sentAt: created_at })),
@@ -272,6 +273,10 @@ export function botThreads() {
         thread = await load(bot, threadId);
       }
       return { ...present(thread), message: { id: sent.id, delivered } };
+    },
+
+    async settle(bot: BotIdentity, threadId: string, settled: boolean) {
+      return present(await translated(core.place(threadId, { settled }, { kind: "bot", id: bot.id })));
     },
 
     async artifacts(bot: BotIdentity, threadId: string, filter: { type?: string; cursor?: string }): Promise<ArtifactPage> {

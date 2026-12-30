@@ -66,12 +66,13 @@ export async function post<T>(path: string, value: unknown, patience?: number): 
 
 // What a person asked of a thread and anvil did not confirm yet. It is in the browser until then, so that closing the
 // page does not lose it.
-export type Errand = { key: string; thread: string; at: number; body: { action: "start" | "send" | "stop" | "cancel"; message?: string; [field: string]: unknown } };
+export type Errand = { key: string; thread: string; at: number; body: { action: "start" | "send" | "stop" | "cancel" | "place"; message?: string; [field: string]: unknown } };
 
 const KEY = "anvil.outbox";
-// A stop takes as long as AWS does. It was meant for the work of that moment, and not for what runs much later.
+// A stop takes as long as AWS does.
 const STOP_MS = 30_000;
-const STOP_KEPT_MS = 5 * 60_000;
+// A stop, or a place in the list, was meant for the thread of that moment, and not for what it does much later.
+const MOMENT_MS = 5 * 60_000;
 
 function kept(): Errand[] {
   try {
@@ -93,7 +94,7 @@ const forget = (key: string) => keep(kept().filter((errand) => errand.key !== ke
 
 const stops = ({ body }: Errand) => body.action === "stop" || body.action === "cancel";
 
-export const leftErrands = () => kept().filter((errand) => !stops(errand) || Date.now() - errand.at < STOP_KEPT_MS);
+export const leftErrands = () => kept().filter((errand) => !(stops(errand) || errand.body.action === "place") || Date.now() - errand.at < MOMENT_MS);
 
 export async function run(errand: Errand): Promise<ActionResult> {
   const { key, thread, body } = errand;

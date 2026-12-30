@@ -11,7 +11,7 @@ import { AppLink, Going, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
 import { pages } from "./pages";
 import { sections } from "./settings/sections";
-import { visit } from "./sidebar-state";
+import { takeSeen } from "./sidebar-state";
 import { ThreadList } from "./thread-list";
 import { ThreadStore, useThreads } from "./thread-store";
 import { ThreadScreen } from "./threads/[id]/thread-screen";
@@ -36,12 +36,14 @@ const never = () => () => {};
 
 function Frame({ projects, children }: { projects: Named[]; children: ReactNode }) {
   const { path, layer, show, hide } = useGoing();
-  const { threads, refresh } = useThreads();
+  const { threads, refresh, see } = useThreads();
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
 
-  useEffect(() => visit(threads, threads.find(({ id }) => path === `/threads/${id}`)), [threads, path]);
+  useEffect(() => {
+    for (const { id, version } of takeSeen(threads)) see(id, version);
+  }, [threads, see]);
   useEffect(() => {
     if (shown.current !== path) void refresh();
     shown.current = path;

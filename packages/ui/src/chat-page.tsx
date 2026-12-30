@@ -31,8 +31,8 @@ export function ChatPage({ title, about, actions, details, open = false, onOpenC
     >
       <header className="flex min-h-14 items-center gap-3 border-b px-4 py-2 lg:col-span-full phone:min-h-12 phone:gap-1 phone:px-1 phone:pt-[env(safe-area-inset-top)] phone:pb-0 short:contents short:[&>button]:col-start-1 short:[&>button]:row-span-2 short:[&>button]:row-start-1 short:[&>button]:self-start">
         <MenuButton />
-        <div className="min-w-0 flex-1 short:col-start-2 short:row-start-1 short:flex short:items-center short:gap-3 short:border-b short:px-3">
-          <h1 className="line-clamp-2 text-title phone:line-clamp-1 phone:text-base short:min-w-0 short:flex-1" title={title}>
+        <div className="min-w-0 flex-1 short:col-start-2 short:row-start-1 short:flex short:items-center short:gap-3 short:border-b short:px-3 short:pt-1">
+          <h1 className="line-clamp-2 text-title phone:line-clamp-1 phone:text-base short:text-sm short:min-w-0 short:flex-1" title={title}>
             {title}
           </h1>
           <div className="flex min-w-0 items-center gap-3 text-sm whitespace-nowrap text-muted-foreground phone:text-xs short:max-w-1/2 short:shrink-0">{about}</div>

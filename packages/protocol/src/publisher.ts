@@ -62,7 +62,7 @@ export type ActionRequest =
   | { action: "change"; repository: string; toDefault: boolean; change: RepositoryChange }
   | { action: "create-tag"; repository: string; tag: string; commit: string }
   | { action: "list-repositories" }
-  | { action: "read-token"; repository: string }
+  | { action: "read-token"; repository: string; pullRequests?: boolean }
   | PublishRequest;
 
 export type ActionResponse<T> =

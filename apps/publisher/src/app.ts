@@ -155,7 +155,8 @@ export function gitHubApp(config: AppConfig) {
   return {
     cloneUrl: (repository: string) => `https://github.com/${repository}.git`,
 
-    readToken: (repository: string) => createToken(repository, { contents: "read" }),
+    readToken: (repository: string, pullRequests = false) =>
+      createToken(repository, { contents: "read", ...(pullRequests ? { pull_requests: "read" } : {}) }),
 
     async repositories(): Promise<AvailableRepository[]> {
       const installations = await pages<{ id: number }>("/app/installations", appToken());

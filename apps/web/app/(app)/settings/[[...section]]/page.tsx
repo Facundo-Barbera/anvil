@@ -179,7 +179,7 @@ async function Audit({ email, before }: { email: string; before: number }) {
 }
 
 export default async function SettingsPage({ params, searchParams }: PageProps<"/settings/[[...section]]">) {
-  const { email } = await requireAccess("passkey");
+  const { id, email } = await requireAccess("passkey");
   const [{ section = ["general"] }, { before }] = await Promise.all([params, searchParams]);
   const current = sections.find(({ id }) => id === section.join("/"));
   if (!current) notFound();
@@ -210,7 +210,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       {current.id === "general" && <SectionList />}
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
-        {current.id === "general" && <General email={email} />}
+        {current.id === "general" && <General id={id} email={email} />}
         {current.id === "tokens" && <BotTokens />}
         {current.id === "write" && <Write />}
         {current.id === "approving" && <Approving email={email} />}

@@ -132,6 +132,15 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 - A message does not stop a step that is running. To stop everything, use `cancel`.
 - If a turn fails before it read a message that was sent before it started, or Facundo stops the machine, the message stays in `undelivered_messages`. Your next `reply` delivers both.
 
+# Settling a thread
+
+Facundo's list shows what matters now. A settled thread is folded away in it, and nothing is deleted.
+
+- `settle` with `thread_id`, for a thread you may change, once its result needs nobody any more: you reported it, or it was only an intermediate step. Do not settle a result that Facundo still has to read or decide on.
+- It works on done, failed and canceled threads, and returns `invalid_state` for the others. Calling it twice is fine.
+- `unsettle` brings it back without writing to it. A `reply` brings it back too.
+- `settled` in `status` says where it is. anvil also settles threads by itself: when their change was merged, or after days without activity. That sends no event, and is no reason to act.
+
 # When a thread is waiting
 
 It waits only for approval, at a step its project declares.

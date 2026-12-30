@@ -6,6 +6,8 @@ import Link from "next/link";
 import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import { LossCard } from "../losses";
+import { settledBecause, until } from "../place";
+import { When } from "../when";
 import { duration, fileSize, models, totalMs, usd } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
@@ -35,6 +37,14 @@ function outputs({ status, message, branch, commit }: DeliveryOutput) {
   ];
 }
 
+function whereItIs({ settledAt, settledBecause: because, snoozedUntil, pinned }: ThreadDetail) {
+  if (settledAt) {
+    return [{ label: "Settled", value: <><When at={settledAt} />{because && `, ${settledBecause[because]}`}</> }];
+  }
+  if (snoozedUntil) return [{ label: "Snoozed", value: `Until ${until(snoozedUntil)}` }];
+  return pinned ? [{ label: "List", value: "Pinned" }] : [];
+}
+
 export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }) {
   const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
   return (
@@ -59,6 +69,7 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
                 },
               ]
             : []),
+          ...whereItIs(thread),
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
           { label: "Last model", value: models[thread.model].name },

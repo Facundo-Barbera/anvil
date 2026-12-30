@@ -4,6 +4,7 @@ import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
+import { settleThreads } from "@/lib/threads/settling";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { isMachines } from "../caller";
 
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
     connected?.cleanup(message.data).then(() => connected.router.dispatch()),
     deliverDue(),
     emailNotices(),
+    settleThreads(connected?.repositories ?? null),
   ]);
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   failures.forEach((reason) => console.error("Tick failed", reason));

@@ -24,7 +24,7 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version), failure_code:failure->>code";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version), failure_code:failure->>code, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
   `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS})`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
@@ -37,6 +37,9 @@ const NEW_MACHINE_SECONDS = 60;
 const STOPPED_MACHINE_SECONDS = 25;
 
 type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
+
+// Where a thread belongs, as the function place of the database says it.
+type Place = "current" | "snoozed" | "settled" | "run" | "rehearsal";
 
 type SummaryRow = Pick<
   Thread,
@@ -58,6 +61,14 @@ type SummaryRow = Pick<
   machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
   failure_code: string | null;
+  recipe_run_id: string | null;
+  place: Place;
+  unread: boolean;
+  settled_at: string | null;
+  settled_because: "owner" | "bot" | "landed" | "inactive" | "cleanup" | null;
+  pinned_at: string | null;
+  snoozed_until: string | null;
+  used_at: string | null;
   thread_history: Step[];
 };
 
@@ -98,9 +109,12 @@ function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines"
   return on && machine.created_at === machine.started_at ? newMachine : STOPPED_MACHINE_SECONDS;
 }
 
+const latest = (...times: (string | null)[]) => new Date(Math.max(...times.map((time) => Date.parse(time ?? "") || 0))).toISOString();
+
 function summary(row: SummaryRow, newMachine: number) {
   const now = Date.now();
   const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
+  const asleep = row.snoozed_until !== null && Date.parse(row.snoozed_until) > now;
   const silentMs = seen.length ? now - Math.max(...seen) : 0;
   return {
     id: row.id,
@@ -108,6 +122,16 @@ function summary(row: SummaryRow, newMachine: number) {
     // The start of the prompt, or the whole title somebody gave.
     opening: row.title,
     state: row.state,
+    version: row.state_version,
+    place: row.place,
+    runId: row.recipe_run_id,
+    unread: row.unread,
+    pinned: row.pinned_at !== null,
+    settledAt: row.settled_at,
+    settledBecause: row.settled_because,
+    snoozedUntil: asleep ? row.snoozed_until : null,
+    // What came back is as new as what just changed.
+    lastAt: latest(row.updated_at, row.used_at, asleep ? null : row.snoozed_until),
     noRoom: row.waits_for_room,
     // To the database a stopped thread failed. To a person it did what they asked.
     stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
@@ -133,12 +157,15 @@ export type ThreadSummary = ReturnType<typeof summary>;
 const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
 export const threads = {
-  list: cache(async (ownerId: string) => {
+  // What is not settled comes first. Rehearsals are left out unless they are asked for.
+  list: cache(async (ownerId: string, rehearsals = false) => {
     const [{ data, error }, newMachine] = await Promise.all([
       adminClient()
         .from("threads")
         .select(`${SUMMARY}, thread_history(${STEP})`)
         .eq("owner_id", ownerId)
+        .in("is_rehearsal", rehearsals ? [true, false] : [false])
+        .order("settled_at", { ascending: false, nullsFirst: true })
         .order("updated_at", { ascending: false })
         .order("state_version", { referencedTable: "thread_history" })
         .returns<SummaryRow[]>(),

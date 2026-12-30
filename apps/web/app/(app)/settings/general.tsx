@@ -1,13 +1,16 @@
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardTitle } from "@anvil/ui/card";
-import { KeyRound, LogOut, Palette } from "lucide-react";
+import { Archive, KeyRound, LogOut, Palette } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { signOut } from "@/app/actions";
+import { settleAfterDays } from "@/lib/threads/settling";
+import { SettleAfter } from "./settle-after";
 import { Theme } from "./theme";
 
-export async function General({ email }: { email: string }) {
-  const current = (await cookies()).get("theme")?.value ?? "system";
+export async function General({ id, email }: { id: string; email: string }) {
+  const [jar, days] = await Promise.all([cookies(), settleAfterDays(id)]);
+  const current = jar.get("theme")?.value ?? "system";
   return (
     <>
       <Card>
@@ -30,6 +33,17 @@ export async function General({ email }: { email: string }) {
             </Button>
           </form>
         </CardFooter>
+      </Card>
+      <Card>
+        <CardTitle>
+          <Archive aria-hidden />
+          Settled threads
+        </CardTitle>
+        <p className="max-w-[72ch] text-muted-foreground">
+          A thread that ended moves to Settled when its change is merged, or after days without activity. Search still
+          finds it, and a message brings it back.
+        </p>
+        <SettleAfter saved={days} />
       </Card>
       <Card>
         <CardTitle>

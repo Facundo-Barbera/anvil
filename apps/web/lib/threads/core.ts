@@ -4,6 +4,7 @@ import type {
   Caller,
   NewMessage,
   NewThread,
+  Placing,
   SentMessage,
   Thread,
   ThreadState,
@@ -140,6 +141,13 @@ export function createThreadCore(client: SupabaseClient) {
         p_expected_version: expectedVersion,
         p_detail: detail,
       });
+      if (error) throw toThreadError(error);
+      return data;
+    },
+
+    async place(threadId: string, placing: Placing, caller: Caller): Promise<Thread> {
+      await get(threadId, caller);
+      const { data, error } = await client.rpc("place_thread", { p_thread_id: threadId, p_place: placing, p_because: caller.kind });
       if (error) throw toThreadError(error);
       return data;
     },

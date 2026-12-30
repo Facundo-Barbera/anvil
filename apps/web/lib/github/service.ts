@@ -10,6 +10,9 @@ export type DeliveryResult =
   | { status: "kept"; commit: string }
   | ({ status: "published" } & Published);
 
+type Change = { branch: string; commit: string; endedAt: string };
+type PullRequest = { state: "open" | "closed"; closed_at: string | null; head: { sha: string } };
+
 export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess) {
   async function loadThread(threadId: string, states: ThreadState[]) {
     const thread = await store.load(threadId);
@@ -20,8 +23,10 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return thread;
   }
 
-  async function get(repository: string, path: string, accept: string) {
-    const { token } = await writeAccess.workspaceToken(repository, "read");
+  const get = async (repository: string, path: string, accept: string) =>
+    ask((await writeAccess.workspaceToken(repository, "read")).token, repository, path, accept);
+
+  function ask(token: string, repository: string, path: string, accept = "application/vnd.github+json") {
     return fetch(`https://api.github.com/repos/${repository}${path}`, {
       headers: {
         Accept: accept,
@@ -41,6 +46,35 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       const response = await get(repository, path, "application/vnd.github+json");
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
       return response.json();
+    },
+
+    // When each change got to the default branch, or its pull request was merged or closed. "before" is a change that
+    // is there and has no time of its own, and null one that is not there yet.
+    async landings(repository: string, changes: Change[]): Promise<(string | "before" | null)[]> {
+      const { token } = await writeAccess.reviewToken(repository);
+      const read = async <T>(path: string) => {
+        const response = await ask(token, repository, path);
+        // A commit that was only on a deleted branch.
+        if (response.status === 404) return null;
+        if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+        return (await response.json()) as T;
+      };
+      const main = (await read<{ default_branch: string }>(""))?.default_branch;
+      return Promise.all(
+        changes.map(async ({ branch, commit, endedAt }) => {
+          if (branch === main) return "before";
+          const head = encodeURIComponent(`${repository.split("/")[0]}:${branch}`);
+          const pulls = (await read<PullRequest[]>(`/pulls?state=all&per_page=100&head=${head}`)) ?? [];
+          if (pulls.some(({ state }) => state === "open")) return null;
+          // One that was closed before this turn pushed more commits is about earlier work.
+          const closed = pulls.flatMap(({ closed_at, head }) =>
+            closed_at && (head.sha === commit || Date.parse(closed_at) > Date.parse(endedAt)) ? [closed_at] : [],
+          );
+          if (closed.length) return closed.toSorted().at(-1)!;
+          const compared = await read<{ ahead_by: number }>(`/compare/${encodeURIComponent(String(main))}...${commit}`);
+          return compared?.ahead_by === 0 ? "before" : null;
+        }),
+      );
     },
 
     async readFile(threadId: string, path: string): Promise<string | null> {

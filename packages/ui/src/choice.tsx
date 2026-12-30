@@ -5,6 +5,7 @@ import { DropdownMenu } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
+import { menuContent, menuItem, menuLine } from "./menu";
 
 export type Option = { value: string; label: string; note?: string };
 
@@ -21,9 +22,6 @@ type ChoiceProps = {
   // More to do at the end of the menu.
   action?: { label: string; icon: LucideIcon; onSelect: () => void };
 };
-
-const item =
-  "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm outline-none select-none data-highlighted:bg-tint-strong touch:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
 
 export function Choice({ label, options, value, onChange, name, trigger, className, action }: ChoiceProps) {
   const [own, setOwn] = useState(options[0]?.value ?? "");
@@ -43,7 +41,7 @@ export function Choice({ label, options, value, onChange, name, trigger, classNa
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          className="z-50 max-h-(--radix-dropdown-menu-content-available-height) max-w-[calc(100vw-1rem)] min-w-(--radix-dropdown-menu-trigger-width) overflow-y-auto rounded-lg bg-card p-1 text-card-foreground shadow-floating"
+          className={menuContent}
         >
           <DropdownMenu.RadioGroup
             value={current}
@@ -53,7 +51,7 @@ export function Choice({ label, options, value, onChange, name, trigger, classNa
             }}
           >
             {options.map((option) => (
-              <DropdownMenu.RadioItem key={option.value} value={option.value} textValue={option.label} className={item}>
+              <DropdownMenu.RadioItem key={option.value} value={option.value} textValue={option.label} className={menuItem}>
                 <span className="size-4 shrink-0">
                   <DropdownMenu.ItemIndicator>
                     <Check aria-hidden />
@@ -66,8 +64,8 @@ export function Choice({ label, options, value, onChange, name, trigger, classNa
           </DropdownMenu.RadioGroup>
           {action && (
             <>
-              <DropdownMenu.Separator className="mx-2 my-1 h-px bg-hairline" />
-              <DropdownMenu.Item onSelect={action.onSelect} className={item}>
+              <DropdownMenu.Separator className={menuLine} />
+              <DropdownMenu.Item onSelect={action.onSelect} className={menuItem}>
                 <action.icon aria-hidden />
                 {action.label}
               </DropdownMenu.Item>

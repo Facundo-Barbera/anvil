@@ -93,7 +93,12 @@ export function AppShell({ link, home, product, sidebar, action, open, onOpenCha
             side
             title="Threads and pages"
             tabIndex={-1}
-            onOpenAutoFocus={(event) => event.preventDefault()}
+            onOpenAutoFocus={(event) => {
+              // The menu itself, and no field in it, which would open the keyboard of a phone. The focus cannot stay on
+              // the button, because the page behind the menu is hidden from a screen reader.
+              event.preventDefault();
+              (event.target as HTMLElement).focus();
+            }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               opener.current?.focus();

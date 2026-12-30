@@ -2,15 +2,18 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
+import type { Placing } from "@/lib/threads/types";
 import type { ActionResult } from "./action-dialog";
-import { errand, leftErrands, read, readSurely, run, takeBack } from "./ask";
+import { errand, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
 import type { ThreadView } from "./threads/[id]/load";
+import { changeOf, whereItWas, wordsOf } from "./threads/place";
 import { viewOf, type Starting } from "./threads/starting";
 import { deliver, type Written } from "./threads/thread-composer";
 
 const LIST_MS = 10_000;
 const RECENT = 8;
 const AT_ONCE = 4;
+const UNDO_MS = 10_000;
 
 export type Change = Partial<ThreadView["thread"]>;
 
@@ -25,6 +28,14 @@ type Store = {
   load: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   act: (id: string, change: Change, work: () => Promise<ActionResult>) => Promise<ActionResult>;
+  // Moves a thread in the list, and offers to take that back.
+  put: (thread: ThreadSummary, placing: Placing) => void;
+  moved: { text: string; undo?: () => void } | null;
+  // The owner has this version of a thread on the screen.
+  see: (id: string, version: number) => void;
+  // The threads that checks of anvil made. They are not there until somebody asks for them.
+  rehearsals: "left out" | "asked" | "here";
+  showRehearsals: () => void;
 };
 
 const Context = createContext<Store | null>(null);
@@ -38,8 +49,8 @@ function withThread(list: ThreadSummary[], thread: ThreadSummary) {
   return olderThan(thread, known) ? list : list.map((item) => (item === known ? { ...known, ...summaryOf(thread) } : item));
 }
 
-const summaryOf = ({ state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
-  state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask,
+const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
+  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask,
 });
 
 const without = <Kept,>(all: Record<string, Kept>, id: string) =>
@@ -64,6 +75,9 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   // An answer that was asked for before the last change made here is older than what is shown.
   const changes = useRef(0);
   const acting = useRef(new Map<string, number>());
+  const [moved, setMoved] = useState<Store["moved"]>(null);
+  const [rehearsals, setRehearsals] = useState<Store["rehearsals"]>("left out");
+  const withRehearsals = useRef(false);
 
   const load = useCallback((id: string) => {
     const under = loading.current.get(id);
@@ -84,9 +98,11 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
 
   const refresh = useCallback(async () => {
     const asked = changes.current;
-    const answer = await read<ThreadSummary[]>("/api/threads");
+    const all = withRehearsals.current;
+    const answer = await read<ThreadSummary[]>(all ? "/api/threads?rehearsals" : "/api/threads");
     const { data } = answer ?? {};
-    if (!data || asked !== changes.current ) return;
+    if (!data || asked !== changes.current || all !== withRehearsals.current) return;
+    if (all) setRehearsals("here");
     setThreads((current) => {
       const known = new Map(current.map((thread) => [thread.id, thread]));
       return data.map((thread) => {
@@ -103,7 +119,7 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, []);
 
   // Until `work` ends, a load of this thread would bring back what it is changing.
-  const settle = useCallback(
+  const holdLoads = useCallback(
     async (id: string, work: Promise<unknown>) => {
       const guard = work.then(() => undefined);
       loading.current.set(id, guard);
@@ -118,26 +134,67 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     [load, refresh],
   );
 
-  const act = useCallback<Store["act"]>(
-    async (id, change, work) => {
+  // Shows a change that anvil does not know yet. No list takes it back until the answer is there.
+  const change = useCallback((id: string, change: Change, answered: Promise<unknown>) => {
+    changes.current += 1;
+    acting.current.set(id, (acting.current.get(id) ?? 0) + 1);
+    const changed = (view: ThreadView) => ({ ...view, thread: { ...view.thread, ...change } });
+    setThreads((current) => current.map((thread) => (thread.id === id ? { ...thread, ...change } : thread)));
+    setViews((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
+    setStarting((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
+    return answered.finally(() => {
       changes.current += 1;
-      acting.current.set(id, (acting.current.get(id) ?? 0) + 1);
-      const done = inLine(id, () => work().catch(() => ({ error: "anvil could not be reached. Try again." })))
-        .finally(() => {
-          changes.current += 1;
-          const left = (acting.current.get(id) ?? 1) - 1;
-          if (left) acting.current.set(id, left);
-          else acting.current.delete(id);
-        });
-      const changed = (view: ThreadView) => ({ ...view, thread: { ...view.thread, ...change } });
-      setThreads((current) => current.map((thread) => (thread.id === id ? { ...thread, ...change } : thread)));
-      setViews((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
-      setStarting((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
-      await settle(id, done);
+      const left = (acting.current.get(id) ?? 1) - 1;
+      if (left) acting.current.set(id, left);
+      else acting.current.delete(id);
+    });
+  }, []);
+
+  const act = useCallback<Store["act"]>(
+    async (id, shown, work) => {
+      const done = inLine(id, () => work().catch(() => ({ error: "anvil could not be reached. Try again." })));
+      await holdLoads(id, change(id, shown, done));
       return done;
     },
-    [inLine, settle],
+    [inLine, change, holdLoads],
   );
+
+  const put = useCallback<Store["put"]>(
+    (thread, placing) => {
+      const move = (from: ThreadSummary, place: Placing) =>
+        void act(from.id, changeOf(from, place), errand(from.id, { action: "place", place })).then(({ error }) => {
+          if (error) setMoved({ text: error });
+        });
+      move(thread, placing);
+      setMoved({
+        text: wordsOf(placing),
+        undo: () => {
+          move({ ...thread, ...changeOf(thread, placing) }, whereItWas(thread));
+          setMoved(null);
+        },
+      });
+    },
+    [act],
+  );
+
+  useEffect(() => {
+    if (!moved) return;
+    const timer = setTimeout(() => setMoved(null), UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [moved]);
+
+  // It is said again with the next look if it does not arrive.
+  const see = useCallback<Store["see"]>(
+    (id, version) => void change(id, { unread: false }, post(`/api/threads/${encodeURIComponent(id)}`, { action: "place", place: { read: version } })),
+    [change],
+  );
+
+  const showRehearsals = useCallback(() => {
+    if (withRehearsals.current) return;
+    withRehearsals.current = true;
+    setRehearsals("asked");
+    void refresh();
+  }, [refresh]);
 
   const drop = useCallback((id: string) => {
     setRefused((current) => without(current, id));
@@ -162,9 +219,9 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
           say("queued");
         }
       });
-      void settle(id, made);
+      void holdLoads(id, made);
     },
-    [inLine, settle, drop],
+    [inLine, holdLoads, drop],
   );
 
   const start = useCallback<Store["start"]>(
@@ -180,7 +237,9 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     void Promise.resolve(leftErrands()).then((errands) => {
       for (const left of errands) {
         const { action, attachments, ...body } = left.body as { action: string; attachments: Starting["files"] } & Omit<Starting, "files">;
-        if (action !== "start") void act(left.thread, {}, () => run(left));
+        const thread = initial.find(({ id }) => id === left.thread);
+        if (action === "place") void act(left.thread, thread ? changeOf(thread, left.body.place as Placing) : {}, () => run(left));
+        else if (action !== "start") void act(left.thread, {}, () => run(left));
         else begin(left.thread, { ...body, projectId: body.projectId ?? null, files: attachments }, () => run(left));
       }
     });
@@ -209,7 +268,7 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
 
   // The most recent threads are ready before they are opened. A slow one holds back only its own place, and not the ones after it.
   useEffect(() => {
-    const waiting = initial.slice(0, RECENT);
+    const waiting = initial.filter(({ place }) => place === "current").slice(0, RECENT);
     const next = async () => {
       for (let thread = waiting.shift(); thread; thread = waiting.shift()) await load(thread.id);
     };
@@ -227,8 +286,8 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, [known, loaded, load]);
 
   const store = useMemo(
-    () => ({ threads, views, start, refused, load, refresh, act }),
-    [threads, views, start, refused, load, refresh, act],
+    () => ({ threads, views, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals }),
+    [threads, views, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals],
   );
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

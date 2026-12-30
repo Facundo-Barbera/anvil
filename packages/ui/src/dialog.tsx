@@ -16,7 +16,7 @@ type DialogContentProps = Omit<ComponentProps<typeof DialogPrimitive.Content>, "
 const places = {
   middle:
     "inset-x-0 bottom-0 grid max-h-[90dvh] gap-4 overflow-y-auto rounded-t-lg p-6 pb-[max(--spacing(6),env(safe-area-inset-bottom))] phone:pr-[max(--spacing(6),env(safe-area-inset-right))] phone:pl-[max(--spacing(6),env(safe-area-inset-left))] *:min-w-0 desk:inset-x-auto desk:top-1/2 desk:bottom-auto desk:left-1/2 desk:w-120 desk:-translate-1/2 desk:rounded-lg",
-  side: "inset-y-0 left-0 flex w-[calc(--spacing(80)+env(safe-area-inset-left))] max-w-[90vw] flex-col gap-2 pt-[max(--spacing(1),env(safe-area-inset-top))] pr-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] pl-[max(--spacing(2),env(safe-area-inset-left))]",
+  side: "outline-none inset-y-0 left-0 flex w-[calc(--spacing(80)+env(safe-area-inset-left))] max-w-[90vw] flex-col gap-2 pt-[max(--spacing(1),env(safe-area-inset-top))] pr-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] pl-[max(--spacing(2),env(safe-area-inset-left))]",
 };
 
 export function DialogContent({ title, description, side, children, ...props }: DialogContentProps) {

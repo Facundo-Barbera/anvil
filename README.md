@@ -29,7 +29,16 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 
 ## Threads in the browser
 
-The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Nothing is archived or deleted. What you opened, which groups and details are open, and what you wrote and did not send is kept in that browser only.
+The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects, and pinned ones come next. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Which groups and details are open, and what you wrote and did not send, is kept in that browser only.
+
+The list has what matters now, and nothing is ever deleted (`app/(app)/thread-list.tsx`):
+
+- **Settled** is folded at the end. You settle a thread that ended from its page or its "..." menu, and bots do it with `settle`. The job of every minute settles the others (`settle_by_rules` in the database), also with the website closed: when the change of a thread is in the default branch or its pull request was merged or closed, or after 2 days without activity. Settings changes the days, or turns that off. A change that was in the default branch when its turn ended waits until you read the result. A thread that works, waits, is pinned, or failed without you seeing it stays.
+- A message brings a settled thread back, and so does "Bring back". Search finds every thread.
+- **Pinned** threads stay on top. A **snoozed** thread goes on working and comes back at its time, or earlier when it needs an answer, fails or gets a message.
+- Threads that the checks of anvil make in your account (`threads.is_rehearsal`) are only in the filter "Tests". Threads of a recipe run belong to that run, and only search shows them.
+
+Every one of these shows at once and has an Undo for 10 seconds. `public.place` in the database says where a thread belongs, and the website, the job and `Verify` all ask it.
 
 Ctrl+K, or Cmd+K on a Mac, opens a list that jumps to any thread, project or page.
 

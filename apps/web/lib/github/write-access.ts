@@ -16,6 +16,8 @@ type PublishInput = Omit<PublishRequest, "action" | "bundleUrl"> & { threadId: s
 export interface WriteAccess {
   available(): Promise<AvailableRepository[]>;
   workspaceToken(repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
+  // Also reads pull requests. No machine gets it.
+  reviewToken(repository: string): Promise<WorkspaceToken>;
   publish(input: PublishInput): Promise<Published>;
   change(repository: string, toDefault: boolean, change: RepositoryChange): Promise<RepositoryChanged>;
 }
@@ -30,6 +32,7 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
   return {
     available: () => call({ action: "list-repositories" }),
     workspaceToken: (repository) => call({ action: "read-token", repository }),
+    reviewToken: (repository) => call({ action: "read-token", repository, pullRequests: true }),
     async publish({ threadId, ...input }) {
       const bundleUrl = await bundles.downloadUrl(threadId, input.commit);
       return call({ action: "publish", ...input, bundleUrl });
@@ -42,6 +45,7 @@ export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAcc
   return {
     available: access.available,
     workspaceToken: access.workspaceToken,
+    reviewToken: access.reviewToken,
     change: access.change,
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);

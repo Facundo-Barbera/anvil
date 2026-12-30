@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { usePlaces } from "./browse-places.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -62,8 +63,8 @@ const shares = [];
 const newThreads = [];
 mkdirSync(FOLDER, { recursive: true });
 
-async function open(viewport, address = "/threads", device = {}) {
-  const context = await browser.newContext({ viewport, ...device });
+async function open(viewport, address = "/threads", device = {}, inside = browser) {
+  const context = await inside.newContext({ viewport, ...device });
   await context.addCookies(cookies);
   const page = await context.newPage();
   page.on("pageerror", (error) => crashes.push(`${new URL(page.url()).pathname}: ${error.message}`));
@@ -933,6 +934,8 @@ try {
   await openSignIn().catch((error) => problems.push(`Signing in: ${error.message}`));
   await beginOnAPhone().catch((error) => problems.push(`New threads: ${error.message}`));
   await useBeforeItExists().catch((error) => problems.push(`Before a thread exists: ${error.message}`));
+  const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS };
+  problems.push(...(await usePlaces(places)));
   if (long) {
     const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
     problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));

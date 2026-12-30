@@ -4,11 +4,13 @@ import type { ThreadPart } from "@anvil/protocol";
 import { ChatFoot } from "@anvil/ui/chat-page";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
+import { UndoBar } from "@anvil/ui/undo";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { errand } from "../../ask";
 import { useThreads } from "../../thread-store";
 import { duration } from "../format";
+import { changeOf } from "../place";
 import { deliver, outgoing, ThreadComposer, type Written } from "../thread-composer";
 import { When } from "../when";
 import type { ThreadView } from "./load";
@@ -46,7 +48,7 @@ type ConversationProps = { view: ThreadView; error?: string; onStop: () => void;
 
 export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
   const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
-  const { refused, load, act } = useThreads();
+  const { refused, load, act, moved } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [leaving, setLeaving] = useState<(Written & { key: string })[]>([]);
   const working = state === "queued" || state === "running";
@@ -90,7 +92,12 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
   async function send(written: Written) {
     const key = crypto.randomUUID();
     setLeaving((current) => [...current, { ...written, key }]);
-    const change = working ? {} : ({ state: "queued", stopped: false, failure: null } as const);
+    const change = {
+      // A message brings a thread back, wherever it was.
+      ...changeOf(view.thread, { settled: false, snoozed_until: null }),
+      lastAt: new Date().toISOString(),
+      ...(working ? {} : ({ state: "queued", stopped: false, failure: null, unread: false } as const)),
+    };
     const { error } = await act(threadId, change, deliver(written, (draft) => errand(threadId, { action: "send", key, ...draft }, key)));
     setLeaving((current) => current.filter((item) => item.key !== key));
     return { error };
@@ -116,6 +123,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
         {children}
       </MessageList>
       <ChatFoot>
+        <UndoBar done={moved} className="desk:hidden" />
         {refusal && <Notice kind="error" title={refusal} />}
         {state !== "canceled" && state !== "waiting" && (
           <ThreadComposer
@@ -123,7 +131,8 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             // Whoever just sent the first message with a keyboard goes on writing. A finger would open its keyboard over the thread.
             autoFocus={!stored && matchMedia("(pointer: fine)").matches}
             label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
-            placeholder={working ? "Write to Claude" : undefined}
+            // Both fit beside the buttons of the narrowest phone.
+            placeholder={working ? "Write more" : "Ask a follow-up"}
             model={model}
             onSend={send}
             onStop={working ? onStop : undefined}

@@ -20,6 +20,15 @@ export const GET = (_: Request, { params }: Context) =>
 // The key names the message, so that the browser knows it when it comes back and it is never stored twice.
 const change = z.discriminatedUnion("action", [
   draft.extend({ action: z.literal("send"), key: z.uuid() }),
+  z.object({
+    action: z.literal("place"),
+    place: z.strictObject({
+      settled: z.boolean().optional(),
+      pinned: z.boolean().optional(),
+      snoozed_until: z.iso.datetime({ offset: true }).nullable().optional(),
+      read: z.int().positive().optional(),
+    }),
+  }),
   z.object({ action: z.literal("stop") }),
   z.object({ action: z.literal("cancel"), reason: z.string().trim().optional() }),
 ]);
@@ -31,6 +40,7 @@ export async function POST(request: Request, { params }: Context) {
     if (input.action === "cancel") {
       return void (await threadCore().transition(id, { action: "cancel", reason: input.reason || undefined }, { kind: "owner", id: owner.id }));
     }
+    if (input.action === "place") return void (await threadCore().place(id, input.place, { kind: "owner", id: owner.id }));
     const { message, model, attachments, key } = input;
     return continueThread(owner.id, id, { prompt: message, model, attachments, idempotency_key: key });
   });

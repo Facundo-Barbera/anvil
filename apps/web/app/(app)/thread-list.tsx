@@ -4,13 +4,17 @@ import { Button } from "@anvil/ui/button";
 import { Choice } from "@anvil/ui/choice";
 import { Input } from "@anvil/ui/field";
 import { SidebarButton, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
-import { ChevronDown, ChevronUp, ListFilter, Plus } from "lucide-react";
+import { UndoBar } from "@anvil/ui/undo";
+import { AlarmClock, Archive, ChevronDown, ChevronUp, ListFilter, Pin, Plus, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { AppLink, useGoing } from "./going";
+import { addressOf } from "./pages";
 import { setOpen, useSidebarState } from "./sidebar-state";
 import { useThreads } from "./thread-store";
+import { until } from "./threads/place";
 import { lookOf } from "./threads/state-label";
+import { SettleButton, ThreadMenu } from "./threads/thread-menu";
 import { When } from "./threads/when";
 
 // How many threads of a project show at first. The rest are one click away.
@@ -19,56 +23,81 @@ const FEW = 8;
 const works = ({ state }: ThreadSummary) => state === "queued" || state === "running";
 const needsYou = ({ state, silentMs }: ThreadSummary) => state === "waiting" || silentMs !== null;
 
+const now = "Current";
+const tests = "Tests";
+const among = (matches: (thread: ThreadSummary) => boolean) => (thread: ThreadSummary) => thread.place === "current" && matches(thread);
+
 const filters: Record<string, (thread: ThreadSummary) => boolean> = {
-  All: () => true,
-  "Needs you": needsYou,
-  Working: works,
-  Failed: ({ state, stopped, notPushed }) => (state === "failed" && !stopped) || notPushed,
-  Stopped: ({ stopped }) => stopped,
-  Finished: (thread) => !works(thread) && !needsYou(thread),
+  [now]: among(() => true),
+  "Needs you": among(needsYou),
+  Working: among(works),
+  Failed: among(({ state, stopped, notPushed }) => (state === "failed" && !stopped) || notPushed),
+  Stopped: among(({ stopped }) => stopped),
+  Finished: among((thread) => !works(thread) && !needsYou(thread)),
+  Snoozed: ({ place }) => place === "snoozed",
+  Settled: ({ place }) => place === "settled",
+  [tests]: ({ place }) => place === "rehearsal",
 };
+
+const newest = (one: string | null, other: string | null) => Date.parse(other ?? "") - Date.parse(one ?? "");
+
+type Group = { key: string; name: string; items: ThreadSummary[]; icon?: LucideIcon; project?: string; folded?: boolean };
 
 export function ThreadList() {
   const { path } = useGoing();
-  const { threads, load, views } = useThreads();
-  const { since, seen, open } = useSidebarState();
-  const [filter, setFilter] = useState("All");
+  const { threads, load, views, moved, rehearsals, showRehearsals } = useThreads();
+  const { open } = useSidebarState();
+  const [filter, setFilter] = useState(now);
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/);
-  const looking = filter !== "All" || search.trim() !== "";
+  const searching = search.trim() !== "";
+  const looking = filter !== now || searching;
   const found = threads.filter((thread) => {
+    const { place } = thread;
+    // What was put away is folded, and a thread of a recipe is only found by its words.
+    const shown = filter !== now ? filters[filter](thread) : place !== "rehearsal" && (searching || place !== "run");
     const text = `${thread.title} ${thread.opening} ${thread.projectName ?? "No project"} ${thread.createdByName} ${thread.id}`.toLowerCase();
-    return filters[filter](thread) && words.every((word) => text.includes(word));
+    return shown && words.every((word) => text.includes(word));
   });
 
   const isOpen = (thread: ThreadSummary) => path === `/threads/${thread.id}`;
-  const isNew = ({ id, state, stopped, updatedAt }: ThreadSummary) =>
-    (state === "done" || state === "failed") && !stopped && since !== undefined && updatedAt > since && seen[id] !== updatedAt;
+  const isNew = (thread: ThreadSummary) => thread.unread && thread.place !== "settled" && !isOpen(thread);
 
   const row = (thread: ThreadSummary) => {
     const { icon, word, busy } = lookOf(thread);
-    const fresh = isNew(thread) && !isOpen(thread);
+    const fresh = isNew(thread);
+    const { snoozedUntil } = thread;
+    const where = thread.settledAt ? ", settled" : snoozedUntil ? `, snoozed until ${until(snoozedUntil)}` : thread.pinned ? ", pinned" : "";
     const by = thread.createdByName === "you" ? "" : `, by ${thread.createdByName}`;
     return (
       <SidebarRow
         key={thread.id}
         link={AppLink}
         onReach={() => views[thread.id] === undefined && void load(thread.id)}
-        href={`/threads/${thread.id}`}
+        href={addressOf(thread)}
         label={thread.title}
         icon={icon}
         busy={busy}
         strong={fresh || works(thread) || needsYou(thread)}
         active={isOpen(thread)}
-        status={`${word}${fresh ? ", new" : ""}${by}`}
+        status={`${word}${fresh ? ", new" : ""}${where}${by}`}
         fresh={fresh}
-        end={thread.state === "done" && !fresh && <When at={thread.updatedAt} show="short" />}
+        end={
+          snoozedUntil ? until(snoozedUntil) : thread.state === "done" && !fresh && <When at={thread.updatedAt} show="short" />
+        }
+        actions={
+          <>
+            <SettleButton thread={thread} className="hidden group-focus-within/row:inline-flex group-hover/row:inline-flex touch:hidden!" />
+            <ThreadMenu thread={thread} />
+          </>
+        }
       />
     );
   };
 
-  const group = (key: string, name: string, items: ThreadSummary[], project?: string) => {
-    const shown = looking || (open[key] ?? true);
+  const group = ({ key, name, items, icon, project, folded }: Group) => {
+    if (!items.length) return null;
+    const shown = looking || (open[key] ?? !folded);
     const all = looking || (open[`${key}:all`] ?? false);
     const rows = all ? items : items.filter((thread, index) => index < FEW || works(thread) || isNew(thread) || isOpen(thread));
     const urgent = items.find(isNew) ?? items.find(works);
@@ -76,6 +105,7 @@ export function ThreadList() {
       <SidebarGroup
         key={key}
         name={name}
+        icon={icon}
         count={items.length}
         status={urgent && (isNew(urgent) ? "New" : lookOf(urgent).short)}
         open={shown}
@@ -90,8 +120,8 @@ export function ThreadList() {
           )
         }
       >
-        {rows.map(row)}
-        {!looking && items.length > FEW && (all || rows.length < items.length) && (
+        {(shown ? rows : items.filter(isOpen)).map(row)}
+        {shown && !looking && items.length > FEW && (all || rows.length < items.length) && (
           <SidebarButton
             icon={all ? ChevronUp : ChevronDown}
             label={all ? "Show fewer" : `${items.length - rows.length} more`}
@@ -102,8 +132,25 @@ export function ThreadList() {
     );
   };
 
-  const waiting = found.filter(needsYou);
-  const rest = found.filter((thread) => !needsYou(thread));
+  const at = (place: ThreadSummary["place"]) => found.filter((thread) => thread.place === place);
+  const current = found.filter(({ place }) => place === "current" || place === "rehearsal").sort((one, other) => newest(one.lastAt, other.lastAt));
+  const loose = current.filter((thread) => !needsYou(thread) && !thread.pinned);
+  const groups: Group[] = [
+    { key: "needs-you", name: "Needs you", items: current.filter(needsYou) },
+    { key: "pinned", name: "Pinned", icon: Pin, items: current.filter((thread) => thread.pinned && !needsYou(thread)) },
+    ...[...Map.groupBy(loose, ({ projectId }) => projectId ?? "")].map(([project, items]) => ({
+      key: project,
+      name: items[0].projectName ?? "No project",
+      items,
+      project,
+    })),
+    { key: "runs", name: "Recipe runs", icon: Workflow, items: at("run") },
+    { key: "snoozed", name: "Snoozed", icon: AlarmClock, folded: true, items: at("snoozed").sort((one, other) => newest(other.snoozedUntil, one.snoozedUntil)) },
+    { key: "settled", name: "Settled", icon: Archive, folded: true, items: at("settled").sort((one, other) => newest(one.settledAt, other.settledAt)) },
+  ];
+  const countOf = (name: string) => (name === tests && rehearsals !== "here" ? undefined : String(threads.filter(filters[name]).length));
+  const nothing =
+    filter === tests && rehearsals !== "here" ? "Looking for the tests." : looking ? "No thread matches." : "Your threads show up here.";
   return (
     <>
       <div className="flex items-center gap-1">
@@ -111,26 +158,25 @@ export function ThreadList() {
         <Choice
           label="Show"
           value={filter}
-          onChange={setFilter}
-          options={Object.entries(filters).map(([name, matches]) => ({ value: name, label: name, note: String(threads.filter(matches).length) }))}
+          onChange={(next) => {
+            setFilter(next);
+            if (next === tests) showRehearsals();
+          }}
+          options={Object.keys(filters).map((name) => ({ value: name, label: name, note: countOf(name) }))}
           trigger={
             <>
               <ListFilter aria-hidden />
-              {filter !== "All" && filter}
+              {filter !== now && filter}
             </>
           }
           className="shrink-0"
         />
       </div>
       <nav aria-label="Threads" className="relative grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain *:min-w-0 phone:gap-2">
-        {waiting.length > 0 && group("needs-you", "Needs you", waiting)}
-        {[...Map.groupBy(rest, ({ projectId }) => projectId ?? "")].map(([project, items]) =>
-          group(project, items[0].projectName ?? "No project", items, project),
-        )}
-        {found.length === 0 && (
-          <p className="px-2 text-sm text-muted-foreground">{looking ? "No thread matches." : "Your threads show up here."}</p>
-        )}
+        {groups.map(group)}
+        {found.length === 0 && <p className="px-2 text-sm text-muted-foreground">{nothing}</p>}
       </nav>
+      <UndoBar done={moved} className="sticky bottom-2 z-10" />
     </>
   );
 }

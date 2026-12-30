@@ -9,7 +9,7 @@ import { Notice } from "@anvil/ui/notice";
 import { usePhone } from "@anvil/ui/phone";
 import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
@@ -18,7 +18,8 @@ import { useDraft } from "../../drafts";
 import { useGoing } from "../../going";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
-import { StateLabel } from "../state-label";
+import { PlaceLabel, StateLabel } from "../state-label";
+import { SettleButton, ThreadMenu } from "../thread-menu";
 import { When } from "../when";
 import { Conversation } from "./conversation";
 import { Details, Files, Losses } from "./facts";
@@ -119,8 +120,13 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
   );
 }
 
+function watchPage(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+
 export function ThreadScreen({ id }: { id: string }) {
-  const { threads, views, refused, load, act } = useThreads();
+  const { threads, views, refused, load, act, see } = useThreads();
   const { go, layer, show, hide } = useGoing();
   const [, setNew] = useDraft("new");
   const phone = usePhone();
@@ -132,7 +138,13 @@ export function ThreadScreen({ id }: { id: string }) {
   const working = state === "queued" || state === "running";
   const loaded = view !== undefined;
 
+  const looking = useSyncExternalStore(watchPage, () => !document.hidden, () => false);
+  const unread = view?.thread.unread ? view.thread.version : null;
+
   useEffect(() => void load(id), [id, load]);
+  useEffect(() => {
+    if (looking && unread !== null) see(id, unread);
+  }, [id, looking, unread, see]);
   useEffect(() => {
     const timer = setInterval(() => {
       if (!document.hidden) void load(id);
@@ -148,6 +160,8 @@ export function ThreadScreen({ id }: { id: string }) {
 
   if (view === null && !summary) return <MissingThread />;
   const known = view?.thread ?? summary;
+  // The list knows first where a thread went by itself.
+  const listed = summary ?? known;
   return (
     <ChatPage
       title={known?.title ?? "Thread"}
@@ -155,6 +169,7 @@ export function ThreadScreen({ id }: { id: string }) {
         known ? (
           <>
             <StateLabel thread={known} />
+            <PlaceLabel thread={listed ?? known} />
             <span className="truncate">
               {known.projectName ?? "No project"}
               {known.createdByName !== "you" && `, by ${known.createdByName}`}
@@ -164,7 +179,13 @@ export function ThreadScreen({ id }: { id: string }) {
           "Opening"
         )
       }
-      actions={<PullRequest url={view?.thread.pushed?.pull_request_url} />}
+      actions={
+        <>
+          <PullRequest url={view?.thread.pushed?.pull_request_url} />
+          {listed && <SettleButton thread={listed} className="phone:hidden" words />}
+          {listed && <ThreadMenu thread={listed} className="short:hidden" />}
+        </>
+      }
       // On a phone they fill the screen, so they open only when asked for, and Back closes them.
       open={phone ? layer === "details" : details}
       onOpenChange={phone ? (open) => (open ? show("details") : hide()) : setDetails}

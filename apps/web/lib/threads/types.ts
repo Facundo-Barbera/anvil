@@ -54,6 +54,7 @@ export type Thread = {
   workflow: Workflow | null;
   workflow_step: number;
   recipe_run_id: string | null;
+  settled_at: string | null;
   machine_report?: string | null;
   undelivered?: Pick<SentMessage, "id" | "message" | "created_at">[];
   rehearsed_aws_error: string | null;
@@ -79,6 +80,9 @@ export type NewMessage = {
   attachments?: Attachment[];
   idempotency_key?: string;
 };
+
+// How a thread should be in the list of its owner. What is missing stays as it is.
+export type Placing = { settled?: boolean; pinned?: boolean; snoozed_until?: string | null; read?: number };
 
 type PlanReference = { plan_version: number; plan_sha256: string };
 type Decision = PlanReference & { delegation_id?: string };
