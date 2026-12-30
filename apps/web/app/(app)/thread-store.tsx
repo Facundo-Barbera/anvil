@@ -3,8 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { ActionResult } from "./action-dialog";
+import { errand, leftErrands, read, readSurely, run, takeBack } from "./ask";
 import type { ThreadView } from "./threads/[id]/load";
-import type { Started } from "./threads/starting-thread";
+import { viewOf, type Starting } from "./threads/starting";
+import { deliver, type Written } from "./threads/thread-composer";
 
 const LIST_MS = 10_000;
 const RECENT = 8;
@@ -16,9 +18,10 @@ type Store = {
   threads: ThreadSummary[];
   // A thread that does not exist is null, and one that was not loaded yet is missing.
   views: Record<string, ThreadView | null>;
-  // What was sent to begin a thread here, to show until the thread itself was loaded.
-  started: Record<string, Started>;
-  begin: (id: string, started: Started) => void;
+  // Begins a thread. It is there at once, and what is asked of it meanwhile follows when anvil has it.
+  start: (id: string, written: Written, project: Pick<Starting, "projectId" | "projectName">) => void;
+  // Why a thread could not begin, and how to try it again or take back what was written.
+  refused: Record<string, { error: string; again: () => void; takeBack: () => string }>;
   load: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   act: (id: string, change: Change, work: () => Promise<ActionResult>) => Promise<ActionResult>;
@@ -39,54 +42,28 @@ const summaryOf = ({ state, stopped, noRoom, waitingFor, updatedAt, latestPlan, 
   state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, turns, silentMs, startSeconds, longTask,
 });
 
+const without = <Kept,>(all: Record<string, Kept>, id: string) =>
+  Object.fromEntries(Object.entries(all).filter(([other]) => other !== id));
+
 export function useThreads() {
   const store = useContext(Context);
   if (!store) throw new Error("There is no thread store here");
   return store;
 }
 
-async function read<T>(path: string): Promise<{ data: T | null } | null> {
-  const response = await fetch(path, { cache: "no-store" }).catch(() => null);
-  // The session ended, and the server knows where to go from here.
-  if (response?.redirected || response?.status === 401) location.reload();
-  if (response?.status === 404) return { data: null };
-  const data = response?.ok ? await response.json().catch(() => null) : null;
-  return data && { data };
-}
-
-// An answer that takes this long is asked for once more, and the first one to come is used.
-const SLOW_MS = 2_500;
-const TRIES = 3;
-
-// One request that fails or hangs would leave a person in front of an empty thread until the next look, 10 s later.
-function readSurely<T>(path: string) {
-  return new Promise<{ data: T | null } | null>((resolve) => {
-    let [asked, failed] = [0, 0];
-    const ask = () => {
-      if (asked === TRIES) return;
-      asked += 1;
-      const slow = setTimeout(ask, SLOW_MS);
-      void read<T>(path).then((answer) => {
-        clearTimeout(slow);
-        if (answer) return resolve(answer);
-        failed += 1;
-        if (failed === TRIES) resolve(null);
-        else ask();
-      });
-    };
-    ask();
-  });
-}
-
 // Keeps the threads in the browser, so that opening one never waits for the server.
 export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; children: ReactNode }) {
-  const [threads, setThreads] = useState(initial);
-  const [views, setViews] = useState<Store["views"]>({});
-  const [started, setStarted] = useState<Store["started"]>({});
+  const [known, setThreads] = useState(initial);
+  const [loaded, setViews] = useState<Store["views"]>({});
+  // Threads that were sent from here. What anvil says about them takes their place.
+  const [starting, setStarting] = useState<Record<string, ThreadView>>({});
+  const [refused, setRefused] = useState<Store["refused"]>({});
+  // What is asked of a thread happens in the order it was asked, and after the thread exists.
+  const lines = useRef(new Map<string, Promise<unknown>>());
   const loading = useRef(new Map<string, Promise<void>>());
   // An answer that was asked for before the last change made here is older than what is shown.
   const changes = useRef(0);
-  const acting = useRef(0);
+  const acting = useRef(new Map<string, number>());
 
   const load = useCallback((id: string) => {
     const under = loading.current.get(id);
@@ -105,43 +82,118 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     return work;
   }, []);
 
-  const begin = useCallback((id: string, first: Started) => setStarted((current) => ({ ...current, [id]: first })), []);
-
   const refresh = useCallback(async () => {
     const asked = changes.current;
     const answer = await read<ThreadSummary[]>("/api/threads");
     const { data } = answer ?? {};
-    if (!data || asked !== changes.current || acting.current) return;
+    if (!data || asked !== changes.current ) return;
     setThreads((current) => {
       const known = new Map(current.map((thread) => [thread.id, thread]));
       return data.map((thread) => {
         const shown = known.get(thread.id);
-        return shown && olderThan(thread, shown) ? shown : thread;
+        return shown && (acting.current.has(thread.id) || olderThan(thread, shown)) ? shown : thread;
       });
     });
   }, []);
 
-  const act = useCallback<Store["act"]>(
-    async (id, change, work) => {
-      changes.current += 1;
-      acting.current += 1;
-      const done = work().catch(() => ({ error: "anvil could not be reached. Try again." }));
-      // Until the action ends, a load of this thread would bring back what it is changing.
-      loading.current.set(id, done.then(() => undefined));
-      setThreads((current) => current.map((thread) => (thread.id === id ? { ...thread, ...change } : thread)));
-      setViews((current) => {
-        const view = current[id];
-        return view ? { ...current, [id]: { ...view, thread: { ...view.thread, ...change } } } : current;
-      });
-      const result = await done;
-      changes.current += 1;
-      acting.current -= 1;
-      loading.current.delete(id);
-      await Promise.all([load(id), refresh()]);
-      return result;
+  const inLine = useCallback(<Result,>(id: string, work: () => Promise<Result>) => {
+    const mine = (lines.current.get(id) ?? Promise.resolve()).then(work);
+    lines.current.set(id, mine.catch(() => {}));
+    return mine;
+  }, []);
+
+  // Until `work` ends, a load of this thread would bring back what it is changing.
+  const settle = useCallback(
+    async (id: string, work: Promise<unknown>) => {
+      const guard = work.then(() => undefined);
+      loading.current.set(id, guard);
+      await guard;
+      if (loading.current.get(id) === guard) {
+        loading.current.delete(id);
+        await Promise.all([load(id), refresh()]);
+      }
+      // Something newer is under way, and it loads the thread when it ends.
+      for (let under = loading.current.get(id); under; under = loading.current.get(id)) await under;
     },
     [load, refresh],
   );
+
+  const act = useCallback<Store["act"]>(
+    async (id, change, work) => {
+      changes.current += 1;
+      acting.current.set(id, (acting.current.get(id) ?? 0) + 1);
+      const done = inLine(id, () => work().catch(() => ({ error: "anvil could not be reached. Try again." })))
+        .finally(() => {
+          changes.current += 1;
+          const left = (acting.current.get(id) ?? 1) - 1;
+          if (left) acting.current.set(id, left);
+          else acting.current.delete(id);
+        });
+      const changed = (view: ThreadView) => ({ ...view, thread: { ...view.thread, ...change } });
+      setThreads((current) => current.map((thread) => (thread.id === id ? { ...thread, ...change } : thread)));
+      setViews((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
+      setStarting((current) => (current[id] ? { ...current, [id]: changed(current[id]) } : current));
+      await settle(id, done);
+      return done;
+    },
+    [inLine, settle],
+  );
+
+  const drop = useCallback((id: string) => {
+    setRefused((current) => without(current, id));
+    setStarting((current) => without(current, id));
+    for (const { current } of [lines, loading, acting]) current.delete(id);
+    return takeBack(id);
+  }, []);
+
+  const begin = useCallback(
+    (id: string, first: Starting, work: () => Promise<ActionResult>) => {
+      setStarting((current) => ({ ...current, [id]: viewOf(id, first) }));
+      const say = (state: "queued" | "failed") =>
+        setStarting((current) => ({ ...current, [id]: { ...current[id], thread: { ...current[id].thread, state } } }));
+      const made = inLine(id, async () => {
+        for (;;) {
+          const { error } = await work().catch(() => ({ error: "anvil could not be reached. Try again." }));
+          if (!error) return;
+          // What was asked after it waits here too, and nothing of it is lost.
+          say("failed");
+          await new Promise<void>((again) => setRefused((current) => ({ ...current, [id]: { error, again, takeBack: () => drop(id) } })));
+          setRefused((current) => without(current, id));
+          say("queued");
+        }
+      });
+      void settle(id, made);
+    },
+    [inLine, settle, drop],
+  );
+
+  const start = useCallback<Store["start"]>(
+    (id, written, project) =>
+      begin(id, { ...written, ...project }, deliver(written, (draft) =>
+        errand(id, { action: "start", id, ...draft, projectId: project.projectId ?? undefined, projectName: project.projectName }, id),
+      )),
+    [begin],
+  );
+
+  // A page that closed too early left these behind.
+  useEffect(() => {
+    void Promise.resolve(leftErrands()).then((errands) => {
+      for (const left of errands) {
+        const { action, attachments, ...body } = left.body as { action: string; attachments: Starting["files"] } & Omit<Starting, "files">;
+        if (action !== "start") void act(left.thread, {}, () => run(left));
+        else begin(left.thread, { ...body, projectId: body.projectId ?? null, files: attachments }, () => run(left));
+      }
+    });
+    // Only what was there when the page opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const threads = useMemo(() => {
+    const listed = new Set(known.map(({ id }) => id));
+    const unlisted = Object.values(starting).flatMap(({ thread }) => (listed.has(thread.id) ? [] : [thread]));
+    return unlisted.length ? [...unlisted.reverse(), ...known] : known;
+  }, [known, starting]);
+  const views = useMemo(() => ({ ...starting, ...loaded }), [starting, loaded]);
 
   useEffect(() => {
     const look = () => {
@@ -168,15 +220,15 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
 
   // A kept thread that moved on is loaded again.
   useEffect(() => {
-    for (const { id, updatedAt } of threads) {
-      const view = views[id];
+    for (const { id, updatedAt } of known) {
+      const view = loaded[id];
       if (view && view.thread.updatedAt < updatedAt) void load(id);
     }
-  }, [threads, views, load]);
+  }, [known, loaded, load]);
 
   const store = useMemo(
-    () => ({ threads, views, started, begin, load, refresh, act }),
-    [threads, views, started, begin, load, refresh, act],
+    () => ({ threads, views, start, refused, load, refresh, act }),
+    [threads, views, start, refused, load, refresh, act],
   );
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

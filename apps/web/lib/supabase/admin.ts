@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { supabaseConfig } from "./config";
+import { supabaseFetch } from "./fetch";
 
 export function adminClient() {
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -8,5 +9,6 @@ export function adminClient() {
 
   return createClient(supabaseConfig().url, secret, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: supabaseFetch },
   });
 }

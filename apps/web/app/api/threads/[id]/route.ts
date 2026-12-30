@@ -1,10 +1,37 @@
+import { z } from "zod";
 import { loadView } from "@/app/(app)/threads/[id]/load";
 import { answer } from "@/lib/http";
+import { continueThread, stopMachine } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
+import { draft, perform } from "@/lib/threads/requests";
+import { threadCore } from "@/lib/threads/server";
+import { withTimes } from "@/lib/timing";
 
 // No maxDuration here: Vercel would put this into another function than the list of threads, which every open page keeps warm.
 
-export async function GET(_: Request, { params }: RouteContext<"/api/threads/[id]">) {
-  const view = await loadView(await requireAccess("passkey"), (await params).id);
-  return view ? answer(view) : answer({ code: "not_found" }, 404);
+type Context = RouteContext<"/api/threads/[id]">;
+
+export const GET = (_: Request, { params }: Context) =>
+  withTimes(async () => {
+    const view = await loadView(await requireAccess("passkey"), (await params).id);
+    return view ? answer(view) : answer({ code: "not_found" }, 404);
+  });
+
+// The key names the message, so that the browser knows it when it comes back and it is never stored twice.
+const change = z.discriminatedUnion("action", [
+  draft.extend({ action: z.literal("send"), key: z.uuid() }),
+  z.object({ action: z.literal("stop") }),
+  z.object({ action: z.literal("cancel"), reason: z.string().trim().optional() }),
+]);
+
+export async function POST(request: Request, { params }: Context) {
+  const { id } = await params;
+  return perform(request, change, async (owner, input) => {
+    if (input.action === "stop") return stopMachine(owner.id, id);
+    if (input.action === "cancel") {
+      return void (await threadCore().transition(id, { action: "cancel", reason: input.reason || undefined }, { kind: "owner", id: owner.id }));
+    }
+    const { message, model, attachments, key } = input;
+    return continueThread(owner.id, id, { prompt: message, model, attachments, idempotency_key: key });
+  });
 }

@@ -5,9 +5,9 @@ import { ChatFoot } from "@anvil/ui/chat-page";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { errand } from "../../ask";
 import { useThreads } from "../../thread-store";
-import { continueWith } from "../thread-actions";
 import { duration } from "../format";
 import { deliver, outgoing, ThreadComposer, type Written } from "../thread-composer";
 import { When } from "../when";
@@ -46,14 +46,14 @@ type ConversationProps = { view: ThreadView; error?: string; onStop: () => void;
 
 export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
   const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
-  const { load, act } = useThreads();
+  const { refused, load, act } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [leaving, setLeaving] = useState<(Written & { key: string })[]>([]);
-  const last = useRef<Promise<unknown>>(Promise.resolve());
   const working = state === "queued" || state === "running";
+  const stored = version > 0;
 
   useEffect(() => {
-    if (!working) return;
+    if (!working || !stored) return;
     let parts: ThreadPart[] = [];
     let timer: ReturnType<typeof setTimeout>;
     let over = false;
@@ -76,7 +76,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
       over = true;
       clearTimeout(timer);
     };
-  }, [threadId, version, working, load]);
+  }, [threadId, version, working, stored, load]);
 
   const turns = view.messages.filter(({ id }) => live.version !== version || id !== String(version));
   if (live.version === version && live.parts.length) turns.push(turnMessage(version, live.parts));
@@ -87,18 +87,11 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
   const messages = [...placed, ...left, ...sending.map((written) => outgoing(written.key, written))];
   const answering = state === "running" && placed.at(-1)?.role === "assistant";
 
-  // Messages leave in the order they were written.
   async function send(written: Written) {
     const key = crypto.randomUUID();
-    const before = last.current;
     setLeaving((current) => [...current, { ...written, key }]);
     const change = working ? {} : ({ state: "queued", stopped: false, failure: null } as const);
-    const result = act(threadId, change, async () => {
-      await before;
-      return deliver(written, (draft) => continueWith(threadId, draft, key));
-    });
-    last.current = result;
-    const { error } = await result;
+    const { error } = await act(threadId, change, deliver(written, (draft) => errand(threadId, { action: "send", key, ...draft }, key)));
     setLeaving((current) => current.filter((item) => item.key !== key));
     return { error };
   }
@@ -107,7 +100,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
     <>
       <MessageList
         assistant="Claude"
-        waiting={startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
+        waiting={!stored ? "Starting the thread" : startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
         messages={messages}
         footer={({ metadata }) => (
           <>
@@ -118,7 +111,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             {metadata?.ms && `Worked for ${duration(metadata.ms)}`}
           </>
         )}
-        status={answering ? "streaming" : working || sending.length ? "submitted" : "ready"}
+        status={answering ? "streaming" : (working || sending.length) && !refused[threadId] ? "submitted" : "ready"}
       >
         {children}
       </MessageList>
@@ -127,6 +120,8 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
         {state !== "canceled" && state !== "waiting" && (
           <ThreadComposer
             place={threadId}
+            // Whoever just sent the first message with a keyboard goes on writing. A finger would open its keyboard over the thread.
+            autoFocus={!stored && matchMedia("(pointer: fine)").matches}
             label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
             placeholder={working ? "Write to Claude" : undefined}
             model={model}

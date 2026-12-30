@@ -7,19 +7,19 @@ import { Field, Textarea } from "@anvil/ui/field";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { usePhone } from "@anvil/ui/phone";
-import { Ban, FileCheck, GitPullRequest } from "lucide-react";
+import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
+import { errand } from "../../ask";
+import { useDraft } from "../../drafts";
 import { useGoing } from "../../going";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
-import { StartingThread } from "../starting-thread";
 import { StateLabel } from "../state-label";
 import { When } from "../when";
-import { cancelThread, stopThread } from "../thread-actions";
 import { Conversation } from "./conversation";
 import { Details, Files, Losses } from "./facts";
 import { History } from "./history";
@@ -120,8 +120,9 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
 }
 
 export function ThreadScreen({ id }: { id: string }) {
-  const { threads, views, started, load, act } = useThreads();
-  const { layer, show, hide } = useGoing();
+  const { threads, views, refused, load, act } = useThreads();
+  const { go, layer, show, hide } = useGoing();
+  const [, setNew] = useDraft("new");
   const phone = usePhone();
   const { details = false } = useSidebarState();
   const [error, setError] = useState<string>();
@@ -146,7 +147,6 @@ export function ThreadScreen({ id }: { id: string }) {
   };
 
   if (view === null && !summary) return <MissingThread />;
-  if (!view && !summary && started[id]) return <StartingThread started={started[id]} />;
   const known = view?.thread ?? summary;
   return (
     <ChatPage
@@ -177,7 +177,7 @@ export function ThreadScreen({ id }: { id: string }) {
             <History thread={view.thread} pushes={view.pushes} />
             <Cancel
               state={view.thread.state}
-              onCancel={(form) => run({ state: "canceled", waitingFor: null }, () => cancelThread(id, form))}
+              onCancel={(form) => run({ state: "canceled", waitingFor: null }, errand(id, { action: "cancel", reason: String(form.get("reason") ?? "") }))}
             />
           </>
         ) : (
@@ -190,9 +190,30 @@ export function ThreadScreen({ id }: { id: string }) {
           view={view}
           error={error}
           onStop={() =>
-            run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, () => stopThread(id))
+            run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, errand(id, { action: "stop" }))
           }
         >
+          {refused[id] && (
+            <Notice kind="error" title={`The thread did not start. ${refused[id].error}`}>
+              <p>Nothing you wrote is lost.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={refused[id].again}>
+                  <RotateCcw aria-hidden />
+                  Try again
+                </Button>
+                <Button
+                  onClick={() => {
+                    const written = refused[id].takeBack();
+                    setNew((text) => [written, text].filter(Boolean).join("\n\n"));
+                    go("/threads");
+                  }}
+                >
+                  <Pencil aria-hidden />
+                  Change it first
+                </Button>
+              </div>
+            </Notice>
+          )}
           <Notices thread={view.thread} />
         </Conversation>
       ) : (

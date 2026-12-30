@@ -4,10 +4,10 @@ import type { Attachment, Model } from "@anvil/protocol";
 import { Composer } from "@anvil/ui/composer";
 import { useState, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
+import { post } from "../ask";
 import { useDraft } from "../drafts";
 import type { ThreadMessage } from "./[id]/messages";
 import { models } from "./format";
-import { prepareUploads } from "./thread-actions";
 
 export type Draft = { message: string; model: Model; attachments: Attachment[] };
 
@@ -15,8 +15,9 @@ export type Draft = { message: string; model: Model; attachments: Attachment[] }
 export type Written = { message: string; model: Model; files: File[] };
 
 async function upload(files: File[]): Promise<Attachment[]> {
-  if (!files.length) return [];
-  const places = await prepareUploads(files.length);
+  const answer = await post<{ id: string; url: string }[]>("/api/uploads", { count: files.length });
+  if ("error" in answer) throw new Error(answer.error);
+  const places = answer.data;
   return Promise.all(
     files.map(async (file, index) => {
       const { id, url } = places[index];
@@ -28,13 +29,19 @@ async function upload(files: File[]): Promise<Attachment[]> {
   );
 }
 
-export async function deliver<Result extends ActionResult>({ files, ...rest }: Written, send: (draft: Draft) => Promise<Result>) {
-  const attachments = await upload(files).catch(() => null);
-  return attachments ? send({ ...rest, attachments }) : { error: "The files could not be uploaded. Try again." };
+type Send = () => Promise<ActionResult>;
+
+// What has no files is kept right away. Files can only be kept once they are stored.
+export function deliver({ files, ...rest }: Written, prepare: (draft: Draft) => Send): Send {
+  if (!files.length) return prepare({ ...rest, attachments: [] });
+  return async () => {
+    const attachments = await upload(files).catch(() => null);
+    return attachments ? prepare({ ...rest, attachments })() : { error: "The files could not be uploaded. Try again." };
+  };
 }
 
 // How a message looks from the moment it is sent until anvil shows it back.
-export const outgoing = (id: string, { message, files }: Pick<Written, "message" | "files">): ThreadMessage => ({
+export const outgoing = (id: string, { message, files }: { message: string; files: Pick<File, "name" | "type">[] }): ThreadMessage => ({
   id,
   role: "user",
   metadata: { delivery: "sending" },

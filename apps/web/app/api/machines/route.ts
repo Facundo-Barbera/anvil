@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { answer } from "@/lib/http";
+import { answer, isOwnPage } from "@/lib/http";
 import { MachineRefused } from "@/lib/machines/control";
 import {
   deleteMachine,
@@ -9,7 +9,6 @@ import {
   stopMachine,
   watchDesktop,
 } from "@/lib/machines/owner";
-import { ORIGIN } from "@/lib/mcp/links";
 import { requireAccess, type Owner } from "@/lib/session";
 
 export const maxDuration = 60;
@@ -49,8 +48,7 @@ export async function GET() {
 
 export async function POST(incoming: Request) {
   const owner = await requireAccess("passkey");
-  const origin = incoming.headers.get("origin");
-  if (origin !== ORIGIN && origin !== new URL(incoming.url).origin) return answer({ code: "unauthorized" }, 403);
+  if (!isOwnPage(incoming)) return answer({ code: "unauthorized" }, 403);
   const input = request.safeParse(await incoming.json().catch(() => null));
   if (!input.success) return answer({ code: "invalid_input", message: z.prettifyError(input.error) }, 400);
 

@@ -149,23 +149,22 @@ export async function threadCost(threadId: string) {
   return data.reduce((total, row) => total + costOf(row, now), 0);
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
   const repository = await repositoryOf(ownerId, task.project_id);
-  const { id } = await threadCore().create(
+  await threadCore().create(
     { ...task, repository, ...(repository ? { access: "write", delivery: {} } : {}) },
     { kind: "owner", id: ownerId },
   );
   after(() => router.dispatch());
-  return id;
 }
 
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id"> & Pick<NewThread, "idempotency_key">,
+  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id">,
 ) {
   const { router } = connected();
   await threadCore().send(threadId, { message, model, attachments, idempotency_key }, { kind: "owner", id: ownerId });
@@ -197,12 +196,14 @@ async function ownThread(ownerId: string, threadId: string) {
 export async function stopMachine(ownerId: string, threadId: string) {
   const { queue, machines } = connected();
   await ownThread(ownerId, threadId);
-  const thread = await queue.current(threadId);
-  if (!thread) throw new OwnerError("There is no such thread.");
-  await queue.fail(threadId, thread.stateVersion, {
-    code: "stopped_by_owner",
-    message: "You stopped the machine",
-  });
+  const failure = { code: "stopped_by_owner", message: "You stopped the machine" } as const;
+  // The work can start in the moment between the look and the stop. The stop is meant for that work too.
+  for (;;) {
+    const thread = await queue.current(threadId);
+    if (!thread) throw new OwnerError("There is no such thread.");
+    if (thread.state !== "queued" && thread.state !== "running") break;
+    if (await queue.fail(threadId, thread.stateVersion, failure)) break;
+  }
   await machines.stop(threadId);
 }
 

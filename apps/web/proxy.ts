@@ -4,6 +4,7 @@ import { isMachines } from "@/app/api/internal/caller";
 import { tickPath } from "@anvil/protocol";
 import { readAccess, type Access } from "@/lib/access";
 import { supabaseConfig } from "@/lib/supabase/config";
+import { supabaseFetch } from "@/lib/supabase/fetch";
 
 const checksItsOwnToken = (pathname: string) =>
   pathname === "/api/mcp" || pathname === "/api/e2e/session" || pathname.startsWith("/api/worker/");
@@ -25,6 +26,7 @@ export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(url, key, {
+    global: { fetch: supabaseFetch },
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(items, headers) {

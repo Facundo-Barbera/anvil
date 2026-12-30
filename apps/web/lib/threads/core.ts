@@ -79,7 +79,7 @@ export function createThreadCore(client: SupabaseClient) {
     get,
 
     async create(input: NewThread, caller: Caller): Promise<Thread> {
-      const { data, error } = await client.rpc("create_thread", {
+      const create = () => client.rpc("create_thread", {
         p_prompt: input.prompt,
         p_profile: "code",
         p_client_id: caller.kind === "bot" ? caller.id : null,
@@ -93,6 +93,9 @@ export function createThreadCore(client: SupabaseClient) {
         p_delivery: input.delivery,
         p_attachments: input.attachments,
       });
+      let { data, error } = await create();
+      // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
+      if (error?.code === "23505" && input.idempotency_key) ({ data, error } = await create());
       if (error) throw toThreadError(error);
       return data;
     },

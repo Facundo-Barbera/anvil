@@ -1,0 +1,55 @@
+import { shortTitle } from "@/lib/threads/title";
+import type { ThreadView } from "./[id]/load";
+import { outgoing, type Written } from "./thread-composer";
+
+export type Starting = Pick<Written, "message" | "model"> & {
+  files: { name: string; type: string }[];
+  projectId: string | null;
+  projectName: string | null;
+};
+
+// What there is to see of a thread that was sent and that anvil did not store yet. No turn has the version 0.
+export function viewOf(id: string, { message, model, files, projectId, projectName }: Starting): ThreadView {
+  const opening = message.split("\n")[0].slice(0, 80);
+  const now = new Date().toISOString();
+  return {
+    thread: {
+      id,
+      title: shortTitle(opening),
+      opening,
+      state: "queued",
+      noRoom: null,
+      stopped: false,
+      waitingFor: null,
+      projectId,
+      projectName,
+      createdByName: "you",
+      updatedAt: now,
+      latestPlan: null,
+      planApproved: false,
+      notPushed: false,
+      turns: [],
+      silentMs: null,
+      startSeconds: null,
+      longTask: false,
+      prompt: message,
+      runsOn: null,
+      repository: null,
+      access: "none",
+      delivery: null,
+      model,
+      state_version: 0,
+      latest_plan_sha256: null,
+      failure: null,
+      losses: [],
+      pushed: null,
+      history: [],
+      sent: [],
+    },
+    cost: 0,
+    files: [],
+    pushes: [],
+    messages: [outgoing(id, { message, files })],
+    sent: [],
+  };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { memo, useSyncExternalStore } from "react";
 
 const MINUTE = 60_000;
 const DAY = 1440;
@@ -38,7 +38,8 @@ function ago(at: string) {
 
 const short = (at: string) => ago(at).replace("just ", "").replace(" ago", "");
 
-export function When({ at, show = "ago" }: { at: string; show?: "ago" | "short" | "clock" | "day" }) {
+// The list is drawn again with every change of a thread, and writing dates is slow.
+export const When = memo(function When({ at, show = "ago" }: { at: string; show?: "ago" | "short" | "clock" | "day" }) {
   const text = useSyncExternalStore(
     everyMinute,
     () => (show === "ago" ? ago(at) : show === "short" ? short(at) : calendar(at, show === "clock")),
@@ -54,4 +55,4 @@ export function When({ at, show = "ago" }: { at: string; show?: "ago" | "short" 
       {text}
     </time>
   );
-}
+});

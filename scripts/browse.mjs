@@ -34,6 +34,15 @@ const TOUCH_PX = 44;
 const SLOW_MS = 1000;
 // A person sees this as at once. The runner draws five pages at the same time, so it gets a little more than the 100 ms of a single one.
 const AT_ONCE_MS = 150;
+// A person who opens anvil in several tabs signs in more than once at the same time.
+const SIGN_INS = 4;
+const NEW_THREADS = 10;
+// How long the answer to a new thread is held back, to see what a person can do meanwhile.
+const HELD_MS = 5000;
+// Beside a keyboard on a phone held sideways, this share of the height may be something else than conversation.
+const SIDEWAYS_REST = 35;
+// Text of a table that takes several lines needs at least this width to be read.
+const COLUMN_PX = 160;
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
@@ -45,28 +54,12 @@ function deployed() {
   return `${tag.replace("refs/tags/", "")} (${commit})`;
 }
 
-// Playwright writes the headers of a failed request into its error, so the token goes through fetch.
-async function signIn() {
-  const token = execFileSync(
-    "aws",
-    ["secretsmanager", "get-secret-value", "--region", "us-east-1", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"],
-    { encoding: "utf8" },
-  ).trim();
-  const response = await fetch(`${SITE}/api/e2e/session`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error(`The e2e sign-in answered ${response.status}`);
-  return response.headers.getSetCookie().map((cookie) => {
-    const [pair] = cookie.split(";");
-    const at = pair.indexOf("=");
-    return { name: pair.slice(0, at), value: pair.slice(at + 1), url: SITE };
-  });
-}
-
-const cookies = await signIn();
 const browser = await chromium.launch();
 const nonce = randomInt(100_000, 1_000_000);
 const crashes = [];
 const checks = [];
 const shares = [];
+const newThreads = [];
 mkdirSync(FOLDER, { recursive: true });
 
 async function open(viewport, address = "/threads", device = {}) {
@@ -82,6 +75,43 @@ function check(name, passed, found = "") {
   checks.push({ name, passed, found: String(found) });
   console.log(`${passed ? "Passed" : "FAILED"}: ${name}${found === "" ? "" : ` (${found})`}`);
 }
+
+// Playwright writes the headers of a failed request into its error, so the token goes through fetch.
+async function signIn() {
+  const token = execFileSync(
+    "aws",
+    ["secretsmanager", "get-secret-value", "--region", "us-east-1", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"],
+    { encoding: "utf8" },
+  ).trim();
+  const sessions = await Promise.all(
+    Array.from({ length: SIGN_INS }, async () => {
+      const from = performance.now();
+      const response = await fetch(`${SITE}/api/e2e/session`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const ms = Math.round(performance.now() - from);
+      const pairs = response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]);
+      const used = response.ok ? (await fetch(`${SITE}/api/threads`, { headers: { Cookie: pairs.join("; ") }, redirect: "manual" })).status : "not used";
+      return { status: response.status, used, ms, pairs };
+    }),
+  );
+  check(
+    `${SIGN_INS} sign-ins at the same time all work`,
+    sessions.every(({ status, used }) => status === 200 && used === 200),
+    sessions.map(({ status, used, ms }) => `${status} in ${ms} ms, session ${used}`).join("; "),
+  );
+  const good = sessions.find(({ used }) => used === 200);
+  if (!good) throw new Error("No sign-in worked");
+  return good.pairs.map((pair) => {
+    const at = pair.indexOf("=");
+    return { name: pair.slice(0, at), value: pair.slice(at + 1), url: SITE };
+  });
+}
+
+const cookies = await signIn();
+const headers = {
+  Cookie: cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
+  Origin: SITE,
+  "Content-Type": "application/json",
+};
 
 async function shoot(page, name, { sizes = [WIDE, SMALL, NARROW], themes = THEMES } = {}) {
   for (const viewport of sizes) {
@@ -116,30 +146,41 @@ async function send(page, label, text) {
   }, text);
 }
 
-// anvil names the thread when it is stored, so the address can only follow the answer of the server.
-async function checkAddress(page) {
-  await page.waitForURL(/\/threads\/[^/?]+$/, { timeout: 60_000, waitUntil: "commit" });
-  const { answered, late } = await page.evaluate(async () => {
-    const at = performance.now();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const sent = performance.getEntriesByType("resource").findLast(({ name, initiatorType }) => initiatorType === "fetch" && name === `${location.origin}/threads`);
-    return { answered: Math.round(sent.duration), late: Math.round(at - sent.responseEnd) };
+const isCreation = (request) => request.method() === "POST" && request.url() === `${SITE}/api/threads`;
+
+// Follows the request that stores a new thread. Ask before Send is pressed.
+function storing(page) {
+  return page.waitForResponse((response) => isCreation(response.request()), { timeout: 60_000 }).then(async (response) => {
+    await response.finished();
+    return { status: response.status(), ms: Math.round(response.request().timing().responseEnd), server: response.headers()["server-timing"] ?? "" };
   });
-  check("A new thread has its address as soon as anvil answers", late <= 300, `anvil answered in ${answered} ms, the address came ${late} ms later`);
 }
+
+// The browser names the thread, so the address waits for nobody.
+async function checkStored(page, stored) {
+  const { pathname } = new URL(page.url());
+  const { status, ms, server } = await stored;
+  check("A new thread has its address before anvil answers, and is stored under it", /^\/threads\/thr_/.test(pathname) && status === 200, `anvil answered ${status} in ${ms} ms, ${server}`);
+}
+
+const viewOf = async (href) => {
+  const response = await fetch(`${SITE}/api${href}`, { headers });
+  return response.ok ? response.json() : null;
+};
 
 async function begin(prompt) {
   const page = await open(WIDE);
   await page.waitForLoadState("load");
   await page.getByRole("button", { name: /^Project:/ }).click();
   await page.getByRole("menuitemradio", { name: "No project" }).click();
+  const stored = storing(page);
   const ms = await send(page, "Ask for anything", prompt);
   const early = await page.evaluate(() => ({
     title: document.querySelector("[data-fill] h1")?.textContent,
     composer: [...document.querySelectorAll("textarea")].some((found) => found.offsetParent && innerHeight - found.getBoundingClientRect().bottom < 100),
   }));
   check("A new thread looks like one at once", early.title && early.composer && ms <= AT_ONCE_MS, `${ms} ms`);
-  await checkAddress(page);
+  await checkStored(page, stored);
   return page;
 }
 
@@ -267,6 +308,8 @@ async function readALongAnswer() {
   await checkLatest(page, "details closed");
   await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
   await shoot(page, "02-long-conversation");
+  await page.locator("[role=log] table").first().evaluate((table) => table.scrollIntoView({ block: "center" }));
+  await shoot(page, "12-table", { sizes: [WIDE, SMALL] });
   await page.getByRole("button", { name: "Details", exact: true }).click();
   // On a phone they fill the screen, see useOnAPhone.
   await checkPlaces(page, "details open", ["details", "latest message", "composer"], [WIDE, SMALL]);
@@ -370,7 +413,7 @@ const misfits = (page) =>
 
 // What is wider than its place says so in words, and no word of a table is split.
 const unread = (page) =>
-  page.evaluate(() => {
+  page.evaluate((least) => {
     const found = [];
     for (const box of document.querySelectorAll("[role=log] [role=group]")) {
       const cue = box.nextElementSibling;
@@ -387,7 +430,31 @@ const unread = (page) =>
         if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.push(`${word} is split`);
       }
     }
+    for (const cell of document.querySelectorAll("[role=log] :is(td, th)")) {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const ends = [...range.getClientRects()].map(({ bottom }) => bottom);
+      if (Math.max(...ends) - Math.min(...ends) > 12 && cell.clientWidth < least) found.push(`${cell.textContent.trim().slice(0, 20)} has ${cell.clientWidth} px`);
+    }
     return found;
+  }, COLUMN_PX);
+
+// Rows that leave little room for the title, that have no words for who cannot see, and states that look the same.
+const badRows = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll("nav[aria-label=Threads] a[href^='/threads/']")].filter((row) => row.checkVisibility({ visibilityProperty: true }) && row.offsetParent);
+    const found = rows.length ? [] : ["no rows"];
+    const shapes = new Map();
+    for (const row of rows) {
+      const [title, words] = [...row.querySelectorAll(":scope > span")];
+      const state = words?.textContent.split(",")[0].replace(/^Waiting for (?!room).*/, "Waiting").replace(/^Starting.*/, "Starting") ?? "";
+      const share = Math.round((100 * title.clientWidth) / row.clientWidth);
+      if (share < 70) found.push(`${title.textContent.slice(0, 20)} has ${share}% of the row`);
+      if (!words?.matches(".sr-only") || !state) found.push(`${title.textContent.slice(0, 20)} does not say its state`);
+      shapes.set(state, row.querySelector("svg").innerHTML);
+    }
+    if (new Set(shapes.values()).size !== shapes.size) found.push(`${[...shapes.keys()].join(", ")} share a shape`);
+    return { found, states: [...shapes.keys()].join(", ") };
   });
 
 // The share of the screen that is not conversation.
@@ -442,6 +509,8 @@ async function useOnAPhone(phone, long) {
     await keep("1-menu");
     const small = await misfits(page);
     check(`Everything in the menu fits a finger ${on}`, !small.length, small.slice(0, 3).join(", "));
+    const rows = await badRows(page);
+    check(`The menu gives its width to the titles, and each state has a shape and words ${on}`, !rows.found.length, rows.found.slice(0, 3).join(", ") || rows.states);
     await page.goBack();
     await menu.waitFor({ state: "detached" });
     check(`Back closes the menu and stays in the thread ${on}`, await inThread());
@@ -491,7 +560,13 @@ async function useOnAPhone(phone, long) {
     await text.fill("A draft that is longer than one line, to see that the conversation is still there");
     await keep("5-writing");
     const seen = await text.evaluate((area) => area.getBoundingClientRect().bottom <= innerHeight);
-    check(`Writing with a keyboard leaves half of the screen to the conversation ${on}`, after.rest <= 50 && seen, `${after.conversation} of ${after.screen} px`);
+    const cramped = await misfits(page);
+    const most = height < width ? SIDEWAYS_REST : 50;
+    check(
+      `Writing with a keyboard leaves ${100 - most}% of the screen to the conversation ${on}`,
+      after.rest <= most && seen && !cramped.length,
+      [`${after.conversation} of ${after.screen} px`, ...cramped.slice(0, 3)].join(", "),
+    );
     await text.fill("");
     await page.setViewportSize(phone.viewport);
 
@@ -505,8 +580,9 @@ async function useOnAPhone(phone, long) {
       await page.getByRole("menuitemradio", { name: "No project" }).tap();
       await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} phone ${size}: run "sleep 280" with Bash, then say done.`);
     }
+    const stored = mine ? undefined : storing(page);
     await page.getByRole("button", { name: "Send", exact: true }).tap();
-    if (!mine) await checkAddress(page);
+    if (stored) await checkStored(page, stored);
     mine = new URL(page.url()).pathname;
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
     await keep("6-sent");
@@ -533,6 +609,119 @@ async function useOnAPhone(phone, long) {
       await sections.first().waitFor();
     }
     check(`Every section of Settings opens from the page ${on}`, names.length === 4 && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
+    await page.context().close();
+  }
+}
+
+// Sends a new thread and looks once per frame for its address, and for a composer that takes a letter.
+const sendAndGoOn = (page) =>
+  page.evaluate(async () => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const button = [...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Send");
+    const from = performance.now();
+    const found = {};
+    button.click();
+    while (found.address === undefined || found.composer === undefined) {
+      if (performance.now() - from > 60_000) throw new Error("The new thread was not usable within 60 s");
+      await frame();
+      const ms = Math.round(performance.now() - from);
+      if (/^\/threads\/[^/]+$/.test(location.pathname)) found.address ??= ms;
+      const area = [...document.querySelectorAll("[data-fill] textarea")].find((other) => other.offsetParent && !other.disabled);
+      if (!area || found.composer !== undefined) continue;
+      area.focus();
+      document.execCommand("insertText", false, "x");
+      await frame();
+      if (area.isConnected && area.value === "x") found.composer = Math.round(performance.now() - from);
+    }
+    document.execCommand("delete");
+    return found;
+  });
+
+const onPhone = async (phone) => {
+  const page = await open(phone.viewport, "/threads", { ...phone, isMobile: true, hasTouch: true });
+  page.setDefaultTimeout(30_000);
+  await page.waitForLoadState("load");
+  await page.getByRole("button", { name: /^Project:/ }).tap();
+  await page.getByRole("menuitemradio", { name: "No project" }).tap();
+  return page;
+};
+
+async function stopThread(href) {
+  const { status } = await fetch(`${SITE}/api${href}`, { method: "POST", headers, body: JSON.stringify({ action: "stop" }) });
+  const view = await viewOf(href);
+  return status === 200 && view?.thread.stopped;
+}
+
+// Every one counts, also a slow one.
+async function beginOnAPhone() {
+  const made = [];
+  try {
+    for (let run = 1; run <= NEW_THREADS; run += 1) {
+      const page = await onPhone(PHONES[0]);
+      await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} new ${run}: run "sleep 280" with Bash, then say done.`);
+      const stored = storing(page);
+      const { composer, address } = await sendAndGoOn(page);
+      made.push(new URL(page.url()).pathname);
+      const { status, ms, server } = await stored;
+      newThreads.push({ run, composer, address, stored: ms, status, server });
+      console.log(`New thread ${run}: takes text after ${composer} ms, address after ${address} ms, stored ${status} after ${ms} ms (${server})`);
+      await page.context().close();
+    }
+  } finally {
+    const stopped = await Promise.all(made.map(stopThread));
+    check(`${NEW_THREADS} new threads on a phone were stored, and stopped at the end`, made.length === NEW_THREADS && stopped.every(Boolean), `${stopped.filter(Boolean).length} of ${made.length}`);
+  }
+  for (const [what, key] of [["takes text again", "composer"], ["has its address", "address"]]) {
+    const values = newThreads.map((thread) => thread[key]);
+    check(`A new thread on a phone ${what} at once, every time`, Math.max(...values) <= AT_ONCE_MS, `${values.join(", ")} ms`);
+  }
+}
+
+// What a person does while anvil is slow to store a new thread reaches it afterwards, also when the page is loaded again.
+async function useBeforeItExists() {
+  for (const closes of [false, true]) {
+    const when = closes ? "when the page is loaded again meanwhile" : `when anvil needs ${HELD_MS / 1000} s`;
+    const page = await onPhone(PHONES[1]);
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    let reached = 0;
+    await page.route(`${SITE}/api/threads`, async (route) => {
+      if (!isCreation(route.request())) return route.continue();
+      reached += 1;
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} held ${closes}: run "sleep 280" with Bash, then say done.`);
+    const { composer, address } = await sendAndGoOn(page);
+    const href = new URL(page.url()).pathname;
+    const text = `Also say hello ${randomInt(1000, 10_000)}.`;
+    await page.getByLabel("Write to Claude while it works").fill(text);
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await page.getByRole("article", { name: "Request" }).filter({ hasText: text }).waitFor();
+    await page.getByRole("button", { name: "Details", exact: true }).tap();
+    await page.getByRole("complementary", { name: "Details" }).waitFor();
+    await page.goBack();
+    await page.getByRole("button", { name: "Stop", exact: true }).tap();
+    await headerOf(page).getByText("Stopped", { exact: true }).waitFor();
+    const early = (await viewOf(href)) !== null;
+    if (closes) {
+      await page.unroute(`${SITE}/api/threads`);
+      await page.reload();
+    } else await pause(HELD_MS);
+    release();
+    let view;
+    for (const from = Date.now(); Date.now() - from < 60_000 && !view?.thread.stopped; ) {
+      await pause(500);
+      view = await viewOf(href);
+    }
+    const kept = JSON.stringify([view?.sent, view?.messages]).split(text).length - 1;
+    check(
+      `A message and a stop reach a thread that did not exist yet, ${when}`,
+      reached > 0 && !early && view?.thread.stopped && kept === 1,
+      `text after ${composer} ms, address after ${address} ms, ${view ? "stored" : "never stored"}, ${view?.thread.stopped ? "stopped" : "not stopped"}, message there ${kept} times`,
+    );
+    await headerOf(page).getByText("Stopped", { exact: true }).waitFor();
+    await page.getByRole("article", { name: "Request" }).filter({ hasText: text }).waitFor();
     await page.context().close();
   }
 }
@@ -579,7 +768,7 @@ const click = (page, target) =>
     const waited = performance.getEntriesByType("resource").filter(({ name, responseEnd }) => name.includes("/api/threads") && responseEnd > from);
     return {
       ms,
-      requests: waited.map(({ name, startTime, duration, responseStatus }) => `${new URL(name).pathname} answered ${responseStatus} after ${Math.round(duration)} ms, asked ${Math.round(startTime - from)} ms from the click`),
+      requests: waited.map(({ name, startTime, duration, responseStatus, serverTiming }) => `${new URL(name).pathname} answered ${responseStatus} after ${Math.round(duration)} ms, asked ${Math.round(startTime - from)} ms from the click (${serverTiming.map((part) => `${part.name} ${Math.round(part.duration)}`).join(", ")})`),
     };
   }, target);
 
@@ -638,6 +827,8 @@ function rowsOf(times) {
 
 function report(version, times) {
   const rows = rowsOf(times);
+  const kinds = ["composer", "address", "stored"].map((key) => newThreads.map((thread) => thread[key]));
+  const summary = newThreads.length ? [["Median", ...kinds.map(median)], ["Worst", ...kinds.map((values) => Math.max(...values))]] : [];
   const text = [
     `### Navigation on ${version}`,
     "",
@@ -646,6 +837,15 @@ function report(version, times) {
     "| Way | State | Median | Range | Runs |",
     "| --- | --- | --- | --- | --- |",
     ...rows,
+    "",
+    "### New threads on a phone",
+    "",
+    "Milliseconds from Send. The composer takes text and the address is there without waiting for anvil. Stored is when anvil answered.",
+    "",
+    "| Thread | Takes text | Address | Stored | Time inside anvil |",
+    "| --- | --- | --- | --- | --- |",
+    ...newThreads.map(({ run, composer, address, stored, server }) => `| ${run} | ${composer} | ${address} | ${stored} | ${server} |`),
+    ...summary.map(([name, ...values]) => `| ${name} | ${values.join(" | ")} | |`),
     "",
     "### What a phone shows",
     "",
@@ -662,9 +862,11 @@ function report(version, times) {
     ...checks.map(({ name, passed, found }) => `| ${name} | ${passed ? "Passed" : "Failed"} | ${found.replaceAll("|", "/")} |`),
   ].join("\n");
   console.log(text);
-  writeFileSync(path.join(FOLDER, "timings.json"), JSON.stringify({ site: SITE, version, at: new Date().toISOString(), times, shares, checks }, null, 2));
+  writeFileSync(path.join(FOLDER, "timings.json"), JSON.stringify({ site: SITE, version, at: new Date().toISOString(), times, newThreads, shares, checks }, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Navigation on ${version}::${rows.join("%0A")}`);
+  const told = ["Takes text", "Address", "Stored"].map((name, index) => `${name}: ${kinds[index].join(", ")} ms. Median ${summary[0]?.[index + 1]}, worst ${summary[1]?.[index + 1]}`);
+  if (process.env.GITHUB_ACTIONS) console.log(`::notice title=New threads on a phone::${told.join("%0A")}`);
 }
 
 async function photograph(first) {
@@ -690,11 +892,6 @@ async function photograph(first) {
 
 // Threads are never deleted. Stopping ends the work, and anvil destroys the machine of an ended thread by itself.
 async function cleanUp() {
-  const headers = {
-    Cookie: cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
-    Origin: SITE,
-    "Content-Type": "application/json",
-  };
   const started = Date.now();
   for (;;) {
     const response = await fetch(`${SITE}/api/machines`, { headers });
@@ -734,6 +931,8 @@ try {
     return [];
   }) : [];
   await openSignIn().catch((error) => problems.push(`Signing in: ${error.message}`));
+  await beginOnAPhone().catch((error) => problems.push(`New threads: ${error.message}`));
+  await useBeforeItExists().catch((error) => problems.push(`Before a thread exists: ${error.message}`));
   if (long) {
     const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
     problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));
