@@ -2,31 +2,23 @@ import "server-only";
 import { timed } from "@/lib/timing";
 
 // The library waits 1, 2 and 4 s before it repeats a read that failed. A connection that broke while nothing was
-// asked works again at once, so this repeats it first, without a person noticing.
+// asked works again at once, so this repeats it first, without a person noticing. A slow answer is waited for: the
+// database finishes a read also when nobody waits for it any more, so asking again only makes it slower for everyone.
 const PAUSES = [0, 50, 250];
-// A read without an answer by then is asked for again. The last one waits for as long as it takes.
-const PATIENCE = 2_000;
-const BUSY = [503, 520];
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const pathOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input).pathname;
 
 async function read(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const path = pathOf(input);
   for (const wait of PAUSES) {
-    const late = new AbortController();
-    const timer = setTimeout(() => late.abort(), PATIENCE);
-    const signal = init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal;
-    const response = await fetch(input, { ...init, signal }).catch((error: unknown) => {
+    try {
+      return await fetch(input, init);
+    } catch (error) {
       if (init?.signal?.aborted) throw error;
       const cause = error instanceof Error ? ((error.cause as { code?: string } | undefined)?.code ?? error.name) : "unknown";
-      console.warn(`Asked again for ${path}: ${late.signal.aborted ? "no answer" : cause}`);
-      return null;
-    });
-    clearTimeout(timer);
-    if (response && !BUSY.includes(response.status)) return response;
-    if (response) console.warn(`Asked again for ${path}: ${response.status}`);
+      console.warn(`Asked again for ${pathOf(input)}: ${cause}`);
+    }
     timed.again();
     await pause(wait);
   }

@@ -23,7 +23,7 @@ async function startMachine({
     return done("running", machine);
   }
 
-  if (machine.state === "running") await stop(machine.id);
+  if (machine.state === "running") await stop(machine);
   if (machine.state !== "stopped" && !(await hasStopped(machine.id))) {
     return done("wait", { ...machine, state: "stopping" });
   }
@@ -37,7 +37,7 @@ async function stopMachine({ threadId, lost }: Extract<MachinesRequest, { action
   if (!machine) return done("none", null);
   const evidence = lost ? await examine(machine.id) : undefined;
   if (machine.state === "stopping" || machine.state === "stopped") return { ...done("stopped", machine), evidence };
-  await stop(machine.id);
+  await stop(machine);
   return { ...done("stopped", { ...machine, state: "stopping" }), evidence };
 }
 

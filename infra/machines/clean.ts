@@ -86,7 +86,7 @@ async function review(machine: Machine, facts: MachineFacts | undefined, webAnsw
 
 // Says whether it was done. AWS may have no room to start a machine that has to save, and that is not a failed save.
 async function apply(machine: Machine, action: MachineChange["action"], facts: MachineFacts | undefined) {
-  if (action === "stop") await stop(machine.id);
+  if (action === "stop") await stop(machine);
   if (action === "destroy") await destroy(machine.id);
   if (action === "save") {
     const boot = facts!.save_boot!;

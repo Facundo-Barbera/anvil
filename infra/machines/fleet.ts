@@ -13,6 +13,7 @@ import {
   StartInstancesCommand,
   StopInstancesCommand,
   TerminateInstancesCommand,
+  waitUntilInstanceRunning,
   waitUntilInstanceStopped,
   type Instance,
 } from "@aws-sdk/client-ec2";
@@ -200,11 +201,17 @@ export async function start(id: string, boot: Boot, rehearsedError: string | nul
   await ec2.send(new StartInstancesCommand({ InstanceIds: [id] }));
 }
 
+const WAIT = { client: ec2, minDelay: 1, maxDelay: 2, maxWaitTime: 40 };
+
 export const hasStopped = (id: string) =>
-  waitUntilInstanceStopped({ client: ec2, minDelay: 1, maxDelay: 2, maxWaitTime: 40 }, { InstanceIds: [id] })
+  waitUntilInstanceStopped(WAIT, { InstanceIds: [id] })
     .then(() => true, () => false);
 
-export const stop = (id: string) => ec2.send(new StopInstancesCommand({ InstanceIds: [id] }));
+// AWS refuses to stop a machine that is still starting. If it does not get to run, the stop itself says why.
+export async function stop({ id, state }: Pick<Machine, "id" | "state">) {
+  if (state === "starting") await waitUntilInstanceRunning(WAIT, { InstanceIds: [id] }).catch(() => {});
+  await ec2.send(new StopInstancesCommand({ InstanceIds: [id] }));
+}
 
 export const destroy = (id: string) => ec2.send(new TerminateInstancesCommand({ InstanceIds: [id] }));
 
