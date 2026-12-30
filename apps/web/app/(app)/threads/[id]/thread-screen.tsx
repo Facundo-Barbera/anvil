@@ -158,7 +158,14 @@ export function ThreadScreen({ id }: { id: string }) {
     void act(id, { startSeconds: null, silentMs: null, noRoom: null, ...change }, work).then((result) => setError(result.error));
   };
 
-  if (view === null && !summary) return <MissingThread />;
+  if (view === null && !summary) {
+    return (
+      <>
+        <title>anvil</title>
+        <MissingThread />
+      </>
+    );
+  }
   const known = view?.thread ?? summary;
   // The list knows first where a thread went by itself.
   const listed = summary ?? known;
@@ -206,6 +213,7 @@ export function ThreadScreen({ id }: { id: string }) {
         )
       }
     >
+      <title>{known ? `${known.title} - anvil` : "anvil"}</title>
       {view ? (
         <Conversation
           view={view}
