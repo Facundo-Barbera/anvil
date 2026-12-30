@@ -19,7 +19,7 @@ The checks in step 2 run again before every agent step, because the agent could 
 
 ## Saved sessions
 
-`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
+`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted, except the empty files that Claude Code's sandbox leaves at the root. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
 
 ## Planning turns
 
