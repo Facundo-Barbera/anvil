@@ -174,6 +174,66 @@ async function checkPlaces(page, state, expected) {
   await page.setViewportSize(WIDE);
 }
 
+// Compares where the lines of the conversation are with what was painted there. A line that goes over the top or the
+// bottom of it must leave no trace inside, and every line well inside must be there.
+async function badLines(page) {
+  const lines = await page.evaluate(() => {
+    const log = document.querySelector("[role=log]");
+    const area = log.getBoundingClientRect();
+    const found = [];
+    const texts = document.createTreeWalker(log, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const { data, parentElement } = texts.currentNode;
+      if (!data.trim() || parentElement.closest(".sr-only")) continue;
+      // Code and tables scroll by themselves, so a part of them can be out of sight.
+      const holder = parentElement.closest("pre, [role=group]")?.getBoundingClientRect() ?? area;
+      const range = document.createRange();
+      range.selectNodeContents(texts.currentNode);
+      for (const { top, bottom, left, right } of range.getClientRects()) {
+        if (holder !== area && (top < holder.top || bottom > holder.bottom)) continue;
+        const [x, y] = [Math.ceil(Math.max(left, holder.left)), Math.ceil(Math.max(top, area.top))];
+        const [width, height] = [Math.floor(Math.min(right, holder.right)) - x, Math.floor(Math.min(bottom, area.bottom)) - y];
+        const cut = top < area.top || bottom > area.bottom;
+        // The place of a line that was left out can be empty next to the edge, and so can the start of a line of code.
+        const inside = holder === area && top > area.top + 48 && bottom < area.bottom - 48;
+        if (width > 8 && height > 1 && (cut || inside)) found.push({ x, y, width, height, cut, text: data.trim().slice(0, 40) });
+      }
+    }
+    return found;
+  });
+  const picture = (await page.screenshot()).toString("base64");
+  return page.evaluate(async ([encoded, places]) => {
+    const bytes = Uint8Array.from(atob(encoded), (letter) => letter.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true });
+    canvas.drawImage(image, 0, 0);
+    return places.flatMap(({ x, y, width, height, cut, text }) => {
+      const pixels = new Uint32Array(canvas.getImageData(x, y, width, height).data.buffer);
+      const painted = pixels.some((pixel) => pixel !== pixels[0]);
+      return painted === cut ? [`${cut ? "cut" : "missing"}: ${text}`] : [];
+    });
+  }, [picture, lines]);
+}
+
+async function checkLines(page, state) {
+  for (const viewport of [WIDE, SMALL, NARROW]) {
+    await page.setViewportSize(viewport);
+    const bad = new Set();
+    for (const colorScheme of THEMES) {
+      await page.emulateMedia({ colorScheme });
+      // Places that are not a multiple of the height of a line, and both ends.
+      for (const part of [0.17, 0.31, 0.46, 0.63, 0.88, 1, 0]) {
+        await page.getByRole("log").evaluate((log, share) => (log.scrollTop = Math.round((log.scrollHeight - log.clientHeight) * share)), part);
+        await pause(150);
+        for (const line of await badLines(page)) bad.add(line);
+      }
+    }
+    check(`No line of the conversation is cut at ${viewport.width}x${viewport.height}, ${state}`, !bad.size, [...bad].slice(0, 3).join(", "));
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(WIDE);
+}
+
 // A conversation that is longer than the screen, with a follow-up, the details and the palette.
 async function readALongAnswer() {
   const first = sumOf();
@@ -194,9 +254,11 @@ async function readALongAnswer() {
   await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
   await page.getByRole("button", { name: "Latest message" }).waitFor();
   await checkPlaces(page, "details closed", ["latest message", "composer"]);
+  await checkLines(page, "details closed");
   await shoot(page, "02-long-conversation");
   await page.getByRole("button", { name: "Details", exact: true }).click();
   await checkPlaces(page, "details open", ["details", "latest message", "composer"]);
+  await checkLines(page, "details open");
   await shoot(page, "05-details");
   await page.reload();
   await page.getByRole("complementary", { name: "Details" }).waitFor();

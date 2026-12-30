@@ -4,6 +4,7 @@ import { Button } from "@anvil/ui/button";
 import { Choice } from "@anvil/ui/choice";
 import { Input } from "@anvil/ui/field";
 import { SidebarButton, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
+import { WholeLines } from "@anvil/ui/whole-lines";
 import { ChevronDown, ChevronUp, ListFilter, Plus } from "lucide-react";
 import { useState } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
@@ -121,14 +122,16 @@ export function ThreadList() {
           className="shrink-0"
         />
       </div>
-      <nav aria-label="Threads" className="relative grid min-h-0 flex-1 content-start gap-4 overflow-y-auto *:min-w-0">
-        {waiting.length > 0 && group("needs-you", "Needs you", waiting)}
-        {[...Map.groupBy(rest, ({ projectId }) => projectId ?? "")].map(([project, items]) =>
-          group(project, items[0].projectName ?? "No project", items, project),
-        )}
-        {found.length === 0 && (
-          <p className="px-2 text-sm text-muted-foreground">{looking ? "No thread matches." : "Your threads show up here."}</p>
-        )}
+      <nav aria-label="Threads" className="flex min-h-0 flex-1 flex-col">
+        <WholeLines surface="bg-sidebar" className="grid content-start gap-4 *:min-w-0">
+          {waiting.length > 0 && group("needs-you", "Needs you", waiting)}
+          {[...Map.groupBy(rest, ({ projectId }) => projectId ?? "")].map(([project, items]) =>
+            group(project, items[0].projectName ?? "No project", items, project),
+          )}
+          {found.length === 0 && (
+            <p className="px-2 text-sm text-muted-foreground">{looking ? "No thread matches." : "Your threads show up here."}</p>
+          )}
+        </WholeLines>
       </nav>
     </>
   );

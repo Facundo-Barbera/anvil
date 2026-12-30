@@ -34,7 +34,7 @@ const shortPath = (path: unknown) => text(path).replace(/^\/home\/[^/]+\/workspa
 
 function Block({ label, children }: { label?: string; children: ReactNode }) {
   return (
-    <pre tabIndex={0} aria-label={label} className="max-h-80 overflow-auto rounded-md bg-tint px-3 py-2 text-sm/5 whitespace-pre-wrap wrap-anywhere">
+    <pre tabIndex={0} aria-label={label} className="max-h-82 overflow-auto rounded-md bg-tint px-3 py-2 text-sm/5 whitespace-pre-wrap wrap-anywhere">
       {children}
     </pre>
   );

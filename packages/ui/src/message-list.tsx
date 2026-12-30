@@ -7,6 +7,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { Markdown } from "./markdown";
 import { ToolCalls, type ToolPart } from "./tool-call";
+import { WholeLines } from "./whole-lines";
 
 type Part = UIMessage["parts"][number];
 
@@ -75,7 +76,7 @@ export function MessageList<Message extends UIMessage>({
 
   return (
     <>
-      <div
+      <WholeLines
         ref={log}
         role="log"
         aria-label="Conversation"
@@ -84,7 +85,7 @@ export function MessageList<Message extends UIMessage>({
         onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) =>
           setAtEnd(scrollHeight - scrollTop - clientHeight < 48)
         }
-        className="relative grid min-h-0 flex-1 content-start gap-8 overflow-y-auto px-4 pt-6 pb-4 outline-offset-[-2px]"
+        className="grid content-start gap-8 px-4 pt-6 pb-4"
       >
         {messages
           .filter(({ role }) => role !== "system")
@@ -108,7 +109,7 @@ export function MessageList<Message extends UIMessage>({
               </article>
             );
           })}
-      </div>
+      </WholeLines>
       {/* Always as high, so that the way back to the end never covers the conversation or moves it. */}
       <div className="mx-auto flex h-10 w-full max-w-184 shrink-0 items-center justify-between gap-2 px-4 max-md:h-11">
         <p role="status" className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">

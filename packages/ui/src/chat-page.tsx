@@ -4,6 +4,7 @@ import { PanelRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
+import { WholeLines } from "./whole-lines";
 
 type ChatPageProps = {
   title: string;
@@ -44,8 +45,8 @@ export function ChatPage({ title, about, actions, details, open = false, onOpenC
         </div>
       </header>
       {shown && (
-        <aside aria-label="Details" className="relative grid min-h-0 content-start gap-6 overflow-y-auto p-4 text-sm *:min-w-0 max-lg:border-b lg:order-last lg:border-l">
-          {details}
+        <aside aria-label="Details" className="flex min-h-0 flex-col text-sm max-lg:border-b lg:order-last lg:border-l">
+          <WholeLines className="grid content-start gap-6 p-4 *:min-w-0">{details}</WholeLines>
         </aside>
       )}
       <div className="flex min-h-0 flex-col">{children}</div>
