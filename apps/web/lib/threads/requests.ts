@@ -44,7 +44,9 @@ export const perform = <Input>(request: Request, shape: z.ZodType<Input>, work: 
     } catch (error) {
       const message = refusalOf(error);
       if (message) return answer({ message }, 409);
-      console.error("A thread action failed", error instanceof Error ? error.message : "unknown");
+      // The database says why with a code, and a connection that broke only with a message.
+      const { code, message: why } = ((error instanceof Error && error.cause) || {}) as { code?: string; message?: string };
+      console.error("A thread action failed", error instanceof Error ? error.message : "unknown", code || why || "");
       return answer({ message: "This did not finish. Try again." }, 500);
     }
   });

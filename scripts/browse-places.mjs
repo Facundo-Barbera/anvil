@@ -205,10 +205,11 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     await keep("7-snoozed");
     check(`Pin and snooze show at once ${on}`, Math.max(pinMs, snoozeMs) <= atOnce, `${pinMs} and ${snoozeMs} ms`);
     const slept = await become(snoozed, "snoozed");
+    const told = (await page.locator("[role=status]:visible").allInnerTexts()).join(" ").replaceAll("\n", " ").trim();
     sql("update public.threads set snoozed_until = now() - interval '1 second' where id = :'id';", { id: snoozed });
     await inSection(page, "anvil", snoozed).waitFor({ timeout: LIST_MS });
     await keep("8-awake");
-    check(`A snoozed thread comes back when its time is over ${on}`, slept === "snoozed" && placeOf(snoozed) === "current", slept);
+    check(`A snoozed thread comes back when its time is over ${on}`, slept === "snoozed" && placeOf(snoozed) === "current", `${slept}, and the page said: ${told || "nothing"}`);
 
     const hidden = (await rowOf(page, rehearsal).count()) === 0;
     await page.getByRole("button", { name: /^Show:/ }).locator("visible=true").click();

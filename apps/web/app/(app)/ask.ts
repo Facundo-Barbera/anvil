@@ -4,7 +4,11 @@ import type { ActionResult } from "./action-dialog";
 // finishes it anyway, so asking again makes a slow moment last for everyone, and a change that arrives twice takes back
 // what was done after it.
 const LOST_MS = 30_000;
-const TRIES = 3;
+const LOST_TRIES = 3;
+// One that failed did nothing or can be done again, so it is sent again for 8 s, each time after twice the pause. Several
+// failures in a row can come from one short moment, and must not take back what a person did.
+const FAILED_TRIES = 6;
+const FIRST_PAUSE_MS = 250;
 // The browser finishes a request of this size also when its page closes.
 const KEEPS_ALIVE = 60_000;
 
@@ -26,17 +30,18 @@ export async function read<T>(path: string): Promise<{ data: T | null } | null> 
 // One request that fails would leave a person in front of an empty thread until the next look, 10 s later.
 function surely<T>(ask: () => Promise<T | null>) {
   return new Promise<T | null>((resolve) => {
-    let [asked, failed] = [0, 0];
+    let [lost, failed] = [0, 0];
     const next = () => {
-      if (asked === TRIES) return;
-      asked += 1;
-      const lost = setTimeout(next, LOST_MS);
+      const patience = setTimeout(() => {
+        lost += 1;
+        if (lost < LOST_TRIES) next();
+      }, LOST_MS);
       void ask().then((answer) => {
-        clearTimeout(lost);
+        clearTimeout(patience);
         if (answer) return resolve(answer);
         failed += 1;
-        if (failed === TRIES) resolve(null);
-        else setTimeout(next, 250 * failed);
+        if (failed === FAILED_TRIES) resolve(null);
+        else setTimeout(next, FIRST_PAUSE_MS * 2 ** (failed - 1));
       });
     };
     next();
