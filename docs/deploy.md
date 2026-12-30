@@ -9,10 +9,16 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
-| 1. Migrations | `supabase/migrations` | `supabase db push` |
+| 1. Migrations | `supabase/migrations` | `supabase db push`, through `scripts/migrate.sh` |
 | 2. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
+
+anvil works on the same tables while 1 runs. A migration that does not get a table within half a second gives up, everything it did is undone, and it is tried again for up to 10 minutes. This keeps it out of a deadlock with a call that waits for it. Change one table per migration where you can, so that it never holds one table while it waits for another. When it needs several, take them all at the top, in the order that anvil uses (`threads`, `thread_runs`, `thread_messages`, `machines`). Otherwise it may never find a quiet moment:
+
+```sql
+do $$ begin lock table public.thread_runs, public.machines; end $$;
+```
 
 Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from. When the worker, its package list or the image definition changed, it builds them and waits, which should take 10 to 20 minutes; otherwise nothing changes. If that fails, the release shows a warning and goes on: machines keep starting from the earlier images, or install everything themselves. The next worker release builds them again, or `force_all` does.
 

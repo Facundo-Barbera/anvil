@@ -189,7 +189,7 @@ jobs:
           url="postgresql://postgres.$PROJECT_REF:$password@$POOLER_HOST:5432/postgres?sslmode=require"
           echo "::add-mask::$url"
           supabase migration list --db-url "$url"
-          supabase db push --db-url "$url" --yes
+          bash scripts/migrate.sh "$url"
 
       - name: Build the worker
         if: needs.plan.outputs.worker == 'true'
