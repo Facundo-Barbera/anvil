@@ -264,14 +264,18 @@ Then answer with what the first one printed and the path of the report.`;
     await finished(id, viaMcp);
     const { printed, machines } = recordOf(id);
     expect(ON_DISK.test(printed.join("\n")), `${id}: /tmp of a new machine is not on the disk: ${printed.join("\n")}`);
+    // The kernel keeps a part of the 8192 MB for itself.
+    const { machine } = await viaMcp(id);
+    const memory = Number(/ of (\d+) MB of memory free/.exec(machine)?.[1]);
+    expect(memory > 7_400 && memory <= 8_192, `${id}: a new ec2-small does not report about 8 GB of memory: ${machine}`);
     const { artifacts } = await call("artifacts", { thread_id: id });
     const report = artifacts.find(({ name }) => name === "artifacts/verify-report.md");
     expect(report, `${id}: the report was not kept: ${JSON.stringify(artifacts.map(({ name }) => name))}`);
     const bytes = Buffer.from(await (await fetch(report.url)).arrayBuffer());
     expect(bytes.toString().includes(line), `${id}: the kept report has other content`);
     expect(createHash("sha256").update(bytes).digest("hex") === report.sha256, `${id}: the kept report does not match its sha256`);
-    publish("A new machine has /tmp on the disk, and a thread of anvil kept a report", [
-      `Thread ${id} on ${machines[0].id}: ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
+    publish("A new machine has 8 GB of memory and /tmp on the disk, and a thread of anvil kept a report", [
+      `Thread ${id} on ${machines[0].id}: ${memory} MB of memory, ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
     ].join("\n"));
   }, { project: REPOSITORY });
 };

@@ -21,6 +21,8 @@ type CostRow = {
   started_at: string;
   destroyed_at: string | null;
   ran_seconds: number;
+  // Set when it is not today's price of its type.
+  hourly_usd: number | null;
 };
 
 type Notice = {
@@ -48,9 +50,9 @@ type MachineRow = CostRow & {
   };
 };
 
-const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds";
+const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds, hourly_usd";
 const COLUMNS =
-  `id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, vitals, vitals_at, lost_machines(${LOSS_COLUMNS}), thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))`;
+  `id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, hourly_usd, seen_at, desktop_open, vitals, vitals_at, lost_machines(${LOSS_COLUMNS}), thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))`;
 
 function connected() {
   const current = connection();
@@ -67,7 +69,7 @@ function costOf(row: CostRow, now: number) {
   const onHours = (row.ran_seconds * 1000 + upMs(row, now)) / HOUR;
   const end = row.destroyed_at ? Date.parse(row.destroyed_at) : now;
   const diskHours = Math.max(0, end - Date.parse(row.created_at)) / HOUR;
-  return onHours * type.hourlyUsd + diskHours * type.diskGiB * diskGiBHourlyUsd;
+  return onHours * (row.hourly_usd ?? type.hourlyUsd) + diskHours * type.diskGiB * diskGiBHourlyUsd;
 }
 
 const usd = (amount: number) => Math.round(amount * 10_000) / 10_000;

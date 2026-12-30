@@ -14,7 +14,7 @@ export const tickPath = "/api/internal/tick";
 export const desktopPort = 5901;
 
 export const computeTypes = {
-  "ec2-small": { instanceType: "t4g.medium", diskGiB: 20, hourlyUsd: 0.0386 },
+  "ec2-small": { instanceType: "t4g.large", diskGiB: 20, hourlyUsd: 0.0722 },
   "ec2-large": { instanceType: "m7g.xlarge", diskGiB: 60, hourlyUsd: 0.1682 },
 } as const;
 

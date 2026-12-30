@@ -20,7 +20,7 @@ artifacts: [screenshots/]
 
 | Key | Meaning |
 | --- | --- |
-| `runs-on` | `ec2-small` (2 vCPU, 4 GB) or `ec2-large` (4 vCPU, 16 GB) |
+| `runs-on` | `ec2-small` (2 vCPU, 8 GB) or `ec2-large` (4 vCPU, 16 GB) |
 | `setup` | What needs root to install. Only `docker` for now |
 | `desktop` | Allows a remote screen. It stays off until the owner opens it |
 | `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
