@@ -161,14 +161,3 @@ vite.config.ts.timestamp-*
 .vercel
 
 next-env.d.ts
-
-/.bash_profile
-/.bashrc
-/.gitconfig
-/.idea
-/.mcp.json
-/.profile
-/.ripgreprc
-/.vscode
-/.zprofile
-/.zshrc
