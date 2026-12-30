@@ -25,4 +25,17 @@ OOMPolicy=continue
 LimitCORE=0
 UNIT
 
+# /tmp stays on the disk, because in memory it can take half of it. A machine that already mounted it in memory
+# unmounts it in its boot script.
+systemctl mask --quiet tmp.mount
+
+# After a machine is lost, its log says what the kernel saw last.
+mkdir -p /etc/systemd/journald.conf.d
+cat > /etc/systemd/journald.conf.d/anvil.conf <<'CONF'
+[Journal]
+Storage=persistent
+SyncIntervalSec=10s
+CONF
+
 systemctl daemon-reload
+systemctl restart systemd-journald

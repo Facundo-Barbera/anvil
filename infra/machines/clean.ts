@@ -1,8 +1,9 @@
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
-import { machineTags, type MachineChange, type MachineFacts } from "@anvil/protocol";
+import { machineTags, type EndedMachine, type LossEvidence, type MachineChange, type MachineFacts } from "@anvil/protocol";
 import { endUnusedSessions } from "./desktop";
-import { destroy, forgetCleanup, list, start, stop, tag, type Machine, type Tags } from "./fleet";
+import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, type Machine, type Tags } from "./fleet";
 import { decide } from "./policy";
+import { noRoomFor } from "./room";
 import { tellWeb } from "./web";
 
 const s3 = new S3Client();
@@ -21,15 +22,17 @@ async function savedTurn(threadId: string) {
   }
 }
 
-async function readFacts(machines: Machine[], now: Date) {
-  const observed = machines.map(({ id, thread_id, runs_on, state, started_at }) => ({
+async function readFacts(machines: Machine[], ended: EndedMachine[], now: Date) {
+  const observed = machines.map(({ id, thread_id, runs_on, state, started_at, reason, no_room }) => ({
     id,
     thread_id,
     runs_on,
     state,
     started_at,
+    reason,
+    no_room,
   }));
-  const reply = await tellWeb({ kind: "review", observed_at: now.toISOString(), machines: observed });
+  const reply = await tellWeb({ kind: "review", observed_at: now.toISOString(), machines: observed, ended });
   return new Map((reply as { machines: MachineFacts[] }).machines.map((facts) => [facts.id, facts]));
 }
 
@@ -77,14 +80,22 @@ async function review(machine: Machine, facts: MachineFacts | undefined, webAnsw
   );
 }
 
+// Says whether it was done. AWS may have no room to start a machine that has to save, and that is not a failed save.
 async function apply(machine: Machine, action: MachineChange["action"], facts: MachineFacts | undefined) {
   if (action === "stop") await stop(machine.id);
   if (action === "destroy") await destroy(machine.id);
   if (action === "save") {
     const attempts = Number(machine.tags[machineTags.saveAttempts] ?? 0) + 1;
     await tag(machine.id, { [machineTags.saveAttempts]: String(attempts), [machineTags.stoppedAt]: "" });
-    await start(machine.id, facts!.save_boot!);
+    try {
+      await start(machine.id, facts!.save_boot!);
+    } catch (error) {
+      if (!noRoomFor(error)) throw error;
+      await tag(machine.id, { [machineTags.saveAttempts]: String(attempts - 1) });
+      return false;
+    }
   }
+  return true;
 }
 
 export async function clean() {
@@ -95,8 +106,15 @@ export async function clean() {
     return null;
   };
 
-  const machines = await list();
-  const facts = await readFacts(machines, now).catch(report("review"));
+  const [machines, ended] = await Promise.all([list(), listEnded().catch(report("ended machines"))]);
+  const facts = await readFacts(machines, ended ?? [], now).catch(report("review"));
+
+  // Before anything below stops one of them.
+  const losses: { id: string; evidence: LossEvidence }[] = await Promise.all(
+    [...(facts?.values() ?? [])]
+      .filter(({ lost }) => lost)
+      .map(async ({ id }) => ({ id, evidence: await examine(id) })),
+  );
 
   const isWatched = (id: string) => (facts ? Boolean(facts.get(id)?.watched) : true);
   await endUnusedSessions(isWatched, now.getTime()).catch(report("desktop sessions"));
@@ -110,15 +128,15 @@ export async function clean() {
           const known = facts?.get(machine.id);
           const action = await review(machine, known, facts !== null, now.getTime());
           if (action === "keep") return;
-          await apply(machine, action, known);
-          if (machine.thread_id) changes.push({ id: machine.id, thread_id: machine.thread_id, action });
+          const done = await apply(machine, action, known);
+          if (done && machine.thread_id) changes.push({ id: machine.id, thread_id: machine.thread_id, action });
         } catch (error) {
           report(machine.id)(error);
         }
       }),
   );
 
-  console.log(JSON.stringify({ machines: machines.length, changes }));
-  if (facts) await tellWeb({ kind: "report", changes }).catch(report("report"));
+  console.log(JSON.stringify({ machines: machines.length, changes, lost: losses.map(({ id }) => id) }));
+  if (facts) await tellWeb({ kind: "report", changes, losses }).catch(report("report"));
   if (problems.length) throw new Error(problems.join("; "));
 }

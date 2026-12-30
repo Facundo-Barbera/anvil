@@ -20,14 +20,16 @@ import {
   type AgentUser,
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
+import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import type { Delivery, FinishReport, TurnGrant, TurnMessage } from "@anvil/protocol";
+import type { Delivery, FinishReport, HeartbeatReply, TurnGrant, TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
+import { readVitals } from "./vitals.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
@@ -73,7 +75,8 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     anvil.keep(token);
   };
   renew(firstToken);
-  const follow = ({ desktop, controlled, crash }: { desktop: boolean; controlled: boolean; crash?: boolean }) => {
+  const follow = ({ desktop, controlled, crash }: Pick<HeartbeatReply, "desktop" | "controlled" | "crash">) => {
+    if (crash === "machine") execFileSync("systemctl", ["poweroff", "--force", "--force"]);
     if (crash) process.kill(process.pid, "SIGKILL");
     control.change(controlled);
     void show(desktop);
@@ -83,7 +86,7 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     token: () => token,
     async beat(step: number, delivered: string[]): Promise<{ working: boolean; messages: TurnMessage[] | null }> {
       try {
-        const reply = await anvil.heartbeat(token, step, delivered);
+        const reply = await anvil.heartbeat(token, step, delivered, await readVitals());
         renew(reply.workerToken);
         follow(reply);
         return { working: reply.continue, messages: reply.messages };
@@ -94,7 +97,7 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     async nextTurn(): Promise<TurnGrant | null> {
       for (;;) {
         try {
-          const reply = await anvil.next(token);
+          const reply = await anvil.next(token, await readVitals());
           renew(reply.turn?.workerToken ?? reply.workerToken);
           follow(reply);
           if (reply.turn || reply.leave) return reply.turn;
@@ -128,6 +131,7 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
 }
 
 async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
+  await turnStarted(Number(grant.turnId));
   const abort = new AbortController();
   let step = grant.steps[0]?.index ?? 0;
   let canceled = false;
@@ -196,6 +200,7 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
           desktop: grant.desktop,
           prompt,
           model: grant.model,
+          artifacts: grant.artifacts,
           signal: abort.signal,
           control: link.control,
           prepare: () => prepare(user),
@@ -265,6 +270,7 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   over = true;
   clearTimeout(nextBeat);
   await beating;
+  await turnEnded();
   return finished;
 }
 
@@ -274,6 +280,13 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   const first = await anvil.boot(code);
   const link = connect(anvil, first.workerToken, { show: desktopOf(user), control: ownerControl() });
   holdToken(link.token);
+
+  const interrupted = await interruptedTurn();
+  if (interrupted) {
+    await anvil
+      .journal(link.token(), journalOf(interrupted))
+      .catch((error) => console.error(`The log of the lost machine was not sent: ${describe(error)}`));
+  }
 
   const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
@@ -306,13 +319,20 @@ const { url, code } = await takeBootFile();
 const anvil = anvilClient(url);
 let token = () => code;
 let problem: string | undefined;
+let refused = false;
 try {
   await work(user, anvil, code, (current) => {
     token = current;
   });
 } catch (error) {
   problem = redactor([])(describe(error));
+  refused = error instanceof Refused;
   console.error(problem);
 }
-await anvil.leave(token(), problem).catch((error) => console.error(describe(error)));
+// The boot code works once. If it was refused while a turn was open, the machine started again by itself.
+const interrupted = refused ? await interruptedTurn() : null;
+const leaving = interrupted
+  ? { message: "The machine started again by itself during the work.", lost: true, turn: interrupted.turn }
+  : { message: problem };
+await anvil.leave(token(), leaving).catch((error) => console.error(describe(error)));
 process.exit(problem ? 1 : 0);

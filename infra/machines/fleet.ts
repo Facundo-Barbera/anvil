@@ -4,6 +4,9 @@ import {
   DeleteTagsCommand,
   EC2Client,
   DescribeImagesCommand,
+  DescribeInstancesCommand,
+  DescribeInstanceStatusCommand,
+  GetConsoleOutputCommand,
   ModifyInstanceAttributeCommand,
   paginateDescribeInstances,
   RunInstancesCommand,
@@ -13,14 +16,24 @@ import {
   waitUntilInstanceStopped,
   type Instance,
 } from "@aws-sdk/client-ec2";
-import { machineTags, type Boot, type ObservedMachine, type RunsOn } from "@anvil/protocol";
+import {
+  kernelLines,
+  machineTags,
+  type Boot,
+  type EndedMachine,
+  type LossEvidence,
+  type ObservedMachine,
+  type RunsOn,
+} from "@anvil/protocol";
 import { userData } from "./boot-script";
+import { isOneZone, noRoomIn } from "./room";
 
 const ec2 = new EC2Client();
 const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn, string>;
 const subnets = (process.env.SUBNETS ?? "").split(",").filter(Boolean);
 
 const STATES = { pending: "starting", running: "running", stopping: "stopping", stopped: "stopped" } as const;
+const ENDED = ["shutting-down", "terminated"];
 const CLEANUP_TAGS = [machineTags.idleSince, machineTags.savedTurn, machineTags.stoppedAt, machineTags.saveAttempts];
 
 export type Tags = Partial<Record<string, string>>;
@@ -28,34 +41,90 @@ export type Machine = ObservedMachine & { tags: Tags };
 
 const toTags = (tags: Tags) => Object.entries(tags).map(([Key, Value]) => ({ Key, Value }));
 
+const tagsOf = (instance: Instance) =>
+  Object.fromEntries((instance.Tags ?? []).map(({ Key, Value }) => [Key, Value])) as Tags;
+
+// The code is like Client.VolumeLimitExceeded, and the message repeats it.
+function endOf({ StateReason }: Instance) {
+  const code = StateReason?.Code;
+  return {
+    reason: code ? (StateReason.Message?.startsWith(code) ? StateReason.Message : `${code}: ${StateReason.Message}`) : null,
+    no_room: noRoomIn(code?.replace(/^(Client|Server)\./, "") ?? ""),
+  };
+}
+
 function read(instance: Instance): Machine {
-  const tags = Object.fromEntries((instance.Tags ?? []).map(({ Key, Value }) => [Key, Value])) as Tags;
+  const tags = tagsOf(instance);
   return {
     id: instance.InstanceId!,
     thread_id: tags[machineTags.thread] ?? null,
     runs_on: tags[machineTags.runsOn] ?? null,
     state: STATES[instance.State!.Name as keyof typeof STATES],
     started_at: instance.LaunchTime!.toISOString(),
+    ...endOf(instance),
     tags,
   };
 }
 
-export async function list(threadId?: string) {
-  const machines: Machine[] = [];
+async function find(states: string[], threadId?: string) {
+  const instances: Instance[] = [];
   const pages = paginateDescribeInstances(
     { client: ec2 },
     {
       Filters: [
         { Name: `tag:${machineTags.managed}`, Values: ["true"] },
-        { Name: "instance-state-name", Values: Object.keys(STATES) },
+        { Name: "instance-state-name", Values: states },
         ...(threadId ? [{ Name: `tag:${machineTags.thread}`, Values: [threadId] }] : []),
       ],
     },
   );
   for await (const { Reservations } of pages) {
-    machines.push(...(Reservations ?? []).flatMap(({ Instances }) => Instances ?? []).map(read));
+    instances.push(...(Reservations ?? []).flatMap(({ Instances }) => Instances ?? []));
   }
+  return instances;
+}
+
+export async function list(threadId?: string) {
+  const machines = (await find(Object.keys(STATES), threadId)).map(read);
   return machines.sort((a, b) => b.started_at.localeCompare(a.started_at));
+}
+
+// EC2 shows a machine for about an hour after its end.
+export const listEnded = async () =>
+  (await find(ENDED)).map((instance): EndedMachine => ({
+    id: instance.InstanceId!,
+    thread_id: tagsOf(instance)[machineTags.thread] ?? null,
+    ...endOf(instance),
+  }));
+
+async function consoleOf(id: string) {
+  // Only a machine that is on has the latest output. For the others EC2 keeps the last one it stored.
+  const { Output } = await ec2
+    .send(new GetConsoleOutputCommand({ InstanceId: id, Latest: true }))
+    .catch(() => ec2.send(new GetConsoleOutputCommand({ InstanceId: id })));
+  return Output ? kernelLines(Buffer.from(Output, "base64").toString()) || null : null;
+}
+
+export async function examine(id: string): Promise<LossEvidence> {
+  const known = async <T>(what: string, work: Promise<T>) =>
+    work.catch((error: unknown) => {
+      console.error(`The ${what} of ${id} could not be read`, error instanceof Error ? error.name : "unknown");
+      return null;
+    });
+  const [described, status, output] = await Promise.all([
+    known("state", ec2.send(new DescribeInstancesCommand({ InstanceIds: [id] }))),
+    known("checks", ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: [id], IncludeAllInstances: true }))),
+    known("console", consoleOf(id)),
+  ]);
+  const instance = described?.Reservations?.[0]?.Instances?.[0];
+  const checks = status?.InstanceStatuses?.[0];
+  return {
+    state: instance?.State?.Name ?? null,
+    reason: instance ? endOf(instance).reason : null,
+    host_check: checks?.SystemStatus?.Status ?? null,
+    system_check: checks?.InstanceStatus?.Status ?? null,
+    console: output,
+  };
 }
 
 // Without an image the machine starts from the one in the template and installs everything itself.
@@ -78,7 +147,12 @@ async function latestImage(runsOn: RunsOn) {
   }
 }
 
-export async function launch(threadId: string, runsOn: RunsOn, boot: Boot) {
+// A rehearsal fails right where AWS would refuse, with the name AWS would give the error.
+function rehearse(name: string | null) {
+  if (name) throw Object.assign(new Error("Rehearsed"), { name });
+}
+
+export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
   const script = userData(boot);
   const image = await latestImage(runsOn);
   const tags = toTags({
@@ -88,6 +162,7 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot) {
   });
   for (const [index, subnet] of subnets.entries()) {
     try {
+      rehearse(rehearsedError);
       const { Instances } = await ec2.send(
         new RunInstancesCommand({
           LaunchTemplate: { LaunchTemplateId: templates[runsOn], Version: "$Latest" },
@@ -105,14 +180,14 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot) {
       );
       return read(Instances![0]!);
     } catch (error) {
-      const full = error instanceof Error && error.name === "InsufficientInstanceCapacity";
-      if (!full || index === subnets.length - 1) throw error;
+      if (!isOneZone(error) || index === subnets.length - 1) throw error;
     }
   }
   throw new Error("No subnets are configured for machines");
 }
 
-export async function start(id: string, boot: Boot) {
+export async function start(id: string, boot: Boot, rehearsedError: string | null = null) {
+  rehearse(rehearsedError);
   await ec2.send(
     new ModifyInstanceAttributeCommand({ InstanceId: id, UserData: { Value: Buffer.from(userData(boot)) } }),
   );

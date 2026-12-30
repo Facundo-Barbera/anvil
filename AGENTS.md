@@ -28,6 +28,10 @@
 - Bots sign in as `e2e@anvil.bixku.dev`, never as the owner. See
   docs/e2e.md. Never print its token or cookies
 
+## Files to keep
+- Put reports and screenshots in artifacts/. anvil keeps them with the
+  thread after each turn (.anvil/workflow.yml), and Git ignores them
+
 ## Before pushing
 - npm run check: boundaries, types, lint, build and knip. It also prints sizes,
   which are information and never fail

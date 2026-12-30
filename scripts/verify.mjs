@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, viaMcp } from "./production.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
@@ -139,9 +139,13 @@ const deliveryOf = (id) =>
     ),
   );
 
-// A thread without a project, on a machine of its own that nothing else uses.
-async function rehearse(title, prompt, check) {
-  const { thread_id: id } = await call("create_thread", { title, prompt });
+// A thread on a machine of its own that nothing else uses, and without a project unless one is given.
+async function rehearse(title, prompt, check, more = {}) {
+  const { thread_id: id } = await call("create_thread", { title, prompt, ...more });
+  await watch(title, id, check);
+}
+
+async function watch(title, id, check) {
   console.log(`${title}: ${id}`);
   try {
     await check(id);
@@ -185,6 +189,8 @@ A message with one more command arrives during 2. Run it as soon as you read it,
 If you are told that your machine was lost, do not run any of these again. Run only: cat kept.txt said.txt
 Then answer with the content of kept.txt and with the value that 1 printed after the word conversation, which is written nowhere but in this conversation. If you do not know one of them, say so and do not make it up.`;
 
+const FIGURES = /Last figures, at \S+: \d+ of \d+ MB of memory free, \d+ of \d+ MB of disk free, load [\d.]+ on \d+ CPUs, biggest processes \S+ \d+ MB/;
+
 const lostWorker = () =>
   rehearse("Rehearsal: the worker is killed", WAIT, async (id) => {
     const values = await printedBy(id, /disk ([0-9a-f]{16}) conversation ([0-9a-f]{16})/);
@@ -192,7 +198,7 @@ const lostWorker = () =>
     const { message_id: message } = await call("reply", { thread_id: id, message: `Run this now, once: echo "${said}" | tee -a said.txt` });
     await printedBy(id, new RegExp(said));
     expect(deliveryOf(message).version === 2, `${id}: the message did not reach the first turn`);
-    const machine = sql("update public.machines set crash_requested = true where thread_id = :'id' and state = 'running' returning id;", { id });
+    const machine = sql("update public.machines set crash_requested = 'worker' where thread_id = :'id' and state = 'running' returning id;", { id });
     expect(machine, `${id}: it had no running machine to lose`);
     const answer = await finished(id, viaMcp);
     const { actions, losses, machines, printed } = recordOf(id);
@@ -207,10 +213,115 @@ const lostWorker = () =>
     expect(version === 2 && times === 1, `${id}: the message was delivered ${times} times, last in turn ${version}`);
     expect(answer.includes(values[1]), `${id}: the answer lacks the content of the file: ${answer}`);
     expect(answer.includes(values[2]), `${id}: the conversation was lost: ${answer}`);
+    expect(FIGURES.test(losses[0]), `${id}: the loss lacks the last figures: ${losses[0]}`);
+    expect(/Cause: Unknown\. EC2 state: running/.test(report), `${id}: nothing proves who killed the worker, but status says: ${report}`);
     publish("A killed worker was reported, and its thread recovered the same disk and conversation", [
       `Thread ${id} on ${machine}: ${actions}`, `First turn: ${values[0]}`, `Message read before the loss, and ${times} time in all: ${said}`, `Answer after the recovery: ${answer}`, `status.machine: ${report}`,
     ].join("\n"));
   });
+
+const TMP = 'stat -f -c "tmp is on %T" /tmp';
+const ON_DISK = /tmp is on xfs/;
+
+const OFF = `This is a rehearsal on a machine made only for it. The machine will be turned off while you work, and will start again.
+Run these as separate Bash commands, in this order and one at a time:
+1. openssl rand -hex 8 > kept.txt; echo "disk $(cat kept.txt)"
+2. sleep 100
+3. sleep 100
+If you are told that your machine was lost, do not run any of these again. Run only: echo "after $(cat kept.txt)"; ${TMP}
+Then answer with what it printed.`;
+
+// The whole machine goes off without a word, so anvil has only the last figures, EC2 and the log on the disk.
+const lostMachine = () =>
+  rehearse("Rehearsal: the machine is turned off", OFF, async (id) => {
+    const [, value] = await printedBy(id, /disk ([0-9a-f]{16})/);
+    const machine = sql("update public.machines set crash_requested = 'machine' where thread_id = :'id' and state = 'running' returning id;", { id });
+    expect(machine, `${id}: it had no running machine to lose`);
+    await finished(id, viaMcp);
+    const { actions, losses, machines, printed } = recordOf(id);
+    const { machine: report } = await viaMcp(id);
+    const evidence = [`Thread ${id} on ${machine}: ${actions}`, `status.machine: ${report}`].join("\n");
+    show("What is known about the machine that was turned off", evidence);
+    expect(actions === "create start requeue start finish", `${id}: it did not recover once: ${actions}`);
+    expect(machines.length === 1 && machines[0].id === machine, `${id}: it did not go on with the same machine`);
+    expect(FIGURES.test(losses[0]), `${id}: the loss lacks the last figures: ${losses[0]}`);
+    expect(/during step 1/.test(losses[0]), `${id}: the loss lacks the last step: ${losses[0]}`);
+    expect(/Cause: The machine was turned off from inside\. EC2 state: (stopping|stopped), Client\.InstanceInitiatedShutdown/.test(report), `${id}: status lacks the state and reason of EC2: ${report}`);
+    expect(/Its log ended at \S+Z\. Last kernel lines of its log: \[/.test(report), `${id}: the log of the earlier start was not read: ${report}`);
+    const again = printed.join("\n");
+    expect(again.includes(`after ${value}`), `${id}: the disk was lost: ${again}`);
+    expect(ON_DISK.test(again), `${id}: /tmp is not on the disk after the machine started again: ${again}`);
+    publish("A machine that was turned off left its last figures, its state in EC2 and its log", evidence);
+  });
+
+const keptFile = () => {
+  const line = `line ${randomBytes(8).toString("hex")}`;
+  const prompt = `Do two things and change nothing else:
+1. Run with Bash: ${TMP}
+2. Write a report named verify-report.md that has only this line, and leave it where this thread keeps reports: ${line}
+Then answer with what the first one printed and the path of the report.`;
+  return rehearse("Rehearsal: /tmp is on the disk and a report is kept", prompt, async (id) => {
+    await finished(id, viaMcp);
+    const { printed, machines } = recordOf(id);
+    expect(ON_DISK.test(printed.join("\n")), `${id}: /tmp of a new machine is not on the disk: ${printed.join("\n")}`);
+    const { artifacts } = await call("artifacts", { thread_id: id });
+    const report = artifacts.find(({ name }) => name === "artifacts/verify-report.md");
+    expect(report, `${id}: the report was not kept: ${JSON.stringify(artifacts.map(({ name }) => name))}`);
+    const bytes = Buffer.from(await (await fetch(report.url)).arrayBuffer());
+    expect(bytes.toString().includes(line), `${id}: the kept report has other content`);
+    expect(createHash("sha256").update(bytes).digest("hex") === report.sha256, `${id}: the kept report does not match its sha256`);
+    publish("A new machine has /tmp on the disk, and a thread of anvil kept a report", [
+      `Thread ${id} on ${machines[0].id}: ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
+    ].join("\n"));
+  }, { project: REPOSITORY });
+};
+
+// The real account is never filled: the machines function fails where AWS would, with the name AWS gives the error.
+// Everything after that is real. The error is set with the thread, before anything can start it.
+async function fullAccount() {
+  const setError = (id, error) => sql("update public.threads set rehearsed_aws_error = nullif(:'error', '') where id = :'id';", { id, error });
+  const id = sql(
+    `begin;
+select id from public.create_thread(p_prompt => 'Answer only with: ready. Use no tools.', p_profile => 'code',
+  p_title => 'Rehearsal: AWS has no room', p_client_id => (
+    select id from public.clients where name = :'bot' and owner_id in (select id from auth.users where email <> :'e2e'))) \\gset
+update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';
+select :'id';
+commit;`,
+    { bot: BOT, e2e: E2E },
+  );
+  await watch("Rehearsal: AWS has no room", id, async () => {
+    const refusals = new Set();
+    // Four tries, because three failed starts end a thread.
+    async function refused(times, error) {
+      const started = Date.now();
+      while (refusals.size < times) {
+        const at = sql("select retry_at from public.thread_runs where thread_id = :'id' and no_room like '%(' || :'error' || ')';", { id, error });
+        if (at) refusals.add(at);
+        expect(Date.now() - started < PATIENCE_MS, `${id}: AWS refused it only ${refusals.size} times`);
+        await pause(LOOK_MS);
+      }
+      const { state, machine } = await viaMcp(id);
+      expect(state === "queued", `${id}: it did not wait, it is ${state}`);
+      expect(machine?.includes("Waiting for room in AWS since") && machine.includes(error), `${id}: status does not say why it waits: ${machine}`);
+      return machine;
+    }
+    const capacity = await refused(2, "InsufficientInstanceCapacity");
+    setError(id, "VcpuLimitExceeded");
+    const quota = await refused(4, "VcpuLimitExceeded");
+    const counted = sql("select attempts from public.thread_runs where thread_id = :'id';", { id });
+    expect(Number(counted) <= 1, `${id}: waiting counted as ${counted} failed starts`);
+    expect(!recordOf(id).machines.length, `${id}: a machine started without room`);
+    setError(id, "");
+    const answer = await finished(id, viaMcp);
+    const { actions } = recordOf(id);
+    expect(actions === "create start finish", `${id}: it did not start by itself: ${actions}`);
+    expect(!(await viaMcp(id)).machine?.includes("Waiting for room"), `${id}: status still says that it waits`);
+    publish("A thread waited while AWS had no room, and started by itself (the refusals were rehearsed, not real)", [
+      `Thread ${id}: refused ${refusals.size} times, then ${actions}`, `First: ${capacity}`, `Then: ${quota}`, `Answer: ${answer}`,
+    ].join("\n"));
+  });
+}
 
 // The agent can only know the result by running the command, because the message does not contain it.
 function extraCommand() {
@@ -378,7 +489,19 @@ try {
   const after = (await call("list_available_repos", {})).repositories;
   console.log(`${after.filter(({ project }) => project).length} of them are projects`);
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
-  const results = await Promise.allSettled([bot(), composer(), outOfMemory(), lostWorker(), midTurn(), afterTurn(), devServer(), checkRecipes()]);
+  const results = await Promise.allSettled([
+    bot(),
+    composer(),
+    outOfMemory(),
+    lostWorker(),
+    lostMachine(),
+    keptFile(),
+    fullAccount(),
+    midTurn(),
+    afterTurn(),
+    devServer(),
+    checkRecipes(),
+  ]);
   console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
   const problems = results.flatMap(({ reason, value }) => (reason ? [reason.message] : (value ?? [])));
   for (const problem of problems) {

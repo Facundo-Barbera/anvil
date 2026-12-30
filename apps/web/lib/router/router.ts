@@ -4,8 +4,9 @@ import type { ArtifactStore } from "@/lib/artifacts";
 import { RepositoryError } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord } from "@/lib/http";
-import { MachineRefused, type MachinesControl } from "@/lib/machines/control";
+import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
+import { readJournal, readVitals, readWorkerEnd } from "./worker-reports";
 import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
@@ -157,11 +158,20 @@ export function createRouter({
     }
     try {
       const { runsOn } = await workflowOf(thread);
-      const outcome = await machines.start(id, runsOn, bootWith("boot", { threadId: id, stateVersion }));
+      const outcome = await machines.start(
+        id,
+        runsOn,
+        bootWith("boot", { threadId: id, stateVersion }),
+        thread.rehearsedAwsError,
+      );
       if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
     } catch (error) {
       if (error instanceof WorkflowError) {
         await queue.fail(id, stateVersion, { code: "workflow_invalid", message: error.message.slice(0, 2000) });
+        return;
+      }
+      if (error instanceof NoRoom) {
+        await queue.postpone(id, stateVersion, after(MINUTE), null, error.message);
         return;
       }
       console.error("A machine could not be started", error instanceof Error ? error.message : "unknown");
@@ -294,11 +304,12 @@ export function createRouter({
   async function next(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
-    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion);
+    const value = await readBody(request);
+    const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
+    const { desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, undefined, vitals);
     const until = Date.now() + LISTEN;
     // A worker from before messages were sent on their own would run the turn without them. It leaves, and the
     // machine starts again with the current one.
-    const value = await readBody(request);
     const outdated = !(isRecord(value) && value.messages === true);
     let leave = false;
     let thread: RunningThread | null = null;
@@ -333,8 +344,8 @@ export function createRouter({
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
-    const freeMb = isRecord(value) && Number.isInteger(value.freeMb) ? Number(value.freeMb) : undefined;
-    const { working, ...state } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, freeMb);
+    const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
+    const { working, ...state } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, vitals);
     const delivered = isRecord(value) && Array.isArray(value.delivered) ? value.delivered.map(String) : [];
     const messages = await queue.exchangeMessages(ticket.threadId, ticket.stateVersion, delivered);
     const reply: HeartbeatReply = {
@@ -354,20 +365,34 @@ export function createRouter({
     return stored ? answer({ ok: true }) : answer({ code: "invalid_input" }, 400);
   }
 
+  async function journal(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    const found = readJournal(await readBody(request));
+    if (!found) return answer({ code: "invalid_input" }, 400);
+    await queue.recordJournal(ticket.threadId, found);
+    return answer({ ok: true });
+  }
+
   async function leave(request: Request) {
     const ticket = tickets.readAny(bearer(request.headers));
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;
     const { threadId, stateVersion } = ticket;
+    const lost = isRecord(value) && value.lost === true;
+    // A machine that started again by itself only has the boot code of its first turn, and names the turn it lost.
+    const turn = lost && Number.isSafeInteger(value.turn) ? Math.max(stateVersion, Number(value.turn)) : stateVersion;
     const current = await queue.current(threadId);
-    if (current?.state === "running" && current.stateVersion === stateVersion) {
-      await queue.fail(threadId, stateVersion, {
-        code: isRecord(value) && value.lost === true ? "machine_lost" : "agent_error",
+    const working = current?.state === "running" && current.stateVersion === turn;
+    if (working) {
+      await queue.fail(threadId, turn, {
+        code: lost ? "machine_lost" : "agent_error",
         message: said ?? "The machine left before the work ended",
+        ...(lost ? { workerEnd: readWorkerEnd(value.workerEnd) } : {}),
       });
     }
-    await machines.stop(threadId);
+    await machines.stop(threadId, working && lost);
     if (current?.state === "queued" && current.stateVersion === stateVersion) {
       const reason = said ?? "The machine left before the work started";
       await queue.postpone(threadId, current.stateVersion, after(MINUTE), reason);
@@ -443,5 +468,6 @@ export function createRouter({
     progress,
     finish,
     leave,
+    journal,
   };
 }

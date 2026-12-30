@@ -1,18 +1,19 @@
 import "server-only";
-import type { Boot, MachineChange, MachineFacts, ObservedMachine, Tick } from "@anvil/protocol";
+import type { Boot, MachineChange, MachineFacts, Tick } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
 
 type Row = Omit<MachineFacts, "save_boot"> & { thread_id: string; state_version: number; may_save: boolean };
 
 export function machineCleanup(
-  queue: Pick<ThreadQueue, "recordStop">,
+  queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">,
   saveBoot: (threadId: string, stateVersion: number) => Boot,
 ) {
-  async function review(machines: ObservedMachine[], observedAt: string): Promise<MachineFacts[]> {
+  async function review({ machines, ended, observed_at }: Extract<Tick, { kind: "review" }>): Promise<MachineFacts[]> {
     const { data, error } = await adminClient().rpc("review_machines", {
       p_machines: machines,
-      p_observed_at: observedAt,
+      p_observed_at: observed_at,
+      p_ended: ended,
     });
     if (error) throw new Error(`Reviewing the machines failed: ${error.code}`);
     return (data as Row[]).map(({ thread_id, state_version, may_save, ...facts }) => ({
@@ -30,7 +31,8 @@ export function machineCleanup(
   }
 
   return async function tick(message: Tick) {
-    if (message.kind === "review") return { machines: await review(message.machines, message.observed_at) };
+    if (message.kind === "review") return { machines: await review(message) };
+    await Promise.all(message.losses.map(({ id, evidence }) => queue.recordEvidence(id, evidence)));
     await Promise.all(message.changes.map(record));
     return { ok: true };
   };

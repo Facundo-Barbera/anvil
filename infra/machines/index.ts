@@ -1,15 +1,22 @@
 import { machineTags, type MachinesReply, type MachinesRequest } from "@anvil/protocol";
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
-import { destroy, forgetCleanup, hasStopped, launch, list, start, stop, type Machine } from "./fleet";
+import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, stop, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
+import { noRoomFor } from "./room";
 import { readToken } from "./web";
 
 type Done = Extract<MachinesReply, { ok: true }>;
 
-async function startMachine({ threadId, runsOn, alive, boot }: Extract<MachinesRequest, { action: "start" }>) {
+async function startMachine({
+  threadId,
+  runsOn,
+  alive,
+  boot,
+  rehearsedError,
+}: Extract<MachinesRequest, { action: "start" }>) {
   const [[machine]] = await Promise.all([list(threadId), readToken()]);
-  if (!machine) return done("started", await launch(threadId, runsOn, boot));
+  if (!machine) return done("started", await launch(threadId, runsOn, boot, rehearsedError));
   if (machine.state === "starting") return done("wait", machine);
   if (machine.state === "running" && alive) {
     await forgetCleanup(machine);
@@ -21,23 +28,24 @@ async function startMachine({ threadId, runsOn, alive, boot }: Extract<MachinesR
     return done("wait", { ...machine, state: "stopping" });
   }
   await forgetCleanup(machine);
-  await start(machine.id, boot);
+  await start(machine.id, boot, rehearsedError);
   return done("started", { ...machine, state: "starting", started_at: new Date().toISOString() });
 }
 
-async function stopMachine(threadId: string) {
+async function stopMachine({ threadId, lost }: Extract<MachinesRequest, { action: "stop" }>): Promise<MachinesReply> {
   const [machine] = await list(threadId);
   if (!machine) return done("none", null);
-  if (machine.state === "stopping" || machine.state === "stopped") return done("stopped", machine);
+  const evidence = lost ? await examine(machine.id) : undefined;
+  if (machine.state === "stopping" || machine.state === "stopped") return { ...done("stopped", machine), evidence };
   await stop(machine.id);
-  return done("stopped", { ...machine, state: "stopping" });
+  return { ...done("stopped", { ...machine, state: "stopping" }), evidence };
 }
 
 async function deleteMachine(threadId: string): Promise<MachinesReply> {
   const [machine] = await list(threadId);
   if (!machine) return done("none", null);
   if (machine.state !== "stopped" || Number(machine.tags[machineTags.saveAttempts] ?? 0) < saveLimit) {
-    return { ok: false, message: `Only a stopped machine whose saves failed ${saveLimit} times can be deleted` };
+    return { ok: false, noRoom: null, message: `Only a stopped machine whose saves failed ${saveLimit} times can be deleted` };
   }
   await destroy(machine.id);
   return done("deleted", null);
@@ -51,15 +59,26 @@ async function showDesktop(threadId: string): Promise<MachinesReply> {
   return desktop ? { ...done("running", machine), desktop } : done("wait", machine);
 }
 
-const byThread = { stop: stopMachine, delete: deleteMachine, desktop: showDesktop };
+function answer(request: Exclude<MachinesRequest, { action: "clean" }>) {
+  switch (request.action) {
+    case "start":
+      return startMachine(request);
+    case "stop":
+      return stopMachine(request);
+    case "delete":
+      return deleteMachine(request.threadId);
+    case "desktop":
+      return showDesktop(request.threadId);
+  }
+}
 
 function done(outcome: Done["outcome"], machine: Machine | null): Done {
   if (!machine) return { ok: true, outcome, machine, observedAt: new Date().toISOString() };
-  const { id, thread_id, runs_on, state, started_at } = machine;
+  const { id, thread_id, runs_on, state, started_at, reason, no_room } = machine;
   return {
     ok: true,
     outcome,
-    machine: { id, thread_id, runs_on, state, started_at },
+    machine: { id, thread_id, runs_on, state, started_at, reason, no_room },
     observedAt: new Date().toISOString(),
   };
 }
@@ -67,10 +86,14 @@ function done(outcome: Done["outcome"], machine: Machine | null): Done {
 export async function handler(request: MachinesRequest): Promise<MachinesReply | void> {
   if (request.action === "clean") return clean();
   try {
-    return request.action === "start" ? await startMachine(request) : await byThread[request.action](request.threadId);
+    return await answer(request);
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";
     console.error(JSON.stringify({ action: request.action, thread: request.threadId, error: name }));
-    return { ok: false, message: `AWS refused to ${request.action} the machine: ${name}` };
+    return {
+      ok: false,
+      message: `AWS refused to ${request.action} the machine: ${name}`,
+      noRoom: request.action === "start" ? noRoomFor(error) : null,
+    };
   }
 }

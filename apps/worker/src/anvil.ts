@@ -1,15 +1,17 @@
 import { writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { freemem } from "node:os";
 import type {
   BootGrant,
   FinishReport,
   HeartbeatReply,
+  Leaving,
+  LostJournal,
   NewArtifact,
   NextReply,
   PlanCheck,
   Progress,
   StorageReply,
+  Vitals,
 } from "@anvil/protocol";
 
 const TIMEOUT = 20_000;
@@ -47,12 +49,11 @@ export function anvilClient(address: string) {
     async boot(code: string) {
       return (await (await post(endpoint("boot"), code)).json()) as BootGrant;
     },
-    async heartbeat(workerToken: string, step: number, delivered: string[]) {
-      const freeMb = Math.floor(freemem() / 2 ** 20);
-      return (await (await post(endpoint("heartbeat"), workerToken, { step, freeMb, delivered })).json()) as HeartbeatReply;
+    async heartbeat(workerToken: string, step: number, delivered: string[], vitals: Vitals | null) {
+      return (await (await post(endpoint("heartbeat"), workerToken, { step, delivered, vitals })).json()) as HeartbeatReply;
     },
-    async next(workerToken: string) {
-      return (await (await post(endpoint("next"), workerToken, { messages: true }, NEXT_TIMEOUT)).json()) as NextReply;
+    async next(workerToken: string, vitals: Vitals | null) {
+      return (await (await post(endpoint("next"), workerToken, { messages: true, vitals }, NEXT_TIMEOUT)).json()) as NextReply;
     },
     async storage(workerToken: string) {
       const reply = (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply;
@@ -67,8 +68,11 @@ export function anvilClient(address: string) {
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
     },
-    async leave(token: string, message?: string, lost = false) {
-      await post(endpoint("leave"), token, { message, lost }, LEAVE_TIMEOUT);
+    async journal(workerToken: string, journal: LostJournal) {
+      await post(endpoint("journal"), workerToken, journal);
+    },
+    async leave(token: string, leaving: Leaving = {}) {
+      await post(endpoint("leave"), token, leaving, LEAVE_TIMEOUT);
       await rm(TOKEN_FILE, { force: true });
     },
     async finish(workerToken: string, report: FinishReport) {

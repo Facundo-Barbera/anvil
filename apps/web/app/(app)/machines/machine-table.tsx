@@ -5,6 +5,7 @@ import { Activity, Ban, Clock, Monitor, MonitorOff, Pause, Play, Trash2 } from "
 import Link from "next/link";
 import { ActionDialog, type ActionResult } from "../action-dialog";
 import { duration, usd } from "../threads/format";
+import { Figures, LossCard } from "../threads/losses";
 import { When } from "../threads/when";
 import { isOn, type Machine, type MachineAction } from "./types";
 
@@ -31,7 +32,7 @@ function MachineBadge({ machine, now }: { machine: Machine; now: number }) {
 
 function Status({ machine, now }: { machine: Machine; now: number }) {
   return (
-    <div className="grid justify-items-start gap-1">
+    <div className="grid justify-items-start gap-1 text-sm">
       <MachineBadge machine={machine} now={now} />
       {isSilent(machine, now) && (
         <p className="text-sm text-muted-foreground">
@@ -45,6 +46,12 @@ function Status({ machine, now }: { machine: Machine; now: number }) {
           . Cleaned up after 10 min
         </p>
       )}
+      {machine.vitals && machine.vitals_at && (
+        <p className="text-sm text-muted-foreground">
+          <Figures vitals={machine.vitals} />, <When at={machine.vitals_at} />
+        </p>
+      )}
+      {machine.last_loss && <LossCard loss={machine.last_loss} />}
     </div>
   );
 }

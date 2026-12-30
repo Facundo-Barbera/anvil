@@ -9,7 +9,10 @@ const ALIVE_WITHIN = 60_000;
 
 export class MachineRefused extends Error {}
 
-export function machinesControl(access: AwsAccess, functionName: string, queue: Pick<ThreadQueue, "recordStop">) {
+// AWS has no room now, so the thread waits.
+export class NoRoom extends Error {}
+
+export function machinesControl(access: AwsAccess, functionName: string, queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">) {
   const lambda = new LambdaClient(access);
 
   async function ask(request: MachinesRequest) {
@@ -18,7 +21,7 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
     );
     if (FunctionError || !Payload) throw new MachineRefused("The machines function did not answer");
     const reply = JSON.parse(Payload.transformToString()) as MachinesReply;
-    if (!reply.ok) throw new MachineRefused(reply.message);
+    if (!reply.ok) throw reply.noRoom ? new NoRoom(reply.noRoom) : new MachineRefused(reply.message);
 
     if (reply.machine) {
       const { error } = await adminClient().rpc("record_machines", {
@@ -43,12 +46,14 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
   }
 
   return {
-    async start(threadId: string, runsOn: RunsOn, boot: Boot) {
-      const { outcome } = await ask({ action: "start", threadId, runsOn, alive: await isAlive(threadId), boot });
+    async start(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
+      const alive = await isAlive(threadId);
+      const { outcome } = await ask({ action: "start", threadId, runsOn, alive, boot, rehearsedError });
       return outcome;
     },
-    async stop(threadId: string) {
-      const { machine } = await ask({ action: "stop", threadId });
+    async stop(threadId: string, lost = false) {
+      const { machine, evidence } = await ask({ action: "stop", threadId, lost });
+      if (machine && evidence) await queue.recordEvidence(machine.id, evidence);
       if (machine) await queue.recordStop(machine.id, threadId);
     },
     delete: (threadId: string) => ask({ action: "delete", threadId }),

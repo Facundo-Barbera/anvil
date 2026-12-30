@@ -63,9 +63,11 @@ The token of the worker lasts one hour and is renewed with every heartbeat, so a
 
 If memory runs out, the kernel ends a command of the agent before the worker (`choom`), and `OOMPolicy=continue` keeps systemd from stopping the worker because of it. The agent sees that its command was killed and goes on.
 
-If the worker itself ends without leaving, systemd runs `src/last-words.ts`. It sends anvil the result systemd saw, the last out-of-memory line of the kernel and the last lines of the worker's log. A machine that freezes cannot send anything, so every heartbeat also carries the free memory, and anvil reports the last one after 10 minutes of silence.
+If the worker itself ends without leaving, systemd runs `src/last-words.ts`. It sends anvil the result systemd saw, the last out-of-memory line of the kernel and the last lines of the worker's log. A machine that freezes or goes off cannot send anything, so the worker also sends figures while it runs (`src/vitals.ts`): memory, disk, load, the biggest processes by name only, and the out-of-memory events of the kernel. anvil keeps the latest, with the step. Arguments and environments are never read, because they can hold secrets.
 
-In both cases the turn is queued again with the code `machine_lost`, at most twice after each message, and continues from the same disk and conversation. `machine` in the MCP tool `status` shows the machine and every loss with its cause, also after the thread recovered.
+A turn is lost when its machine is off and the worker has been silent for a minute, or after 10 minutes of silence. anvil then stores a row in `lost_machines` with the last figures, and `machines` adds the state and reason in EC2, its status checks and the kernel lines of the console. When the machine starts again, `src/journal.ts` sends when the log of the earlier start ended and its last kernel lines. The log is on the disk for this. The cause says "Unknown" when none of this proves one.
+
+In every case the turn is queued again with the code `machine_lost`, at most twice after each message, and continues from the same disk and conversation. `machine` in the MCP tool `status` shows the machine, its last figures and every loss with its cause, also after the thread recovered. The page of the thread and the Machines page show the same.
 
 ## Where model calls can go
 

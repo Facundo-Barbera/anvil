@@ -5,6 +5,7 @@ import { Check, CircleX, File, Package } from "lucide-react";
 import Link from "next/link";
 import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
+import { LossCard } from "../losses";
 import { duration, fileSize, models, totalMs, usd } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
@@ -67,6 +68,18 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
         ]}
       />
     </div>
+  );
+}
+
+export function Losses({ losses }: { losses: ThreadDetail["losses"] }) {
+  if (!losses.length) return null;
+  return (
+    <section className="grid gap-2 text-sm">
+      <h2>Lost machines</h2>
+      {losses.map((loss) => (
+        <LossCard key={loss.state_version} loss={loss} />
+      ))}
+    </section>
   );
 }
 

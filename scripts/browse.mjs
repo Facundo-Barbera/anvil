@@ -238,6 +238,9 @@ async function photograph(first) {
     await page.locator('nav[aria-label=Pages]:visible a[href="/settings"]').click();
     await page.getByText("Manage passkeys").waitFor();
     await shot("4-settings");
+    await page.goto(`${SITE}/machines`);
+    await page.getByText(/Memory [\d.]+ of [\d.]+ GB free, disk [\d.]+ of [\d.]+ GB free, load/).first().waitFor();
+    await shot("8-machines");
     await page.context().close();
   }
 }

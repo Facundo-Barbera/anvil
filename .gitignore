@@ -160,4 +160,7 @@ vite.config.ts.timestamp-*
 # Vercel
 .vercel
 
+# What anvil keeps after each turn, see .anvil/workflow.yml
+/artifacts/
+
 next-env.d.ts

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Attachment, Failure, GrantedStep, Model } from "@anvil/protocol";
+import type { Attachment, Failure, GrantedStep, LossEvidence, LostJournal, Model, Vitals } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
@@ -12,6 +12,7 @@ export type QueuedThread = {
   stateVersion: number;
   access: ThreadAccess;
   workflow: Workflow | null;
+  rehearsedAwsError: string | null;
 };
 
 export type RunningThread = QueuedThread & {
@@ -23,7 +24,7 @@ export type RunningThread = QueuedThread & {
   messages: SentMessage[];
 };
 
-type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: boolean };
+type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: "worker" | "machine" | null };
 
 type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
 
@@ -34,6 +35,7 @@ const queued = (thread: Thread): QueuedThread => ({
   stateVersion: thread.state_version,
   access: thread.access,
   workflow: thread.workflow,
+  rehearsedAwsError: thread.rehearsed_aws_error,
 });
 
 export function threadQueue(changed: () => void) {
@@ -51,12 +53,12 @@ export function threadQueue(changed: () => void) {
     return done;
   }
 
-  async function beat(threadId: string, stateVersion: number, step?: number, freeMb?: number) {
+  async function beat(threadId: string, stateVersion: number, step?: number, vitals?: Vitals) {
     const [reply] = await call<Beat[]>("beat_worker", {
       p_thread_id: threadId,
       p_state_version: stateVersion,
       p_step: step ?? null,
-      p_free_mb: freeMb ?? null,
+      p_vitals: vitals ?? null,
     });
     return reply ?? { working: false, desktop: false, controlled: false };
   }
@@ -128,12 +130,13 @@ export function threadQueue(changed: () => void) {
       return thread ? queued(thread) : null;
     },
 
-    async postpone(threadId: string, stateVersion: number, until: Date, error: string | null) {
+    async postpone(threadId: string, stateVersion: number, until: Date, error: string | null, noRoom: string | null = null) {
       await changing("postpone_thread", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_retry_at: until.toISOString(),
         p_error: error,
+        p_no_room: noRoom,
       });
     },
 
@@ -188,6 +191,17 @@ export function threadQueue(changed: () => void) {
         p_response: response,
         p_outputs: outputs,
       }),
+
+    recordJournal: (threadId: string, { turn, lines, endedAt }: LostJournal) =>
+      call<void>("record_lost_journal", {
+        p_thread_id: threadId,
+        p_state_version: turn,
+        p_journal: lines,
+        p_ended_at: endedAt,
+      }),
+
+    recordEvidence: (machineId: string, evidence: LossEvidence) =>
+      call<void>("record_loss_evidence", { p_machine_id: machineId, p_evidence: evidence }),
 
     recordStop: (machineId: string, threadId: string) =>
       changing("record_stop", { p_machine_id: machineId, p_thread_id: threadId }),

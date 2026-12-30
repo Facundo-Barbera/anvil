@@ -34,6 +34,10 @@ ${installRelease(release)}
 else
   /opt/anvil/scripts/warm.sh &
 fi
+if findmnt -n -t tmpfs /tmp > /dev/null; then
+  umount -l /tmp || true
+  systemd-tmpfiles --create --boot --prefix=/tmp || true
+fi
 systemctl start --no-block anvil-worker
 `;
 }

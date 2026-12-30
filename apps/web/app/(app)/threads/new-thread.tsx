@@ -31,6 +31,7 @@ export function NewThread({ projects, firstProject }: { projects: Named[]; first
       title: draft.message.split("\n")[0].slice(0, 80),
       state: "queued",
       waitingFor: null,
+      noRoom: null,
       projectId: projectId || null,
       projectName: projects.find(({ id }) => id === projectId)?.name ?? null,
       createdByName: "you",

@@ -1,7 +1,8 @@
 import "server-only";
 import { after } from "next/server";
-import { computeTypes, diskGiBHourlyUsd, type RunsOn } from "@anvil/protocol";
+import { computeTypes, diskGiBHourlyUsd, type RunsOn, type Vitals } from "@anvil/protocol";
 import { connection } from "@/lib/router/server";
+import { LOSS_COLUMNS, type Loss } from "./losses";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { ThreadError } from "@/lib/threads/core";
@@ -35,6 +36,9 @@ type MachineRow = CostRow & {
   stopped_at: string | null;
   seen_at: string | null;
   desktop_open: boolean;
+  vitals: Partial<Vitals> | null;
+  vitals_at: string | null;
+  lost_machines: Loss[];
   thread: Pick<
     Thread,
     "title" | "state" | "state_version" | "waiting_for" | "client_id" | "workflow" | "workflow_step"
@@ -46,7 +50,7 @@ type MachineRow = CostRow & {
 
 const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds";
 const COLUMNS =
-  "id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))";
+  `id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, seen_at, desktop_open, vitals, vitals_at, lost_machines(${LOSS_COLUMNS}), thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))`;
 
 function connected() {
   const current = connection();
@@ -85,6 +89,9 @@ function present(row: MachineRow, now: number) {
     started_at: row.started_at,
     stopped_at: row.stopped_at,
     last_answer_at: row.seen_at,
+    vitals: row.vitals,
+    vitals_at: row.vitals_at,
+    last_loss: row.lost_machines.toSorted((a, b) => b.lost_at.localeCompare(a.lost_at))[0] ?? null,
     uptime_seconds: Math.floor(upMs(row, now) / 1000),
     estimated_cost_usd: usd(costOf(row, now)),
     step: workflow && { current: row.thread.workflow_step, steps: workflow.steps },

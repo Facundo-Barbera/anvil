@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Tick } from "@anvil/protocol";
+import type { EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
@@ -8,6 +8,18 @@ import { deliverDue } from "@/lib/webhooks/deliver";
 import { isMachines } from "../caller";
 
 export const maxDuration = 300;
+
+// Missing in what the machines function of the release before sends, until this one replaces it.
+const why = { reason: z.string().nullable().default(null), no_room: z.string().nullable().default(null) };
+const ended: z.ZodType<EndedMachine> = z.object({ id: z.string(), thread_id: z.string().nullable(), ...why });
+const found = z.string().nullable();
+const evidence: z.ZodType<LossEvidence> = z.object({
+  state: found,
+  reason: found,
+  host_check: found,
+  system_check: found,
+  console: found,
+});
 
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   z.object({
@@ -20,8 +32,10 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
         runs_on: z.string().nullable(),
         state: z.enum(["starting", "running", "stopping", "stopped"]),
         started_at: z.iso.datetime(),
+        ...why,
       }),
     ),
+    ended: z.array(ended).default([]),
   }),
   z.object({
     kind: z.literal("report"),
@@ -32,6 +46,7 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
         action: z.enum(["stop", "destroy", "save", "give_up"]),
       }),
     ),
+    losses: z.array(z.object({ id: z.string(), evidence })).default([]),
   }),
 ]);
 

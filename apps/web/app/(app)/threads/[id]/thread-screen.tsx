@@ -14,9 +14,10 @@ import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { StateLabel } from "../state-label";
+import { When } from "../when";
 import { cancelThread, stopThread } from "../thread-actions";
 import { Conversation } from "./conversation";
-import { Details, Files } from "./facts";
+import { Details, Files, Losses } from "./facts";
 import { History } from "./history";
 import { MissingThread } from "./missing";
 
@@ -67,7 +68,7 @@ const reasons: Record<FailureCode, string> = {
   access_unavailable: "The repository could not be opened",
 };
 
-function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure } }: { error?: string; thread: ThreadDetail }) {
+function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { error?: string; thread: ThreadDetail }) {
   return (
     <>
       {error && <Notice kind="error" title={error} />}
@@ -80,6 +81,14 @@ function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTa
               Review plan
             </Link>
           </Button>
+        </Notice>
+      )}
+      {noRoom && (
+        <Notice kind="info" title="Waiting for room in AWS">
+          <p>
+            {noRoom.reason}, since <When at={noRoom.since} />.
+          </p>
+          <p>anvil tries every minute, and the work starts by itself when there is room. This is not a failed start.</p>
         </Notice>
       )}
       {silentMs !== null && (
@@ -125,7 +134,7 @@ export function ThreadScreen({ id }: { id: string }) {
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {
     setError(undefined);
-    void act(id, { startSeconds: null, silentMs: null, ...change }, work).then((result) => setError(result.error));
+    void act(id, { startSeconds: null, silentMs: null, noRoom: null, ...change }, work).then((result) => setError(result.error));
   };
 
   if (view === null && !summary) return <MissingThread />;
@@ -149,6 +158,7 @@ export function ThreadScreen({ id }: { id: string }) {
         view && (
           <>
             <Details thread={view.thread} cost={view.cost} />
+            <Losses losses={view.thread.losses} />
             <Files files={view.files} />
             <History thread={view.thread} pushes={view.pushes} />
           </>

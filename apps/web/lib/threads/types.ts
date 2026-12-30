@@ -55,6 +55,7 @@ export type Thread = {
   recipe_run_id: string | null;
   machine_report?: string | null;
   undelivered?: Pick<SentMessage, "id" | "message" | "created_at">[];
+  rehearsed_aws_error: string | null;
   created_at: string;
   updated_at: string;
 };

@@ -1,0 +1,2 @@
+# What a thread of this repository runs, see docs/workflow.md. The steps are the default: one agent.
+artifacts: [artifacts/]

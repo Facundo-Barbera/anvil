@@ -73,7 +73,24 @@ export type SaveGrant = Grant & { purpose: "save" };
 
 export type BootGrant = TurnGrant | SaveGrant;
 
-type MachineState = { crash?: boolean; desktop: boolean; controlled: boolean };
+// How the machine is doing. Processes go by name only, because their arguments can hold secrets.
+export interface Vitals {
+  memory: { freeMb: number; totalMb: number };
+  disk: { freeMb: number; totalMb: number };
+  load: number;
+  cpus: number;
+  processes: { name: string; memoryMb: number }[];
+  oomKills: number;
+  lastOomKill: string | null;
+}
+
+export type LostJournal = { turn: number; endedAt: string | null; lines: string };
+
+export type WorkerEnd = "out_of_memory" | "crashed" | "killed";
+
+export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number };
+
+type MachineState = { crash?: "worker" | "machine" | null; desktop: boolean; controlled: boolean };
 
 export type NextReply = MachineState & { turn: TurnGrant | null; leave: boolean; workerToken: string };
 
@@ -93,6 +110,7 @@ export type Failure = {
   code: FailureCode;
   message: string;
   resetsAt?: string;
+  workerEnd?: WorkerEnd;
 };
 
 export type Delivery = { commit: string } | { error: string };

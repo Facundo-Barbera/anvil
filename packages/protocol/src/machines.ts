@@ -30,11 +30,27 @@ export interface ObservedMachine {
   runs_on: string | null;
   state: "starting" | "running" | "stopping" | "stopped";
   started_at: string;
+  // What EC2 says about why it is off.
+  reason: string | null;
+  // Set when that is because AWS had no room for it.
+  no_room: string | null;
+}
+
+export type EndedMachine = Pick<ObservedMachine, "id" | "thread_id" | "reason" | "no_room">;
+
+// What EC2 knows about a machine that was lost, read before anvil touches it.
+export interface LossEvidence {
+  state: string | null;
+  reason: string | null;
+  host_check: string | null;
+  system_check: string | null;
+  console: string | null;
 }
 
 export type MachinesRequest =
-  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot }
-  | { action: "stop" | "delete" | "desktop"; threadId: string }
+  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot; rehearsedError: string | null }
+  | { action: "stop"; threadId: string; lost: boolean }
+  | { action: "delete" | "desktop"; threadId: string }
   | { action: "clean" };
 
 export type MachinesReply =
@@ -43,9 +59,10 @@ export type MachinesReply =
       outcome: "started" | "running" | "wait" | "stopped" | "deleted" | "none";
       machine: ObservedMachine | null;
       desktop?: { url: string; token: string };
+      evidence?: LossEvidence;
       observedAt: string;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; noRoom: string | null };
 
 export interface MachineFacts {
   id: string;
@@ -54,11 +71,26 @@ export interface MachineFacts {
   seen_at: string | null;
   turn_id: string | null;
   watched: boolean;
+  lost: boolean;
   save_boot: Boot | null;
 }
 
 export type MachineChange = { id: string; thread_id: string; action: "stop" | "destroy" | "save" | "give_up" };
 
 export type Tick =
-  | { kind: "review"; observed_at: string; machines: ObservedMachine[] }
-  | { kind: "report"; changes: MachineChange[] };
+  | { kind: "review"; observed_at: string; machines: ObservedMachine[]; ended: EndedMachine[] }
+  | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] };
+
+const TELLING = /out of memory|oom-kill|killed process|kernel panic|\bOops\b|BUG:|lockup|blocked for more than|I\/O error|read-only/i;
+const LAST_LINES = 8;
+
+// The lines of the kernel that say how a machine ended: the last ones, and earlier ones that tell of a problem. Lines
+// that could show what a command was given are left out.
+export function kernelLines(log: string) {
+  const lines = log
+    .split(/\r?\n/)
+    .filter((line) => /^\[\s*\d+\.\d+\]/.test(line) && !/audit|cloud-init/i.test(line))
+    .map((line) => line.replace(/\p{Cc}/gu, "").slice(0, 200));
+  const telling = new Set(lines.filter((line) => TELLING.test(line)).slice(-LAST_LINES));
+  return lines.filter((line, index) => index >= lines.length - LAST_LINES || telling.has(line)).join("\n");
+}

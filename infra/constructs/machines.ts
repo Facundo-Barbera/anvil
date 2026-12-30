@@ -83,7 +83,12 @@ export class Machines extends Construct {
 
     const statements = [
       new PolicyStatement({
-        actions: ["ec2:DescribeInstances", "ec2:DescribeImages", "ssm:DescribeSessions"],
+        actions: [
+          "ec2:DescribeInstances",
+          "ec2:DescribeInstanceStatus",
+          "ec2:DescribeImages",
+          "ssm:DescribeSessions",
+        ],
         resources: ["*"],
       }),
       new PolicyStatement({
@@ -115,6 +120,7 @@ export class Machines extends Construct {
           "ec2:StopInstances",
           "ec2:TerminateInstances",
           "ec2:ModifyInstanceAttribute",
+          "ec2:GetConsoleOutput",
         ],
         resources: [this.arn("ec2", "instance")],
         conditions: managed,

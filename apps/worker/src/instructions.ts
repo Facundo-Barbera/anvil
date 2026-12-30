@@ -1,5 +1,5 @@
 // What every agent is told about its machine, after the instructions of Claude Code.
-export const INSTRUCTIONS = `# Your machine
+const MACHINE = `# Your machine
 
 You work in an anvil thread, on a machine of its own. It stays on for a while between messages, then turns off, and the next message starts it again with the same files.
 
@@ -13,3 +13,10 @@ await page.screenshot({ path: "about.png" });
 JS
 
 - Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.`;
+
+// A project declares in its workflow file which files are kept without asking for it.
+export const instructions = (artifacts: string[]) =>
+  artifacts.length
+    ? `${MACHINE}
+- Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`
+    : MACHINE;

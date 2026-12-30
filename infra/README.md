@@ -33,6 +33,16 @@ Each minute it sends what it sees to `/api/internal/tick`, and web answers with 
 
 Without a stored sweeper token no machine starts, because nothing could clean it up.
 
+### No room in AWS
+
+anvil has no limit of its own on threads or machines. When AWS answers that it has no capacity or that a quota of the account is full (the codes in `machines/room.ts`), `machines` first tries the other subnets if the answer is about one zone. If none has room, the thread stays queued with the reason, tries again every minute and starts by itself. This never counts as a failed start. Any other error does, and the third one fails the thread.
+
+A full volume quota often appears only after EC2 accepted the machine, which then ends at once. The cleanup finds those machines every minute and treats them the same way.
+
+### /tmp
+
+Amazon Linux keeps `/tmp` in memory, up to half of it. The install masks that mount. The boot script also unmounts it on every start, so machines from an older image and machines that start again have `/tmp` on the disk too.
+
 The types that `runs-on` accepts, with their prices, are in `packages/protocol/src/machines.ts`.
 
 ### Images

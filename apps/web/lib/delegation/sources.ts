@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
 import { listPlanVersions } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -22,9 +23,9 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
 const DETAIL =
-  "prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at)";
+  `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at), lost_machines(${LOSS_COLUMNS})`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 
 const SILENT_AFTER = 2 * 60_000;
@@ -52,6 +53,7 @@ type SummaryRow = Pick<
   delivered: DeliveryOutput | null;
   project: { name: string } | null;
   client: { name: string } | null;
+  waits_for_room: { reason: string; since: string } | null;
   machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
   thread_history: Step[];
@@ -67,7 +69,7 @@ type DetailRow = Omit<SummaryRow, "thread_history"> &
     | "model"
     | "latest_plan_sha256"
     | "failure"
-  > & { runs_on: string | null; sent: SentMessage[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[], now: number): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -102,6 +104,7 @@ function summary(row: SummaryRow, newMachine: number) {
     id: row.id,
     title: row.title,
     state: row.state,
+    noRoom: row.waits_for_room,
     waitingFor: row.waiting_for,
     projectId: row.project_id,
     projectName: row.project?.name ?? null,
@@ -112,7 +115,7 @@ function summary(row: SummaryRow, newMachine: number) {
     notPushed: row.delivered?.status === "failed",
     turns: turnsOf(row.thread_history, now),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
-    startSeconds: startSeconds(row, now, newMachine),
+    startSeconds: row.waits_for_room ? null : startSeconds(row, now, newMachine),
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
@@ -170,6 +173,7 @@ export const threads = {
       state_version: data.state_version,
       latest_plan_sha256: data.latest_plan_sha256,
       failure: data.failure,
+      losses: data.lost_machines.toSorted((a, b) => b.lost_at.localeCompare(a.lost_at)),
       pushed: data.delivered,
       history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
       sent: data.sent.map((item) => ({ ...item, by: nameOf(item) })),

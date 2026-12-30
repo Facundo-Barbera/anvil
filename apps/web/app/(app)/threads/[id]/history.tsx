@@ -7,6 +7,7 @@ import {
   CircleX,
   Clock,
   FileCheck,
+  Hourglass,
   Pause,
   Pencil,
   Play,
@@ -65,7 +66,7 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
-function Now({ thread: { state, silentMs, startSeconds } }: { thread: ThreadDetail }) {
+function Now({ thread: { state, silentMs, startSeconds, noRoom } }: { thread: ThreadDetail }) {
   if (state === "running") {
     return silentMs === null ? (
       <TimelineItem time="Now" icon={Play} title="Working" />
@@ -74,6 +75,13 @@ function Now({ thread: { state, silentMs, startSeconds } }: { thread: ThreadDeta
     );
   }
   if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
+  if (noRoom) {
+    return (
+      <TimelineItem time="Now" icon={Hourglass} title="Waiting for room in AWS">
+        <p className="text-sm text-muted-foreground">{noRoom.reason}</p>
+      </TimelineItem>
+    );
+  }
   if (startSeconds === null) return null;
   return (
     <TimelineItem time="Now" icon={Clock} title={`Starting the machine, about ${startSeconds} s`}>

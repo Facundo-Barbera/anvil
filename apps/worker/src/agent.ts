@@ -7,7 +7,7 @@ import type { FinishReport, Model } from "@anvil/protocol";
 import type { Inbox } from "./inbox.js";
 import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
-import { INSTRUCTIONS } from "./instructions.js";
+import { instructions } from "./instructions.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
 type AgentRun = {
@@ -16,6 +16,7 @@ type AgentRun = {
   desktop: boolean;
   prompt: string;
   model: Model;
+  artifacts: string[];
   taken: AbortSignal;
   signal: AbortSignal;
   session: ThreadSession;
@@ -98,6 +99,7 @@ async function runUntilTaken({
   desktop,
   prompt,
   model,
+  artifacts,
   taken,
   signal,
   session,
@@ -144,7 +146,7 @@ async function runUntilTaken({
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: INSTRUCTIONS },
+      systemPrompt: { type: "preset", preset: "claude_code", append: instructions(artifacts) },
       permissionMode: "default",
       mcpServers: toolServers(tools),
       allowedTools: [
