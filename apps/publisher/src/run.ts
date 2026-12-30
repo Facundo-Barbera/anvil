@@ -1,7 +1,7 @@
 import { RepositoryError } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
 import type { ActionRequest, ActionResponse, AvailableRepository, Published, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
-import { changeRepository } from "./change";
+import { changeRepository, createTag } from "./change";
 import { publish } from "./publish";
 
 const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
@@ -20,6 +20,7 @@ export async function runAction(
       const token = await app.readToken(request.repository);
       return { ok: true, result: { ...token, cloneUrl: app.cloneUrl(request.repository) } };
     }
+    if (request.action === "create-tag") return { ok: true, result: await createTag(app, request) };
     if (request.action === "change") return { ok: true, result: await changeRepository(app, request) };
     return { ok: true, result: await publish(app, request) };
   } catch (error) {

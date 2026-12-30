@@ -63,21 +63,27 @@ export function gitHubApp(config: AppConfig) {
     }
   }
 
+  const answered = ({ status, data }: { status: number; data: { message?: string } | null }) =>
+    new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
+
+  // ref is heads/<branch> or tags/<tag>. It can be repeated: a ref that is already at the commit is fine.
+  async function createRef(repository: string, token: string, ref: string, commit: string) {
+    const created = await api("POST", `/repos/${repository}/git/refs`, token, { ref: `refs/${ref}`, sha: commit });
+    if (created.status === 201) return;
+    const present = await api("GET", `/repos/${repository}/git/ref/${ref}`, token);
+    if (present.data?.object?.sha !== commit) throw answered(created);
+  }
+
   async function change(repository: string, token: string, wanted: RepositoryChange): Promise<RepositoryChanged> {
     const nothing = { commit: null, pullRequestUrl: null, refused: null };
     const repo = `/repos/${repository}`;
     const refOf = (branch: string) => `${repo}/git/ref/heads/${branch}`;
-    const answered = ({ status, data }: { status: number; data: { message?: string } | null }) =>
-      new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
 
     switch (wanted.kind) {
       case "create-branch": {
         const { branch, commit } = wanted;
-        const created = await api("POST", `${repo}/git/refs`, token, { ref: `refs/heads/${branch}`, sha: commit });
-        if (created.status === 201) return { ...nothing, commit };
-        const present = await api("GET", refOf(branch), token);
-        if (present.data?.object?.sha === commit) return { ...nothing, commit };
-        throw answered(created);
+        await createRef(repository, token, `heads/${branch}`, commit);
+        return { ...nothing, commit };
       }
       case "merge-into-branch": {
         const { branch, commit } = wanted;
@@ -190,6 +196,7 @@ export function gitHubApp(config: AppConfig) {
     },
 
     change,
+    createRef,
     openPullRequest,
   };
 }

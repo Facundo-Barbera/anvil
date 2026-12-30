@@ -18,7 +18,7 @@ Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImage
 
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
-Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag.
+Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates the tag, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it and read the outputs of the stack. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit.
 
 A failure stops the rest, and nothing is rolled back: a migration stays applied if a later step fails, so migrations must also work with the version that is still running. Fix the cause and run `Release` again. Finished steps change nothing the second time. Only one release runs at a time and only one waits: a newer one replaces the waiting one, even if that was started by hand.
 

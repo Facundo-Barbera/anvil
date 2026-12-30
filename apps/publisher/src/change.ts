@@ -4,11 +4,25 @@ import { requireBranchName } from "./publish";
 
 type ChangeRequest = Extract<ActionRequest, { action: "change" }>;
 
+type TagRequest = Extract<ActionRequest, { action: "create-tag" }>;
+
+function requireCommit(commit: string) {
+  if (!/^[0-9a-f]{40}$/.test(commit)) throw new RepositoryError("invalid_input", "A full commit id is required");
+}
+
+export async function createTag(app: GitHubApp, { repository, tag, commit }: TagRequest): Promise<RepositoryChanged> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(tag)) throw new RepositoryError("invalid_input", "The tag name is not valid");
+  requireCommit(commit);
+  // Without workflows, GitHub refuses a commit whose .github/workflows differ from the default branch.
+  await app.withToken(repository, { contents: "write", workflows: "write" }, (token) =>
+    app.createRef(repository, token, `tags/${tag}`, commit),
+  );
+  return { commit, pullRequestUrl: null, refused: null };
+}
+
 export async function changeRepository(app: GitHubApp, { repository, toDefault, change }: ChangeRequest): Promise<RepositoryChanged> {
   if ("branch" in change) await requireBranchName(change.branch);
-  if ("commit" in change && !/^[0-9a-f]{40}$/.test(change.commit)) {
-    throw new RepositoryError("invalid_input", "A full commit id is required");
-  }
+  if ("commit" in change) requireCommit(change.commit);
   const opens = change.kind === "open-pull-request";
   // What it moves may touch .github/workflows, as in publish.
   const permissions: Permissions = opens ? { contents: "read" } : { contents: "write", workflows: "write" };

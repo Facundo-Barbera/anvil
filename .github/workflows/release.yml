@@ -354,10 +354,25 @@ jobs:
           url="$(vercel deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN")"
           echo "Web: $url" >> "$GITHUB_STEP_SUMMARY"
 
+      # github.token cannot tag once main has other workflow files than the released commit: GitHub then
+      # asks for the workflows permission, which that token can never have. The publisher has it.
+      - name: Sign in to AWS, only to call the publisher
+        if: needs.plan.outputs.going_back == 'false'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-release
+          aws-region: us-east-1
       - name: Tag the release
         if: needs.plan.outputs.going_back == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GH_REPO/git/refs" -f "ref=refs/tags/release-$VERSION" -f "sha=$SOURCE" --silent
+          publisher="$(aws cloudformation describe-stacks --stack-name Anvil --output text \
+            --query "Stacks[0].Outputs[?OutputKey=='GitHubActionName'].OutputValue")"
+          jq -n '{action: "create-tag", repository: env.GH_REPO, tag: "release-\(env.VERSION)", commit: env.SOURCE}' \
+            > "$RUNNER_TEMP/tag.json"
+          aws lambda invoke --function-name "$publisher" --cli-binary-format raw-in-base64-out \
+            --payload "file://$RUNNER_TEMP/tag.json" "$RUNNER_TEMP/tagged.json" > /dev/null
+          if ! jq -e '.ok == true' "$RUNNER_TEMP/tagged.json" > /dev/null; then
+            echo "::error::The publisher did not tag the release: $(jq -r '.message // .errorMessage // "no reason"' "$RUNNER_TEMP/tagged.json")"
+            exit 1
+          fi
           echo "Release: release-$VERSION" >> "$GITHUB_STEP_SUMMARY"

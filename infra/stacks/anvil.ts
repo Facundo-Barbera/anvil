@@ -53,6 +53,7 @@ export class AnvilStack extends Stack {
     });
     machines.handler.grantInvoke(access.appRole);
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
+    gitHub.action.grantInvoke(access.releaseRole);
     this.addBudget(props.alertEmail);
 
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });

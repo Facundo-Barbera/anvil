@@ -25,6 +25,7 @@ export class Access extends Construct {
   readonly machineRole: Role;
   readonly threadStorageRole: Role;
   readonly claudeTokenRole: Role;
+  readonly releaseRole: Role;
 
   constructor(scope: Construct, id: string, props: AccessProps) {
     super(scope, id);
@@ -34,15 +35,16 @@ export class Access extends Construct {
     this.claudeTokenRole = this.createClaudeTokenRole(props.claudeToken);
     this.threadStorageRole = this.createThreadStorageRole(props.bucket);
     this.createBrowserCheckRole();
+    this.releaseRole = this.createReleaseRole();
   }
 
-  // Trusts what infra/bootstrap trusts: jobs of main in the production environment. It can only sign in as the e2e user.
-  private createBrowserCheckRole() {
+  // Trusts what infra/bootstrap trusts: jobs of main in the production environment.
+  private createWorkflowRole(id: string, roleName: string, description: string) {
     const issuer = "token.actions.githubusercontent.com";
     const { account } = Stack.of(this);
-    const role = new Role(this, "BrowserCheckRole", {
-      roleName: "Anvil-github-e2e",
-      description: "The browser check of anvil workflows: reads the e2e token",
+    return new Role(this, id, {
+      roleName,
+      description,
       maxSessionDuration: Duration.hours(1),
       assumedBy: new WebIdentityPrincipal(`arn:aws:iam::${account}:oidc-provider/${issuer}`, {
         StringEquals: {
@@ -52,9 +54,35 @@ export class Access extends Construct {
         },
       }),
     });
+  }
+
+  // It can only sign in as the e2e user.
+  private createBrowserCheckRole() {
+    const role = this.createWorkflowRole(
+      "BrowserCheckRole",
+      "Anvil-github-e2e",
+      "The browser check of anvil workflows: reads the e2e token",
+    );
     role.addToPrincipalPolicy(
       new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [this.e2eToken()] }),
     );
+  }
+
+  // It can only call the publisher, which the stack grants, and read its name from the outputs of the stack.
+  private createReleaseRole() {
+    const role = this.createWorkflowRole(
+      "ReleaseRole",
+      "Anvil-github-release",
+      "The Release workflow of anvil: asks the publisher to tag a release",
+    );
+    const stack = Stack.of(this);
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["cloudformation:DescribeStacks"],
+        resources: [stack.formatArn({ service: "cloudformation", resource: "stack", resourceName: `${stack.stackName}/*` })],
+      }),
+    );
+    return role;
   }
 
   private e2eToken() {
