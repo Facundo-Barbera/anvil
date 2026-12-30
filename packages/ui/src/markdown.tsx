@@ -35,7 +35,7 @@ const components: ComponentProps<typeof ReactMarkdown>["components"] = {
   pre: CodeBlock,
   table: ({ children }) => (
     <SideScroll label="Table">
-      <table className="w-full border-collapse text-left text-sm">{children}</table>
+      <table className="w-full border-collapse text-left text-sm phone:w-max phone:min-w-full phone:[&_:is(td,th)]:max-w-[24ch]">{children}</table>
     </SideScroll>
   ),
 };

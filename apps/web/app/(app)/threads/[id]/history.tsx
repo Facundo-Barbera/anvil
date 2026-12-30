@@ -4,8 +4,8 @@ import {
   Activity,
   Ban,
   Check,
-  CircleStop,
-  CircleX,
+  Square,
+  OctagonX,
   Clock,
   FileCheck,
   Hourglass,
@@ -34,7 +34,7 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   approve: [Check, "approved the plan"],
   reply: [Send, "replied"],
   finish: [Check, "Done"],
-  fail: [CircleX, "Failed"],
+  fail: [OctagonX, "Failed"],
   requeue: [Clock, "The machine stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };
@@ -102,7 +102,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Thre
     ...thread.history
       .filter(({ action, state_version }) => action !== "start" || ran.has(state_version))
       .map((entry) => {
-        const [icon, words]: [LucideIcon, string] = wasStopped(entry) ? [CircleStop, "Stopped"] : steps[entry.action];
+        const [icon, words]: [LucideIcon, string] = wasStopped(entry) ? [Square, "Stopped"] : steps[entry.action];
         return {
           key: `step-${entry.state_version}`,
           at: entry.created_at,

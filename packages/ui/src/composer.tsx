@@ -66,7 +66,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
           attach(event.dataTransfer.files);
         }}
         className={cn(
-          "flex flex-wrap items-center gap-1 rounded-lg bg-card p-2 shadow-raised outline-offset-0 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring phone:items-end phone:gap-y-0 phone:p-1",
+          "flex flex-wrap items-center gap-1 rounded-lg bg-card p-2 shadow-raised outline-offset-0 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring phone:items-end phone:gap-y-0 phone:p-1 short:p-0 short:[&_button]:rounded-lg",
           dragging && "outline-2 outline-ring",
         )}
       >
@@ -108,7 +108,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
             void send();
           }}
           className={cn(
-            "field-sizing-content max-h-64 min-h-14 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 text-prose outline-none placeholder:text-muted-foreground touch:text-heading phone:max-h-[30dvh] phone:min-h-11 phone:py-2.5",
+            "field-sizing-content max-h-64 min-h-14 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 text-prose outline-none placeholder:text-muted-foreground touch:text-heading phone:max-h-[30dvh] phone:min-h-11 phone:py-2.5 short:max-h-16",
             tall ? "phone:order-first" : "phone:flex-1 phone:basis-0",
           )}
         />

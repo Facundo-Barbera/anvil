@@ -71,7 +71,7 @@ export function AppShell({ link, home, product, sidebar, action, open, onOpenCha
     <MenuContext value={{ open, show }}>
       <div
         ref={shell}
-        className="group/shell fixed inset-x-0 top-0 flex h-dvh flex-col overflow-clip desk:grid desk:grid-cols-[16rem_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)] desk:pt-[env(safe-area-inset-top)] desk:xl:grid-cols-[20rem_minmax(0,1fr)]"
+        className="group/shell @container-size/shell fixed inset-x-0 top-0 flex h-dvh flex-col overflow-clip desk:grid desk:grid-cols-[16rem_minmax(0,1fr)] desk:grid-rows-[minmax(0,1fr)] desk:pt-[env(safe-area-inset-top)] desk:xl:grid-cols-[20rem_minmax(0,1fr)]"
       >
         <a
           href="#main"

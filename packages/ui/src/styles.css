@@ -22,6 +22,14 @@
     @slot;
   }
 }
+/* A phone held sideways with its keyboard open. An iPhone tells this only to the shell, whose height follows what shows. */
+@custom-variant short {
+  @media (pointer: coarse) and (width < 64rem) {
+    @container shell (height < 18rem) {
+      @slot;
+    }
+  }
+}
 
 :root {
   --background: var(--color-page);

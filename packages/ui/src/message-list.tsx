@@ -102,7 +102,7 @@ export function MessageList<Message extends UIMessage>({
           stays.current = scrollHeight - scrollTop - clientHeight < 48;
           setAtEnd(stays.current);
         }}
-        className="relative grid min-h-0 flex-1 content-start gap-8 overflow-y-auto overscroll-contain px-4 pt-6 pb-4 outline-offset-[-2px] phone:gap-6 phone:px-3 phone:pt-4"
+        className="relative grid min-h-0 flex-1 content-start gap-8 overflow-y-auto overscroll-contain px-4 pt-6 pb-4 outline-offset-[-2px] phone:gap-6 phone:px-3 phone:pt-4 short:py-2"
       >
         {messages
           .filter(({ role }) => role !== "system")
@@ -136,12 +136,12 @@ export function MessageList<Message extends UIMessage>({
           {children}
         </div>
       </div>
-      {/* The way back to the end has its own place below the conversation, so it never sits on what is written. */}
+      {/* The way back to the end has its own place below the conversation, or beside it, so it never sits on what is written. */}
       {!atEnd && (
-        <div className="mx-auto flex w-full max-w-184 shrink-0 justify-end px-4 phone:px-2">
-          <Button variant="ghost" onClick={toEnd}>
+        <div className="mx-auto flex w-full max-w-184 shrink-0 justify-end px-4 phone:px-2 short:absolute short:bottom-1 short:left-0 short:w-auto short:p-0">
+          <Button variant="ghost" onClick={toEnd} className="touch:min-w-11">
             <ArrowDown aria-hidden />
-            Latest message
+            <span className="short:sr-only">Latest message</span>
           </Button>
         </div>
       )}

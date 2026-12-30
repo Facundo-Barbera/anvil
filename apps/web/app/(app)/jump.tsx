@@ -37,7 +37,7 @@ export function Jump({ projects, open, onOpenChange }: Props) {
         id: thread.id,
         label: thread.title,
         icon: lookOf(thread).icon,
-        note: `${thread.projectName ?? "No project"}, ${lookOf(thread).short ?? "Done"}`,
+        note: `${thread.projectName ?? "No project"}, ${lookOf(thread).short}`,
         words: `${thread.opening} ${thread.id}`,
         onSelect: () => go(`/threads/${thread.id}`),
       })),

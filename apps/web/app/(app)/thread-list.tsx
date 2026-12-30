@@ -46,7 +46,7 @@ export function ThreadList() {
     (state === "done" || state === "failed") && !stopped && since !== undefined && updatedAt > since && seen[id] !== updatedAt;
 
   const row = (thread: ThreadSummary) => {
-    const { icon, word, short, busy } = lookOf(thread);
+    const { icon, word, busy } = lookOf(thread);
     const fresh = isNew(thread) && !isOpen(thread);
     const by = thread.createdByName === "you" ? "" : `, by ${thread.createdByName}`;
     return (
@@ -61,7 +61,8 @@ export function ThreadList() {
         strong={fresh || works(thread) || needsYou(thread)}
         active={isOpen(thread)}
         status={`${word}${fresh ? ", new" : ""}${by}`}
-        end={short ?? (fresh ? "New" : <When at={thread.updatedAt} show="short" />)}
+        fresh={fresh}
+        end={thread.state === "done" && !fresh && <When at={thread.updatedAt} show="short" />}
       />
     );
   };

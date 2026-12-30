@@ -1,4 +1,4 @@
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronRight, Circle, type LucideIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { cn } from "./cn";
 
@@ -25,13 +25,15 @@ type SidebarRowProps = {
   busy?: boolean;
   // Something here asks to be looked at.
   strong?: boolean;
+  // Nobody looked at it yet. It has a dot, which `status` has to put in words.
+  fresh?: boolean;
   status?: string;
   end?: ReactNode;
   onReach?: () => void;
 };
 
 // The open row has a bar at its start and heavier text, so that it does not depend on its color.
-export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, status, end, onReach }: SidebarRowProps) {
+export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, strong, fresh, status, end, onReach }: SidebarRowProps) {
   return (
     <Link
       href={href}
@@ -48,6 +50,7 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
       <Icon aria-hidden className={cn("size-4 shrink-0", !active && !strong && "text-muted-foreground", busy && "motion-safe:animate-spin")} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {status && <span className="sr-only">{status}</span>}
+      {fresh && <Circle aria-hidden className="size-2 shrink-0 fill-current" />}
       {end && <span className="shrink-0 text-xs font-normal text-muted-foreground">{end}</span>}
     </Link>
   );
