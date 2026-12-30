@@ -8,7 +8,7 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 2. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
 3. `npm run dev`
 
-`npm run check` runs the type check, lint and build of every part, and checks package boundaries, unused code and size limits. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
+`npm run check` runs the type check, lint and build of every part, checks package boundaries and unused code, and prints the size of every part. Sizes are information: they never fail the check. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
 
 Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or by hand. See [docs/deploy.md](docs/deploy.md). The rules for changing the code are in [AGENTS.md](AGENTS.md).
 

@@ -29,7 +29,8 @@
   docs/e2e.md. Never print its token or cookies
 
 ## Before pushing
-- npm run check: boundaries, types, lint, build, knip and size budgets
+- npm run check: boundaries, types, lint, build and knip. It also prints sizes,
+  which are information and never fail
 - No test suites. No secrets. No deploys outside the Release workflow
 - A push to main deploys: Release starts when CI succeeds there, and
   Verify after it. See docs/deploy.md

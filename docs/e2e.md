@@ -29,6 +29,8 @@ await context.request.post("https://anvil.bixku.dev/api/e2e/session", { headers:
 await page.goto("https://anvil.bixku.dev/threads");
 ```
 
+Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from GitHub Actions. See [deploy.md](deploy.md#verify).
+
 | Status | Meaning |
 | --- | --- |
 | 200 | Signed in |

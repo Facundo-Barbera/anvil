@@ -305,6 +305,45 @@ jobs:
               "$RUNNER_TEMP/response.json"
             exit 1
           fi
+      # Measures the website that kept nothing in the browser, right before the one that does replaces it.
+      # It runs once: the release after that one has the file it looks for. It never stops a release.
+      - name: Look for the website to compare with
+        id: before
+        if: needs.plan.outputs.web == 'true'
+        run: |
+          live="$(git tag --list 'release-*' --sort=-version:refname | head -n 1)"
+          if [ -n "$live" ] && ! git cat-file -e "$live:apps/web/app/api/threads/route.ts" 2> /dev/null; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign in to AWS, only to read the e2e token
+        id: e2e
+        if: steps.before.outputs.measure
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          aws-region: us-east-1
+          output-credentials: true
+          output-env-credentials: false
+      - name: Measure the website before it is replaced
+        if: steps.before.outputs.measure && steps.e2e.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          AWS_ACCESS_KEY_ID: ${{ steps.e2e.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.e2e.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.e2e.outputs.aws-session-token }}
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          playwright install --with-deps chromium-headless-shell
+          NODE_PATH="$(npm root --global)" node scripts/browse.mjs browser-before
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.before.outputs.measure
+        continue-on-error: true
+        with:
+          name: browser-before
+          path: browser-before/
+          if-no-files-found: ignore
       - name: 4. Web
         if: needs.plan.outputs.web == 'true'
         env:

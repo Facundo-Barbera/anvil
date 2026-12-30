@@ -33,6 +33,32 @@ export class Access extends Construct {
     this.appRole = this.createAppRole(props);
     this.claudeTokenRole = this.createClaudeTokenRole(props.claudeToken);
     this.threadStorageRole = this.createThreadStorageRole(props.bucket);
+    this.createBrowserCheckRole();
+  }
+
+  // Trusts what infra/bootstrap trusts: jobs of main in the production environment. It can only sign in as the e2e user.
+  private createBrowserCheckRole() {
+    const issuer = "token.actions.githubusercontent.com";
+    const { account } = Stack.of(this);
+    const role = new Role(this, "BrowserCheckRole", {
+      roleName: "Anvil-github-e2e",
+      description: "The browser check of anvil workflows: reads the e2e token",
+      maxSessionDuration: Duration.hours(1),
+      assumedBy: new WebIdentityPrincipal(`arn:aws:iam::${account}:oidc-provider/${issuer}`, {
+        StringEquals: {
+          [`${issuer}:aud`]: "sts.amazonaws.com",
+          [`${issuer}:sub`]: "repo:Facundo-Barbera@51800760/anvil@1516023187:environment:production",
+          [`${issuer}:ref`]: "refs/heads/main",
+        },
+      }),
+    });
+    role.addToPrincipalPolicy(
+      new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [this.e2eToken()] }),
+    );
+  }
+
+  private e2eToken() {
+    return Stack.of(this).formatArn({ service: "secretsmanager", resource: "secret:anvil/e2e-token*" });
   }
 
   private createMachineRole() {
@@ -83,7 +109,7 @@ export class Access extends Construct {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         actions: ["secretsmanager:DescribeSecret"],
-        resources: [Stack.of(this).formatArn({ service: "secretsmanager", resource: "secret:anvil/e2e-token*" })],
+        resources: [this.e2eToken()],
       }),
     );
     return role;
