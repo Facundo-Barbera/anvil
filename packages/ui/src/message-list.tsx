@@ -2,12 +2,11 @@
 
 import { isToolUIPart, type ChatStatus, type UIMessage } from "ai/ui";
 import { ArrowDown, File, LoaderCircle } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Markdown } from "./markdown";
 import { ToolCalls, type ToolPart } from "./tool-call";
-import { WholeLines } from "./whole-lines";
 
 type Part = UIMessage["parts"][number];
 
@@ -33,7 +32,7 @@ function MessagePart({ part, mine }: { part: Part; mine: boolean }) {
       {part.filename ?? "Open file"}
     </>
   );
-  const look = "inline-flex items-center gap-2 text-sm wrap-anywhere";
+  const look = "inline-flex items-center gap-2 text-sm wrap-anywhere touch:min-h-11";
   // A file that is still on its way has no address yet.
   return part.url ? (
     <a href={part.url} target="_blank" rel="noreferrer" className={look}>
@@ -50,6 +49,8 @@ type MessageListProps<Message> = {
   status: ChatStatus;
   assistant: string;
   waiting?: string;
+  // What there is to say after the last message.
+  children?: ReactNode;
 };
 
 export function MessageList<Message extends UIMessage>({
@@ -58,9 +59,12 @@ export function MessageList<Message extends UIMessage>({
   status,
   assistant,
   waiting = `Waiting for ${assistant}`,
+  children,
 }: MessageListProps<Message>) {
   const log = useRef<HTMLDivElement>(null);
   const [atEnd, setAtEnd] = useState(true);
+  const stays = useRef(true);
+  const height = useRef(0);
   const answer = messages.findLast(({ role }) => role === "assistant")?.id;
   const mine = messages.filter(({ role }) => role === "user").length;
   const toEnd = () => {
@@ -71,21 +75,34 @@ export function MessageList<Message extends UIMessage>({
     if (atEnd) toEnd();
   }, [messages, status, atEnd]);
 
+  // The keyboard of a phone, a longer draft or a turned screen leave less room. The end stays in sight.
+  useEffect(() => {
+    const watch = new ResizeObserver(([{ target }]) => {
+      height.current = target.clientHeight;
+      if (stays.current) toEnd();
+    });
+    watch.observe(log.current!);
+    return () => watch.disconnect();
+  }, []);
+
   // What a person sends is always shown to them.
   useLayoutEffect(toEnd, [mine]);
 
   return (
     <>
-      <WholeLines
+      <div
         ref={log}
         role="log"
         aria-label="Conversation"
         aria-busy={status === "streaming"}
         tabIndex={0}
-        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) =>
-          setAtEnd(scrollHeight - scrollTop - clientHeight < 48)
-        }
-        className="grid content-start gap-8 px-4 pt-6 pb-4"
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          // The space changed and not what a person looks at. The observer above follows in a moment.
+          if (clientHeight !== height.current) return;
+          stays.current = scrollHeight - scrollTop - clientHeight < 48;
+          setAtEnd(stays.current);
+        }}
+        className="relative grid min-h-0 flex-1 content-start gap-8 overflow-y-auto overscroll-contain px-4 pt-6 pb-4 outline-offset-[-2px] phone:gap-6 phone:px-3 phone:pt-4"
       >
         {messages
           .filter(({ role }) => role !== "system")
@@ -96,7 +113,7 @@ export function MessageList<Message extends UIMessage>({
             const blocks = blocksOf(parts);
             return (
               <article key={id} aria-label={asked ? "Request" : assistant} className={cn("mx-auto grid w-full max-w-176 gap-2 *:min-w-0", asked && "justify-items-end gap-1")}>
-                <div className={cn("grid max-w-full gap-4 *:min-w-0", asked && "gap-2 rounded-lg bg-tint px-4 py-2 md:max-w-[85%]")}>
+                <div className={cn("grid max-w-full gap-4 *:min-w-0", asked && "gap-2 rounded-lg bg-tint px-4 py-2 desk:max-w-[85%]")}>
                   {blocks.map((block, index) =>
                     Array.isArray(block) ? (
                       <ToolCalls key={index} parts={block} live={streaming && index === blocks.length - 1} />
@@ -109,24 +126,25 @@ export function MessageList<Message extends UIMessage>({
               </article>
             );
           })}
-      </WholeLines>
-      {/* Always as high, so that the way back to the end never covers the conversation or moves it. */}
-      <div className="mx-auto flex h-10 w-full max-w-184 shrink-0 items-center justify-between gap-2 px-4 max-md:h-11">
-        <p role="status" className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+        <div className="mx-auto grid w-full max-w-176 gap-4 empty:hidden *:min-w-0">
           {(status === "submitted" || status === "streaming") && (
-            <>
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle aria-hidden className="size-4 shrink-0 motion-safe:animate-spin" />
-              <span className="truncate">{status === "submitted" ? waiting : `${assistant} is working`}</span>
-            </>
+              {status === "submitted" ? waiting : `${assistant} is working`}
+            </p>
           )}
-        </p>
-        {!atEnd && (
+          {children}
+        </div>
+      </div>
+      {/* The way back to the end has its own place below the conversation, so it never sits on what is written. */}
+      {!atEnd && (
+        <div className="mx-auto flex w-full max-w-184 shrink-0 justify-end px-4 phone:px-2">
           <Button variant="ghost" onClick={toEnd}>
             <ArrowDown aria-hidden />
             Latest message
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }

@@ -6,14 +6,17 @@ import { ChatPage } from "@anvil/ui/chat-page";
 import { Field, Textarea } from "@anvil/ui/field";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
+import { usePhone } from "@anvil/ui/phone";
 import { Ban, FileCheck, GitPullRequest } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
+import { useGoing } from "../../going";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
+import { StartingThread } from "../starting-thread";
 import { StateLabel } from "../state-label";
 import { When } from "../when";
 import { cancelThread, stopThread } from "../thread-actions";
@@ -28,10 +31,10 @@ const LINKS_MS = 4 * 60_000;
 function PullRequest({ url }: { url?: string | null }) {
   if (!url) return null;
   return (
-    <Button asChild aria-label="Open pull request">
+    <Button asChild aria-label="Open pull request" className="touch:min-w-11">
       <a href={url}>
         <GitPullRequest aria-hidden />
-        <span className="max-md:hidden">Open pull request</span>
+        <span className="phone:hidden">Open pull request</span>
       </a>
     </Button>
   );
@@ -71,10 +74,9 @@ const reasons: Record<FailureCode, string> = {
   access_unavailable: "The repository could not be opened",
 };
 
-function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { error?: string; thread: ThreadDetail }) {
+function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { thread: ThreadDetail }) {
   return (
     <>
-      {error && <Notice kind="error" title={error} />}
       {waitingFor === "approval" && (
         <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
           <p>The work goes on when you approve it. If you ask for changes, Claude writes a new version.</p>
@@ -118,7 +120,9 @@ function Notices({ error, thread: { id, waitingFor, latestPlan, silentMs, longTa
 }
 
 export function ThreadScreen({ id }: { id: string }) {
-  const { threads, views, load, act } = useThreads();
+  const { threads, views, started, load, act } = useThreads();
+  const { layer, show, hide } = useGoing();
+  const phone = usePhone();
   const { details = false } = useSidebarState();
   const [error, setError] = useState<string>();
   const view = views[id];
@@ -142,6 +146,7 @@ export function ThreadScreen({ id }: { id: string }) {
   };
 
   if (view === null && !summary) return <MissingThread />;
+  if (!view && !summary && started[id]) return <StartingThread started={started[id]} />;
   const known = view?.thread ?? summary;
   return (
     <ChatPage
@@ -160,8 +165,9 @@ export function ThreadScreen({ id }: { id: string }) {
         )
       }
       actions={<PullRequest url={view?.thread.pushed?.pull_request_url} />}
-      open={details}
-      onOpenChange={setDetails}
+      // On a phone they fill the screen, so they open only when asked for, and Back closes them.
+      open={phone ? layer === "details" : details}
+      onOpenChange={phone ? (open) => (open ? show("details") : hide()) : setDetails}
       details={
         view ? (
           <>
@@ -182,11 +188,12 @@ export function ThreadScreen({ id }: { id: string }) {
       {view ? (
         <Conversation
           view={view}
+          error={error}
           onStop={() =>
             run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, () => stopThread(id))
           }
         >
-          <Notices thread={view.thread} error={error} />
+          <Notices thread={view.thread} />
         </Conversation>
       ) : (
         <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />

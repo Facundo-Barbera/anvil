@@ -1,10 +1,10 @@
 "use client";
 
-import { PanelRight } from "lucide-react";
+import { PanelRight, X } from "lucide-react";
 import type { ReactNode } from "react";
+import { MenuButton } from "./app-shell";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { WholeLines } from "./whole-lines";
 
 type ChatPageProps = {
   title: string;
@@ -16,7 +16,8 @@ type ChatPageProps = {
   children: ReactNode;
 };
 
-// The details take their own space: beside the conversation, or above it where there is no room for both.
+// The details take their own space: beside the conversation, or above it where there is no room for both. On a phone
+// there is room for one of the two, and the conversation keeps its place until the details close.
 export function ChatPage({ title, about, actions, details, open = false, onOpenChange, children }: ChatPageProps) {
   const shown = open && details !== undefined;
   return (
@@ -24,32 +25,47 @@ export function ChatPage({ title, about, actions, details, open = false, onOpenC
       data-fill
       className={cn(
         "grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)]",
-        shown && "max-lg:grid-rows-[auto_fit-content(45%)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_20rem]",
+        shown && "desk:max-lg:grid-rows-[auto_fit-content(45%)_minmax(0,1fr)] desk:lg:grid-cols-[minmax(0,1fr)_20rem]",
       )}
     >
-      <header className="flex min-h-14 items-center gap-3 border-b px-4 py-2 lg:col-span-full">
+      <header className="flex min-h-14 items-center gap-3 border-b px-4 py-2 lg:col-span-full phone:min-h-12 phone:gap-1 phone:px-1 phone:pt-[env(safe-area-inset-top)] phone:pb-0">
+        <MenuButton />
         <div className="min-w-0 flex-1">
-          <h1 className="line-clamp-2 text-title" title={title}>
+          <h1 className="line-clamp-2 text-title phone:line-clamp-1 phone:text-base" title={title}>
             {title}
           </h1>
-          <div className="flex min-w-0 items-center gap-3 text-sm whitespace-nowrap text-muted-foreground">{about}</div>
+          <div className="flex min-w-0 items-center gap-3 text-sm whitespace-nowrap text-muted-foreground phone:text-xs">{about}</div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 phone:gap-0">
           {actions}
           {onOpenChange && (
-            <Button variant="ghost" aria-expanded={shown} aria-label="Details" onClick={() => onOpenChange(!open)} className="max-md:min-w-11">
-              <PanelRight aria-hidden />
-              <span className="max-md:hidden">Details</span>
+            <Button variant="ghost" aria-expanded={shown} aria-label="Details" onClick={() => onOpenChange(!open)} className="touch:min-w-11">
+              <PanelRight aria-hidden className={cn(shown && "phone:hidden")} />
+              {shown && <X aria-hidden className="desk:hidden" />}
+              <span className="phone:hidden">Details</span>
             </Button>
           )}
         </div>
       </header>
       {shown && (
-        <aside aria-label="Details" className="flex min-h-0 flex-col text-sm max-lg:border-b lg:order-last lg:border-l">
-          <WholeLines className="grid content-start gap-6 p-4 *:min-w-0">{details}</WholeLines>
+        <aside
+          aria-label="Details"
+          className="grid min-h-0 content-start gap-6 overflow-y-auto p-4 text-sm *:min-w-0 desk:max-lg:border-b desk:lg:order-last desk:lg:border-l phone:z-10 phone:col-start-1 phone:row-start-2 phone:pb-[calc(--spacing(4)+var(--safe-bottom))]"
+        >
+          <p className="text-heading font-strong wrap-anywhere desk:hidden">{title}</p>
+          {details}
         </aside>
       )}
-      <div className="flex min-h-0 flex-col">{children}</div>
+      <div className={cn("flex min-h-0 flex-col phone:col-start-1 phone:row-start-2", shown && "phone:invisible")}>{children}</div>
+    </div>
+  );
+}
+
+// Where the composer sits, below the conversation.
+export function ChatFoot({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto grid w-full max-w-184 gap-2 px-4 pb-[max(--spacing(4),var(--safe-bottom))] *:min-w-0 phone:px-2 phone:pb-[max(--spacing(2),var(--safe-bottom))]">
+      {children}
     </div>
   );
 }

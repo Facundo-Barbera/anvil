@@ -5,6 +5,24 @@
 @import "tailwindcss";
 @source "./";
 
+/* What a phone gets: a narrow window, or a touch screen as low as a phone held sideways. A small window with a mouse,
+   and a tablet, keep the sidebar. `desk` is everything else, and `touch` is wherever a finger does the pointing. */
+@custom-variant phone {
+  @media (width < 48rem), ((pointer: coarse) and (height < 32rem) and (width < 64rem)) {
+    @slot;
+  }
+}
+@custom-variant desk {
+  @media (width >= 48rem) and (not ((pointer: coarse) and (height < 32rem) and (width < 64rem))) {
+    @slot;
+  }
+}
+@custom-variant touch {
+  @media (width < 48rem), (pointer: coarse) {
+    @slot;
+  }
+}
+
 :root {
   --background: var(--color-page);
   --foreground: var(--color-text);
@@ -23,6 +41,14 @@
   --hairline: color-mix(in srgb, var(--color-text) 11%, transparent);
   --raised: 0 0 0 1px var(--hairline), 0 1px 2px rgb(7 12 17 / 5%), 0 8px 24px -16px rgb(7 12 17 / 30%);
   --floating: 0 0 0 1px var(--hairline), 0 16px 40px -12px rgb(7 12 17 / 35%);
+
+  /* The shell sets it to 0 while a keyboard covers that edge. */
+  --safe-bottom: env(safe-area-inset-bottom);
+
+  /* Read by phone.tsx, so that only the variant says what a phone is. */
+  @variant phone {
+    --phone: 1;
+  }
 }
 
 @theme inline reference {
@@ -80,6 +106,7 @@
 
   body {
     @apply bg-background font-sans text-base font-normal text-foreground;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 
   h1,
@@ -117,6 +144,15 @@
   :focus-visible {
     outline: var(--border-focus) solid var(--ring);
     outline-offset: var(--border-focus);
+  }
+}
+
+/* A link that stands alone, as high as a finger needs. */
+@utility target {
+  @variant touch {
+    display: inline-flex;
+    align-items: center;
+    min-height: --spacing(11);
   }
 }
 

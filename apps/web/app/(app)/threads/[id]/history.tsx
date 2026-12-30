@@ -64,7 +64,7 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
   }
   if (entry.action === "propose") {
     const version = Number(entry.detail.plan_version);
-    return <Link href={`/plans/${thread.id}?version=${version}`}>Plan version {version}</Link>;
+    return <Link href={`/plans/${thread.id}?version=${version}`} className="target">Plan version {version}</Link>;
   }
   const note = wasStopped(entry) ? null : noteOf(entry);
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;

@@ -17,6 +17,21 @@ const WIDE = { width: 1440, height: 900 };
 const SMALL = { width: 1024, height: 640 };
 const NARROW = { width: 390, height: 844 };
 const THEMES = ["light", "dark"];
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+const ANDROID = "Mozilla/5.0 (Linux; Android 16; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+// Chromium with the size, the touch and the name of a phone. It is not Safari, and it has no keyboard of its own.
+const PHONES = [
+  { viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, userAgent: IPHONE },
+  { viewport: { width: 375, height: 667 }, deviceScaleFactor: 2, userAgent: IPHONE },
+  { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, userAgent: ANDROID },
+  { viewport: { width: 852, height: 393 }, deviceScaleFactor: 3, userAgent: IPHONE },
+];
+// Where "Latest message" is looked at.
+const LATEST = [NARROW, PHONES[0].viewport, PHONES[1].viewport, SMALL, WIDE];
+// What a keyboard leaves of the height of a phone.
+const WITH_KEYBOARD = 0.6;
+const TOUCH_PX = 44;
+const SLOW_MS = 1000;
 // A person sees this as at once. The runner draws five pages at the same time, so it gets a little more than the 100 ms of a single one.
 const AT_ONCE_MS = 150;
 
@@ -51,10 +66,11 @@ const browser = await chromium.launch();
 const nonce = randomInt(100_000, 1_000_000);
 const crashes = [];
 const checks = [];
+const shares = [];
 mkdirSync(FOLDER, { recursive: true });
 
-async function open(viewport, address = "/threads") {
-  const context = await browser.newContext({ viewport });
+async function open(viewport, address = "/threads", device = {}) {
+  const context = await browser.newContext({ viewport, ...device });
   await context.addCookies(cookies);
   const page = await context.newPage();
   page.on("pageerror", (error) => crashes.push(`${new URL(page.url()).pathname}: ${error.message}`));
@@ -100,6 +116,18 @@ async function send(page, label, text) {
   }, text);
 }
 
+// anvil names the thread when it is stored, so the address can only follow the answer of the server.
+async function checkAddress(page) {
+  await page.waitForURL(/\/threads\/[^/?]+$/, { timeout: 60_000, waitUntil: "commit" });
+  const { answered, late } = await page.evaluate(async () => {
+    const at = performance.now();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const sent = performance.getEntriesByType("resource").findLast(({ name, initiatorType }) => initiatorType === "fetch" && name === `${location.origin}/threads`);
+    return { answered: Math.round(sent.duration), late: Math.round(at - sent.responseEnd) };
+  });
+  check("A new thread has its address as soon as anvil answers", late <= 300, `anvil answered in ${answered} ms, the address came ${late} ms later`);
+}
+
 async function begin(prompt) {
   const page = await open(WIDE);
   await page.waitForLoadState("load");
@@ -111,6 +139,7 @@ async function begin(prompt) {
     composer: [...document.querySelectorAll("textarea")].some((found) => found.offsetParent && innerHeight - found.getBoundingClientRect().bottom < 100),
   }));
   check("A new thread looks like one at once", early.title && early.composer && ms <= AT_ONCE_MS, `${ms} ms`);
+  await checkAddress(page);
   return page;
 }
 
@@ -163,8 +192,8 @@ const covered = (page) =>
     };
   });
 
-async function checkPlaces(page, state, expected) {
-  for (const viewport of [WIDE, SMALL, NARROW]) {
+async function checkPlaces(page, state, expected, sizes) {
+  for (const viewport of sizes) {
     await page.setViewportSize(viewport);
     await pause(300);
     const { names, pairs } = await covered(page);
@@ -174,63 +203,44 @@ async function checkPlaces(page, state, expected) {
   await page.setViewportSize(WIDE);
 }
 
-// Compares where the lines of the conversation are with what was painted there. A line that goes over the top or the
-// bottom of it must leave no trace inside, and every line well inside must be there.
-async function badLines(page) {
-  const lines = await page.evaluate(() => {
-    const log = document.querySelector("[role=log]");
-    const area = log.getBoundingClientRect();
+// The text that shows under a button, wherever the conversation was left.
+const underLatest = (page) =>
+  page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Latest message");
+    if (!button) return ["no button"];
+    const place = button.getBoundingClientRect();
     const found = [];
-    const texts = document.createTreeWalker(log, NodeFilter.SHOW_TEXT);
+    const texts = document.createTreeWalker(document.querySelector("[data-fill]"), NodeFilter.SHOW_TEXT);
     while (texts.nextNode()) {
       const { data, parentElement } = texts.currentNode;
-      if (!data.trim() || parentElement.closest(".sr-only")) continue;
-      // Code and tables scroll by themselves, so a part of them can be out of sight.
-      const holder = parentElement.closest("pre, [role=group]")?.getBoundingClientRect() ?? area;
+      if (!data.trim() || button.contains(parentElement) || parentElement.closest(".sr-only") || !parentElement.checkVisibility({ visibilityProperty: true })) continue;
+      const area = parentElement.closest("[role=log], aside")?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
       const range = document.createRange();
       range.selectNodeContents(texts.currentNode);
       for (const { top, bottom, left, right } of range.getClientRects()) {
-        if (holder !== area && (top < holder.top || bottom > holder.bottom)) continue;
-        const [x, y] = [Math.ceil(Math.max(left, holder.left)), Math.ceil(Math.max(top, area.top))];
-        const [width, height] = [Math.floor(Math.min(right, holder.right)) - x, Math.floor(Math.min(bottom, area.bottom)) - y];
-        const cut = top < area.top || bottom > area.bottom;
-        // The place of a line that was left out can be empty next to the edge, and so can the start of a line of code.
-        const inside = holder === area && top > area.top + 48 && bottom < area.bottom - 48;
-        if (width > 8 && height > 1 && (cut || inside)) found.push({ x, y, width, height, cut, text: data.trim().slice(0, 40) });
+        const height = Math.min(bottom, area.bottom, place.bottom) - Math.max(top, area.top, place.top);
+        if (height > 0 && Math.min(right, place.right) > Math.max(left, place.left)) found.push(data.trim().slice(0, 40));
       }
     }
     return found;
   });
-  const picture = (await page.screenshot()).toString("base64");
-  return page.evaluate(async ([encoded, places]) => {
-    const bytes = Uint8Array.from(atob(encoded), (letter) => letter.charCodeAt(0));
-    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true });
-    canvas.drawImage(image, 0, 0);
-    return places.flatMap(({ x, y, width, height, cut, text }) => {
-      const pixels = new Uint32Array(canvas.getImageData(x, y, width, height).data.buffer);
-      const painted = pixels.some((pixel) => pixel !== pixels[0]);
-      return painted === cut ? [`${cut ? "cut" : "missing"}: ${text}`] : [];
-    });
-  }, [picture, lines]);
-}
 
-async function checkLines(page, state) {
-  for (const viewport of [WIDE, SMALL, NARROW]) {
+async function checkLatest(page, state) {
+  for (const viewport of LATEST) {
     await page.setViewportSize(viewport);
-    const bad = new Set();
-    for (const colorScheme of THEMES) {
-      await page.emulateMedia({ colorScheme });
-      // Places that are not a multiple of the height of a line, and both ends.
-      for (const part of [0.17, 0.31, 0.46, 0.63, 0.88, 1, 0]) {
-        await page.getByRole("log").evaluate((log, share) => (log.scrollTop = Math.round((log.scrollHeight - log.clientHeight) * share)), part);
-        await pause(150);
-        for (const line of await badLines(page)) bad.add(line);
-      }
+    const under = new Set();
+    for (const share of [0, 0.17, 0.31, 0.46, 0.63, 0.88]) {
+      await page.getByRole("log").evaluate((log, part) => (log.scrollTop = Math.round((log.scrollHeight - log.clientHeight) * part)), share);
+      await pause(120);
+      for (const text of await underLatest(page)) under.add(text);
     }
-    check(`No line of the conversation is cut at ${viewport.width}x${viewport.height}, ${state}`, !bad.size, [...bad].slice(0, 3).join(", "));
+    check(`"Latest message" is not on text at ${viewport.width}x${viewport.height}, ${state}`, !under.size, [...under].slice(0, 3).join(", "));
+    const drawn = await page.getByRole("button", { name: "Send", exact: true }).evaluate((send) => {
+      const { borderStyle, borderWidth, outlineStyle } = getComputedStyle(send);
+      return { empty: send.disabled, outlined: (borderStyle !== "none" && borderWidth !== "0px") || outlineStyle !== "none" };
+    });
+    if (state === "details closed") check(`An empty Send has no outline at ${viewport.width}x${viewport.height}`, drawn.empty && !drawn.outlined);
   }
-  await page.emulateMedia({ colorScheme: null });
   await page.setViewportSize(WIDE);
 }
 
@@ -253,13 +263,15 @@ async function readALongAnswer() {
   check("The details are closed at first", (await page.getByRole("complementary", { name: "Details" }).count()) === 0);
   await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
   await page.getByRole("button", { name: "Latest message" }).waitFor();
-  await checkPlaces(page, "details closed", ["latest message", "composer"]);
-  await checkLines(page, "details closed");
+  await checkPlaces(page, "details closed", ["latest message", "composer"], [WIDE, SMALL, NARROW]);
+  await checkLatest(page, "details closed");
+  await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
   await shoot(page, "02-long-conversation");
   await page.getByRole("button", { name: "Details", exact: true }).click();
-  await checkPlaces(page, "details open", ["details", "latest message", "composer"]);
-  await checkLines(page, "details open");
-  await shoot(page, "05-details");
+  // On a phone they fill the screen, see useOnAPhone.
+  await checkPlaces(page, "details open", ["details", "latest message", "composer"], [WIDE, SMALL]);
+  await checkLatest(page, "details open");
+  await shoot(page, "05-details", { sizes: [WIDE, SMALL] });
   await page.reload();
   await page.getByRole("complementary", { name: "Details" }).waitFor();
   await page.getByRole("button", { name: "Details", exact: true }).click();
@@ -273,6 +285,7 @@ async function readALongAnswer() {
   await page.waitForURL(`${SITE}/machines`);
   check("The palette opens a page from the keyboard", true);
   await page.context().close();
+  return { path: href };
 }
 
 // A thread that a person stops did not fail.
@@ -340,6 +353,190 @@ async function writeWhileItWorks() {
   await page.context().close();
 }
 
+// Controls that are too small for a finger, fields that make an iPhone zoom in, and pages that scroll sideways.
+const misfits = (page) =>
+  page.evaluate((least) => {
+    const found = document.documentElement.scrollWidth > innerWidth ? ["the page scrolls sideways"] : [];
+    for (const element of document.querySelectorAll("a, button, input, textarea, summary")) {
+      const { width, height } = element.getBoundingClientRect();
+      const name = `${element.tagName.toLowerCase()} ${(element.ariaLabel || element.textContent).trim().slice(0, 30)}`;
+      // A link inside a sentence is as high as its line.
+      if (!width || !element.checkVisibility({ visibilityProperty: true }) || element.closest(".sr-only, [role=log] :is(p, li, td)")) continue;
+      if (Math.min(width, height) < least - 0.5) found.push(`${name} ${Math.round(width)}x${Math.round(height)}`);
+      if (element.matches("input, textarea") && parseFloat(getComputedStyle(element).fontSize) < 16) found.push(`${name} has small text`);
+    }
+    return found;
+  }, TOUCH_PX);
+
+// What is wider than its place says so in words, and no word of a table is split.
+const unread = (page) =>
+  page.evaluate(() => {
+    const found = [];
+    for (const box of document.querySelectorAll("[role=log] [role=group]")) {
+      const cue = box.nextElementSibling;
+      if (box.scrollWidth - box.clientWidth > 1 && !(cue?.textContent.startsWith("More") && cue.checkVisibility({ visibilityProperty: true }))) found.push(`no cue on ${box.ariaLabel}`);
+    }
+    const texts = document.createTreeWalker(document.querySelector("[role=log]"), NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode;
+      if (!text.parentElement.closest("td, th")) continue;
+      for (const { 0: word, index } of text.data.matchAll(/\p{L}+/gu)) {
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + word.length);
+        if (new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1) found.push(`${word} is split`);
+      }
+    }
+    return found;
+  });
+
+// The share of the screen that is not conversation.
+const shareOf = (page) =>
+  page.evaluate(() => {
+    const { clientHeight } = document.querySelector("[role=log]");
+    return { screen: innerHeight, conversation: clientHeight, rest: Math.round(100 - (100 * clientHeight) / innerHeight) };
+  });
+
+// The only page for a person who is not signed in, so no other part of this check opens it.
+async function openSignIn() {
+  for (const viewport of [...PHONES.map((phone) => phone.viewport), WIDE]) {
+    for (const colorScheme of THEMES) {
+      const size = `${viewport.width}x${viewport.height}`;
+      const context = await browser.newContext({ viewport, colorScheme, isMobile: viewport !== WIDE, hasTouch: viewport !== WIDE });
+      const page = await context.newPage();
+      await page.goto(SITE);
+      const passkey = page.getByRole("button", { name: "Sign in with passkey" });
+      await passkey.waitFor();
+      const small = viewport === WIDE ? [] : await misfits(page);
+      check(`A person who is not signed in can sign in at ${size}, ${colorScheme}`, new URL(page.url()).pathname === "/sign-in" && !small.length, small.slice(0, 3).join(", "));
+      await page.screenshot({ path: path.join(FOLDER, `11-sign-in-${size}-${colorScheme}.png`) });
+      await context.close();
+    }
+  }
+}
+
+// A person with a phone: the menu, a long answer, a message, Stop and every section of Settings.
+async function useOnAPhone(phone, long) {
+  const { width, height } = phone.viewport;
+  const size = `${width}x${height}`;
+  let mine;
+  for (const colorScheme of THEMES) {
+    const on = `at ${size}, touch, ${colorScheme}`;
+    const page = await open(phone.viewport, "/threads", { ...phone, isMobile: true, hasTouch: true, colorScheme });
+    page.setDefaultTimeout(30_000);
+    const keep = async (name) => {
+      await pause(400);
+      await page.screenshot({ path: path.join(FOLDER, `phone-${name}-${size}-${colorScheme}.png`) });
+    };
+    const log = page.getByRole("log");
+    const menu = page.getByRole("dialog", { name: "Threads and pages" });
+    const openMenu = async () => {
+      await page.getByRole("button", { name: "Open the menu" }).tap();
+      await menu.waitFor();
+    };
+    const inThread = async () => new URL(page.url()).pathname === long.path && (await menu.count()) === 0 && (await log.isVisible());
+
+    await page.goto(`${SITE}${long.path}`);
+    await claudeIn(page).first().waitFor();
+    await openMenu();
+    await keep("1-menu");
+    const small = await misfits(page);
+    check(`Everything in the menu fits a finger ${on}`, !small.length, small.slice(0, 3).join(", "));
+    await page.goBack();
+    await menu.waitFor({ state: "detached" });
+    check(`Back closes the menu and stays in the thread ${on}`, await inThread());
+    for (const close of [() => menu.getByRole("button", { name: "Close the menu" }).tap(), () => page.keyboard.press("Escape"), () => page.touchscreen.tap(width - 8, height / 2)]) {
+      await openMenu();
+      await close();
+      await menu.waitFor({ state: "detached" });
+      await pause(200);
+    }
+    const stayed = await inThread();
+    await page.goBack();
+    await page.waitForURL(`${SITE}/threads`);
+    check(`Closing the menu leaves nothing behind for Back ${on}`, stayed);
+    await page.goForward();
+    await claudeIn(page).first().waitFor();
+
+    const see = (what) =>
+      log.locator(what).first().evaluate((element) => {
+        const area = element.closest("[role=log]");
+        area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 56;
+      });
+    await see("pre");
+    await keep("2-code");
+    await see("table");
+    await keep("3-table");
+    const lost = [...(await unread(page)), ...(await misfits(page)), ...(await underLatest(page))];
+    check(`An answer with code and a table can be read ${on}`, !lost.length, lost.slice(0, 3).join(", "));
+
+    await page.getByRole("button", { name: "Details", exact: true }).tap();
+    const details = page.getByRole("complementary", { name: "Details" });
+    await details.locator("summary", { hasText: "Timeline" }).tap();
+    await keep("4-details");
+    const whole = (await details.evaluate((aside) => aside.getBoundingClientRect().bottom >= innerHeight - 1)) && !(await log.isVisible());
+    await page.goBack();
+    await details.waitFor({ state: "detached" });
+    check(`The details fill the screen and Back closes them ${on}`, whole && (await inThread()));
+
+    await page.getByRole("button", { name: "Latest message" }).tap();
+    await pause(200);
+    const before = await shareOf(page);
+    const text = page.getByLabel("Ask for a follow-up");
+    await text.tap();
+    await page.setViewportSize({ width, height: Math.round(height * WITH_KEYBOARD) });
+    await pause(300);
+    const after = await shareOf(page);
+    if (colorScheme === "light") shares.push({ size, before, after });
+    await text.fill("A draft that is longer than one line, to see that the conversation is still there");
+    await keep("5-writing");
+    const seen = await text.evaluate((area) => area.getBoundingClientRect().bottom <= innerHeight);
+    check(`Writing with a keyboard leaves half of the screen to the conversation ${on}`, after.rest <= 50 && seen, `${after.conversation} of ${after.screen} px`);
+    await text.fill("");
+    await page.setViewportSize(phone.viewport);
+
+    if (mine) {
+      await page.goto(`${SITE}${mine}`);
+      await text.fill(`Browser check ${nonce}: run "sleep 280" with Bash, then say done.`);
+    } else {
+      await openMenu();
+      await menu.getByRole("link", { name: "New thread", exact: true }).tap();
+      await page.getByRole("button", { name: /^Project:/ }).tap();
+      await page.getByRole("menuitemradio", { name: "No project" }).tap();
+      await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} phone ${size}: run "sleep 280" with Bash, then say done.`);
+    }
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    if (!mine) await checkAddress(page);
+    mine = new URL(page.url()).pathname;
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await keep("6-sent");
+    await page.getByRole("button", { name: "Stop", exact: true }).tap();
+    await headerOf(page).getByText("Stopped", { exact: true }).waitFor();
+    await page.getByLabel("Ask for a follow-up").waitFor();
+    await keep("7-stopped");
+    check(`A message can be sent and stopped ${on}`, true);
+
+    await openMenu();
+    await menu.getByRole("link", { name: "Settings" }).tap();
+    const sections = page.getByRole("navigation", { name: "Sections of Settings" }).getByRole("link");
+    await sections.first().waitFor();
+    await keep("8-settings");
+    const names = (await sections.allInnerTexts()).map((name) => name.trim());
+    const wrong = await misfits(page);
+    for (const [index, name] of names.entries()) {
+      await sections.nth(index).tap();
+      await page.getByRole("heading", { level: 1, name }).waitFor();
+      await page.getByText("Opening", { exact: true }).waitFor({ state: "detached" });
+      await keep(`9-settings-${index + 1}`);
+      wrong.push(...(await misfits(page)));
+      await page.getByRole("main").getByRole("link", { name: "Settings" }).tap();
+      await sections.first().waitFor();
+    }
+    check(`Every section of Settings opens from the page ${on}`, names.length === 4 && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
+    await page.context().close();
+  }
+}
+
 const showsThread = ({ path: href, prompt, answer }) => ({
   href,
   inside: "[role=log][aria-label=Conversation]",
@@ -371,8 +568,20 @@ const click = (page, target) =>
     link().click();
     await until(shown);
     await frame();
-    return performance.now() - from;
+    const ms = performance.now() - from;
+    // Tells a slow answer of anvil from a slow browser.
+    const waited = performance.getEntriesByType("resource").filter(({ name, responseEnd }) => name.includes("/api/threads") && responseEnd > from);
+    return {
+      ms,
+      requests: waited.map(({ name, startTime, duration, responseStatus }) => `${new URL(name).pathname} answered ${responseStatus} after ${Math.round(duration)} ms, asked ${Math.round(startTime - from)} ms from the click`),
+    };
   }, target);
+
+async function time(page, way, state, target) {
+  const { ms, requests } = await click(page, target);
+  if (ms > SLOW_MS) console.log(`Slow: ${way}, ${state}, ${Math.round(ms)} ms. ${requests.join("; ") || "No request was under way"}`);
+  return { way, state, ms, requests };
+}
 
 async function measure(first, second) {
   const ways = [
@@ -390,7 +599,7 @@ async function measure(first, second) {
           await page.waitForLoadState("load");
           await pause(idle);
         }
-        times.push({ way, state, ms: await click(page, target) });
+        times.push(await time(page, way, state, target));
         await page.context().close();
       }
     }
@@ -400,8 +609,8 @@ async function measure(first, second) {
   const page = await open(WIDE);
   for (let run = 0; run <= RUNS; run += 1) {
     for (const [way, , target] of ways) {
-      const ms = await click(page, target);
-      if (run) times.push({ way, state: "Warm", ms });
+      const timed = await time(page, way, "Warm", target);
+      if (run) times.push(timed);
       await pause(1000);
     }
     await click(page, home);
@@ -432,6 +641,14 @@ function report(version, times) {
     "| --- | --- | --- | --- | --- |",
     ...rows,
     "",
+    "### What a phone shows",
+    "",
+    "The share of the height that is not conversation, with an empty composer at the end of a thread. The second one is with the height that a keyboard leaves, which is simulated.",
+    "",
+    "| Phone | Whole screen | With a keyboard |",
+    "| --- | --- | --- |",
+    ...shares.map(({ size, before, after }) => `| ${size} | ${before.rest}%, ${before.conversation} px of conversation | ${after.rest}%, ${after.conversation} px of conversation |`),
+    "",
     "### What a person sees",
     "",
     "| Check | Result | Found |",
@@ -439,7 +656,7 @@ function report(version, times) {
     ...checks.map(({ name, passed, found }) => `| ${name} | ${passed ? "Passed" : "Failed"} | ${found.replaceAll("|", "/")} |`),
   ].join("\n");
   console.log(text);
-  writeFileSync(path.join(FOLDER, "timings.json"), JSON.stringify({ site: SITE, version, at: new Date().toISOString(), times, checks }, null, 2));
+  writeFileSync(path.join(FOLDER, "timings.json"), JSON.stringify({ site: SITE, version, at: new Date().toISOString(), times, shares, checks }, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
   if (process.env.GITHUB_ACTIONS) console.log(`::notice title=Navigation on ${version}::${rows.join("%0A")}`);
 }
@@ -502,8 +719,13 @@ const problems = [];
 try {
   const made = await Promise.allSettled([start("one"), start("two"), writeWhileItWorks(), readALongAnswer(), stopWhileItWorks()]);
   problems.push(...made.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message));
-  const [first, second] = made.map(({ value }) => value);
+  const [first, second, , long] = made.map(({ value }) => value);
   if (first) await photograph(first);
+  await openSignIn().catch((error) => problems.push(`Signing in: ${error.message}`));
+  if (long) {
+    const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
+    problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));
+  }
   report(version, first && second ? await measure(first, second) : []);
   if (deployed() !== version) problems.push("Another release finished during the check, so the timings may mix both");
 } catch (error) {

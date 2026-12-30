@@ -3,6 +3,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CopyButton } from "./copy-text";
 import { highlight } from "./highlight";
+import { SideScroll } from "./side-scroll";
 
 const plugins = [remarkGfm];
 
@@ -16,9 +17,11 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
         {language}
         <CopyButton label="code" value={code} />
       </figcaption>
-      <pre tabIndex={0} className="overflow-x-auto px-4 pt-1 pb-3 text-sm/5">
-        <code>{highlight(code, language)}</code>
-      </pre>
+      <SideScroll label="Code" cueClassName="px-4">
+        <pre className="w-max min-w-full px-4 pt-1 pb-1 text-sm/5">
+          <code>{highlight(code, language)}</code>
+        </pre>
+      </SideScroll>
     </figure>
   );
 }
@@ -31,9 +34,9 @@ const components: ComponentProps<typeof ReactMarkdown>["components"] = {
   ),
   pre: CodeBlock,
   table: ({ children }) => (
-    <div role="group" aria-label="Table" tabIndex={0} className="overflow-x-auto">
+    <SideScroll label="Table">
       <table className="w-full border-collapse text-left text-sm">{children}</table>
-    </div>
+    </SideScroll>
   ),
 };
 
@@ -43,7 +46,7 @@ const styles = [
   "[&_li]:my-1 [&_li>:is(ul,ol)]:my-1 [&_li::marker]:text-muted-foreground [&_ol]:list-decimal [&_ol]:pl-7 [&_ul]:list-disc [&_ul]:pl-5",
   "[&_blockquote]:border-l-2 [&_blockquote]:border-tint-strong [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
   "[&_:not(pre)>code]:rounded-md [&_:not(pre)>code]:bg-tint [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.93em]",
-  "[&_hr]:my-6 [&_:is(td,th)]:border-b [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-6 [&_:is(td,th)]:align-top [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td:first-child]:font-medium",
+  "[&_hr]:my-6 [&_:is(td,th)]:border-b [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-6 [&_:is(td,th)]:align-top [&_:is(td,th)]:wrap-normal [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td:first-child]:font-medium",
 ].join(" ");
 
 export const Markdown = memo(function Markdown({ children }: { children: string }) {

@@ -14,7 +14,7 @@ export type SidebarLink = ComponentType<{
 }>;
 
 const line =
-  "relative flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-tint max-md:min-h-11";
+  "relative flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-tint touch:min-h-11";
 
 type SidebarRowProps = {
   link: SidebarLink;
@@ -82,7 +82,7 @@ export function SidebarGroup({ name, count, open, onToggle, status, action, chil
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:text-foreground max-md:min-h-11"
+          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:text-foreground touch:min-h-11"
         >
           <span className="truncate font-medium">{name}</span>
           <span>{count}</span>

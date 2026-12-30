@@ -2,41 +2,109 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 
-type Way = { path: string; arrived: boolean; go: (href: string) => void; leave: (href: string) => void };
+// What opens over a page and closes with Back.
+type Layer = "menu" | "jump" | "details";
 
-const Context = createContext<Way>({ path: "", arrived: true, go: () => {}, leave: () => {} });
+type Way = {
+  path: string;
+  arrived: boolean;
+  go: (href: string) => void;
+  leave: (href: string) => void;
+  layer: Layer | null;
+  show: (layer: Layer) => void;
+  hide: () => void;
+};
 
-export const useGoing = () => useContext(Context);
+const Context = createContext<Way | null>(null);
 
-// The screen changes with the click. The address follows when the router is done.
+export function useGoing() {
+  const way = useContext(Context);
+  if (!way) throw new Error("There is no way to go from here");
+  return way;
+}
+
+export const threadIn = (path: string) => /^\/threads\/([^/]+)$/.exec(path)?.[1];
+
+const isHere = (href: string) => href === location.pathname + location.search;
+
+// The screen changes with the click. The address follows when the router is done, and at once for a thread, because
+// the browser draws threads by itself.
+//
+// An open layer has an entry of its own in the history, so that Back closes it and stays on the page. Closing it in any
+// other way goes back too, and going somewhere takes the place of that entry.
 export function Going({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [from, setFrom] = useState(pathname);
   const [target, setTarget] = useState<string | null>(null);
+  const [layer, setLayer] = useState<Layer | null>(null);
   if (from !== pathname) {
     setFrom(pathname);
     setTarget(null);
   }
-  const leave = useCallback((href: string) => setTarget(href.split("?")[0]), []);
+
+  useEffect(() => {
+    // The page was loaded again with a layer open, and it is closed now.
+    if (history.state?.layer) history.back();
+    const moved = ({ state }: PopStateEvent) => {
+      setLayer(state?.layer ?? null);
+      setTarget(null);
+    };
+    addEventListener("popstate", moved);
+    return () => removeEventListener("popstate", moved);
+  }, []);
+
+  const show = useCallback(
+    (next: Layer) => {
+      history[layer ? "replaceState" : "pushState"]({ layer: next }, "");
+      setLayer(next);
+    },
+    [layer],
+  );
+  const hide = useCallback(() => {
+    if (!layer) return;
+    setLayer(null);
+    history.back();
+  }, [layer]);
+
+  const leave = useCallback((href: string) => {
+    setTarget(href.split("?")[0]);
+    setLayer(null);
+  }, []);
   const go = useCallback(
     (href: string) => {
+      if (isHere(href)) return hide();
       leave(href);
-      router.push(href);
+      if (threadIn(href)) history[layer ? "replaceState" : "pushState"](null, "", href);
+      else router[layer ? "replace" : "push"](href);
     },
-    [leave, router],
+    [layer, hide, leave, router],
   );
-  const path = target ?? pathname;
-  const value = useMemo(() => ({ path, arrived: path === pathname, go, leave }), [path, pathname, go, leave]);
-  return <Context.Provider value={value}>{children}</Context.Provider>;
-}
 
-export const threadIn = (path: string) => /^\/threads\/([^/]+)$/.exec(path)?.[1];
+  const path = target ?? pathname;
+  const value = useMemo(
+    () => ({ path, arrived: path === pathname, go, leave, layer, show, hide }),
+    [path, pathname, go, leave, layer, show, hide],
+  );
+  return <Context value={value}>{children}</Context>;
+}
 
 // Threads are drawn from the store, so only the other pages are worth fetching ahead.
 export function AppLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
-  const { leave } = useGoing();
-  return <Link href={href} prefetch={!threadIn(href)} onNavigate={() => leave(href)} {...props} />;
+  const { go, leave, layer } = useGoing();
+  return (
+    <Link
+      href={href}
+      prefetch={!threadIn(href)}
+      replace={layer !== null}
+      onNavigate={(event) => {
+        if (!threadIn(href) && !isHere(href)) return leave(href);
+        event.preventDefault();
+        go(href);
+      }}
+      {...props}
+    />
+  );
 }

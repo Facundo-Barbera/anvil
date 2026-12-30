@@ -72,7 +72,7 @@ function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
           {webhook.undelivered.map((event) => (
             <Item key={event.id} icon={CircleX} title={events[event.type] ?? event.type}>
               {event.thread_id ? (
-                <Link href={`/threads/${encodeURIComponent(event.thread_id)}`}>Open thread</Link>
+                <Link href={`/threads/${encodeURIComponent(event.thread_id)}`} className="target">Open thread</Link>
               ) : (
                 <p className="text-sm">
                   Recipe run <CopyText label="recipe run" value={event.recipe_run_id} />

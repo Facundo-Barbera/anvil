@@ -6,7 +6,7 @@ type DisclosureProps = { title: string; badge?: ReactNode; defaultOpen?: boolean
 export function Disclosure({ title, badge, defaultOpen, children }: DisclosureProps) {
   return (
     <details open={defaultOpen} className="group">
-      <summary className="flex min-h-8 list-none flex-wrap items-center gap-2 rounded-md hover:text-muted-foreground max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-8 list-none flex-wrap items-center gap-2 rounded-md hover:text-muted-foreground touch:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <span className="min-w-0 flex-1 basis-24 font-medium wrap-anywhere">{title}</span>
         {badge}

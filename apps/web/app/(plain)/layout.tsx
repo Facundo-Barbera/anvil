@@ -1,4 +1,4 @@
-import { Brand } from "@anvil/ui/app-shell";
+import { Brand } from "@anvil/ui/brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
 

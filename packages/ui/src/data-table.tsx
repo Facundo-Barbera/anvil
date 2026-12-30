@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import { cn } from "./cn";
 
 const small = {
-  title: "max-md:order-first max-md:w-full",
+  title: "phone:order-first phone:w-full",
   plain: "",
-  row: "max-md:grid max-md:w-full max-md:grid-cols-[7rem_minmax(0,1fr)] max-md:gap-2 max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]",
+  row: "phone:grid phone:w-full phone:grid-cols-[7rem_minmax(0,1fr)] phone:gap-2 phone:before:text-muted-foreground phone:before:content-[attr(data-label)]",
 };
 
 type Column<Row> = {
@@ -23,18 +23,18 @@ type DataTableProps<Row> = {
 };
 
 export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTableProps<Row>) {
-  const block = stacked && "max-md:block";
+  const block = stacked && "phone:block";
   return (
     <div role="group" aria-label={label} tabIndex={0} className="max-w-full overflow-auto">
       <table role="table" aria-label={label} className={cn("w-full border-collapse text-left text-sm/5", block)}>
-        <thead role="rowgroup" className={cn(stacked && "max-md:sr-only")}>
+        <thead role="rowgroup" className={cn(stacked && "phone:sr-only")}>
           <tr role="row" className="border-b text-xs text-muted-foreground">
             {columns.map(({ header, numeric }) => (
               <th
                 key={header}
                 role="columnheader"
                 scope="col"
-                className={cn("py-2 pr-6 align-top whitespace-nowrap last:pr-0", numeric && "text-right md:pr-12")}
+                className={cn("py-2 pr-6 align-top whitespace-nowrap last:pr-0", numeric && "text-right desk:pr-12")}
               >
                 {header}
               </th>
@@ -48,7 +48,7 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
               role="row"
               className={cn(
                 "border-b last:border-b-0",
-                stacked && "max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-2 max-md:py-3",
+                stacked && "phone:flex phone:flex-wrap phone:items-center phone:gap-x-3 phone:gap-y-2 phone:py-3",
               )}
             >
               {columns.map(({ header, cell, numeric, onSmall = "row" }) => (
@@ -58,8 +58,8 @@ export function DataTable<Row>({ label, columns, rows, rowKey, stacked }: DataTa
                   data-label={header}
                   className={cn(
                     "py-3 pr-6 align-top last:pr-0",
-                    numeric && "text-right whitespace-nowrap tabular-nums md:pr-12",
-                    stacked && ["max-md:p-0 max-md:text-left text-sm/5", small[onSmall]],
+                    numeric && "text-right whitespace-nowrap tabular-nums desk:pr-12",
+                    stacked && ["phone:p-0 phone:text-left text-sm/5", small[onSmall]],
                   )}
                 >
                   <div className="min-w-0 wrap-break-word">{cell(row)}</div>

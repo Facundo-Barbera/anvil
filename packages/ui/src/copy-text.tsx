@@ -10,7 +10,7 @@ export function CopyButton({ label, value }: { label: string; value: string }) {
       <button
         type="button"
         aria-label={`Copy ${label}`}
-        className="-my-1 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-tint-strong hover:text-foreground"
+        className="-my-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-tint-strong hover:text-foreground touch:size-11"
         onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
         onBlur={() => setCopied(false)}
       >

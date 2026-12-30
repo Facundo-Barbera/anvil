@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn";
 
 const control =
-  "min-h-8 w-full rounded-md bg-tint px-3 py-1 text-sm font-normal placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:text-muted-foreground max-md:min-h-11 max-md:text-heading";
+  "min-h-8 w-full rounded-md bg-tint px-3 py-1 text-sm font-normal placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:text-muted-foreground touch:min-h-11 touch:text-heading";
 
 export function Field({ label, note, children }: { label: string; note?: string; children: ReactNode }) {
   return (

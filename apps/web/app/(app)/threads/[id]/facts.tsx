@@ -52,7 +52,7 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
                 {
                   label: "Plan",
                   value: (
-                    <Link href={`/plans/${id}?version=${latestPlan}`}>
+                    <Link href={`/plans/${id}?version=${latestPlan}`} className="target">
                       Version {latestPlan}, {planApproved ? "approved" : "not approved yet"}
                     </Link>
                   ),
@@ -91,9 +91,9 @@ export function Files({ files }: { files: ArtifactPage["items"] | null }) {
       <h2 className="text-sm font-medium">Files</h2>
       <ul className="grid gap-1">
         {files.map(({ name, size, url }) => (
-          <li key={url} className="flex items-start gap-2">
-            <File aria-hidden className="mt-0.5 size-4 shrink-0" />
-            <a href={url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 wrap-anywhere">
+          <li key={url} className="flex items-start gap-2 touch:items-center">
+            <File aria-hidden className="mt-0.5 size-4 shrink-0 touch:mt-0" />
+            <a href={url} target="_blank" rel="noreferrer" className="target min-w-0 flex-1 wrap-anywhere">
               {name}
             </a>
             <span className="text-muted-foreground">{fileSize(size)}</span>

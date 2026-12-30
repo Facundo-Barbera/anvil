@@ -1,7 +1,9 @@
 "use client";
 
 import type { ThreadPart } from "@anvil/protocol";
+import { ChatFoot } from "@anvil/ui/chat-page";
 import { MessageList } from "@anvil/ui/message-list";
+import { Notice } from "@anvil/ui/notice";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useThreads } from "../../thread-store";
@@ -40,7 +42,9 @@ const settledUntil = (parts: ThreadPart[]) => {
   return Math.max(0, Math.min(open === -1 ? Infinity : open, parts.length - 1));
 };
 
-export function Conversation({ view, onStop, children }: { view: ThreadView; onStop: () => void; children?: ReactNode }) {
+type ConversationProps = { view: ThreadView; error?: string; onStop: () => void; children?: ReactNode };
+
+export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
   const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
   const { load, act } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
@@ -115,19 +119,22 @@ export function Conversation({ view, onStop, children }: { view: ThreadView; onS
           </>
         )}
         status={answering ? "streaming" : working || sending.length ? "submitted" : "ready"}
-      />
-      <div className="mx-auto grid w-full max-w-184 gap-2 px-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
+      >
         {children}
+      </MessageList>
+      <ChatFoot>
+        {refusal && <Notice kind="error" title={refusal} />}
         {state !== "canceled" && state !== "waiting" && (
           <ThreadComposer
             place={threadId}
             label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
+            placeholder={working ? "Write to Claude" : undefined}
             model={model}
             onSend={send}
             onStop={working ? onStop : undefined}
           />
         )}
-      </div>
+      </ChatFoot>
     </>
   );
 }

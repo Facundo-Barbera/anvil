@@ -45,9 +45,9 @@ export function AuditList({ entries, linkThreads }: { entries: AuditEntry[]; lin
             </p>
             {entry.note && <p className="whitespace-pre-wrap">{entry.note}</p>}
             {linkThreads && entry.thread_id && (
-              <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`}>Open thread</Link>
+              <Link href={`/threads/${encodeURIComponent(entry.thread_id)}`} className="target">Open thread</Link>
             )}
-            {entry.pull_request_url && <a href={entry.pull_request_url}>Pull request for {entry.branch}</a>}
+            {entry.pull_request_url && <a href={entry.pull_request_url} className="target">Pull request for {entry.branch}</a>}
             {references.map(
               ({ label, value }) =>
                 value && (

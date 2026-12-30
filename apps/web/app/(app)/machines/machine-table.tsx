@@ -115,7 +115,7 @@ export function MachineTable({ label, machines, now, onAction, onRun }: Props) {
           onSmall: "title",
           cell: ({ thread_id, title, runs_on, asked_by }) => (
             <>
-              <Link href={`/threads/${encodeURIComponent(thread_id)}`} className="font-medium">
+              <Link href={`/threads/${encodeURIComponent(thread_id)}`} className="target font-medium">
                 {shortTitle(title)}
               </Link>
               <p className="text-sm text-muted-foreground">

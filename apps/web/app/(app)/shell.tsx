@@ -5,7 +5,7 @@ import { Button } from "@anvil/ui/button";
 import { PageHeader } from "@anvil/ui/page-header";
 import { SidebarButton, SidebarRow } from "@anvil/ui/sidebar";
 import { ArrowLeft, Plus, Search } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Named, ThreadSummary } from "@/lib/delegation/sources";
 import { AppLink, Going, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
@@ -35,10 +35,8 @@ function Screen({ children }: { children: ReactNode }) {
 const never = () => () => {};
 
 function Frame({ projects, children }: { projects: Named[]; children: ReactNode }) {
-  const { path } = useGoing();
+  const { path, layer, show, hide } = useGoing();
   const { threads, refresh } = useThreads();
-  const [open, setOpen] = useState(false);
-  const [jumping, setJumping] = useState(false);
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
@@ -55,23 +53,18 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
         link={AppLink}
         home="/threads"
         product="anvil"
-        open={open}
-        onOpenChange={setOpen}
+        open={layer === "menu"}
+        onOpenChange={(open) => (open ? show("menu") : hide())}
         action={
-          <Button asChild variant="ghost" aria-label="New thread" className="min-w-11">
+          <Button asChild variant="ghost" aria-label="New thread" className="touch:min-w-11">
             <AppLink href="/threads">
               <Plus aria-hidden />
             </AppLink>
           </Button>
         }
         sidebar={
-          <div
-            className="flex min-h-0 flex-1 flex-col gap-3"
-            onClick={({ target }) => {
-              if (target instanceof Element && target.closest("a")) setOpen(false);
-            }}
-          >
-            <div className="grid gap-px">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 phone:gap-2">
+            <div className="grid gap-px phone:grid-cols-[minmax(0,1fr)_auto]">
               {inSettings ? (
                 <SidebarRow link={AppLink} href="/threads" label="Back to threads" icon={ArrowLeft} active={false} />
               ) : (
@@ -80,11 +73,8 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
               <SidebarButton
                 icon={Search}
                 label="Go to"
-                end={<kbd className="max-md:hidden">{mac ? "Cmd K" : "Ctrl K"}</kbd>}
-                onClick={() => {
-                  setOpen(false);
-                  setJumping(true);
-                }}
+                end={<kbd className="phone:hidden">{mac ? "Cmd K" : "Ctrl K"}</kbd>}
+                onClick={() => show("jump")}
               />
             </div>
             {inSettings ? (
@@ -96,7 +86,7 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
             ) : (
               <ThreadList />
             )}
-            <nav aria-label="Pages" className="grid gap-px border-t pt-2">
+            <nav aria-label="Pages" className="grid gap-px border-t pt-2 phone:grid-cols-[repeat(3,auto)] phone:pt-1">
               {pages.map((page) => (
                 <SidebarRow key={page.href} link={AppLink} {...page} active={!inSettings && path.startsWith(page.href)} />
               ))}
@@ -106,7 +96,7 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
       >
         <Screen>{children}</Screen>
       </AppShell>
-      <Jump projects={projects} open={jumping} onOpenChange={setJumping} />
+      <Jump projects={projects} open={layer === "jump"} onOpenChange={(open) => (open ? show("jump") : hide())} />
     </>
   );
 }

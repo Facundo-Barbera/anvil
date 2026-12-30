@@ -7,9 +7,13 @@ import "@anvil/ui/styles.css";
 export const metadata: Metadata = {
   title: "anvil",
   robots: { index: false, follow: false },
+  appleWebApp: { title: "anvil" },
 };
 
 export const viewport: Viewport = {
+  viewportFit: "cover",
+  // The keyboard takes its room from the page and not from what it covers. An iPhone ignores this, see app-shell.tsx.
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: tokens.color.light.surface.value },
     { media: "(prefers-color-scheme: dark)", color: tokens.color.dark.surface.value },

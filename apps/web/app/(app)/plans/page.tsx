@@ -42,7 +42,7 @@ export default async function Plans() {
               <Item
                 key={thread.id}
                 icon={Layers}
-                title={<Link href={`/plans/${thread.id}`}>{shortTitle(thread.title)}</Link>}
+                title={<Link href={`/plans/${thread.id}`} className="target">{shortTitle(thread.title)}</Link>}
                 action={<PlanStatus thread={thread} />}
               >
                 <p className="text-sm text-muted-foreground">

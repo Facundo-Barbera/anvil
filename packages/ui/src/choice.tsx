@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 
-type Option = { value: string; label: string; note?: string };
+export type Option = { value: string; label: string; note?: string };
 
 type ChoiceProps = {
   label: string;
@@ -23,7 +23,7 @@ type ChoiceProps = {
 };
 
 const item =
-  "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm outline-none select-none data-highlighted:bg-tint-strong max-md:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm outline-none select-none data-highlighted:bg-tint-strong touch:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
 
 export function Choice({ label, options, value, onChange, name, trigger, className, action }: ChoiceProps) {
   const [own, setOwn] = useState(options[0]?.value ?? "");

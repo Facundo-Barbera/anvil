@@ -3,7 +3,7 @@ import { Choice } from "@anvil/ui/choice";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Field, Input } from "@anvil/ui/field";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,6 +22,7 @@ import { addBot, delegate } from "../actions";
 import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
 import { General } from "../general";
+import { SectionList } from "../section-list";
 import { sections } from "../sections";
 import { WriteAccess } from "../write-access";
 
@@ -184,7 +185,29 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
   if (!current) notFound();
   return (
     <>
-      <PageHeader title={current.label} />
+      <PageHeader
+        title={
+          current.id === "general" ? (
+            <>
+              <span className="phone:hidden">{current.label}</span>
+              <span className="desk:hidden">Settings</span>
+            </>
+          ) : (
+            current.label
+          )
+        }
+        back={
+          current.id !== "general" && (
+            <Button asChild variant="ghost" className="-ml-2 desk:hidden">
+              <Link href="/settings">
+                <ArrowLeft aria-hidden />
+                Settings
+              </Link>
+            </Button>
+          )
+        }
+      />
+      {current.id === "general" && <SectionList />}
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General email={email} />}

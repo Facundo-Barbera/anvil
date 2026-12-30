@@ -9,13 +9,13 @@ type ItemProps = { icon: LucideIcon; title: ReactNode; action?: ReactNode; child
 
 export function Item({ icon: Icon, title, action, children }: ItemProps) {
   return (
-    <li className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-3 py-4 md:grid-cols-[1rem_minmax(0,1fr)_auto]">
+    <li className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-3 py-4 desk:grid-cols-[1rem_minmax(0,1fr)_auto]">
       <Icon aria-hidden className="mt-0.5 size-4 text-muted-foreground" />
       <div className="grid gap-1 wrap-anywhere">
         <strong className="font-medium text-balance">{title}</strong>
         {children}
       </div>
-      {action && <div className="flex flex-wrap items-center gap-2 max-md:col-start-2">{action}</div>}
+      {action && <div className="flex flex-wrap items-center gap-2 phone:col-start-2">{action}</div>}
     </li>
   );
 }

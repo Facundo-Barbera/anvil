@@ -1,6 +1,7 @@
 import { DiffView } from "@anvil/ui/diff-view";
 import { Facts } from "@anvil/ui/facts";
 import type { ComparedSection } from "@/lib/plans/compare";
+import { Figure } from "./figure";
 
 type Row = ComparedSection["rows"][number];
 
@@ -13,7 +14,7 @@ function Value({ row: { text, before }, removed }: { row: Row; removed: boolean 
 export function SectionBody({ section }: { section: ComparedSection }) {
   return (
     <>
-      {section.figure && <div dangerouslySetInnerHTML={{ __html: section.figure }} />}
+      {section.figure && <Figure key={section.figure} html={section.figure} />}
       {section.rows.length > 0 && (
         <Facts
           items={section.rows.map((row) => ({

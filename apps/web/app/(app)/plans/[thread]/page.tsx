@@ -33,7 +33,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       <PageHeader
         title={plan.spec.title}
         back={
-          <Link href="/plans" className="inline-flex items-center gap-2 text-sm">
+          <Link href="/plans" className="target inline-flex items-center gap-2 text-sm">
             <ArrowLeft aria-hidden className="size-4" />
             All plans
           </Link>

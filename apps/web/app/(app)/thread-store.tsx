@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { ActionResult } from "./action-dialog";
 import type { ThreadView } from "./threads/[id]/load";
+import type { Started } from "./threads/starting-thread";
 
 const LIST_MS = 10_000;
 const RECENT = 8;
@@ -15,6 +16,9 @@ type Store = {
   threads: ThreadSummary[];
   // A thread that does not exist is null, and one that was not loaded yet is missing.
   views: Record<string, ThreadView | null>;
+  // What was sent to begin a thread here, to show until the thread itself was loaded.
+  started: Record<string, Started>;
+  begin: (id: string, started: Started) => void;
   load: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
   act: (id: string, change: Change, work: () => Promise<ActionResult>) => Promise<ActionResult>;
@@ -50,10 +54,35 @@ async function read<T>(path: string): Promise<{ data: T | null } | null> {
   return data && { data };
 }
 
+// An answer that takes this long is asked for once more, and the first one to come is used.
+const SLOW_MS = 2_500;
+const TRIES = 3;
+
+// One request that fails or hangs would leave a person in front of an empty thread until the next look, 10 s later.
+function readSurely<T>(path: string) {
+  return new Promise<{ data: T | null } | null>((resolve) => {
+    let [asked, failed] = [0, 0];
+    const ask = () => {
+      if (asked === TRIES) return;
+      asked += 1;
+      const slow = setTimeout(ask, SLOW_MS);
+      void read<T>(path).then((answer) => {
+        clearTimeout(slow);
+        if (answer) return resolve(answer);
+        failed += 1;
+        if (failed === TRIES) resolve(null);
+        else ask();
+      });
+    };
+    ask();
+  });
+}
+
 // Keeps the threads in the browser, so that opening one never waits for the server.
 export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; children: ReactNode }) {
   const [threads, setThreads] = useState(initial);
   const [views, setViews] = useState<Store["views"]>({});
+  const [started, setStarted] = useState<Store["started"]>({});
   const loading = useRef(new Map<string, Promise<void>>());
   // An answer that was asked for before the last change made here is older than what is shown.
   const changes = useRef(0);
@@ -62,7 +91,7 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   const load = useCallback((id: string) => {
     const under = loading.current.get(id);
     if (under) return under;
-    const work = read<ThreadView>(`/api/threads/${encodeURIComponent(id)}`)
+    const work = readSurely<ThreadView>(`/api/threads/${encodeURIComponent(id)}`)
       .then((answer) => {
         if (!answer || loading.current.get(id) !== work) return;
         const { data } = answer;
@@ -75,6 +104,8 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     loading.current.set(id, work);
     return work;
   }, []);
+
+  const begin = useCallback((id: string, first: Started) => setStarted((current) => ({ ...current, [id]: first })), []);
 
   const refresh = useCallback(async () => {
     const asked = changes.current;
@@ -144,8 +175,8 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, [threads, views, load]);
 
   const store = useMemo(
-    () => ({ threads, views, load, refresh, act }),
-    [threads, views, load, refresh, act],
+    () => ({ threads, views, started, begin, load, refresh, act }),
+    [threads, views, started, begin, load, refresh, act],
   );
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

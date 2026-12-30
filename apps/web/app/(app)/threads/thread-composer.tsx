@@ -1,7 +1,6 @@
 "use client";
 
 import type { Attachment, Model } from "@anvil/protocol";
-import { Choice } from "@anvil/ui/choice";
 import { Composer } from "@anvil/ui/composer";
 import { useState, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
@@ -49,6 +48,7 @@ type Props = {
   // What was written here and not sent is kept under this name.
   place: string;
   label: string;
+  placeholder?: string;
   autoFocus?: boolean;
   disabled?: boolean;
   model?: Model;
@@ -57,12 +57,18 @@ type Props = {
   children?: ReactNode;
 };
 
-export function ThreadComposer({ place, label, autoFocus, disabled, model: first = "sonnet", onSend, onStop, children }: Props) {
+export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, model: first = "sonnet", onSend, onStop, children }: Props) {
   const [model, setModel] = useState(first);
   const [text, setText] = useDraft(place);
   return (
     <Composer
       label={label}
+      placeholder={placeholder}
+      model={{
+        value: model,
+        options: Object.entries(models).map(([id, { name, use }]) => ({ value: id, label: name, note: use })),
+        onChange: (next) => setModel(next as Model),
+      }}
       autoFocus={autoFocus}
       disabled={disabled}
       text={text}
@@ -71,12 +77,6 @@ export function ThreadComposer({ place, label, autoFocus, disabled, model: first
       onSend={(message, files) => onSend({ message: message || "See the attached files.", model, files })}
     >
       {children}
-      <Choice
-        label="Model"
-        value={model}
-        onChange={(next) => setModel(next as Model)}
-        options={Object.entries(models).map(([id, { name, use }]) => ({ value: id, label: name, note: use }))}
-      />
     </Composer>
   );
 }
