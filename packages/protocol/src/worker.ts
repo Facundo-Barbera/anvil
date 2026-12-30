@@ -59,9 +59,9 @@ export type SaveGrant = Grant & { purpose: "save" };
 
 export type BootGrant = TurnGrant | SaveGrant;
 
-type DesktopState = { desktop: boolean; controlled: boolean };
+type MachineState = { crash?: boolean; desktop: boolean; controlled: boolean };
 
-export type NextReply = DesktopState & { turn: TurnGrant | null; leave: boolean; workerToken: string };
+export type NextReply = MachineState & { turn: TurnGrant | null; leave: boolean; workerToken: string };
 
 export type StorageReply = SecretCredentials & { expiration: string };
 
@@ -96,7 +96,7 @@ export type FinishReport =
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
 
-export type HeartbeatReply = DesktopState & { continue: boolean; workerToken: string };
+export type HeartbeatReply = MachineState & { continue: boolean; workerToken: string };
 
 export const attachmentKey = (id: string) => `attachments/${id}`;
 

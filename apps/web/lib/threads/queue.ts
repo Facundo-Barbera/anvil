@@ -22,7 +22,7 @@ export type RunningThread = QueuedThread & {
   attachments: Attachment[];
 };
 
-type Beat = { working: boolean; desktop: boolean; controlled: boolean };
+type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: boolean };
 
 type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
 

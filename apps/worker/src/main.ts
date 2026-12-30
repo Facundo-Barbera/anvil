@@ -70,7 +70,8 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
     anvil.keep(token);
   };
   renew(firstToken);
-  const follow = ({ desktop, controlled }: { desktop: boolean; controlled: boolean }) => {
+  const follow = ({ desktop, controlled, crash }: { desktop: boolean; controlled: boolean; crash?: boolean }) => {
+    if (crash) process.kill(process.pid, "SIGKILL");
     watchful = desktop;
     control.change(controlled);
     void show(desktop);

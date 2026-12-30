@@ -310,8 +310,8 @@ export function createRouter({
     const value = await readBody(request);
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const freeMb = isRecord(value) && Number.isInteger(value.freeMb) ? Number(value.freeMb) : undefined;
-    const { working, desktop, controlled } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, freeMb);
-    const reply: HeartbeatReply = { continue: working, desktop, controlled, workerToken: workerToken(ticket) };
+    const { working, ...state } = await queue.heartbeat(ticket.threadId, ticket.stateVersion, step, freeMb);
+    const reply: HeartbeatReply = { continue: working, ...state, workerToken: workerToken(ticket) };
     return answer(reply);
   }
 
