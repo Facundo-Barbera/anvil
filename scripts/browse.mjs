@@ -562,7 +562,13 @@ const click = (page, target) =>
         await frame();
       }
     };
-    await until(() => listens(link()));
+    // A project shows its newest threads, and any thread that starts meanwhile pushes out an older one. A person then presses "more".
+    const more = () => [...document.querySelectorAll("nav[aria-label=Threads] button")].filter((found) => found.offsetParent && /^\d+ more$/.test(found.textContent.trim()));
+    await until(() => {
+      if (link()) return listens(link());
+      more().filter(listens).forEach((button) => button.click());
+      return false;
+    });
     if (shown()) throw new Error(`${href} is already open`);
     const from = performance.now();
     link().click();
@@ -721,12 +727,18 @@ try {
   problems.push(...made.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message));
   const [first, second, , long] = made.map(({ value }) => value);
   if (first) await photograph(first);
+  // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
+  // A failure here does not keep the phones from being looked at.
+  const times = first && second ? await measure(first, second).catch((error) => {
+    problems.push(`Measuring: ${error.message}`);
+    return [];
+  }) : [];
   await openSignIn().catch((error) => problems.push(`Signing in: ${error.message}`));
   if (long) {
     const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
     problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));
   }
-  report(version, first && second ? await measure(first, second) : []);
+  report(version, times);
   if (deployed() !== version) problems.push("Another release finished during the check, so the timings may mix both");
 } catch (error) {
   problems.push(error.message);
