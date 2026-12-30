@@ -11,10 +11,14 @@ import { ThreadList } from "../thread-list";
 import { useThreads } from "../thread-store";
 import { ThreadComposer, type Written } from "./thread-composer";
 
-export function NewThread({ projects, firstProject }: { projects: Named[]; firstProject: string }) {
+export function NewThread({ projects, asked }: { projects: Named[]; asked?: string }) {
   const { go } = useGoing();
-  const { start } = useThreads();
-  const [projectId, setProjectId] = useState(firstProject);
+  const { threads, start } = useThreads();
+  // Without a project in the address it is that of the last thread.
+  const [projectId, setProjectId] = useState(() => {
+    const wanted = asked ?? (threads.find(({ place }) => place === "current") ?? threads[0])?.projectId;
+    return projects.find(({ id }) => id === wanted)?.id ?? "";
+  });
   const [adding, setAdding] = useState(false);
 
   // The browser names the thread, so that it has its address and takes more text from this moment.

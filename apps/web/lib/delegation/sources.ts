@@ -24,10 +24,12 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, machines(state, seen_at, created_at, started_at), notices(kind, state_version), failure_code:failure->>code, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, failure_code:failure->>code, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
   `prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS})`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
+// What only a thread that is not over yet says about itself.
+const WORK = "machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
 
 const SILENT_AFTER = 2 * 60_000;
 const ANSWERS_WITHIN = 60_000;
@@ -71,6 +73,9 @@ type SummaryRow = Pick<
   used_at: string | null;
   thread_history: Step[];
 };
+
+type Work = Pick<SummaryRow, "machines" | "notices" | "thread_history">;
+const over: Work = { machines: [], notices: [], thread_history: [] };
 
 type DetailRow = Omit<SummaryRow, "thread_history"> &
   Pick<
@@ -162,28 +167,39 @@ const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system:
 
 export const threads = {
   // What is not settled comes first. Rehearsals are left out unless they are asked for.
+  // Every open page reads this again and again, so what belongs to a thread that works is asked only for those.
   list: cache(async (ownerId: string, rehearsals = false) => {
-    const { data, error } = await adminClient()
-      .from("threads")
-      .select(`${SUMMARY}, thread_history(${STEP})`)
-      .eq("owner_id", ownerId)
-      .in("is_rehearsal", rehearsals ? [true, false] : [false])
-      .order("settled_at", { ascending: false, nullsFirst: true })
-      .order("updated_at", { ascending: false })
-      // The list only says how long a thread has been running, and the last step has that. A thread has all of them.
-      .order("state_version", { referencedTable: "thread_history", ascending: false })
-      .limit(1, { referencedTable: "thread_history" })
-      .returns<SummaryRow[]>();
+    const [all, working] = await Promise.all([
+      adminClient()
+        .from("threads")
+        .select(SUMMARY)
+        .eq("owner_id", ownerId)
+        .in("is_rehearsal", rehearsals ? [true, false] : [false])
+        .order("settled_at", { ascending: false, nullsFirst: true })
+        .order("updated_at", { ascending: false })
+        .returns<Omit<SummaryRow, keyof Work>[]>(),
+      adminClient()
+        .from("threads")
+        .select(`id, ${WORK}, thread_history(${STEP})`)
+        .eq("owner_id", ownerId)
+        .in("state", ["queued", "running", "waiting"])
+        // The last step says how long it has been running. A thread has all of them.
+        .order("state_version", { referencedTable: "thread_history", ascending: false })
+        .limit(1, { referencedTable: "thread_history" })
+        .returns<(Work & { id: string })[]>(),
+    ]);
+    const error = all.error ?? working.error;
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
-    const newMachine = await newMachineFor(data);
-    return data.map((row) => summary(row, newMachine));
+    const newMachine = await newMachineFor(all.data!);
+    const workOf = new Map(working.data!.map((row) => [row.id, row]));
+    return all.data!.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }, newMachine));
   }),
 
   async get(ownerId: string, threadId: string) {
     const [{ data, error }, bots] = await Promise.all([
       adminClient()
         .from("threads")
-        .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
+        .select(`${SUMMARY}, ${WORK}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
         .eq("id", threadId)
         .eq("owner_id", ownerId)
         .order("state_version", { referencedTable: "thread_history" })
