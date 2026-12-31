@@ -172,6 +172,11 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   });
 
   const node = (page, id) => main(page).locator(`[data-node="${id}"]`);
+  // A step can be outside the part of the canvas that shows. The focus brings it there, as it does with the keyboard.
+  const pressStep = async (page, id) => {
+    await node(page, id).focus();
+    await node(page, id).click();
+  };
   const says = (page, word) => main(page).locator("header").getByText(word, { exact: true });
 
   // One picture for each state of each kind of run.
@@ -427,15 +432,16 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const from = (id) => run.lines.filter((line) => line.to === id).map((line) => line.from);
       const [merge, integrate] = ["merge/merge", "integrate/integrate"].map(from);
       check("A step that waits for several has a line from each", merge.length === 3 && ["test/test-a", "test/test-b"].every((id) => integrate.includes(id)), `${merge.join(" + ")}; ${integrate.join(" + ")}`);
-      const tops = await Promise.all(["test/test-a", "test/test-b"].map(async (id) => (await node(page, id).boundingBox()).y));
-      check("Steps that ran at the same time are next to each other", tops[0] === tops[1], tops.join(", "));
+      const leftOf = async (id) => (await node(page, id).boundingBox()).x;
+      const [one, other, after] = await Promise.all(["test/test-a", "test/test-b", "integrate/integrate"].map(leftOf));
+      check("Steps that ran at the same time share a column, and what comes after them is to its right", Math.abs(one - other) < 1 && after > one, [one, other, after].map(Math.round).join(", "));
       await main(page).getByRole("radio", { name: "Code", exact: true }).click();
       const code = await main(page).getByRole("figure").innerText();
       check("The code of a run is the version it used", code.includes(`version ${run.version}`) && code.includes("export default"), code.slice(0, 80));
       await main(page).getByRole("radio", { name: "Steps", exact: true }).click();
     }
     if (name === "pictures") {
-      await node(page, run.steps.find((step) => step.pictures.length).id).click();
+      await pressStep(page, run.steps.find((step) => step.pictures.length).id);
       const link = await main(page).getByRole("list", { name: /^Pictures of/ }).locator("a").first().getAttribute("href");
       const image = await fetch(`${site}${link}`, { headers });
       check("A step opens its pictures", image.ok && image.headers.get("content-type")?.startsWith("image/"), `${image.status} ${image.headers.get("content-type")}`);
@@ -444,7 +450,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const links = [];
     for (const { id, threadId } of steps) {
       if (!threadId) continue;
-      await node(page, id).click();
+      await pressStep(page, id);
       links.push(await main(page).getByRole("link", { name: "Open thread" }).getAttribute("href"));
     }
     check(`${run.flow}, ${run.state}: each step with a thread opens it`, own.join() === links.join(), `${links.length} links for ${own.length} steps`);
