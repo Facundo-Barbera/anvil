@@ -91,7 +91,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
 - With `branch` it is about the newest commit of the branch when anvil looks.
-- Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate.
+- Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
 - What never comes is waited for until you cancel it: a repository without checks, a workflow with another name, or a release that does not start because CI failed. So wait for CI before you wait for the release.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.

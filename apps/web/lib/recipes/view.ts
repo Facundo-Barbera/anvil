@@ -67,13 +67,21 @@ function asksOf(run: Row, records: JoinedRecord[], files: FilesToView) {
 const headOf = (run: RecipeRun, records: JoinedRecord[]) =>
   records.map(({ result }) => (result?.thread_id ? commitOf(result.outputs) : null)).findLast(Boolean) ?? commitOf(run.inputs);
 
-// A hash of 8 or more, with both digits and letters so that dates and words stay. Parts of longer ids are left alone.
-const HASH = /(?:\b(commit)\s+)?(?<![\w-])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,40}(?![\w-])/gi;
+// What says nothing to a person, with the word that takes its place unless that is already in front of it. A hash has 7 or
+// more characters, with both digits and letters so that dates and words stay. Parts of longer ids are left alone.
+const IDS: [string, RegExp][] = [
+  ["branch", /(?:\b(branch|branches)\s+)?(?<![\w-])(?:origin\/)?anvil\/thr_[\w-]+/gi],
+  ["thread", /(?:\b(threads?)\s+)?(?<![\w-])thr_\w+/gi],
+  ["commit", /(?:\b(commits?)\s+)?(?<![\w-])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{7,40}(?![\w-])/gi],
+];
+// Several of them in a row are said once.
+const SEVERAL = /\b(commit|branch|thread)(e?s)?(?:(?:,? and |, ?| )\1)+\b/gi;
 
 // The first of several parts names them all. The hashes stay in what was asked, which the page of the run shows.
 function readableTitle(asked: string, flow: string) {
-  const title = shortTitle(asked.replace(/^1\. /, "").replace(HASH, (_, word: string | undefined) => word ?? "commit"));
-  return /^commit$/i.test(title) ? flow : title;
+  const plain = IDS.reduce((words, [name, id]) => words.replace(id, (_, said: string | undefined) => said ?? name), asked.replace(/^1\. /, "").replaceAll("`", ""));
+  const title = shortTitle(plain.replace(SEVERAL, (_, name: string) => `${name}${name.toLowerCase() === "branch" ? "es" : "s"}`));
+  return /^(?:commits?|branch|branches|threads?)$/i.test(title) ? flow : title;
 }
 
 // Errors of the engine and of GitHub, in words about what happened. Others are shown as they are.

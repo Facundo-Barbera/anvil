@@ -92,14 +92,16 @@ async function explain(github: GitHub, { id, name, conclusion, url, output, ofAc
 
 // What every event about checks says: whether they passed, and for an agent that has to fix them, why not.
 async function verdictOf(github: GitHub, commit: string, checks: Check[]): Promise<Outputs> {
-  const failed = await Promise.all(checks.filter((check) => !passes(check)).map((check) => explain(github, check)));
+  const read = await Promise.all(checks.map(async (check) => ({ check, why: passes(check) ? null : await explain(github, check) })));
+  const failed = read.flatMap(({ why }) => why ?? []);
   return {
     passed: !failed.length,
     conclusion: failed.length ? "failure" : "success",
     summary: (failed.length ? failed.map(({ summary }) => summary) : checks.map(({ name, conclusion, url }) => `${name}: ${conclusion} ${url ?? ""}`)).join("\n"),
     feedback: failed.map(({ feedback }) => feedback).join("\n\n") || null,
     findings: failed.flatMap(({ findings }) => findings),
-    checks: checks.map(({ name, conclusion, url }) => ({ name, conclusion, url })),
+    // One that failed says why itself too, for who is only interested in some of them.
+    checks: read.map(({ check: { name, conclusion, url }, why }) => ({ name, conclusion, url, ...(why && { feedback: why.feedback, findings: why.findings }) })),
     commit,
   };
 }

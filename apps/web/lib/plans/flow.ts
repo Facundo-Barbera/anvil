@@ -166,9 +166,11 @@ const landing = (releases: string[]) => `    land: {
         }
         const failed = failedIn(checks);
         if (!failed.length) return { outputs: { passed: true, commit, checks } };
-        const findings = failed.map(({ name, conclusion }) => \`\${name}: \${conclusion}\`);
-        const feedback = \`CI did not pass for \${commit}, which is on \${branch}:\\n\${failed.map(({ name, conclusion, url }) => \`\${name}: \${conclusion} \${url ?? ""}\`).join("\\n")}\`;
-        return { outputs: { passed: false, commit, checks, findings, feedback, summary: \`CI did not pass: \${findings.join(", ")}\` } };
+        // One that was canceled next to these has nothing to fix.
+        const broken = failed.filter(({ conclusion }) => conclusion !== "cancelled");
+        const feedback = \`CI did not pass for \${commit}, which is on \${branch}:\\n\${broken.map((check) => check.feedback).join("\\n\\n")}\`;
+        const summary = \`CI did not pass: \${broken.map(({ name, conclusion }) => \`\${name}: \${conclusion}\`).join(", ")}\`;
+        return { outputs: { passed: false, commit, checks, findings: broken.flatMap(({ findings }) => findings), feedback, summary } };
       },
     },${
   releases.length
@@ -226,7 +228,7 @@ const proposal = (title: string) => `    ci: {
           await checkCommit({ step, wait }, { commit });
         } catch (error) {
           if (!String(error.message).startsWith("CI did not pass")) throw error;
-          return { outputs: { passed: false, commit, feedback: error.message } };
+          return { outputs: { passed: false, commit, feedback: error.message, findings: error.findings } };
         }
         return { outputs: { passed: true, commit } };
       },

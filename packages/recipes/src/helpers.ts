@@ -573,7 +573,9 @@ export async function checkCommit({ step, wait }: Pick<Verbs, "step" | "wait">, 
   }));
   const ci = await wait("ci", { event: "github.checks", match: { sha: commit } });
   await discard({ step }, { name: "unstage-commit", branches: [String(staged.branch)] });
-  if (ci.outputs.conclusion !== "success") throw new Error(`CI did not pass for ${commit}:\n${ci.outputs.summary}`);
+  const { conclusion, feedback, summary, findings } = ci.outputs;
+  // The findings are for a gate, which knows by them whether a round got any further.
+  if (conclusion !== "success") throw Object.assign(new Error(`CI did not pass for ${commit}:\n${written(feedback) ?? summary}`), { findings });
 }
 
 // Deletes branches that only carried work from one step to the next. Their pull requests close with them.

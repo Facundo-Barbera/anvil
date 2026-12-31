@@ -343,7 +343,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     const id = nodeOf(idOf(record));
     const outputs = record.result?.outputs ?? {};
     const asks = "ask" in record.options;
-    const checks = Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]) : [];
+    const checks = Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]).map(({ name, conclusion, url }) => ({ name, conclusion, url })) : [];
     const answer =
       asks && record.result
         ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }

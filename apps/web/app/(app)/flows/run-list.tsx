@@ -42,7 +42,8 @@ export function Run({ run }: { run: RunSummary }) {
       </p>
       {run.now.length > 0 && <p className="text-sm">Now: {run.now.join(", ")}</p>}
       {run.failure && (
-        <p className="text-sm">
+        // It can have the end of a log. The page of the run shows all of it.
+        <p className="line-clamp-3 text-sm">
           {run.failure.step && `At “${run.failure.step}”: `}
           {run.failure.reason}
         </p>
