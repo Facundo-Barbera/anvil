@@ -15,9 +15,9 @@ function redirectFor(pathname: string, access: Access) {
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
-  const ask = async () => {
+  const connect = () => {
     const { url, key } = supabaseConfig();
-    const supabase = createServerClient(url, key, {
+    return createServerClient(url, key, {
       global: { fetch: supabaseFetch },
       cookies: {
         getAll: () => request.cookies.getAll(),
@@ -29,10 +29,9 @@ export async function proxy(request: NextRequest) {
         },
       },
     });
-    return (await supabase.auth.getClaims()).data?.claims;
   };
 
-  const target = redirectFor(request.nextUrl.pathname, readAccess(await claimsOf(request.cookies.getAll(), ask)));
+  const target = redirectFor(request.nextUrl.pathname, readAccess(await claimsOf(request.cookies.getAll(), connect)));
   if (!target) return response;
 
   const refusal = NextResponse.redirect(new URL(target, request.url), 303);

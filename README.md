@@ -82,7 +82,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 
 Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit; the only ceiling is the EC2 vCPU quota of the AWS account. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice, and so does a machine whose work could not be saved.
 
-Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or the [e2e user](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
+Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email, through Resend, to the address that the owner of the thread wrote in Settings, or to nobody without one. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or a [test person](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
 
 `GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
 
@@ -102,6 +102,8 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
+- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread until they add one.
+- Only the rule about pushing straight to the main branch is shared. It belongs to the repository (`repository_rules`), so a change applies to everybody who works on it, and is in the audit log of each of them.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The owner can let a bot decide for one project, under "Approving for you" in Settings.
 - A bot can replace the proposal of a thread that is waiting, but can make a thread wait only when it creates it, with `plan_first`.

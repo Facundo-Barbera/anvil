@@ -3,6 +3,8 @@ import type { Direct } from "./direct.js";
 export const machineTags = {
   managed: "anvil:managed",
   thread: "anvil:thread",
+  // The person whose thread it is.
+  owner: "anvil:owner",
   runsOn: "anvil:runs-on",
   idleSince: "anvil:idle-since",
   savedTurn: "anvil:saved-turn",
@@ -56,8 +58,9 @@ export interface LossEvidence {
   console: string | null;
 }
 
+// An earlier website does not say whose thread it is.
 export type MachinesRequest =
-  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot; rehearsedError: string | null }
+  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot; rehearsedError: string | null; ownerId?: string }
   | { action: "stop"; threadId: string; lost: boolean }
   | { action: "delete" | "desktop"; threadId: string }
   | { action: "clean" };

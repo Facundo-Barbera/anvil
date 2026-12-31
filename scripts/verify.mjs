@@ -798,8 +798,8 @@ Your proposal has one entry in details, with a Mermaid flowchart of the two step
 // chooses another model for the work.
 const approve = (id) =>
   sql(
-    `select public.decide_plan(u.email, null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
-     from public.threads t join auth.users u on u.id = t.owner_id where t.id = :'id';`,
+    `select public.decide_plan(null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
+     from public.threads t where t.id = :'id';`,
     { id },
   );
 

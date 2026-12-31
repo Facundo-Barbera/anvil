@@ -80,6 +80,7 @@ const reasons: Record<FailureCode, string> = {
   stopped_by_owner: "You stopped this thread",
   rate_limited: "Claude reached its usage limit",
   session_failed: "Claude refused the session of its account",
+  no_claude_account: "This thread has no Claude account",
   workflow_invalid: "The project's workflow file has a mistake",
   access_unavailable: "The repository could not be opened",
   delivery_conflict: "Not delivered: conflict",
@@ -172,7 +173,11 @@ function Notices({ thread, accounts }: NoticesProps) {
           title={reasons[failure.code as FailureCode] ?? "The work stopped before it was done"}
         >
           {failure.code !== "stopped_by_owner" && <p>{failure.message}</p>}
-          <p>The thread is kept. Continue it with a new message and its machine starts again.</p>
+          {failure.code === "no_claude_account" ? (
+            <Link href="/settings/claude" className="target">Claude accounts</Link>
+          ) : (
+            <p>The thread is kept. Continue it with a new message and its machine starts again.</p>
+          )}
         </Notice>
       )}
     </>

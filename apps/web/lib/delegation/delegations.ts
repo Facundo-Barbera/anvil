@@ -30,7 +30,7 @@ export async function listDelegations(owner: string): Promise<Delegation[]> {
   return data;
 }
 
-const createErrors = ["passkey_not_fresh", "already_delegated", "invalid_input"] as const;
+const createErrors = ["passkey_not_fresh", "already_delegated", "invalid_input", "not_found"] as const;
 export type CreateDelegationError = (typeof createErrors)[number];
 
 export async function createDelegation(input: {
@@ -56,8 +56,8 @@ export async function createDelegation(input: {
   throw new Error(`Delegation could not be created: ${error.code}`);
 }
 
+// The database only finds one that this person gave.
 export async function revokeDelegation(owner: string, id: string): Promise<boolean> {
-  if (!(await listDelegations(owner)).some((delegation) => delegation.id === id)) return false;
   const { data, error } = await adminClient().rpc("revoke_delegation", {
     p_owner: owner,
     p_delegation_id: id,

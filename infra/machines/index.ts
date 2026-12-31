@@ -14,9 +14,10 @@ async function startMachine({
   alive,
   boot,
   rehearsedError,
+  ownerId,
 }: Extract<MachinesRequest, { action: "start" }>) {
   const [[machine]] = await Promise.all([list(threadId), readToken()]);
-  if (!machine) return done("started", await launch(threadId, runsOn, boot, rehearsedError));
+  if (!machine) return done("started", await launch(threadId, runsOn, boot, rehearsedError, ownerId));
   if (machine.state === "starting") return done("wait", machine);
   if (machine.state === "running" && alive) {
     await forgetCleanup(machine);

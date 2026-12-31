@@ -42,9 +42,9 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
   }
 
   return {
-    async start(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
+    async start(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null, ownerId: string) {
       const alive = await isAlive(threadId);
-      const { outcome } = await ask({ action: "start", threadId, runsOn, alive, boot, rehearsedError });
+      const { outcome } = await ask({ action: "start", threadId, runsOn, alive, boot, rehearsedError, ownerId });
       return outcome;
     },
     async stop(threadId: string, lost = false) {

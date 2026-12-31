@@ -10,6 +10,7 @@ import type { SentMessage, Thread, ThreadAccess } from "./types";
 
 export type QueuedThread = {
   id: string;
+  ownerId: string;
   stateVersion: number;
   access: ThreadAccess;
   workflow: Workflow | null;
@@ -43,6 +44,7 @@ const needsApproval = ({ ask_first, latest_plan_version: latest, approved_plan_v
 
 const queued = (thread: Thread): QueuedThread => ({
   id: thread.id,
+  ownerId: thread.owner_id,
   stateVersion: thread.state_version,
   access: thread.access,
   workflow: thread.workflow,

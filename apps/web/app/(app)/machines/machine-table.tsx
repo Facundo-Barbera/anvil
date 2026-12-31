@@ -43,7 +43,7 @@ const threadOf = ({ thread_id }: Machine) => `/threads/${encodeURIComponent(thre
 
 function Actions({ machine, onAction, onRun }: Handlers & { machine: Machine }) {
   const { id, thread_id, title, desktop } = machine;
-  if (!machine.own || (!isOn(machine) && !machine.can_delete)) return null;
+  if (!isOn(machine) && !machine.can_delete) return null;
   return (
     <div className="flex flex-wrap gap-2 *:whitespace-nowrap">
       {machine.can_delete && (
@@ -107,14 +107,12 @@ function Details({ machine, now, ...handlers }: Handlers & { machine: Machine; n
       {isSilent(machine, now) && <p>It does not answer. It is cleaned up after 10 minutes without an answer.</p>}
       <Actions machine={machine} {...handlers} />
       {/* On a phone the whole card opens these details, so the name is not the link there. */}
-      {machine.own && (
-        <Button asChild className="justify-self-start desk:hidden">
-          <Link href={threadOf(machine)}>
-            <MessageSquare aria-hidden />
-            Open thread
-          </Link>
-        </Button>
-      )}
+      <Button asChild className="justify-self-start desk:hidden">
+        <Link href={threadOf(machine)}>
+          <MessageSquare aria-hidden />
+          Open thread
+        </Link>
+      </Button>
       {machine.last_loss && <LossCard loss={machine.last_loss} open />}
       <Facts items={facts.filter(({ value }) => value)} />
     </div>
@@ -133,13 +131,11 @@ const stateOptions: { value: MachineView["state"]; label: string }[] = [
 ];
 
 function askerOptions({ askers, uses }: Snapshot): Option[] {
-  const has = (grp: string) => uses.some((use) => use.grp === grp);
+  const tests = uses.some(({ grp }) => grp === "checks");
   return [
-    { value: "mine", label: has("checks") || has("e2e") ? "You and your bots" : "Everyone" },
+    { value: "mine", label: "You and your bots" },
     ...askers.map(({ value, name }) => ({ value, label: name === "you" ? "Only you" : name })),
-    ...(has("checks") ? [{ value: "checks", label: "Checks of anvil" }] : []),
-    ...(has("e2e") ? [{ value: "e2e", label: "Test account" }] : []),
-    ...(has("checks") || has("e2e") ? [{ value: "all", label: "Everyone, with tests" }] : []),
+    ...(tests ? [{ value: "checks", label: "Checks of anvil" }, { value: "all", label: "All, with tests" }] : []),
   ];
 }
 
@@ -193,7 +189,6 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
           </span>
         );
         const account = machine.claude_account && <span className="block text-muted-foreground">Claude: {machine.claude_account}</span>;
-        if (!machine.own) return <>{text("")}{account}</>;
         return (
           <>
             <Link href={threadOf(machine)} title={machine.title} className="line-clamp-2 font-medium phone:hidden">

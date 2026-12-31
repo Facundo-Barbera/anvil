@@ -7,12 +7,11 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { e2e } from "@/lib/access";
 import { listAudit } from "@/lib/audit/log";
 import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";
-import { requireAccess } from "@/lib/session";
+import { requireAccess, type Owner } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { listBots } from "@/lib/tokens/bots";
 import { botLabel } from "@/lib/tokens/bot-name";
@@ -158,8 +157,8 @@ async function Approving({ email }: { email: string }) {
   );
 }
 
-async function Audit({ email, before }: { email: string; before: number }) {
-  const audit = await listAudit(email, { before: Number.isSafeInteger(before) && before > 0 ? before : undefined });
+async function Audit({ owner, before }: { owner: Owner; before: number }) {
+  const audit = await listAudit(owner, { before: Number.isSafeInteger(before) && before > 0 ? before : undefined });
   return (
     <>
       {audit.entries.length > 0 ? (
@@ -188,7 +187,8 @@ async function Audit({ email, before }: { email: string; before: number }) {
 }
 
 export default async function SettingsPage({ params, searchParams }: PageProps<"/settings/[[...section]]">) {
-  const { id, email } = await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
+  const { id, email } = owner;
   const [{ section = ["general"] }, { before }] = await Promise.all([params, searchParams]);
   const current = sections.find(({ id }) => id === section.join("/"));
   if (!current) notFound();
@@ -220,11 +220,11 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
-        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
+        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesShared={!owner.isTest} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
         {current.id === "write" && <Write />}
         {current.id === "approving" && <Approving email={email} />}
-        {current.id === "audit" && <Audit email={email} before={Number(before)} />}
+        {current.id === "audit" && <Audit owner={owner} before={Number(before)} />}
       </div>
     </>
   );

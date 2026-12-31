@@ -156,6 +156,8 @@ function connect(anvil: Anvil, database: Database, firstToken: string, { show, c
   };
 }
 
+type OfTurn = Pick<TurnGrant, "repository" | "ownerId">;
+
 type Turn = {
   user: AgentUser;
   grant: TurnGrant;
@@ -163,7 +165,7 @@ type Turn = {
   database: Database;
   link: ReturnType<typeof connect>;
   processes: ReturnType<typeof agentProcesses>;
-  open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
+  open: (grant: OfTurn) => Promise<ThreadSession>;
 };
 
 function cleaned(report: FinishReport, clean: (text: string) => string): FinishReport {
@@ -283,7 +285,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     });
   try {
     await prepare(user);
-    const opened = await open(grant.repository);
+    const opened = await open(grant);
     session = opened;
     claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : [])]);
@@ -406,7 +408,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
 
   const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
-  const open = async (repository: TurnGrant["repository"]) => {
+  const open = async ({ repository, ownerId }: OfTurn) => {
     if (session) return session;
     session = await openSession({
       threadId: first.threadId,
@@ -416,14 +418,14 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
       repository,
     });
     if (repository) {
-      await shareTurboCache(user, repository).catch((error) => console.error(`No shared turbo cache: ${describe(error)}`));
+      await shareTurboCache(user, repository, ownerId).catch((error) => console.error(`No shared turbo cache: ${describe(error)}`));
     }
     return session;
   };
 
   if (first.purpose === "save") {
     saving = true;
-    await (await open(null)).save(first.turnId);
+    await (await open({ repository: null })).save(first.turnId);
     return;
   }
   let grant: TurnGrant | null = first;

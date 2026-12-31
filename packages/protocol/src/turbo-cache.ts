@@ -1,5 +1,5 @@
-// What turbo built, shared by the machines of threads and CI. Each of the two writes to a folder of its own: CI never
-// reads what a thread wrote, because a thread runs whatever its agent wants.
+// What turbo built, shared by the machines of threads and CI. CI and each person write to a folder of their own.
+// Everybody reads that of CI, and nobody that of another person, because a thread runs whatever its agent wants.
 export const turboCache = {
   bucket: "anvil-turbo-cache-800407728644",
   region: "us-east-1",
@@ -7,4 +7,4 @@ export const turboCache = {
   keptDays: 14,
 } as const;
 
-export type TurboWriter = "ci" | "threads";
+export type TurboWriter = "ci" | `threads/${string}`;

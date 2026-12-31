@@ -62,14 +62,14 @@ function MainBranch({ project: { id, name, repository, deliver_to_default: allow
       <p className="text-sm text-muted-foreground">
         {allowed
           ? "A thread that is asked to can push to the main branch, without a pull request."
-          : "Threads push to other branches. Their work reaches the main branch with a pull request."}
+          : "Threads push to other branches. Their work reaches the main branch with a pull request."} This is the same for everybody in anvil who works on this repository, and whoever can push to it can change it.
       </p>
       <AccessSwitch
         on={allowed}
         state={`Straight to main: ${allowed ? "On" : "Off"}`}
         about={name}
         title={`Let threads push straight to main in ${name}`}
-        description={`Threads that can write to ${repository} will be able to push to its main branch without a pull request, when whoever starts them asks for it. This is recorded in the audit log.`}
+        description={`Threads that can write to ${repository} will be able to push to its main branch without a pull request, when whoever starts them asks for it. It applies to everybody in anvil who works on that repository. This is recorded in the audit log.`}
         turnOn={deliverToDefault.bind(null, id, true)}
         turnOff={deliverToDefault.bind(null, id, false)}
       />

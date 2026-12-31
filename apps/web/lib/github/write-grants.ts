@@ -61,13 +61,7 @@ export async function projectAccess(bot: BotIdentity) {
 
 export const writeLog: WriteLog = {
   async start(threadId, branch) {
-    const admin = adminClient();
-    const thread = await admin.from("threads").select("owner_id").eq("id", threadId).single<{ owner_id: string }>();
-    if (thread.error) throw new Error(`Loading the thread failed: ${thread.error.code}`);
-    const owner = await admin.auth.admin.getUserById(thread.data.owner_id);
-    if (owner.error) throw new Error(`Loading the owner failed: ${owner.error.code}`);
-    const { data, error } = await admin.rpc("start_repository_write", {
-      p_owner: owner.data.user.email?.toLowerCase(),
+    const { data, error } = await adminClient().rpc("start_repository_write", {
       p_thread_id: threadId,
       p_branch: branch,
     });
@@ -125,18 +119,6 @@ export async function grantWrite(input: {
   const known = grantErrors.find((code) => code === error.message);
   if (known) return known;
   throw new Error(`Write access could not be granted: ${error.code}`);
-}
-
-export async function setDeliverToDefault(projectId: string, allowed: boolean): Promise<GrantWriteError | null> {
-  const { error } = await (await serverClient()).rpc("set_deliver_to_default", {
-    target_project: projectId,
-    allowed,
-  });
-  if (!error) return null;
-
-  const known = grantErrors.find((code) => code === error.message);
-  if (known) return known;
-  throw new Error(`Pushing to the default branch could not be changed: ${error.code}`);
 }
 
 export async function revokeWrite(grantId: string): Promise<boolean> {

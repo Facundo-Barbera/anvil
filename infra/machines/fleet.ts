@@ -159,13 +159,14 @@ function rehearse(name: string | null) {
   if (name) throw Object.assign(new Error("Rehearsed"), { name });
 }
 
-export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
+export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null, ownerId: string | undefined) {
   const script = userData(boot);
   const image = await latestImage(runsOn);
   const tags = toTags({
     [machineTags.managed]: "true",
     [machineTags.thread]: threadId,
     [machineTags.runsOn]: runsOn,
+    ...(ownerId ? { [machineTags.owner]: ownerId } : {}),
   });
   for (const [index, subnet] of subnets.entries()) {
     try {

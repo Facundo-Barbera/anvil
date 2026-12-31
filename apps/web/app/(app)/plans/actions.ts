@@ -34,11 +34,11 @@ const reasonOf = (error: unknown) => {
 };
 
 export async function review(_: ReviewState, form: FormData): Promise<ReviewState> {
-  const { id, email } = await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
 
   const threadId = String(form.get("thread_id"));
   const target = {
-    actor: { kind: "owner", id, email },
+    actor: { kind: "owner", id: owner.id },
     threadId,
     planVersion: Number(form.get("plan_version")),
     planSha256: String(form.get("plan_sha256")),
@@ -53,7 +53,7 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
   if (decision === "flow") {
     // Before the decision, so that a plan that cannot be a flow is not approved as one.
     try {
-      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note, wanted });
+      start = await prepareFlow(owner, { threadId, version: target.planVersion, note, wanted });
     } catch (error) {
       return { error: `The flow could not be made. ${reasonOf(error)}` };
     }
@@ -91,10 +91,10 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
 }
 
 export async function runFlow(_: ReviewState, form: FormData): Promise<ReviewState> {
-  const { id, email } = await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
   let run: string;
   try {
-    const start = await prepareFlow({ id, email }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
+    const start = await prepareFlow(owner, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
     run = await start();
   } catch (error) {
     return { error: reasonOf(error) };

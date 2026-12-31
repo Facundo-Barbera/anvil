@@ -378,7 +378,7 @@ export const tools = [
   }),
   tool({
     name: "update_claude_account",
-    description: "Rename a Claude account, or store a new token for it when its session failed. Only the owner replaces the token of the default one.",
+    description: "Rename a Claude account, or store a new token for it when its session failed. The one that comes with anvil only gets its token from the owner.",
     input: z
       .strictObject({ claude_account: accountName, name: text.max(60).optional().describe("Its new name"), token: setupToken.optional() })
       .refine(({ name, token }) => name ?? token, { error: "Give name, token or both." }),
@@ -391,7 +391,7 @@ export const tools = [
   tool({
     name: "remove_claude_account",
     description:
-      "Remove a Claude account and delete its token from anvil. Its projects and threads use the default account from their next turn on. The default one cannot be removed.",
+      "Remove a Claude account and delete its token from anvil. Its projects and threads use the default account from their next turn on. The one that comes with anvil cannot be removed.",
     input: z.strictObject({ claude_account: accountName }),
     output: claudeAccounts,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },

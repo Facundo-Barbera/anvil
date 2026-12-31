@@ -3,7 +3,6 @@ import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { defaultChoice, readChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
-import { e2e } from "@/lib/access";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
 import { threadCosts } from "@/lib/machines/cost";
@@ -103,7 +102,7 @@ export type Ask = RunSummary["asks"][number];
 
 export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   // Runs of checks are only in the list of the user of the checks. A link to one still opens it.
-  const { data, error } = await runsOf(owner).eq("is_test", owner.email === e2e.email).order("created_at", { ascending: false }).returns<Row[]>();
+  const { data, error } = await runsOf(owner).eq("is_test", owner.isTest).order("created_at", { ascending: false }).returns<Row[]>();
   if (error) throw new Error(`Loading the runs failed: ${error.code}`);
   // What ended says enough by itself, except a run from before anvil stored where it failed.
   const looked = data.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
@@ -223,7 +222,7 @@ export type InputField = Offered["fields"][number];
 
 // Everything a person needs to start a run: the projects, what each one can use and has on, and the threads that pushed
 // something a recipe can work with.
-export async function startOptions({ id, email }: Owner) {
+export async function startOptions({ id, isTest }: Owner) {
   const [projects, recipes, accounts, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
@@ -232,7 +231,7 @@ export async function startOptions({ id, email }: Owner) {
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
       .eq("owner_id", id)
-      .eq("is_test", email === e2e.email)
+      .eq("is_test", isTest)
       .eq("outputs->delivery->>status", "published")
       .order("updated_at", { ascending: false })
       .returns<{ id: string; title: string; project_id: string | null; delivery: { branch: string; commit: string } }[]>(),
