@@ -92,7 +92,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
       <section ref={table} tabIndex={-1} aria-label="Machines of the month" className="scroll-mt-4 outline-none">
         <MachineTable snapshot={snapshot} view={view} onView={change} onAction={act} onRun={run} />
       </section>
-      <Cost snapshot={snapshot} tests={snapshot.uses.some(({ grp }) => grp !== "mine") || snapshot.bill !== null} onShow={show} />
+      <Cost snapshot={snapshot} onShow={show} />
       <About />
     </>
   );

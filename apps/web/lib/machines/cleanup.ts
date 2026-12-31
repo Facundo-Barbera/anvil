@@ -31,7 +31,7 @@ export function machineCleanup(
     if (action === "stop") await queue.recordStop(id, threadId);
   }
 
-  return async function tick(message: Exclude<Tick, { kind: "bill" }>) {
+  return async function tick(message: Tick) {
     if (message.kind === "review") {
       const reply: ReviewReply = { machines: await review(message), direct: message.direct ? await directAccess() : undefined };
       return reply;

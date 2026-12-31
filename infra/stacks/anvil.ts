@@ -58,7 +58,7 @@ export class AnvilStack extends Stack {
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
     gitHub.action.grantInvoke(access.releaseRole);
     this.addBudget(props.alertEmail);
-    // The bill tells what anvil cost by the tag that its machines have.
+    // Tells what belongs to anvil from the rest of the account.
     Tags.of(this).add(machineTags.managed, "true");
 
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });

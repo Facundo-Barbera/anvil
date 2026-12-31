@@ -1,14 +1,11 @@
-import type { BillLine } from "@anvil/protocol";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { DataTable } from "@anvil/ui/data-table";
 import { Disclosure } from "@anvil/ui/disclosure";
-import { Notice } from "@anvil/ui/notice";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Calculator, ReceiptText } from "lucide-react";
+import { Calculator } from "lucide-react";
 import type { ReactNode } from "react";
 import { fileSize, usd } from "../threads/format";
-import { When } from "../threads/when";
 import { cents, splitCents } from "./cents";
 import type { Filter, Snapshot, Use } from "./types";
 
@@ -16,7 +13,7 @@ const sum = <Item,>(items: Item[], of: (item: Item) => number) => items.reduce((
 const costOf = ({ time_usd, address_usd, disk_usd }: Pick<Use, "time_usd" | "address_usd" | "disk_usd">) => time_usd + address_usd + disk_usd;
 const hours = (count: number) => `${count.toLocaleString("en-GB", { maximumFractionDigits: 1 })} h`;
 const machinesOf = (count: number) => `${count} ${count === 1 ? "machine" : "machines"}`;
-const money = (amount: number) => `${amount < 0 ? "-" : ""}$${Math.abs(amount).toFixed(2)}`;
+const money = (amount: number) => `$${amount.toFixed(2)}`;
 
 type Line = { key: string; what: string; note: ReactNode; amount: number; exact?: number; show?: Filter; strong?: boolean };
 
@@ -90,78 +87,15 @@ export function monthSoFar(snapshot: Snapshot) {
   return `${name} so far: ${usd(total)}${parts}. Expected by month end: ${usd(total / elapsed)}.`;
 }
 
-// How AWS names what the estimate has, and what it does not have.
-const kinds: [RegExp, string, ((use: Use) => number)?][] = [
-  [/BoxUsage/, "Machines, time on", ({ time_usd }) => time_usd],
-  [/PublicIPv4/, "Public addresses", ({ address_usd }) => address_usd],
-  [/VolumeUsage/, "Disks", ({ disk_usd }) => disk_usd],
-  [/CPUCredits/, "CPU above the baseline"],
-  [/Snapshot/, "Snapshots of machine images"],
-  [/DataTransfer|-Bytes/, "Data transfer"],
-];
-
-function against(billed: BillLine[], uses: Use[]) {
-  const found = new Map(kinds.flatMap(([, what, of]) => (of ? [[what, { what, estimated: sum(uses, of) as number | null, billed: 0 }]] : [])));
-  for (const { service, usage_type, usd: amount } of billed) {
-    const what = kinds.find(([pattern]) => pattern.test(usage_type))?.[1] ?? service;
-    const row = found.get(what) ?? { what, estimated: null, billed: 0 };
-    found.set(what, { ...row, billed: row.billed + amount });
-  }
-  return [...found.values()].toSorted((a, b) => b.billed - a.billed);
-}
-
-function Bill({ bill, uses }: Pick<Snapshot, "bill" | "uses">) {
-  if (!bill?.read_at) {
-    return (
-      <Notice kind="info" title={bill?.error ? "AWS did not give the bill" : "AWS was not asked for the bill of this month yet"}>
-        <p>
-          {bill?.error ? `Cost Explorer answered ${bill.error}. ` : ""}anvil asks once a day, at 09:00 UTC. Until then these are only
-          estimates.
-        </p>
-      </Notice>
-    );
-  }
-  const tagged = bill.anvil.length > 0;
-  const rows = against(tagged ? bill.anvil : bill.account, uses);
-  const [billed, estimated] = [sum(rows, (row) => row.billed), sum(rows, (row) => row.estimated ?? 0)];
-  const whole = sum(bill.account, (line) => line.usd);
-  return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        {tagged ? `What has the tag of anvil. The whole AWS account: ${money(whole)}.` : "The whole AWS account, also what is not of anvil."} Before
-        credits, read <When at={bill.read_at} />. AWS adds the last day later.
-        {bill.error && ` The last read failed: ${bill.error}.`}
-      </p>
-      {!tagged && (
-        <Notice kind="info" title="AWS does not tell yet which part is anvil">
-          <p>
-            In the AWS console, Billing and Cost Management, Cost allocation tags: activate <code>anvil:managed</code>, and then choose
-            Backfill tags from this month.
-          </p>
-        </Notice>
-      )}
-      <DataTable
-        label="The bill of AWS against the estimate"
-        stacked
-        rows={rows}
-        rowKey={({ what }) => what}
-        columns={[
-          { header: "What", onSmall: "title", cell: ({ what }) => what, total: "Total" },
-          { header: "Billed", numeric: true, cell: (row) => money(row.billed), total: money(billed) },
-          { header: "Estimated", numeric: true, cell: (row) => (row.estimated === null ? "Not counted" : money(row.estimated)), total: money(estimated) },
-          { header: "Difference", numeric: true, cell: (row) => money(row.billed - (row.estimated ?? 0)), total: money(billed - estimated) },
-        ]}
-      />
-    </>
-  );
-}
-
-export function Cost({ snapshot, tests, onShow }: { snapshot: Snapshot; tests: boolean; onShow: (filter: Filter) => void }) {
+export function Cost({ snapshot, onShow }: { snapshot: Snapshot; onShow: (filter: Filter) => void }) {
   const { lines, total } = linesOf(snapshot);
   const perHour = Object.entries(computeTypes).map(([name, { hourlyUsd }]) => `$${hourlyUsd} for ${name}`).join(" and ");
   return (
     <section className="grid gap-3">
       <h2>What it cost</h2>
+      <p className="max-w-[70ch] text-sm text-muted-foreground">
+        These costs are estimates: the hours that anvil measured, at the prices that AWS publishes. They are not the bill of AWS.
+      </p>
       <DataTable
         label="What this month cost"
         stacked
@@ -200,14 +134,6 @@ export function Cost({ snapshot, tests, onShow }: { snapshot: Snapshot; tests: b
           },
         ]}
       />
-      {tests && (
-        <>
-          <h3 className="flex flex-wrap items-center gap-x-3 pt-2 text-sm">
-            Against the bill <StatusBadge icon={ReceiptText} tone="closed">Billed</StatusBadge>
-          </h3>
-          <Bill bill={snapshot.bill} uses={snapshot.uses} />
-        </>
-      )}
       <Disclosure title="How it is estimated, and what is missing">
         <p className="text-sm">
           List prices of us-east-1: {perHour} per hour on, ${addressHourlyUsd} per hour for the public address, ${diskGiBMonthUsd} per GB of
@@ -215,7 +141,7 @@ export function Cost({ snapshot, tests, onShow }: { snapshot: Snapshot; tests: b
         </p>
         <p className="text-sm">
           Not estimated, because anvil does not measure it: CPU above the baseline of ec2-small ($0.04 per vCPU and hour), Lambda, logs,
-          secrets, the saved work of threads, machine images and the machines that build them, and data transfer. The bill has them.
+          secrets, the saved work of threads, machine images and the machines that build them, and data transfer.
         </p>
       </Disclosure>
     </section>

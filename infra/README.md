@@ -46,16 +46,9 @@ Without a stored sweeper token no machine starts, because nothing could clean it
 
 ### What it cost
 
-The page of the machines adds up a month from the hours in the database and the list prices in `packages/protocol/src/machines.ts`. That is an estimate. Every day at 09:00 UTC a second schedule makes `machines` ask Cost Explorer what AWS billed this month and the one before, and web keeps the answer in `aws_bills`. It asks twice, for the whole account and for what has the tag `anvil:managed`, and AWS charges $0.01 for each question. The role can only read (`ce:GetCostAndUsage`). The client of Cost Explorer comes with the runtime of the function.
+The page of the machines adds up a month from the hours that anvil measured, which are in the database, and the prices that AWS publishes, which are in `packages/protocol/src/machines.ts`. **It is an estimate, and the page says so.** anvil never asks AWS for the bill: AWS tells costs apart by a tag only if the management account of the organization allows it, and it does not.
 
-The tag is on the stack, the machines, their disks and their network interfaces, which carry the public address. AWS tells costs apart by it only once the owner activates it, in the console or in CloudShell. The second command does the same for the days before:
-
-```sh
-aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=anvil:managed,Status=Active
-aws ce start-cost-allocation-tag-backfill --backfill-from 2026-12-01T00:00:00Z
-```
-
-The stack `AnvilImages`, the machines that build images and the snapshots of the images do not have the tag: a builder with it would be taken for a machine of a thread. They are only in the figure of the whole account.
+The stack, the machines, their disks and their network interfaces have the tag `anvil:managed`. It costs nothing, and the permissions of `machines` and the search for images depend on it. The images have it too, but not the stack `AnvilImages`, the machines that build images and the snapshots: a builder with it would be taken for a machine of a thread.
 
 ### No room in AWS
 
