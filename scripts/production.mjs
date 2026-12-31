@@ -5,6 +5,9 @@ import { appendFileSync } from "node:fs";
 
 const ORIGIN = process.env.SITE ?? "https://anvil.bixku.dev";
 export const BOT = "release-check";
+// BOT is one of the owner. This one is of the e2e user, for the checks whose work shows outside the list of threads, such
+// as a plan. Whatever they leave behind, also when they fail, is never in the account of the owner.
+const E2E_BOT = "release-check-e2e";
 export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
 export const FINAL = ["done", "failed", "canceled"];
@@ -35,13 +38,16 @@ export function newToken() {
 }
 
 const { token, hash, hint } = newToken();
-console.log(`::add-mask::${token}`);
+const e2e = newToken();
+export const E2E_TOKEN = e2e.token;
+for (const secret of [token, E2E_TOKEN]) console.log(`::add-mask::${secret}`);
 
 export const revoke = () =>
   sql(
     `update public.client_tokens set revoked_at = clock_timestamp()
-     where revoked_at is null and client_id in (select id from public.clients where name = :'bot');`,
-    { bot: BOT },
+     where revoked_at is null and client_id in (select id from public.clients where name = :'bot'
+       or name = :'e2e_bot' and owner_id = (select id from auth.users where email = :'e2e'));`,
+    { bot: BOT, e2e_bot: E2E_BOT, e2e: E2E },
   );
 
 export function issue() {
@@ -49,14 +55,19 @@ export function issue() {
     `insert into public.clients (owner_id, name, is_test)
      select owner_id, :'bot', true from public.projects
      where repository = :'repository' and owner_id in (select id from auth.users where email <> :'e2e')
+     on conflict (owner_id, name) do nothing;
+     insert into public.clients (owner_id, name, is_test) select id, :'e2e_bot', true from auth.users where email = :'e2e'
      on conflict (owner_id, name) do nothing;`,
-    { bot: BOT, repository: REPOSITORY, e2e: E2E },
+    { bot: BOT, e2e_bot: E2E_BOT, repository: REPOSITORY, e2e: E2E },
   );
   revoke();
   sql(
     `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
-     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients where name = :'bot';`,
-    { bot: BOT, hash, hint },
+     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients where name = :'bot';
+     insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
+     select c.id, c.owner_id, :'e2e_hash', :'e2e_hint', now() + interval '1 hour'
+     from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name = :'e2e_bot';`,
+    { bot: BOT, hash, hint, e2e_bot: E2E_BOT, e2e_hash: e2e.hash, e2e_hint: e2e.hint, e2e: E2E },
   );
 }
 
@@ -83,7 +94,7 @@ export async function call(name, args, as = token) {
 
 // Waiting asks the database, which costs the website nothing. What it waited for is then read the way a bot does.
 export const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
-export const viaMcp = async (id) => (await call("status", { thread_id: id })).threads[0];
+export const viaMcp = async (id, as = token) => (await call("status", { thread_id: id }, as)).threads[0];
 
 export function expect(met, what) {
   if (!met) throw new Error(what);

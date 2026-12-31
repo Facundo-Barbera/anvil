@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_TOKEN, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
 import { checkModels, expectUsed } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
@@ -233,18 +233,18 @@ const deliveryOf = (id) =>
   );
 
 // A thread on a machine of its own that no other rehearsal uses, and without a project unless one is given.
-async function rehearse(title, prompt, check, more = {}) {
-  const { thread_id: id } = await call("create_thread", { title, prompt, ...more });
-  await watch(title, id, check);
+async function rehearse(title, prompt, check, more = {}, as = undefined) {
+  const { thread_id: id } = await call("create_thread", { title, prompt, ...more }, as);
+  await watch(title, id, check, as);
 }
 
-async function watch(title, id, check) {
+async function watch(title, id, check, as) {
   console.log(`${title}: ${id}`);
   try {
     await check(id);
   } finally {
-    const { state } = await viaMcp(id);
-    if (!FINAL.includes(state)) await call("cancel", { thread_id: id, reason: "The rehearsal ended" });
+    const { state } = await viaMcp(id, as);
+    if (!FINAL.includes(state)) await call("cancel", { thread_id: id, reason: "The rehearsal ended" }, as);
     rest(id);
   }
 }
@@ -426,9 +426,10 @@ const inWords = (counts) => Object.entries(counts).flatMap(([name, count]) => (n
 // The threads of this run are in the account of the owner. Not one of them may be in its list. What the owner or another
 // bot started meanwhile is counted apart, so that using anvil during the check does not make it fail.
 async function listAsBefore(before) {
-  const [mine, shown, others] = sql(
-    `select count(*) filter (where mine), count(*) filter (where mine and listed), count(*) filter (where listed and not mine)
-     from (select public.place(t) in ('current', 'snoozed', 'settled') as listed,
+  const [mine, shown, others, planned] = sql(
+    `select count(*) filter (where mine), count(*) filter (where mine and listed), count(*) filter (where listed and not mine),
+       count(*) filter (where mine and planned)
+     from (select exists (select 1 from public.plans p where p.thread_id = t.id) as planned, public.place(t) in ('current', 'snoozed', 'settled') as listed,
          coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or t.rehearsed_recipient is not null as mine
        from public.threads t
        join auth.users u on u.id = t.owner_id
@@ -442,10 +443,11 @@ async function listAsBefore(before) {
   publish("The list of the owner before and after this run", [
     `Before: ${inWords(before)}`,
     `After: ${inWords(after)}`,
-    `This run made ${mine} threads in that account, and ${shown} of them are in the list`,
+    `This run made ${mine} threads in that account, ${shown} of them are in the list, and ${planned} have a plan`,
     `Threads that somebody else started meanwhile: ${others}`,
   ].join("\n"));
   expect(mine > 0 && shown === 0 && after.all === before.all + others, "Running Verify changed the list of the owner");
+  expect(planned === 0, "Running Verify left a plan in the account of the owner. A check that makes one has to work as the e2e user");
 }
 
 // The migration settled what had ended. Until then the list had every thread.
@@ -782,8 +784,8 @@ const memoryAndDevServer = () =>
 const PLANNED = `Write the file planned.txt with the word planned in your workspace, and print it with cat.
 Your proposal has one entry in details, with a Mermaid flowchart of the two steps.`;
 
-// The same decision as the button of the page Plans, for the owner, who can only sign in with a passkey. It chooses
-// another model for the work.
+// The same decision as the button of the page Plans, in the name of the e2e user, whose bot asked for the plan. It
+// chooses another model for the work.
 const approve = (id) =>
   sql(
     `select public.decide_plan(u.email, null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
@@ -801,11 +803,11 @@ const planFirst = () =>
         expect(!FINAL.includes(state), `${id} ended as ${state} without a plan: ${failure}`);
         expect(Date.now() - started < PATIENCE_MS, `${id}: it handed in no plan`);
       }
-      const { html, plan_version: version } = await call("plan", { thread_id: id });
+      const { html, plan_version: version } = await call("plan", { thread_id: id }, E2E_TOKEN);
       expect(html.includes("```mermaid"), `${id}: the plan has no diagram in its details`);
       expect(!recordOf(id).printed.some((text) => text.trim() === "planned"), `${id}: it worked before the approval`);
       approve(id);
-      const answer = await finished(id, viaMcp);
+      const answer = await finished(id, (thread) => viaMcp(thread, E2E_TOKEN));
       const { actions, printed } = recordOf(id);
       expect(actions === "create start propose approve start finish", `${id}: it did not plan once and then work: ${actions}`);
       expect(printed.some((text) => text.trim() === "planned"), `${id}: it did not do the work: ${printed.join("\n")}`);
@@ -813,6 +815,7 @@ const planFirst = () =>
       publish("A bot asked for a plan first, and the work started after its approval, with the model chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
     },
     { plan_first: true },
+    E2E_TOKEN,
   );
 
 const before = ownersList();

@@ -13,6 +13,7 @@ alter table public.archived_plans enable row level security;
 revoke all on table public.archived_plans from public, anon, authenticated, service_role;
 
 -- Every plan of an owner, as its latest version. The list and archive_plan both ask here, so they agree on what is finished.
+-- As in the list of threads, what a check of anvil made is not here. Its page still opens from its thread.
 create function private.plans_of(p_owner uuid)
 returns table (
   id text, state_version integer, title text, thread_title text, summary text, project_id uuid, project text, author text, author_name text,
@@ -75,7 +76,7 @@ as $$
       else 'finished'
     end as state
   ) s
-  where t.owner_id = p_owner;
+  where t.owner_id = p_owner and not t.is_rehearsal;
 $$;
 
 revoke all on function private.plans_of(uuid) from public, anon, authenticated, service_role;
