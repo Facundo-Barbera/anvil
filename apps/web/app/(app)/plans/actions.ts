@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
-import { prepareFlow } from "@/lib/plans/run";
+import { HANDED_OVER, prepareFlow } from "@/lib/plans/run";
 import { RecipeError } from "@/lib/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
@@ -19,8 +19,6 @@ const messages: Record<DecisionError | "empty_comment", string> = {
   empty_comment: "Write what should change in every section marked as needing changes.",
   invalid_input: "Write at least one comment before requesting changes.",
   not_found: "This thread no longer exists.",
-  not_delegated: "This approval is not allowed.",
-  own_plan: "This approval is not allowed.",
   invalid_state: "This thread is no longer waiting for approval. Reload the page.",
   stale_plan: "The plan changed after you opened it. Reload the page and read the new version.",
   unknown_section: "A comment names a section that this version does not have. Reload the page.",
@@ -52,11 +50,11 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
   if (decision === "flow") {
     // Before the decision, so that a plan that cannot be a flow is not approved as one.
     try {
-      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note, wanted });
+      start = await prepareFlow({ id }, { threadId, version: target.planVersion, note, wanted });
     } catch (error) {
       return { error: `The flow could not be made. ${reasonOf(error)}` };
     }
-    input = { ...target, decision: "approved", note, wanted, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
+    input = { ...target, decision: "approved", note, wanted, handOver: HANDED_OVER };
   } else if (decision === "approved") {
     input = { ...target, decision: "approved", note, wanted };
   } else {
@@ -90,10 +88,10 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
 }
 
 export async function runFlow(_: ReviewState, form: FormData): Promise<ReviewState> {
-  const { id, email } = await requireAccess("passkey");
+  const { id } = await requireAccess("passkey");
   let run: string;
   try {
-    const start = await prepareFlow({ id, email }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
+    const start = await prepareFlow({ id }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
     run = await start();
   } catch (error) {
     return { error: reasonOf(error) };
