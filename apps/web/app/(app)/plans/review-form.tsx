@@ -1,15 +1,18 @@
 "use client";
 
+import type { ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardHeader } from "@anvil/ui/card";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
-import { Check, Send, Workflow } from "lucide-react";
+import { ArrowLeft, Check, Play, Send, Workflow } from "lucide-react";
 import { useActionState, useState } from "react";
+import type { FlowPreview } from "@/lib/plans/run";
 import { addQuote, reviewOf, useAwaited, useDraft, useSectionTexts, writeIn } from "../drafts";
 import { ModelChoice, usable } from "../model-choice";
+import { FlowToRun, versionToRun, type ChangedModels } from "./flow-to-run";
 import { PlanView, type PlanViewProps } from "./plan-view";
-import { review } from "./actions";
+import { review, showFlow } from "./actions";
 
 const noteField = () => document.querySelector<HTMLTextAreaElement>('form textarea[name="note"]');
 
@@ -17,7 +20,8 @@ const noteField = () => document.querySelector<HTMLTextAreaElement>('form textar
 const written = (texts: Record<string, string>) =>
   Object.entries(texts).flatMap(([section_id, text]) => (text.trim() ? [{ section_id, text }] : []));
 
-type Props = Omit<PlanViewProps, "flow"> & {
+type Props = Omit<PlanViewProps, "flow" | "choice"> & {
+  choice: Chosen;
   threadId: string;
   plan: { version: number; sha256: string };
   noCredits: boolean;
@@ -42,6 +46,25 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, before
     return result;
   }, {});
   const [work, setWork] = useState(choice);
+  const [shown, setShown] = useState<FlowPreview>();
+  const [models, setModels] = useState<ChangedModels>({});
+  const [opening, setOpening] = useState(false);
+  const [refused, setRefused] = useState<string>();
+
+  // It is asked for every time, so that it is the recipe as it is now.
+  async function open() {
+    setOpening(true);
+    setRefused(undefined);
+    const result = await showFlow(threadId, plan.version).catch(() => ({ error: "anvil could not be reached. Try again." }));
+    if ("error" in result) setRefused(result.error);
+    else setShown(result.flow);
+    setOpening(false);
+  }
+
+  function back() {
+    setShown(undefined);
+    document.getElementById("decision")?.focus();
+  }
 
   useAwaited(place, noteField);
 
@@ -89,40 +112,53 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, before
           <span>Model for the work</span>
           <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
           <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
-          {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet.</p>}
+          {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
         </div>
+        {shown && (
+          <>
+            <FlowToRun flow={shown} work={usable(work, noCredits)} models={models} onChange={setModels} />
+            <input type="hidden" name="flow" value={JSON.stringify({ name: shown.name, version: versionToRun(shown, models), models })} />
+          </>
+        )}
+        {refused && (
+          <Notice kind="error" title="The flow could not be shown">
+            <p>{refused}</p>
+          </Notice>
+        )}
         {state.error && (
           <Notice kind="error" title="This did not go through">
             <p>{state.error}</p>
           </Notice>
         )}
-        <CardFooter>
-          <Button
-            type="submit"
-            name="decision"
-            value="approved"
-            variant="primary"
-            disabled={pending}
-          >
-            <Check aria-hidden />
-            {pending ? "Saving" : flow ? "Approve, run as a thread" : `Approve version ${plan.version}`}
-          </Button>
-          {flow && (
-            <Button type="submit" name="decision" value="flow" disabled={pending}>
-              <Workflow aria-hidden />
-              Approve, run as a flow
+        {shown ? (
+          <CardFooter>
+            <Button type="submit" name="decision" value="flow" variant="primary" disabled={pending}>
+              <Play aria-hidden />
+              {pending ? "Starting" : "Approve and start the flow"}
             </Button>
-          )}
-          <Button
-            type="submit"
-            name="decision"
-            value="changes_requested"
-            disabled={pending}
-          >
-            <Send aria-hidden />
-            Request changes
-          </Button>
-        </CardFooter>
+            <Button disabled={pending} onClick={back}>
+              <ArrowLeft aria-hidden />
+              Back
+            </Button>
+          </CardFooter>
+        ) : (
+          <CardFooter>
+            <Button type="submit" name="decision" value="approved" variant="primary" disabled={pending}>
+              <Check aria-hidden />
+              {pending ? "Saving" : flow ? "Approve, run as a thread" : `Approve version ${plan.version}`}
+            </Button>
+            {flow && (
+              <Button disabled={pending || opening} onClick={() => void open()}>
+                <Workflow aria-hidden />
+                {opening ? "Loading the flow" : "Approve, run as a flow"}
+              </Button>
+            )}
+            <Button type="submit" name="decision" value="changes_requested" disabled={pending}>
+              <Send aria-hidden />
+              Request changes
+            </Button>
+          </CardFooter>
+        )}
         <div className="grid gap-1 text-sm text-muted-foreground">
           <p>{flow ? "As a thread, this one does all the work." : "Approving lets the thread start the work."}</p>
           {flow && <p>As a flow, each step has a thread of its own. {flow}</p>}

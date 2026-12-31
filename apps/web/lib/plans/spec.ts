@@ -36,8 +36,8 @@ const text = (max: number) =>
   z
     .string()
     .trim()
-    .min(1)
-    .max(max)
+    .min(1, "Write something here")
+    .max(max, `Use at most ${max} characters`)
     .refine((value) => !/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/u.test(value), "Use one line of plain text without control characters")
     .refine((value) => !findEmoji(value), "Emojis are not allowed");
 
@@ -47,8 +47,8 @@ const sentence = (max: number) =>
 const markdown = z
   .string()
   .trim()
-  .min(1)
-  .max(12_000)
+  .min(1, "Write something here")
+  .max(12_000, "Use at most 12000 characters")
   .refine((value) => !/[^\P{C}\n\t]/u.test(value), "Use plain text without control characters")
   .refine((value) => !findEmoji(value), "Emojis are not allowed");
 
@@ -178,8 +178,19 @@ export const planSpec = z.strictObject({
 
 export const planContent = planSpec.omit({ identity: true });
 
+// For who writes a plan by hand. Without a diagram anvil draws one from the steps, see drawn.ts.
+const drawnForYou = "Leave it out and anvil draws what each step waits for, from after in the steps";
+export const planDraft = planContent.extend({ diagram: diagram.optional().describe(drawnForYou) });
+
+// What changes in a plan that is there already.
+export const planChanges = planContent.partial().extend({
+  second_diagram: diagram.nullable().optional().describe("null takes it away"),
+});
+
 export type PlanSpec = z.infer<typeof planSpec>;
 export type PlanContent = z.infer<typeof planContent>;
+export type PlanDraft = z.infer<typeof planDraft>;
+export type PlanChanges = z.infer<typeof planChanges>;
 export type Diagram = PlanSpec["diagram"];
 export type DependencyGraph = Extract<Diagram, { layout: "dependency-graph" }>;
 export type Timeline = Extract<Diagram, { layout: "timeline" }>;

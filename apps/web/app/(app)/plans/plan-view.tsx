@@ -23,8 +23,8 @@ export type PlanViewProps = {
   // What was asked about these sections.
   remarks: Remark[];
   // The model of the work.
-  choice: ModelChoice;
-  flow: boolean;
+  choice?: ModelChoice;
+  flow?: boolean;
   // The answers of an approval that are not the recommended ones, by question.
   answered?: Record<string, string>;
 };
@@ -43,7 +43,7 @@ const has =
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 // A plan, from the JSON it is stored as, so that every version there ever was looks like this. With writing it takes a review.
-export function PlanView({ sections, before, remarks, choice, flow, answered, writing }: PlanViewProps & { writing?: Writing }) {
+export function PlanView({ sections, before, remarks, choice, flow = false, answered, writing }: PlanViewProps & { writing?: Writing }) {
   // What was asked for shows with its answer.
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(remarks.map(({ section_id }) => section_id)));
 

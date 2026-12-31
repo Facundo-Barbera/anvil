@@ -113,7 +113,7 @@ export function History({ thread, pushes, open }: { thread: ThreadDetail; pushes
   // A turn that ends with a plan, or still owes one, only planned.
   const planned = new Set(
     thread.history.flatMap(({ action, state_version }, index) =>
-      action === "start" && (thread.history[index + 1]?.action === "propose" || (index === thread.history.length - 1 && thread.latestPlan !== null && !thread.planApproved)) ? [state_version] : [],
+      action === "start" && ((thread.history[index + 1]?.action === "propose" && thread.history[index + 1].actor_kind === "system") || (index === thread.history.length - 1 && thread.latestPlan !== null && !thread.planApproved)) ? [state_version] : [],
     ),
   );
   const ran = new Set(thread.turns.map(({ version }) => version));
@@ -126,7 +126,7 @@ export function History({ thread, pushes, open }: { thread: ThreadDetail; pushes
           key: `step-${entry.state_version}`,
           at: entry.created_at,
           icon,
-          title: entry.by ? `${entry.by} ${words}` : words,
+          title: entry.by ? `${entry.by} ${entry.action === "propose" ? "wrote the plan" : words}` : words,
           children: <Details entry={entry} thread={thread} />,
         };
       }),

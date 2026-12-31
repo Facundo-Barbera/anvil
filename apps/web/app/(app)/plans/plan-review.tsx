@@ -1,5 +1,6 @@
 import { Button } from "@anvil/ui/button";
 import { DiffLegend } from "@anvil/ui/diff-view";
+import { Notice } from "@anvil/ui/notice";
 import { FileText, GitCompare } from "lucide-react";
 import Link from "next/link";
 import { comparePlans } from "@/lib/plans/compare";
@@ -8,6 +9,7 @@ import { flowInWords } from "@/lib/plans/streams";
 import { readRemarks, type PlannedThread } from "@/lib/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
 import { choiceOf } from "@/lib/threads/choice";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { ReviewForm } from "./review-form";
 
 type Props = { thread: PlannedThread; plan: StoredPlan; older: number[]; from?: string };
@@ -25,6 +27,16 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
 
   return (
     <>
+      {thread.place === "plan" && (
+        <p className="text-sm text-muted-foreground">
+          No thread works on this plan yet. Approve it to start the work, edit it yourself, or request changes and a thread writes the next version.
+        </p>
+      )}
+      {thread.project?.repository && thread.access === "read" && (
+        <Notice kind="info" title="As a thread this plan can only read the repository">
+          <p>{thread.client ? botLabel(thread.client.name) : "Whoever started it"} did not get write access. As a flow it can change the project.</p>
+        </Notice>
+      )}
       {older.length > 0 && (
         <section className="grid gap-3">
           <nav aria-label="Compare with" className="flex flex-wrap gap-1">

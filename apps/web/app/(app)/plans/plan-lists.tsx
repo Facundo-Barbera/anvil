@@ -82,7 +82,8 @@ const detailsOf = <Row extends Section>({ open, onToggle, comments, remarks }: P
 });
 
 type StepListProps = ListProps<"step"> & {
-  choice: ModelChoice;
+  // The model of the work. Left out while the plan is written, before anybody knows it.
+  choice?: ModelChoice;
   // Whether the plan can run as a flow, where small steps have a model of their own.
   flow: boolean;
 };
@@ -110,11 +111,15 @@ export function StepList({ sections, choice, flow, ...list }: StepListProps) {
           onSmall: "plain",
           cell: (row) => (isGone(row) ? null : <Word label="Waits for">{[...row.line.needs, ...(row.line.asks ? ["your answer"] : [])].join(", ") || "nothing"}</Word>),
         },
-        {
-          header: "Model",
-          onSmall: "plain",
-          cell: (row) => (isGone(row) ? null : <span className="whitespace-nowrap">{models[flow && row.line.small ? "sonnet" : choice.model].name}</span>),
-        },
+        ...(choice
+          ? [
+              {
+                header: "Model",
+                onSmall: "plain" as const,
+                cell: (row: ComparedSection<"step">) => (isGone(row) ? null : <span className="whitespace-nowrap">{models[flow && row.line.small ? "sonnet" : choice.model].name}</span>),
+              },
+            ]
+          : []),
         ...endColumns<ComparedSection<"step">>(list),
       ]}
       details={detailsOf(list, ({ title }) => (

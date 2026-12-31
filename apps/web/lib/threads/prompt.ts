@@ -64,9 +64,14 @@ export const PLANNING =
 const approvedText = ({ version, sha256, spec }: ApprovedPlan) =>
   `This is the approved plan, version ${version}, sha256 ${sha256}. Do what this version says:\n${JSON.stringify(spec, null, 2)}`;
 
+// Its agent never saw a version that somebody else wrote.
+const changedText = ({ version, spec }: ApprovedPlan) =>
+  `This is version ${version} of the plan, which the changes are for. You did not write it:\n${JSON.stringify(spec, null, 2)}`;
+
 export function turnPrompt(prompt: string, entries: Entry[], plan: ApprovedPlan | null) {
+  const approved = entries.some(({ action }) => action === "approve");
   return [
     ...entries.flatMap((entry) => instruction(entry, prompt) ?? []),
-    ...(plan ? [approvedText(plan)] : []),
+    ...(plan ? [approved ? approvedText(plan) : changedText(plan)] : []),
   ].join("\n\n");
 }
