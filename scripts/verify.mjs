@@ -471,6 +471,46 @@ Then answer with what the first one printed and the path of the report.`;
   }, { project: REPOSITORY });
 };
 
+const CHECK = `Do two things and change no file of the repository:
+1. Run the full check, npm run check, and leave its whole output in $HOME/check.log.
+2. While it runs, read packages/protocol/src/machines.ts and say which disk size each machine type has.
+Then answer with both results, and with the line of $HOME/check.log that says how many tasks turbo took from its cache.`;
+
+// The first turn of a thread: how long it took, how long until the agent could begin, and what its calls to the model say.
+const paceOf = (id) =>
+  JSON.parse(
+    sql(
+      `with turn as (
+         select min(h.created_at) filter (where h.action = 'start') as began, min(h.created_at) filter (where h.action = 'finish') as ended
+         from public.thread_history h where h.thread_id = :'id')
+       select json_build_object(
+         'active_s', round(extract(epoch from turn.ended - turn.began)::numeric, 1),
+         'prepared_s', (select round(extract(epoch from min(c.ended_at - c.total_ms * interval '1 millisecond') - turn.began)::numeric, 1)
+           from public.model_calls c where c.thread_id = t.id and c.kind = 'call'),
+         'model', public.thread_pace(t))
+       from public.threads t, turn where t.id = :'id';`,
+      { id },
+    ),
+  );
+
+const pace = () =>
+  rehearse("Rehearsal: a full check in the background", CHECK, async (id) => {
+    const answer = await finished(id, viaMcp);
+    const used = usedBy(id);
+    const printed = recordOf(id).printed.join("\n");
+    const slept = used.filter(({ tool, input }) => tool === "Bash" && /\bsleep\s+\d/.test(input));
+    expect(!slept.length, `${id}: it waited with sleep: ${JSON.stringify(slept)}`);
+    expect(!/EBUSY/.test(printed), `${id}: npm met EBUSY: ${printed}`);
+    expect(!used.some(({ input }) => /\bnpm (ci|install)\b/.test(input)), `${id}: it installed the dependencies again`);
+    expect(used.some(({ tool }) => tool === "mcp__anvil__start_process"), `${id}: the check did not run in the background: ${JSON.stringify(used)}`);
+
+    const measured = paceOf(id);
+    expect(measured.model?.calls > 0, `${id}: its calls to the model were not recorded`);
+    publish("A thread ran the full check in the background, without sleep, EBUSY or an install of its own", [
+      `Thread ${id}`, `Pace: ${JSON.stringify(measured)}`, `Tools: ${used.map(({ tool }) => tool).join(", ")}`, `Answer: ${answer}`,
+    ].join("\n"));
+  }, { project: REPOSITORY, model: "opus" });
+
 // The real account is never filled: the machines function fails where AWS would, with the name AWS gives the error.
 // Everything after that is real. The error is set with the thread, before anything can start it.
 async function fullAccount() {
@@ -694,6 +734,7 @@ try {
     lostWorker(),
     lostMachine(),
     keptFile(),
+    pace(),
     fullAccount(),
     midTurn(),
     afterTurn(),
