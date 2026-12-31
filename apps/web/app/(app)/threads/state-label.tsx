@@ -26,12 +26,25 @@ export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, turns,
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }
 
+const mark = "inline-flex items-center gap-1.5 font-medium text-foreground";
+
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
   const { word, icon: Icon } = lookOf(thread);
   return (
-    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+    <span className={mark}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
       {word}
+    </span>
+  );
+}
+
+// Without times, for a page that does not count them.
+export function StateMark({ thread }: { thread: ThreadSummary }) {
+  const { short, icon: Icon, busy } = lookOf(thread);
+  return (
+    <span className={`${mark} text-sm`}>
+      <Icon aria-hidden className={`size-4 shrink-0 ${busy ? "motion-safe:animate-spin" : ""}`} />
+      {short}
     </span>
   );
 }

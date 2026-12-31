@@ -85,12 +85,12 @@ Every machine has the worker, Git, Node.js and Claude. A project can declare the
 
 ## Plans and approval
 
-Threads start and finish on their own. A thread waits for a decision only at an `approval` step that its project declares in `.anvil/workflow.yml`. At that step the agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn.
+Threads start and finish on their own. A thread waits for a decision only if it was created with `plan_first`, or at an `approval` step that its project declares in `.anvil/workflow.yml`. There the agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn.
 
 - A bot can only see and act on the threads it created. Its token belongs to the bot, not to a project.
-- Every plan needs an owner, taken from the bot or the project of its thread. A thread with neither cannot store a plan.
+- A plan belongs to the owner of its thread.
 - The owner can let a bot decide for one project, under "Approving for you" in Settings.
-- A bot can replace the proposal of a thread that is waiting, but cannot make a thread wait.
+- A bot can replace the proposal of a thread that is waiting, but can make a thread wait only when it creates it, with `plan_first`.
 - A bot can never decide a plan it submitted itself, even with a delegation. The refusal is `own_plan` and is not logged as a decision.
 
 ## Webhooks and the skill

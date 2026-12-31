@@ -207,13 +207,14 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: text,
       title: text.optional(),
       project: projectName.optional(),
       access: z.enum(["none", "read", "write"]).optional().describe("What the thread may touch in the project's repository: read by default. write needs the owner's grant for this bot and project; list_projects shows it"),
       model: z.enum(["sonnet", "opus"]).optional(),
+      plan_first: z.boolean().optional().describe("true: the thread first hands in a plan and waits for approval, then runs the steps of the workflow. It asks only once if the workflow has an approval step of its own"),
       delivery: z
         .strictObject({
           branch: text.optional(),
@@ -238,6 +239,7 @@ export const tools = [
         title: input.title,
         project: input.project,
         access: input.access,
+        planFirst: input.plan_first,
         model: input.model,
         delivery: input.delivery && {
           branch: input.delivery.branch,

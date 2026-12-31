@@ -8,6 +8,7 @@ import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { shortTitle } from "@/lib/threads/title";
 import { Revalidate } from "../revalidate";
+import { Follow, WorkState } from "./follow";
 import { PlanStatus } from "./plan-status";
 
 const now = () => Date.now();
@@ -20,10 +21,11 @@ export default async function Plans() {
     <>
       <PageHeader title="Plans" />
       <Revalidate at={now()} />
+      <Follow versions={Object.fromEntries(planned.map(({ id, state_version }) => [id, state_version]))} />
       {planned.length === 0 ? (
         <EmptyState
           title="No plans yet"
-          description="A thread writes a plan only when its project has an approval step in .anvil/workflow.yml. Those plans are kept here."
+          description="A thread writes a plan when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
         >
           <Button asChild>
             <Link href="/threads">
@@ -43,10 +45,15 @@ export default async function Plans() {
                 key={thread.id}
                 icon={Layers}
                 title={<Link href={`/plans/${thread.id}`} className="target">{shortTitle(thread.title)}</Link>}
-                action={<PlanStatus thread={thread} />}
+                action={
+                  <span className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                    {thread.waiting_for !== "approval" && <WorkState id={thread.id} />}
+                    <PlanStatus thread={thread} />
+                  </span>
+                }
               >
                 <p className="text-sm text-muted-foreground">
-                  {thread.project?.name ?? "No project"}, {thread.plan.type}, {thread.latest_plan_version}{" "}
+                  {thread.project?.name ?? "No project"}, {thread.plan.type.replace("-", " ")}, {thread.latest_plan_version}{" "}
                   {thread.latest_plan_version === 1 ? "version" : "versions"}
                 </p>
               </Item>

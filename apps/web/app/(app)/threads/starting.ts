@@ -6,6 +6,7 @@ export type Starting = Pick<Written, "message" | "model"> & {
   files: { name: string; type: string }[];
   projectId: string | null;
   projectName: string | null;
+  planFirst: boolean;
 };
 
 // What there is to see of a thread that was sent and that anvil did not store yet. No turn has the version 0.

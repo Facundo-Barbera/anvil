@@ -720,6 +720,40 @@ const devServer = () =>
     ].join("\n"));
   });
 
+const PLANNED = `Write the file planned.txt with the word planned in your workspace, and print it with cat.
+Your proposal has one entry in details, with a Mermaid flowchart of the two steps.`;
+
+// The same decision as the button of the page Plans, for the owner, who can only sign in with a passkey.
+const approve = (id) =>
+  sql(
+    `select public.decide_plan(u.email, null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null)
+     from public.threads t join auth.users u on u.id = t.owner_id where t.id = :'id';`,
+    { id },
+  );
+
+const planFirst = () =>
+  rehearse(
+    "Rehearsal: a plan before the work",
+    PLANNED,
+    async (id) => {
+      for (const started = Date.now(); stateOf(id) !== "waiting"; await pause(LOOK_MS)) {
+        const { state, failure } = viaDatabase(id);
+        expect(!FINAL.includes(state), `${id} ended as ${state} without a plan: ${failure}`);
+        expect(Date.now() - started < PATIENCE_MS, `${id}: it handed in no plan`);
+      }
+      const { html, plan_version: version } = await call("plan", { thread_id: id });
+      expect(html.includes("```mermaid"), `${id}: the plan has no diagram in its details`);
+      expect(!recordOf(id).printed.some((text) => text.trim() === "planned"), `${id}: it worked before the approval`);
+      approve(id);
+      const answer = await finished(id, viaMcp);
+      const { actions, printed } = recordOf(id);
+      expect(actions === "create start propose approve start finish", `${id}: it did not plan once and then work: ${actions}`);
+      expect(printed.some((text) => text.trim() === "planned"), `${id}: it did not do the work: ${printed.join("\n")}`);
+      publish("A bot asked for a plan first, and the work started after its approval", [`Thread ${id}, plan version ${version}: ${actions}`, `Answer: ${answer}`].join("\n"));
+    },
+    { plan_first: true },
+  );
+
 const before = ownersList();
 issue();
 try {
@@ -744,6 +778,7 @@ try {
     midTurn(),
     afterTurn(),
     devServer(),
+    planFirst(),
     checkRecipes(),
     saveEarlier(),
   ]);

@@ -96,13 +96,19 @@ function Now({ thread: { state, silentMs, startSeconds, noRoom } }: { thread: Th
 
 type Row = { key: string; at: string; icon: LucideIcon; title: string; children?: ReactNode };
 
-export function History({ thread, pushes }: { thread: ThreadDetail; pushes: ThreadView["pushes"] }) {
+export function History({ thread, pushes, open }: { thread: ThreadDetail; pushes: ThreadView["pushes"]; open?: boolean }) {
+  // A turn that ends with a plan, or still owes one, only planned.
+  const planned = new Set(
+    thread.history.flatMap(({ action, state_version }, index) =>
+      action === "start" && (thread.history[index + 1]?.action === "propose" || (index === thread.history.length - 1 && thread.latestPlan !== null && !thread.planApproved)) ? [state_version] : [],
+    ),
+  );
   const ran = new Set(thread.turns.map(({ version }) => version));
   const rows: Row[] = [
     ...thread.history
       .filter(({ action, state_version }) => action !== "start" || ran.has(state_version))
       .map((entry) => {
-        const [icon, words]: [LucideIcon, string] = wasStopped(entry) ? [Square, "Stopped"] : steps[entry.action];
+        const [icon, words]: [LucideIcon, string] = wasStopped(entry) ? [Square, "Stopped"] : planned.has(entry.state_version) ? [Play, "Planning started"] : steps[entry.action];
         return {
           key: `step-${entry.state_version}`,
           at: entry.created_at,
@@ -115,7 +121,7 @@ export function History({ thread, pushes }: { thread: ThreadDetail; pushes: Thre
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
   return (
-    <Disclosure title="Timeline">
+    <Disclosure title="Timeline" defaultOpen={open}>
       <Timeline>
         {rows.map(({ key, at, icon, title, children }) => (
           <TimelineItem key={key} time={<When at={at} show="clock" />} icon={icon} title={title}>

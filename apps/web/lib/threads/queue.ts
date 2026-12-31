@@ -30,9 +30,11 @@ type Exchange = Beat & { messages: SentMessage[]; state?: Thread["state"]; state
 
 type Where = Pick<Thread, "state"> & { stateVersion: number };
 
-type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
+type Approvable = Pick<Thread, "ask_first" | "latest_plan_version" | "approved_plan_version" | "workflow">;
 
-const needsApproval = (thread: Approvable) => thread.approved_plan_version !== thread.latest_plan_version;
+// A thread that was asked for a plan first owes one until the first is approved, unless its workflow asks for one anyway.
+const needsApproval = ({ ask_first, latest_plan_version: latest, approved_plan_version: approved, workflow }: Approvable) =>
+  approved !== latest || (ask_first && approved === null && !(workflow ?? DEFAULT_WORKFLOW).steps.some((step) => "approval" in step));
 
 const queued = (thread: Thread): QueuedThread => ({
   id: thread.id,
@@ -116,9 +118,9 @@ export function threadQueue(changed: () => void) {
     async current(threadId: string) {
       const { data, error } = await admin
         .from("threads")
-        .select("state, state_version, latest_plan_version, approved_plan_version, workflow, workflow_step")
+        .select("state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step")
         .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow" | "workflow_step"> & Approvable>();
+        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
       if (!data) return null;
       const step = data.workflow?.steps[data.workflow_step];
