@@ -33,7 +33,16 @@ const READ = "update public.threads set read_version = state_version, read_at = 
 const DAYS_AGO = "update public.threads set updated_at = now() - interval '3 days', read_at = null, used_at = null where id = :'id';";
 export const proposing = (spec) => `select state from public.submit_plan(:'id', 1, '${JSON.stringify(spec)}', '${PLAN}', '${createHash("sha256").update(PLAN).digest("hex")}',
   'Nothing to do', '[]', 'system', p_state_version => 2) \\gset planned_`;
-const WAITS = proposing({ goal: "A check" });
+// A whole plan, because the pages of Plans show every one that is stored.
+const WAITS = proposing({
+  title: "A check that waits",
+  plan_type: "feature",
+  identity: { thread_id: "check", plan_version: 1 },
+  goal: { summary: "Nothing changes", out_of_scope: "Everything" },
+  diagram: { layout: "dependency-graph", claim: "One step is all there is", nodes: [{ id: "a", label: "Wait", kind: "check" }], edges: [] },
+  steps: [{ title: "Wait", changes: null, check: "The thread still waits", after: [] }],
+  risks: [], questions: [],
+});
 
 // What happens to a thread after it began, in one transaction.
 const makeWith = (attachments, title, ...then) =>

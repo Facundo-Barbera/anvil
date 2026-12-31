@@ -35,7 +35,8 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const thread = planned.find((item) => item.id === id);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
-  if (!thread || !plan) notFound();
+  // One without a type was never a plan, see lib/plans/threads.ts.
+  if (!thread || !plan || !plan.spec.plan_type) notFound();
   // Before the decision there is no work to show.
   const [work, response, approval] =
     thread.waiting_for === "approval" ? [null, null, null] : await Promise.all([threads.get(owner.id, id), readResponse(id), readApproval(id)]);

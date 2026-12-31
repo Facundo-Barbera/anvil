@@ -54,7 +54,7 @@ export default async function Plans() {
                 }
               >
                 <p className="text-sm text-muted-foreground">
-                  {thread.project?.name ?? "No project"}, {thread.plan.type.replace("-", " ")}, {thread.latest_plan_version}{" "}
+                  {thread.project?.name ?? "No project"}, {thread.plan.type?.replace("-", " ") ?? "unknown type"}, {thread.latest_plan_version}{" "}
                   {thread.latest_plan_version === 1 ? "version" : "versions"}
                 </p>
               </Item>

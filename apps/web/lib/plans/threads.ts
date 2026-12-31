@@ -9,7 +9,8 @@ export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_versi
   approved_plan_version: number | null;
   client: { name: string } | null;
   project: { id: string; name: string; repository: string | null; deliver_to_default: boolean } | null;
-  plan: { type: PlanSpec["plan_type"] };
+  // Null for one that a check wrote straight into the database, without what every plan has.
+  plan: { type: PlanSpec["plan_type"] | null };
 };
 
 export async function listPlannedThreads(ownerId: string): Promise<PlannedThread[]> {

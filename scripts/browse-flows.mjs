@@ -442,6 +442,15 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     },
   };
 
+  // Every time, because one plan that cannot be drawn would take the whole list with it.
+  async function openPlans() {
+    const listed = (page) => main(page).getByRole("listitem").first().waitFor().then(() => true, () => false);
+    const page = await openOn(false, "/plans");
+    check("Plans lists every plan", await listed(page), (await main(page).innerText()).slice(0, 120));
+    await page.context().close();
+    await shoot("plans", "/plans", listed);
+  }
+
   // Started and canceled every time: it costs a machine for a moment, and shows a run that is not over yet.
   async function cancelOne() {
     const page = await openOn(true, "/flows");
@@ -677,7 +686,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       );
       if (wanted.includes("onePr") || wanted.includes("pictures")) await attempt("the audit log", audited);
     };
-    await Promise.all([attempt("the runs", live), attempt("canceling", cancelOne)]);
+    await Promise.all([attempt("the runs", live), attempt("canceling", cancelOne), attempt("the list of plans", openPlans)]);
 
     const now = await viewOf("/recipes");
     const ends = {};
