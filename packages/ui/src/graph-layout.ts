@@ -1,132 +1,240 @@
-// Places the nodes of a graph from top to bottom. What can run at the same time stands side by side where that fits, and
-// one below the other where it does not: there the lines come in from the left and leave to the right. So a graph is never
-// wider than its place, however many steps it has, and the page scrolls in one direction only.
+// Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
+// what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
+// a lane of its own in each column between, so it stays straight and never passes behind a node.
 
 export type Line = { from: string; to: string };
-type Leaf = { id: string; name: string };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
-// A row, a column or anything else: blocks joined by lines. A leaf has no blocks.
-type Block = { id: string; blocks?: Block[]; lines: Line[]; row?: boolean };
-
-const MIN = 160;
-const MAX = 320;
-const SPACE = 12;
-const GAP = 28;
-const FAN = 14;
-const STEP = 8;
-const RAIL = 20;
+const WIDTH = 184;
+const HEIGHT = 88;
+const SPACE = 20;
+const LANE = 14;
+const GAP = 36;
+const STEP = 10;
+// Room for the head of a line, and around the whole graph.
+const HEAD = 14;
+const AROUND = 12;
 const TURN = 8;
-// How wide a letter of JetBrains Mono is at 14 px, and what a node needs around its name.
-const LETTER = 8.4;
-const AROUND = 46;
-const NARROW = 230;
+// A line that is almost straight looks like a mistake.
+const ALMOST = 20;
+const STARTS = 6;
+const SWEEPS = 12;
 
-const START = "^";
-const END = "$";
+type Spot = { id: string; column: number; lane: boolean; before: Spot[]; after: Spot[] };
 
-export const isNarrow = ({ width }: Box) => width < NARROW;
+const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+const heightOf = ({ lane }: Spot) => (lane ? LANE : HEIGHT + SPACE);
 
-// All letters are equally wide, so the height of a name is known before it is drawn.
-function rowsOf(name: string, width: number) {
-  const room = Math.floor((width - AROUND) / LETTER);
-  let [rows, used] = [1, 0];
-  for (const word of name.split(" ")) {
-    if (used && used + 1 + word.length > room) [rows, used] = [rows + 1, 0];
-    used += word.length + (used ? 1 : 0);
-    if (used > room) [rows, used] = [rows + Math.ceil(used / room) - 1, used % room || room];
-  }
-  return Math.min(rows, 3);
-}
-
-// Blocks with the same neighbours become a row, and blocks that only have each other a column, until nothing changes.
-function fold(leaves: Leaf[], lines: Line[]): Block {
-  let blocks: Block[] = leaves.map(({ id }) => ({ id, lines: [] }));
-  let links = lines;
-  const sidesOf = (id: string) => [
-    links.filter(({ to }) => to === id).map(({ from }) => from),
-    links.filter(({ from }) => from === id).map(({ to }) => to),
-  ];
-  // The new block has the id of its first one.
-  const join = (parts: Block[], block: Omit<Block, "id">) => {
-    const { id } = parts[0]!;
-    const gone = new Set(parts.map((part) => part.id));
-    const renamed = links.map(({ from, to }) => ({ from: gone.has(from) ? id : from, to: gone.has(to) ? id : to })).filter(({ from, to }) => from !== to);
-    links = [...new Map(renamed.map((line) => [`${line.from} ${line.to}`, line])).values()];
-    blocks = blocks.flatMap((other) => (other.id === id ? [{ id, ...block }] : gone.has(other.id) ? [] : [other]));
-  };
-  for (;;) {
-    const alike = [...Map.groupBy(blocks, ({ id }) => sidesOf(id).map((side) => side.toSorted().join(" ")).join(" | ")).values()].find((group) => group.length > 1);
-    if (alike) {
-      join(alike, { blocks: alike, lines: [], row: true });
-      continue;
-    }
-    const next = links.find(({ from, to }) => sidesOf(from)[1]!.length === 1 && sidesOf(to)[0]!.length === 1);
-    if (!next) break;
-    const [above, below] = [next.from, next.to].map((id) => blocks.find((block) => block.id === id)!) as [Block, Block];
-    const partsOf = (block: Block) => (block.blocks && !block.row ? block.blocks : [block]);
-    const parts = [...partsOf(above), ...partsOf(below)];
-    const inner = [above, below].flatMap((block) => (block.blocks && !block.row ? block.lines : []));
-    const joint = { from: partsOf(above).at(-1)!.id, to: partsOf(below)[0]!.id };
-    join([above, below], { blocks: parts, lines: [...inner, joint] });
-  }
-  return blocks.length === 1 ? blocks[0]! : { id: blocks[0]?.id ?? "", blocks, lines: links };
-}
-
-// Each block one layer below the last one it comes after. What ends early or skips a layer runs in a lane at the side.
-// Nothing leads into the first blocks of the graph or out of its last ones, which is what `free` says.
-type Sides = { in: boolean; out: boolean };
-const neither: Sides = { in: false, out: false };
-
-function layersOf({ blocks = [], lines }: Block, free = neither) {
-  const depth = new Map<string, number>();
-  const before = (id: string) => lines.filter(({ to }) => to === id).map(({ from }) => from);
+function columnsOf(ids: string[], lines: Line[]) {
+  const spots = new Map<string, Spot>(ids.map((id) => [id, { id, column: 0, lane: false, before: [], after: [] }]));
+  const known = new Set<string>();
   const depthOf = (id: string): number => {
-    if (!depth.has(id)) depth.set(id, Math.max(0, ...before(id).map((other) => depthOf(other) + 1)));
-    return depth.get(id)!;
+    const spot = spots.get(id)!;
+    if (!known.has(id)) {
+      known.add(id);
+      spot.column = Math.max(0, ...lines.filter(({ to }) => to === id).map(({ from }) => depthOf(from) + 1));
+    }
+    return spot.column;
   };
-  const last = Math.max(0, ...blocks.map(({ id }) => depthOf(id)));
-  depth.set(START, -1).set(END, last + 1);
-  const all = [
-    ...blocks.filter(({ id }) => !free.in && !before(id).length).map(({ id }) => ({ from: START, to: id })),
-    ...lines,
-    ...blocks.filter(({ id }) => !free.out && !lines.some(({ from }) => from === id)).map(({ id }) => ({ from: id, to: END })),
-  ];
-  const layers = Array.from({ length: last + 1 }, (_, index) => blocks.filter(({ id }) => depthOf(id) === index));
-  const isFar = ({ from, to }: Line) => depth.get(to)! - depth.get(from)! > 1;
-  const lanes = [...new Set(all.filter(isFar).map(({ to }) => to))];
-
-  // Between two layers, the lines with the same beginnings share one channel.
-  const gaps = Array.from({ length: last + 2 }, (_, index) => {
-    const leaving = all.filter(({ from }) => depth.get(from) === index - 1);
-    const goals = new Map<string, string[]>();
-    const add = (goal: string, from: string) => goals.set(goal, [...(goals.get(goal) ?? []), from]);
-    for (const line of leaving) add(isFar(line) ? `lane ${line.to}` : line.to, line.from);
-    for (const lane of lanes) if (depth.get(lane) === index) add(lane, `lane ${lane}`);
-    return [...Map.groupBy(goals, ([, from]) => from.toSorted().join(" ")).values()].map((same) => ({ from: same[0]![1], to: same.map(([to]) => to) }));
-  });
-  return { layers, lanes, gaps };
+  ids.forEach(depthOf);
+  const columns: Spot[][] = Array.from({ length: Math.max(0, ...ids.map(depthOf)) + 1 }, () => []);
+  for (const spot of spots.values()) columns[spot.column]!.push(spot);
+  for (const { from, to } of lines) {
+    let last = spots.get(from)!;
+    const goal = spots.get(to)!;
+    while (last.column < goal.column) {
+      const column = last.column + 1;
+      const next: Spot = column === goal.column ? goal : { id: `${from} ${to} ${column}`, column, lane: true, before: [], after: [] };
+      if (next !== goal) columns[column]!.push(next);
+      last.after.push(next);
+      next.before.push(last);
+      last = next;
+    }
+  }
+  return columns;
 }
 
-const lanesOf = (block: Block) => (block.blocks ? layersOf(block).lanes.length * RAIL : 0);
+function crossingsOf(columns: Spot[][]) {
+  let count = 0;
+  for (const [index, column] of columns.entries()) {
+    const places = new Map(columns[index + 1]?.map((spot, place) => [spot, place]));
+    const ends = column.map(({ after }) => after.map((spot) => places.get(spot)!));
+    for (const [at, own] of ends.entries()) {
+      for (const lower of ends.slice(at + 1)) for (const a of own) for (const b of lower) if (a > b) count += 1;
+    }
+  }
+  return count;
+}
 
-function leastOf(block: Block): number {
-  if (!block.blocks) return MIN;
-  const { layers } = layersOf(block);
-  return Math.max(...layers.map((layer) => Math.max(...layer.map(leastOf)) + (layer.length > 1 ? 2 * RAIL : 0))) + lanesOf(block);
+// An order without any crossing, or null if there is none. When one spot is above another, so is all that they are joined
+// to in the next columns, and so on. Each pair that nothing decided yet stays as it came, or turns if that leads nowhere.
+function withoutCrossings(columns: Spot[][]) {
+  const under = new Map(columns.flat().map((spot) => [spot, new Set<Spot>()]));
+  const put = (upper: Spot, lower: Spot) => {
+    const added: [Spot, Spot][] = [];
+    const next: [Spot, Spot][] = [[upper, lower]];
+    for (let pair = next.pop(); pair; pair = next.pop()) {
+      const [a, b] = pair;
+      if (under.get(a)!.has(b)) continue;
+      if (under.get(b)!.has(a)) {
+        for (const [c, d] of added) under.get(c)!.delete(d);
+        return false;
+      }
+      under.get(a)!.add(b);
+      added.push(pair);
+      for (const [ones, others] of [[a.after, b.after], [a.before, b.before]] as const) {
+        for (const c of ones) for (const d of others) if (c !== d) next.push([c, d]);
+      }
+      for (const c of under.get(b)!) next.push([a, c]);
+      for (const c of columns[a.column]!) if (under.get(c)!.has(a)) next.push([c, b]);
+    }
+    return true;
+  };
+  for (const column of columns) {
+    for (const [index, a] of column.entries()) {
+      for (const b of column.slice(index + 1)) if (!under.get(a)!.has(b) && !under.get(b)!.has(a) && !put(a, b) && !put(b, a)) return null;
+    }
+  }
+  return columns.map((column) => column.toSorted((a, b) => under.get(b)!.size - under.get(a)!.size));
+}
+
+// For a graph that has to cross. Sorts each column by the mean place of its neighbours, there and back, from a few orders
+// to start with, and keeps the best. The same graph always comes out the same.
+function nearlyBest(columns: Spot[][]) {
+  let seed = 1;
+  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  let best = columns;
+  let least = Infinity;
+  for (let start = 0; start < STARTS && least; start += 1) {
+    let now = start ? columns.map((column) => column.map((spot) => ({ spot, at: chance() })).sort((a, b) => a.at - b.at).map(({ spot }) => spot)) : columns;
+    for (let sweep = 0; sweep < SWEEPS && least; sweep += 1) {
+      const forward = sweep % 2 === 0;
+      const next = [...now];
+      for (let step = 1; step < next.length; step += 1) {
+        const index = forward ? step : next.length - 1 - step;
+        const places = new Map(next[forward ? index - 1 : index + 1]!.map((spot, place) => [spot, place]));
+        const keys = new Map(
+          next[index]!.map((spot, place) => {
+            const beside = (forward ? spot.before : spot.after).map((other) => places.get(other)!);
+            return [spot, beside.length ? mean(beside) : place];
+          }),
+        );
+        // What is equal swaps places every other time, or it could never pass one another.
+        const equal = sweep % 4 > 1 ? -1 : 1;
+        const was = new Map(next[index]!.map((spot, place) => [spot, place * equal]));
+        next[index] = next[index]!.toSorted((a, b) => keys.get(a)! - keys.get(b)! || was.get(a)! - was.get(b)!);
+      }
+      now = next;
+      const count = crossingsOf(now);
+      if (count < least) [best, least] = [now, count];
+    }
+  }
+  return best;
+}
+
+// Spots on one straight line, and the tracks right above and below it.
+type Track = { spots: Spot[]; y: number; above: Map<Track, number>; below: Map<Track, number> };
+
+// Null when some track would have to be above and below another one.
+function tracksOf(columns: Spot[][], groups: Spot[][]) {
+  const tracks: Track[] = groups.map((spots) => ({ spots, y: 0, above: new Map(), below: new Map() }));
+  const trackOf = new Map(tracks.flatMap((track) => track.spots.map((spot) => [spot, track])));
+  for (const column of columns) {
+    for (const [index, spot] of column.slice(1).entries()) {
+      const upper = column[index]!;
+      const [above, below] = [trackOf.get(upper)!, trackOf.get(spot)!];
+      const apart = Math.max((heightOf(upper) + heightOf(spot)) / 2, above.below.get(below) ?? 0);
+      above.below.set(below, apart);
+      below.above.set(above, apart);
+    }
+  }
+  const down: Track[] = [];
+  const waits = new Map(tracks.map((track) => [track, track.above.size]));
+  const ready = tracks.filter((track) => !track.above.size);
+  for (let track = ready.pop(); track; track = ready.pop()) {
+    down.push(track);
+    for (const below of track.below.keys()) {
+      waits.set(below, waits.get(below)! - 1);
+      if (!waits.get(below)) ready.push(below);
+    }
+  }
+  return down.length === tracks.length ? { down, trackOf } : null;
+}
+
+// The height of the middle of each spot. A line that is the only one at both of its ends is straight.
+function heightsOf(columns: Spot[][]) {
+  let groups = columns.flat().map((spot) => [spot]);
+  let placed = tracksOf(columns, groups)!;
+  const links = columns.flat().flatMap((from) => from.after.map((to) => ({ from, to })));
+  const single = links.filter(({ from, to }) => from.after.length === 1 && to.before.length === 1);
+  for (const { from, to } of single.toSorted((a, b) => Number(b.from.lane && b.to.lane) - Number(a.from.lane && a.to.lane))) {
+    const [one, other] = [from, to].map((spot) => groups.find((group) => group.includes(spot))!) as [Spot[], Spot[]];
+    const joined = [...groups.filter((group) => group !== one && group !== other), [...one, ...other]];
+    const next = tracksOf(columns, joined);
+    if (next) [groups, placed] = [joined, next];
+  }
+
+  // Halfway between as high and as low as each one can be, then near the middle of what it is joined to.
+  const { down, trackOf } = placed;
+  const up = down.toReversed();
+  const top = new Map<Track, number>();
+  for (const track of down) top.set(track, Math.max(0, ...[...track.above].map(([other, apart]) => top.get(other)! + apart)));
+  const bottom = new Map<Track, number>();
+  const last = Math.max(...top.values());
+  for (const track of up) bottom.set(track, Math.min(last, ...[...track.below].map(([other, apart]) => bottom.get(other)! - apart)));
+  for (const track of down) track.y = (top.get(track)! + bottom.get(track)!) / 2;
+
+  const besideOf = new Map(
+    down.map((track) => [track, track.spots.flatMap(({ before, after }) => [...before, ...after].map((spot) => trackOf.get(spot)!)).filter((other) => other !== track)]),
+  );
+  const within = (track: Track, y: number) =>
+    Math.min(Math.max(y, ...[...track.above].map(([other, apart]) => other.y + apart)), ...[...track.below].map(([other, apart]) => other.y - apart));
+  for (let round = 0; round < 24; round += 1) {
+    for (const track of round % 2 ? up : down) {
+      const beside = besideOf.get(track)!;
+      if (beside.length) track.y = within(track, mean(beside.map(({ y }) => y)));
+    }
+  }
+  for (const track of down) {
+    track.y = Math.round(track.y);
+    const near = besideOf.get(track)!.map(({ y }) => y).filter((y) => Math.abs(y - track.y) < ALMOST && within(track, y) === y);
+    if (near.length) track.y = near.reduce((a, b) => (Math.abs(b - track.y) < Math.abs(a - track.y) ? b : a));
+  }
+  return new Map([...trackOf].map(([spot, { y }]) => [spot, y]));
+}
+
+// Between two columns, the lines with the same ends share one upright. Which one stands further left decides whether they
+// cross: the one that is in the way of the fewest others goes first.
+type Upright = { from: Spot[]; to: Spot[]; top: number; bottom: number };
+
+function uprightsOf(column: Spot[], y: Map<Spot, number>) {
+  const same = Map.groupBy(column.filter(({ after }) => after.length), ({ after }) => after.map(({ id }) => id).toSorted().join("\n"));
+  const all = [...same.values()].map((from): Upright => {
+    const to = from[0]!.after;
+    const ends = [...from, ...to].map((spot) => y.get(spot)!);
+    return { from, to, top: Math.min(...ends), bottom: Math.max(...ends) };
+  });
+  const straight = all.filter(({ top, bottom }) => top === bottom);
+  let rest = all.filter((upright) => !straight.includes(upright));
+  const inside = ({ top, bottom }: Upright, spot: Spot) => y.get(spot)! >= top && y.get(spot)! <= bottom;
+  const cost = (left: Upright, right: Upright) =>
+    right.from.filter((spot) => inside(left, spot)).length + left.to.filter((spot) => !right.to.includes(spot) && inside(right, spot)).length;
+  const row: Upright[] = [];
+  while (rest.length) {
+    const costs = rest.map((left) => rest.reduce((sum, right) => sum + (left === right ? 0 : cost(left, right)), 0));
+    const next = rest[costs.indexOf(Math.min(...costs))]!;
+    row.push(next);
+    rest = rest.filter((upright) => upright !== next);
+  }
+  return { straight, row };
 }
 
 // A line of points with round corners.
 function draw(points: Point[]) {
-  const apart = points.filter(([x, y], index) => !index || x !== points[index - 1]![0] || y !== points[index - 1]![1]);
-  const turns = apart.filter((point, index) => {
-    const [before, after] = [apart[index - 1], apart[index + 1]];
-    return !before || !after || !((before[0] === point[0] && point[0] === after[0]) || (before[1] === point[1] && point[1] === after[1]));
-  });
-  return turns
+  return points
     .map(([x, y], index) => {
-      const [before, after] = [turns[index - 1], turns[index + 1]];
+      const [before, after] = [points[index - 1], points[index + 1]];
       if (!before) return `M${x} ${y}`;
       if (!after) return `L${x} ${y}`;
       const near = ([toX, toY]: Point) => {
@@ -134,126 +242,44 @@ function draw(points: Point[]) {
         const part = Math.min(TURN, length / 2) / length;
         return `${x + (toX - x) * part} ${y + (toY - y) * part}`;
       };
-      return `L${near(before)} Q${x} ${y} ${near(after)}`;
+      return `L${near(before)}Q${x} ${y} ${near(after)}`;
     })
     .join("");
 }
 
-// Where lines reach a block. At the side of a leaf in a stack, else in the middle of its edge.
-type Port = { x: number; y: number; side: boolean; leaf: boolean };
-type Placed = { height: number; in: Port; out: Port };
-
-export function layout(leaves: Leaf[], lines: Line[], width: number) {
-  const names = new Map(leaves.map(({ id, name }) => [id, name]));
+export function layout(ids: string[], lines: Line[]) {
   const boxes = new Map<string, Box>();
+  if (!ids.length) return { boxes, path: "", heads: [], width: 0, height: 0 };
+  const found = columnsOf(ids, lines);
+  const columns = withoutCrossings(found) ?? nearlyBest(found);
+  const middles = heightsOf(columns);
+  const nodes = columns.flat().filter(({ lane }) => !lane);
+  // A lane can be the highest or the lowest of all.
+  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - (spot.lane ? 0 : HEIGHT / 2), middles.get(spot)! + (spot.lane ? 0 : HEIGHT / 2)]);
+  const highest = Math.min(...edges);
+  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + AROUND]));
+
   const paths: string[] = [];
-  const heads: { x: number; y: number; side: boolean }[] = [];
-
-  function place(block: Block, x: number, y: number, room: number, sides: Sides, free: Sides): Placed {
-    if (!block.blocks) {
-      const own = Math.min(room, MAX);
-      const left = x + (room - own) / 2;
-      const height = 20 + 20 * rowsOf(names.get(block.id)!, own) + (own < NARROW ? 32 : 16);
-      boxes.set(block.id, { x: left, y, width: own, height });
-      const port = (side: boolean, atX: number, atY: number) => ({ x: side ? atX : x + room / 2, y: side ? y + height / 2 : atY, side, leaf: true });
-      return { height, in: port(sides.in, left, y), out: port(sides.out, left + own, y + height) };
-    }
-
-    const { layers, lanes, gaps } = layersOf(block, free);
-    const inner = room - lanes.length * RAIL;
-    const middle = x + inner / 2;
-    const laneX = (lane: string) => x + inner + (lanes.indexOf(lane) + 0.5) * RAIL;
-    const placed = new Map<string, Placed>();
-    const railOf = new Map<number, { left: number; right: number }>();
-    const levels: number[][] = [];
-    const freeOf = ({ id }: Block) => ({
-      in: free.in && !block.lines.some(({ to }) => to === id),
-      out: free.out && !block.lines.some(({ from }) => from === id),
-    });
-    const single = (layer?: Block[]) => layer?.length === 1;
-    let bottom = y;
-
-    // A block with one way in needs no room above it, and one with one way out none below.
-    const roomFor = (index: number) => {
-      const channels = gaps[index]!.length;
-      const edge = index === 0 || index === layers.length;
-      if (edge && (!channels || (single(layers[index ? index - 1 : 0]) && channels === 1 && !lanes.includes(END)))) return 0;
-      return (edge ? FAN : GAP) + (channels - 1) * STEP;
-    };
-    const gap = (index: number) => {
-      const height = roomFor(index);
-      const channels = gaps[index]!.length;
-      levels.push(gaps[index]!.map((_, at) => bottom + (index === 0 ? 0 : index === layers.length ? height : (height - (channels - 1) * STEP) / 2) + (index === layers.length ? at - channels + 1 : at) * STEP));
-      bottom += height;
-    };
-
-    gap(0);
-    for (const [index, layer] of layers.entries()) {
-      const least = Math.max(...layer.map(leastOf));
-      const flat = layer.every(({ blocks }) => !blocks);
-      const share = (inner - SPACE * (layer.length - 1)) / layer.length;
-      if (single(layer)) {
-        const [only] = layer as [Block];
-        const own = place(only, x, bottom, inner, { in: sides.in && index === 0, out: sides.out && index === layers.length - 1 }, freeOf(only));
-        placed.set(only.id, own);
-        bottom += own.height;
-      } else if (share >= least) {
-        const each = flat ? Math.min(share, MAX) : share;
-        const from = middle - (each * layer.length + SPACE * (layer.length - 1)) / 2;
-        const top = bottom;
-        for (const [at, child] of layer.entries()) {
-          const own = place(child, from + at * (each + SPACE), top, each, neither, freeOf(child));
-          placed.set(child.id, own);
-          bottom = Math.max(bottom, top + own.height);
-        }
-      } else {
-        const rails = Math.max(1, gaps[index]!.length, gaps[index + 1]!.length) * RAIL;
-        const own = Math.min(inner - 2 * rails, flat ? MAX : Infinity);
-        const left = middle - own / 2;
-        railOf.set(index, { left: left - RAIL / 2, right: left + own + RAIL / 2 });
-        for (const [at, child] of layer.entries()) {
-          if (at) bottom += SPACE;
-          const result = place(child, left, bottom, own, { in: true, out: true }, freeOf(child));
-          placed.set(child.id, result);
-          bottom += result.height;
+  let left = AROUND;
+  for (const column of columns) {
+    for (const spot of column) if (!spot.lane) boxes.set(spot.id, { x: left, y: y.get(spot)! - HEIGHT / 2, width: WIDTH, height: HEIGHT });
+    const right = left + WIDTH;
+    const { straight, row } = uprightsOf(column, y);
+    const gap = Math.max(GAP, 2 * HEAD + (row.length - 1) * STEP);
+    const start = (spot: Spot) => (spot.lane ? left : right);
+    for (const { from, to } of straight) paths.push(draw([[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]));
+    for (const [index, { from, to }] of row.entries()) {
+      const x = right + (gap - (row.length - 1) * STEP) / 2 + index * STEP;
+      for (const source of from) {
+        for (const goal of to) {
+          const [begin, end] = [y.get(source)!, y.get(goal)!];
+          paths.push(draw(begin === end ? [[start(source), begin], [right + gap, end]] : [[start(source), begin], [x, begin], [x, end], [right + gap, end]]));
         }
       }
-      gap(index + 1);
     }
-
-    const entry: Port = single(layers[0]) && !roomFor(0) ? placed.get(layers[0]![0]!.id)!.in : { x: middle, y, side: false, leaf: false };
-    const exit: Port = single(layers.at(-1)) && !roomFor(layers.length) ? placed.get(layers.at(-1)![0]!.id)!.out : { x: middle, y: bottom, side: false, leaf: false };
-
-    const entered = new Map<string, number>();
-    for (const [index, channels] of gaps.entries()) {
-      if (!roomFor(index)) continue;
-      for (const [at, { from, to }] of channels.entries()) {
-        const level = levels[index]![at]!;
-        const shift = at * RAIL;
-        const begin = (id: string): Point[] => {
-          if (id === START) return [[middle, y], [middle, level]];
-          if (id.startsWith("lane ")) return [[laneX(id.slice(5)), entered.get(id)!], [laneX(id.slice(5)), level]];
-          const { out } = placed.get(id)!;
-          const rail = railOf.get(index - 1);
-          return rail ? [[out.x, out.y], [rail.right + shift, out.y], [rail.right + shift, level]] : [[out.x, out.y], [out.x, level]];
-        };
-        const end = (id: string): Point[] => {
-          if (id === END) return [[middle, level], [middle, bottom]];
-          if (id.startsWith("lane ")) {
-            entered.set(id, Math.min(entered.get(id) ?? Infinity, level + TURN));
-            return [[laneX(id.slice(5)), level], [laneX(id.slice(5)), level + TURN]];
-          }
-          const port = placed.get(id)!.in;
-          const rail = railOf.get(index);
-          if (port.leaf) heads.push({ x: port.x, y: port.y, side: port.side });
-          return rail ? [[rail.left - shift, level], [rail.left - shift, port.y], [port.x, port.y]] : [[port.x, level], [port.x, port.y]];
-        };
-        for (const goal of to) for (const source of from) paths.push(draw([...begin(source), ...end(goal)]));
-      }
-    }
-    return { height: bottom - y, in: entry, out: exit };
+    left = right + gap;
   }
-
-  const { height } = leaves.length ? place(fold(leaves, lines), 0, 0, width, neither, { in: true, out: true }) : { height: 0 };
-  return { boxes, heads: [...new Map(heads.map((head) => [`${head.x} ${head.y}`, head])).values()], path: [...new Set(paths)].join(""), height };
+  const heads = nodes.filter(({ before }) => before.length).map(({ id }) => ({ x: boxes.get(id)!.x, y: boxes.get(id)!.y + HEIGHT / 2 }));
+  const width = Math.max(...[...boxes.values()].map((box) => box.x + box.width)) + AROUND;
+  return { boxes, path: paths.join(""), heads, width, height: Math.max(...edges) - highest + 2 * AROUND };
 }

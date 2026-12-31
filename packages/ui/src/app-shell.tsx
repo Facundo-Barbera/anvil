@@ -199,7 +199,7 @@ export function AppShell({ link, home, product, sidebar, action, open, onOpenCha
           tabIndex={-1}
           className="relative min-w-0 overflow-y-auto outline-none has-[[data-fill]]:overflow-clip phone:min-h-0 phone:flex-1 phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
         >
-          <div className="mx-auto grid max-w-256 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:grid-rows-[minmax(0,1fr)]! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-[calc(--spacing(8)+var(--safe-bottom))] *:min-w-0 desk:gap-8 desk:px-8 desk:pt-10 desk:pb-16 desk:group-data-[sidebar=collapsed]/shell:max-w-324">
+          <div className="mx-auto grid max-w-256 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:grid-rows-[minmax(0,1fr)]! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-[calc(--spacing(8)+var(--safe-bottom))] *:min-w-0 desk:gap-8 desk:px-8 desk:pt-10 desk:pb-16 desk:group-data-[sidebar=collapsed]/shell:max-w-324 has-[[data-wide]]:max-w-400!">
             {children}
           </div>
         </main>

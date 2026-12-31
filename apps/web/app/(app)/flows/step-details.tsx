@@ -69,7 +69,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
   ];
   return (
     <>
-      <div className="grid justify-items-start gap-2 max-xl:pr-12">
+      <div className="grid justify-items-start gap-2 pr-12">
         <h2 className="wrap-anywhere">{step.label}</h2>
         <StatusBadge icon={icon} tone={state === "yours" ? "attention" : state === "failed" ? "problem" : "neutral"}>
           {word}

@@ -43,7 +43,7 @@ const Answer = ({ choice, error }: Answered) =>
       <p>{error}</p>
     </Notice>
   ) : (
-    <p role="status" className="flex items-center gap-2 pr-12 xl:pr-0">
+    <p role="status" className="flex items-center gap-2 pr-12">
       <Check aria-hidden className="size-4 shrink-0" />
       You answered “{choice}”
     </p>
@@ -70,14 +70,24 @@ function Everything({ view }: { view: RunView }) {
   // The sheet of a phone is open from the start only for what needs somebody. Later it opens only when a node is pressed,
   // so that it never comes up under a finger.
   const [sheet, setSheet] = useState(Boolean(urgent));
+  // Next to the graph nothing is under a finger, so there what needs somebody opens them by itself, until they are closed.
+  const [closed, setClosed] = useState<string>();
+  const shown = sheet || layer === "details";
+  const beside = shown || answered !== undefined || (urgent !== undefined && urgent.id !== closed);
   const open = isOpen(view);
 
   return (
     <Beside
       label="Details of the step"
-      open={sheet || layer === "details"}
+      open={shown}
+      openBeside={beside}
       onClose={() => {
+        if (!beside) return;
         setSheet(false);
+        setAnswered(undefined);
+        setClosed(urgent?.id);
+        // The button that closed them is gone, so the focus goes back to the step.
+        document.querySelector<HTMLElement>("[data-node][aria-pressed=true]")?.focus({ preventScroll: true });
         if (layer === "details") hide();
       }}
       aside={
@@ -89,7 +99,7 @@ function Everything({ view }: { view: RunView }) {
         )
       }
     >
-      <section className="grid gap-3 *:min-w-0">
+      <section data-wide className="grid gap-3 *:min-w-0">
         {view.stored ? (
           <ToggleGroup type="single" aria-label="Show" value={tab} onValueChange={(next: "steps" | "code" | "") => next && setTab(next)}>
             <ToggleGroupItem value="steps">Steps</ToggleGroupItem>
@@ -108,9 +118,8 @@ function Everything({ view }: { view: RunView }) {
             onChoose={(id) => {
               setPicked(id);
               setAnswered(undefined);
-              setSheet(false);
-              if (besideFits()) return;
-              show("details");
+              setSheet(besideFits());
+              if (!besideFits()) show("details");
             }}
             nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt }) => {
               const { icon, word, busy } = stepLook(state, waitsFor);
@@ -238,7 +247,7 @@ export function RunScreen({ id }: { id: string }) {
         </Notice>
       )}
       <Asked>{known.asked}</Asked>
-      {view ? <Everything view={view} /> : !failed && <p role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
+      {view ? <Everything view={view} /> : !failed && <p data-wide role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
     </>
   );
 }
