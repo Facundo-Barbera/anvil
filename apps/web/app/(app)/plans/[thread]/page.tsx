@@ -2,7 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
 import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, FileCheck, MessagesSquare, Pencil } from "lucide-react";
+import { ArrowLeft, FileCheck, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { threads } from "@/lib/delegation/sources";
@@ -10,12 +10,11 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
 import { runsOfPlan } from "@/lib/plans/run";
 import { flowInWords } from "@/lib/plans/streams";
-import { listDecisions, readApproval, readPlannedThread, readResponse } from "@/lib/plans/threads";
+import { readApproval, readPlannedThread, readResponse } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
-import { PlanDecisions } from "../plan-decisions";
 import { PlanFlow } from "../plan-flow";
 import { PlanQuotes } from "../plan-quotes";
 import { PlanReview } from "../plan-review";
@@ -33,7 +32,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const owner = await requireAccess("passkey");
   const { thread: id } = await params;
   const { version: requested, from } = await searchParams;
-  const [thread, versions, decisions] = await Promise.all([readPlannedThread(owner.id, id), threads.planVersions(id), listDecisions(id)]);
+  const [thread, versions] = await Promise.all([readPlannedThread(owner.id, id), threads.planVersions(id)]);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
   // One without a type was never a plan, see lib/plans/threads.ts.
@@ -72,32 +71,23 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
               </Button>
             )}
             <Button asChild>
-              <Link href={`/plans/${id}/edit${latest ? "" : `?version=${plan.version}`}`}>
-                <Pencil aria-hidden />
-                {latest ? "Edit" : `Edit from version ${plan.version}`}
+              <Link href={`/threads/${id}`}>
+                <MessagesSquare aria-hidden />
+                Open thread
               </Link>
             </Button>
-            {thread.place !== "plan" && (
-              <Button asChild>
-                <Link href={`/threads/${id}`}>
-                  <MessagesSquare aria-hidden />
-                  Open thread
-                </Link>
-              </Button>
-            )}
           </>
         }
       />
       {versions.length > 1 && (
         <nav aria-label="Plan version" className="flex flex-wrap gap-1">
-          {versions.toReversed().map(({ version, createdByName }) => (
+          {versions.toReversed().map(({ version }) => (
             <Button key={version} asChild variant={version === plan.version ? "soft" : "ghost"}>
               <Link
                 href={`/plans/${id}?version=${version}`}
                 aria-current={version === plan.version ? "page" : undefined}
               >
                 Version {version}
-                <span className="font-normal text-muted-foreground">by {createdByName}</span>
               </Link>
             </Button>
           ))}
@@ -113,7 +103,6 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         )}{" "}
         sha256 <CopyText label="sha256" value={plan.sha256} />
       </p>
-      <PlanDecisions decisions={decisions} versions={versions} bot={thread.client?.name ?? null} shown={plan} />
       {approved && (
         <PlanFlow
           threadId={id}

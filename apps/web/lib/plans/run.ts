@@ -1,19 +1,15 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
-import type { Definition } from "@anvil/recipes";
-import { z } from "zod";
 import { accountOf } from "@/lib/claude/account-of";
 import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { connection } from "@/lib/router/server";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { RecipeError } from "@/lib/recipes/runs";
-import { graphOf } from "@/lib/recipes/steps";
-import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "@/lib/recipes/stored";
+import { recipesOf, saveRecipe, startRun, type StoredRecipe } from "@/lib/recipes/stored";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
-import { wantedModel } from "@/lib/threads/requests";
-import { changeModels, flowName, flowSource, type StepModels } from "./flow";
+import { flowName, flowSource } from "./flow";
 import { readPlan } from "./store";
 import { readApproval, readPlannedThread } from "./threads";
 
@@ -32,25 +28,11 @@ async function rulesOf(repository: string) {
 
 const planOf = ({ latest }: StoredRecipe) => latest.definition.inputs.plan?.default as { thread_id?: string; version?: number } | undefined;
 
-const stepModels = z.record(z.string(), z.strictObject(wantedModel));
+type PlanVersion = { threadId: string; version: number };
 
-// What the thread of a plan answers when a flow does the work.
-export const HANDED_OVER = "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run.";
-
-// What the recipe declares for its threads. Null for one whose script chooses them itself.
-const modelsIn = ({ inputs }: Definition): StepModels | null => stepModels.safeParse(inputs.models?.default).data ?? null;
-
-// The bot that starts it, whose write access then counts. Without one it is the owner.
-type Starter = { clientId?: string; idempotencyKey?: string };
-
-type FlowWanted = Starter & { threadId: string; version: number; note?: string; wanted?: WantedModel; models?: StepModels };
-
-// The recipe of a plan, ready to be stored and started. One that was already made from this version is used as it is now,
-// so an edit of it is never written over. A newer version of the plan, or other models, is a newer version of the recipe.
-export async function prepareFlow(
-  owner: Pick<Owner, "id">,
-  { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey }: FlowWanted,
-) {
+// The recipe of an approved plan, ready to be stored and started. One that was already made from this version is used as
+// it is now, so an edit of it is never written over. A newer version of the plan is a newer version of the recipe.
+export async function prepareFlow(owner: Owner, { threadId, version, note, wanted: asked = {} }: PlanVersion & { note?: string; wanted?: WantedModel }) {
   const thread = await readPlannedThread(owner.id, threadId);
   const plan = await readPlan(adminClient(), threadId, version);
   if (!thread || !plan) throw new RecipeError("not_found", "There is no such plan.");
@@ -60,60 +42,30 @@ export async function prepareFlow(
   // Without another choice it works with the one of the thread, which is what was chosen when the plan was approved.
   const choice = chooseModel(choiceOf(thread), asked);
   // The flow works with the account of the project, which can be another one than that of the thread.
-  const noCredits = accountOf(await listClaudeAccounts(owner.id), project.name)?.no_usage_credits === true;
-  if (noCredits) choice.fast = false;
+  if (choice.fast && accountOf(await listClaudeAccounts(owner.id), project.name)?.no_usage_credits) choice.fast = false;
   const recipes = (await recipesOf(owner.id)).filter(({ project_id }) => project_id === project.id);
   const mine = recipes.find((recipe) => planOf(recipe)?.thread_id === threadId);
-  const stored = mine && planOf(mine)?.version === version ? mine : null;
+  const start = async (recipe: { id: string; name: string }, latest: number) => {
+    const run = await startRun({ clientId: null, projectId: project.id, recipe, version: latest, inputs: { plan: { thread_id: threadId, version } }, wanted: choice });
+    recipesChanged();
+    return run.id;
+  };
+  if (mine && planOf(mine)?.version === version) return () => start(mine, mine.latest_version);
+
+  const source = flowSource({
+    threadId, version, spec: plan.spec,
+    note: note ?? (await readApproval(threadId))?.note ?? null,
+    rules: await rulesOf(project.repository),
+    toDefaultBranch: project.deliver_to_default,
+  });
   const wanted = flowName(plan.spec);
   // Another plan can have the same title.
   const name = mine?.name ?? (recipes.some((recipe) => recipe.name === wanted) ? `${wanted}-${threadId.slice(4, 12)}` : wanted);
-
-  const written = stored
-    ? (await versionOf(stored.id, stored.latest_version)).source
-    : flowSource({
-        threadId, version, spec: plan.spec,
-        note: note ?? (await readApproval(threadId))?.note ?? null,
-        rules: await rulesOf(project.repository),
-        toDefaultBranch: project.deliver_to_default,
-      });
-  const definition = stored?.latest.definition ?? (await describe(written));
-  const models = modelsIn(definition);
-  const changes = Object.entries(changed).map(([step, model]): [string, WantedModel] => [step, noCredits && model.fast ? { ...model, fast: false } : model]);
-  const unknown = changes.find(([step]) => !models || !(step in models));
-  if (unknown) throw new RecipeError("invalid_input", `The flow has no model to change for ${unknown[0]}.`);
-  for (const [, model] of changes) chooseModel(choice, model);
-  const source = models && changes.length ? changeModels(written, models, { ...models, ...Object.fromEntries(changes) }) : written;
-  if (source === null) throw new RecipeError("invalid_input", "The script of this flow was edited, so its models are changed there.");
-
-  const next = await nextVersionOf({ ownerId: owner.id, projectId: project.id, name });
-  const kept = stored && !changes.length ? { id: stored.id, version: stored.latest_version } : null;
-  return {
-    name, definition, models, noCredits,
-    version: kept?.version ?? next,
-    // What it gets when a model is changed, and null when that can only be done in its script.
-    changedVersion: models && changeModels(written, models, models) !== null ? next : null,
-    stored: kept !== null,
-    async start() {
-      const recipe = kept ?? (await saveRecipe({ ownerId: owner.id, projectId: project.id, name, baseVersion: mine?.latest_version ?? null, source, clientId: clientId ?? null }));
-      const run = await startRun({
-        clientId: clientId ?? null, idempotencyKey, projectId: project.id, recipe: { id: recipe.id, name }, version: recipe.version,
-        inputs: { plan: { thread_id: threadId, version } }, wanted: choice,
-      });
-      recipesChanged();
-      return run.id;
-    },
+  return async () => {
+    const saved = await saveRecipe({ ownerId: owner.id, projectId: project.id, name, baseVersion: mine?.latest_version ?? null, source, clientId: null });
+    return start({ id: saved.id, name }, saved.version);
   };
 }
-
-// What that recipe is going to do, for who decides it.
-export async function previewFlow(owner: Pick<Owner, "id">, plan: Pick<FlowWanted, "threadId" | "version">) {
-  const { name, definition, models, noCredits, version, changedVersion, stored } = await prepareFlow(owner, plan);
-  const { steps, lines } = graphOf({ recipe: { ...definition, version } });
-  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label }) => ({ id, label })), lines };
-}
-
-export type FlowPreview = Awaited<ReturnType<typeof previewFlow>>;
 
 // The runs of the flow of a plan, the newest first.
 export async function runsOfPlan(ownerId: string, threadId: string) {

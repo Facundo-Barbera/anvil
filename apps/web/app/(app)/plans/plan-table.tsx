@@ -16,7 +16,6 @@ import { AppLink } from "../going";
 import { PageTurner } from "../page-turner";
 import { Pick } from "../pick";
 import { useRuns } from "../run-store";
-import { useThreads } from "../thread-store";
 import { When } from "../threads/when";
 import { archive } from "./actions";
 import { ListState, stateNames } from "./list-state";
@@ -58,11 +57,8 @@ function dateOptions({ since, at }: PlanList): Option[] {
 // The run of a plan as the browser knows it now, or as it was when the list was loaded.
 function LinkedRun({ plan }: { plan: ListedPlan }) {
   const { runs } = useRuns();
-  const { threads } = useThreads();
   const known = runs?.find(({ id }) => id === plan.run_id);
   if (!plan.run_id || !plan.run_state) {
-    // Written by hand, and nothing worked on it yet.
-    if (threads.find(({ id }) => id === plan.id)?.place === "plan") return <span className="text-muted-foreground">Not started</span>;
     return (
       <AppLink href={`/threads/${plan.id}`} className="inline-flex items-center gap-1.5 touch:min-h-11">
         <MessageSquare aria-hidden className="size-4 shrink-0" />

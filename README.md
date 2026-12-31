@@ -58,7 +58,7 @@ Around the composer:
 - **Put away.** Ctrl+S puts the text away and empties the composer. In an empty one it brings the text back. Each thread has its own, and several wait in a pile.
 - **Sent before.** Up in an empty composer brings back what you sent in that thread, and Down goes forward again. This and what you put away stay in that browser (`app/(app)/drafts.ts`).
 - **Not read yet.** Messages that the agent did not read are above the composer, with Edit and Remove. The agent can read one while you press, and only its worker knows, so anvil says "Removing" until it is sure, and then that it is gone or that Claude had already read it. If nothing else was asked, the turn does not begin and the thread is again what it was. There is no "Send now": the agent gets every message at its next step.
-- **Quote.** Select text of an answer or a plan and press Quote. It goes to the composer as a quotation, or into the comment of the review while a plan waits for approval, because its thread takes messages only from its bot then.
+- **Quote.** Select text of an answer or a plan and press Quote. It goes to the composer as a quotation, or into the comment of the review while a plan waits for approval, because its thread takes no messages then.
 
 Changing screens does not wait for the server. The browser keeps the list of threads and the threads it opened, and loads another one as soon as the pointer or the focus reaches its link (`app/(app)/thread-store.tsx`). A click draws the thread from there at once and the address follows; a thread it does not have yet shows its title until it arrives. Links to other pages are prefetched whole at the same moment and kept for 5 minutes. What is shown is brought up to date in the background: a page that somebody looks at asks the database one small question, `look_as_me`, every 5 seconds, and every second while an agent writes. It asks with the session of the person and not through the website, whose computing time is limited; `/api/session` only renews that session. The answer has a mark for each thing on the page, and only what has another mark is loaded again. A hidden page asks nothing of this, and catches up when it is looked at (`app/(app)/look.ts`). Sending, stopping and canceling show their result at once, and go back with an error if anvil refuses.
 
@@ -100,12 +100,12 @@ Every machine has the worker, Git, Node.js and Claude. A project can declare the
 
 Threads start and finish on their own. A thread waits for a decision only if it was created with `plan_first`, or at an `approval` step that its project declares in `.anvil/workflow.yml`. There the agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn.
 
-- A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
+- A bot can only see and act on the threads it created. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
-- The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.
-- The page of a plan and the MCP tool `plan` say who wrote and who decided each version, a bot or the owner, and the audit log keeps it. A delegation, under "Approving for you" in Settings, is not needed for this. If there is one, it is recorded with the decision.
-- A plan can also be written by hand, without a thread that writes it: in Plans, or by a bot with `create_plan`, which then decides it like the plan of a thread it launched. Every edit, in Plans or with `update_plan`, is a new version that waits for a decision, also when the work already began. Editing a plan does not let a bot decide it.
+- The owner can let a bot decide for one project, under "Approving for you" in Settings.
+- A bot can replace the proposal of a thread that is waiting, but can make a thread wait only when it creates it, with `plan_first`.
+- A bot can never decide a plan it submitted itself, even with a delegation. The refusal is `own_plan` and is not logged as a decision.
 
 ## Bot tokens
 
@@ -119,7 +119,7 @@ A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tok
 - A caller whose own token has a list of projects administers only those, and issues tokens only for those.
 - `list_bot_tokens` and `revoke_bot_token` cover the tokens whose projects the caller all administers and, for who administers anvil, those issued the second way. The list says who issued each one, as Settings does.
 - The answer of `issue_bot_token` is the only place that ever has the token. The database keeps its SHA-256 and its last 4 characters, and the audit log says who issued it, for which bot and projects.
-- The token sees only the threads, runs and recipes of its projects. It cannot do what reaches further, such as registering projects or changing Claude accounts: that is `out_of_scope`. It decides the plans of the threads that its bot launched there.
+- The token sees only the threads, runs and recipes of its projects. It cannot do what reaches further, such as registering projects or changing Claude accounts: that is `out_of_scope`. It never approves a plan, even if its bot may, because a bot could then approve its own plan through another one.
 - The first way, `write_access` also turns on the write access of the bot in those projects, until that of the caller ends. It belongs to the bot, so revoking the token does not turn it off. A bot with write access administers the project, so it can issue tokens too.
 - Turning off the write access of a bot does not revoke the tokens it issued. Settings lists them under "Tokens issued by bots", where the owner can revoke each one.
 

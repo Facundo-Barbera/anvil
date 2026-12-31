@@ -1,5 +1,6 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
+import { ownerEmail } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { WHOLE_PLAN, type PlanComment } from "@/lib/plans/outline";
 import { readPlan } from "@/lib/plans/store";
@@ -13,6 +14,8 @@ import type { Named } from "./sources";
 const decisionErrors = [
   "invalid_input",
   "not_found",
+  "not_delegated",
+  "own_plan",
   "invalid_state",
   "stale_plan",
 ] as const;
@@ -36,13 +39,16 @@ export type DecisionResult =
       ok: true;
       state: ThreadState;
       stateVersion: number;
-      // Whom a bot decided for. Null when the owner decided.
+      decidedBy: string;
       onBehalfOf: string | null;
       delegationId: string | null;
     }
   | { ok: false; code: DecisionError };
 
 export async function decidePlan(input: Decision): Promise<DecisionResult> {
+  const owner = input.actor.kind === "owner" ? input.actor.email : ownerEmail();
+  if (!owner) throw new Error("ANVIL_OWNER_EMAIL is missing");
+
   const validPlan =
     Number.isInteger(input.planVersion) &&
     input.planVersion > 0 &&
@@ -70,7 +76,6 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
   }
 
   const bot = input.actor.kind === "bot" ? input.actor.bot : null;
-  const owner = input.actor.kind === "owner" ? input.actor.email : null;
   const wanted = input.decision === "approved" ? (input.wanted ?? {}) : {};
   const choice = wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), input.threadId), wanted) : null;
   const { data, error } = await adminClient().rpc("decide_plan", {
@@ -97,7 +102,8 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     ok: true,
     state: data.state,
     stateVersion: data.state_version,
-    onBehalfOf: data.on_behalf_of,
+    decidedBy: bot?.name ?? owner,
+    onBehalfOf: bot ? owner : null,
     delegationId: data.delegation_id,
   };
 }

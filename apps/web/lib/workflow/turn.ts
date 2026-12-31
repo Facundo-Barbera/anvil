@@ -32,20 +32,15 @@ export function turnSteps({ prompt, history, plan, workflow, currentStep, needsA
     return [{ index: first, approval: joined(instructions, approvalAt(first) ?? "", PLANNING) }];
   }
 
-  // A plan that was not written at the approval step of the workflow, but by hand, was approved instead of that one.
-  const answered = asked("approve") && !steps.slice(0, first).some((step) => "approval" in step) ? steps.findIndex((step) => "approval" in step) : -1;
-  const next = steps.findIndex((step, index) => index >= first && index !== answered && "approval" in step);
+  const next = steps.findIndex((step, index) => index >= first && "approval" in step);
   let told = false;
-  return steps.slice(first, next === -1 ? undefined : next + 1).flatMap((step, offset): GrantedStep[] => {
+  return steps.slice(first, next === -1 ? undefined : next + 1).map((step, offset) => {
     const index = first + offset;
-    if (index === answered) return [];
-    if ("run" in step) return [{ index, ...step }];
+    if ("run" in step) return { index, ...step };
     const before = told ? "" : instructions;
     told = true;
-    return [
-      "approval" in step
-        ? { index, approval: joined(before, step.approval, PLANNING) }
-        : { index, agent: joined(before, step.agent) },
-    ];
+    return "approval" in step
+      ? { index, approval: joined(before, step.approval, PLANNING) }
+      : { index, agent: joined(before, step.agent) };
   });
 }

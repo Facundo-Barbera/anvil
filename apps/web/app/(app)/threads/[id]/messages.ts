@@ -22,7 +22,6 @@ function said({ action, detail }: ThreadDetail["history"][number], prompt: strin
   if (action === "create") return prompt;
   if (action === "reply") return detail.message ? String(detail.message) : null;
   if (action === "approve") return [`Approved plan version ${detail.plan_version}.`, detail.note].filter(Boolean).join("\n\n");
-  if (action === "propose") return `Wrote plan version ${detail.plan_version}.`;
   if (action !== "request_changes") return null;
   const comments = (detail.comments ?? []) as { text: string }[];
   return [`Asked for changes to plan version ${detail.plan_version}.`, ...comments.map(({ text }) => text)].join("\n\n");
@@ -102,7 +101,7 @@ export function messagesOf(
       const last = turnOf(version - 1).findLast((part) => part.type === "text");
       return last?.text.trim() === response.trim() ? null : turnMessage(version, [{ type: "text", text: response }]);
     }
-    if (action === "propose" && !by) {
+    if (action === "propose") {
       const plan = Number(detail.plan_version);
       return turnMessage(version, [{ type: "text", text: `Plan version ${plan} is ready. [Read the plan](/plans/${id}?version=${plan})` }]);
     }

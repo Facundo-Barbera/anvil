@@ -12,7 +12,7 @@ import { lookOf } from "./threads/state-label";
 
 const RECENT = 6;
 // What matters now comes first, and what was put away can still be found.
-const ORDER = ["current", "snoozed", "settled", "run", "plan"];
+const ORDER = ["current", "snoozed", "settled", "run"];
 
 type Props = { projects: Named[]; open: boolean; onOpenChange: (open: boolean) => void };
 

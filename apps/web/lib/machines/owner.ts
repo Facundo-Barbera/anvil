@@ -22,7 +22,7 @@ type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | 
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
-  const repository = task.project_id ? ((await projectOf(ownerId, task.project_id)).repository ?? undefined) : undefined;
+  const repository = await repositoryOf(ownerId, task.project_id);
   await threadCore().create(
     { ...task, repository, ...(repository ? { access: "write", delivery: {} } : {}) },
     { kind: "owner", id: ownerId },
@@ -47,16 +47,17 @@ export async function changeAccount(ownerId: string, threadId: string, accountId
   after(() => router.dispatch());
 }
 
-export async function projectOf(ownerId: string, projectId: string) {
+async function repositoryOf(ownerId: string, projectId?: string) {
+  if (!projectId) return undefined;
   const { data, error } = await adminClient()
     .from("projects")
-    .select("id, repository")
+    .select("repository")
     .eq("id", projectId)
     .eq("owner_id", ownerId)
-    .maybeSingle<{ id: string; repository: string | null }>();
+    .maybeSingle<{ repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new OwnerError("There is no such project.");
-  return data;
+  return data.repository ?? undefined;
 }
 
 async function ownThread(ownerId: string, threadId: string) {

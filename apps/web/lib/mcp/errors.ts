@@ -15,6 +15,8 @@ export type ToolErrorCode =
   | "version_not_found"
   | "invalid_state"
   | "stale_plan"
+  | "not_delegated"
+  | "own_plan"
   | "version_conflict"
   | "owner_decides"
   | "approval_pending"

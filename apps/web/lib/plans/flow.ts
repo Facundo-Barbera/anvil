@@ -1,4 +1,3 @@
-import type { WantedModel } from "@anvil/protocol";
 import type { PlanSpec } from "./spec";
 import { splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
@@ -50,34 +49,13 @@ const taskOf = (spec: PlanSpec, stream: Stream) =>
     ...detailsFor(spec, stream).map(({ title, text }) => `# ${title}\n\n${text}`),
   ].join("\n\n");
 
-// What each thread of the flow works with, by the name of its step.
-export type StepModels = Record<string, WantedModel>;
-
-// One without a model uses the one that was chosen for the work.
-function modelsOf(work: Stream[]): StepModels {
-  const small: WantedModel = { model: "sonnet" };
-  return {
-    ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, simple || changes === null ? small : {}])),
-    ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {} } : {}),
-    "verify/verify": small,
-  };
-}
-
-const modelsCode = (models: StepModels) =>
-  `default: {\n${Object.entries(models).map(([step, model]) => `        ${quoted(step)}: ${quoted(model)},`).join("\n")}\n      }`;
-
-// The script with other models. Null when somebody wrote that part of it in another way, so that it has to be edited by hand.
-export function changeModels(source: string, from: StepModels, to: StepModels) {
-  const parts = source.split(modelsCode(from));
-  return parts.length === 2 ? parts.join(modelsCode(to)) : null;
-}
-
 function streamCode(spec: PlanSpec, stream: Stream) {
-  const { number, title, needs, changes, owner_decides: decision } = stream;
+  const { number, title, needs, simple, changes, owner_decides: decision } = stream;
   const options = [
     `title: ${quoted(title)}`,
     `access: ${quoted(changes === null ? "read" : "write")}`,
-    `uses: context.input.models[${quoted(`${jobOf(number)}/work`)}]`,
+    // The others use the model that was chosen for the work.
+    ...(simple || changes === null ? [`model: ${quoted("sonnet")}`] : []),
     ...(decision ? [`decision: ${quoted({ ask: decision.question, choices: decision.choices, for: "owner" })}`] : []),
   ];
   return `    ${quoted(jobOf(number))}: {
@@ -89,7 +67,7 @@ ${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (
 const integration = (names: string[], title: string, toDefaultBranch: boolean) => `    integrate: {
       needs: ${quoted(names)},
       permissions: { github: ["contents:write", "pull_requests:write"] },
-      async run({ input, needs, thread, step, wait }) {
+      async run({ needs, thread, step, wait }) {
         const branches = Object.values(needs).flatMap(({ branch }) => branch ?? []);
         let commits = carried(needs);
         if (!commits.length) return { outputs: { commit: null } };
@@ -101,7 +79,6 @@ const integration = (names: string[], title: string, toDefaultBranch: boolean) =
             await thread(\`merge-\${round}\`, {
               title: ${quoted(`Put together: ${title}`)},
               access: "write",
-              ...input.models["integrate/merge"],
               prompt: [
                 "You put together the work of the steps of a plan, as one step of a flow.",
                 \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
@@ -148,12 +125,12 @@ ${
 
 const verification = (title: string, toDefaultBranch: boolean) => `    verify: {
       needs: ["integrate"],
-      async run({ input, needs, thread }) {
+      async run({ needs, thread }) {
         const { commit, url } = needs.integrate;
         const { outputs, response } = await thread("verify", {
           title: ${quoted(`Check: ${title}`)},
           access: "read",
-          ...input.models["verify/verify"],
+          model: "sonnet",
           prompt: [
             "You check the result of a plan, as the last step of a flow. Change nothing in the repository.",
             commit ? ${
@@ -228,14 +205,14 @@ const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
 
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
-async function work({ needs, thread, wait }, { title, access, uses, task, decision }) {
+async function work({ needs, thread, wait }, { title, access, model, task, decision }) {
   const commits = carried(needs);
   const said = Object.values(needs).flatMap(({ found }) => found ?? []);
   const decided = decision && (await wait("decide", decision)).outputs;
   const { thread_id, outputs, response } = await thread("work", {
     title,
     access,
-    ...uses,
+    model,
     prompt: [
       "You do one step of an approved plan, as one step of a flow. Other threads do the other steps, some of them at the same time. Do only yours.",
       ...(commits.length ? [\`\${access === "write" ? "First merge these commits into your branch" : "First check out these commits, merged"}. They are already in this clone, and your step builds on them:\\n\${listed(commits)}\`] : []),
@@ -261,11 +238,6 @@ export default {
   asked: () => ABOUT,
   inputs: {
     plan: { type: "json", description: "The plan this flow was made from", default: ${quoted({ thread_id: threadId, version })} },
-    models: {
-      type: "json",
-      description: "The model, effort and fast mode of each step that has a thread. What one does not name comes from the run",
-      ${modelsCode(modelsOf(work))},
-    },
   },
   steps: [
 ${stepsCode(work, toDefaultBranch)}

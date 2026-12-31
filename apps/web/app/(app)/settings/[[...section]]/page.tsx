@@ -127,8 +127,8 @@ async function Approving({ email }: { email: string }) {
       {ready && (
         <div className={intro}>
           <p className="max-w-[72ch]">
-            The bot that launched a thread can decide its plan for you without anything here. A bot that you name for a
-            project has that recorded with its decisions there.
+            Only projects with an approval step in .anvil/workflow.yml wait for a decision. These bots can take it for
+            you. A bot can never approve a plan it wrote itself.
           </p>
           <ActionDialog
             trigger="Let a bot approve"
@@ -150,8 +150,8 @@ async function Approving({ email }: { email: string }) {
         <Approvals items={delegations} />
       ) : (
         <EmptyState
-          title="Nothing to set up"
-          description="The bot that launched a thread can already decide its plan for you. The page of each plan says who decided."
+          title="No bot approves for you"
+          description="Threads start on their own, so you only need this for projects with an approval step in .anvil/workflow.yml."
         />
       )}
     </>

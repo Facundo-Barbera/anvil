@@ -21,6 +21,7 @@ const RULE_ERRORS = [
   "idempotency_conflict",
   "approval_pending",
   "stale_plan",
+  "not_delegated",
   "actor_not_allowed",
   "owned_by_recipe",
 ] as const;

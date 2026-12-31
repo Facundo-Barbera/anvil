@@ -106,26 +106,10 @@ async function said<T>(work: Promise<T>) {
   }
 }
 
-// What a script declares, without storing it.
-export const describe = (source: string) => said(describeRecipe({ source, helpers: HELPERS }));
-
-// The version that the next save under this name gets. A deleted recipe goes on where it was.
-export async function nextVersionOf({ ownerId, projectId, name }: Named & { projectId: string }) {
-  const { data, error } = await adminClient()
-    .from("recipes")
-    .select("latest_version")
-    .eq("owner_id", ownerId)
-    .eq("project_id", projectId)
-    .eq("name", name)
-    .maybeSingle<Pick<StoredRecipe, "latest_version">>();
-  if (error) throw new Error(`Loading the version of a recipe failed: ${error.code}`);
-  return (data?.latest_version ?? 0) + 1;
-}
-
 type Saving = Named & { baseVersion: number | null; source: string; clientId: string | null };
 
 export async function saveRecipe({ ownerId, projectId, name, baseVersion, source, clientId }: Saving) {
-  const definition = await describe(source);
+  const definition = await said(describeRecipe({ source, helpers: HELPERS }));
   const { recipe_id, version } = await call<{ recipe_id: string; version: number }>("save_recipe", {
     p_owner_id: ownerId, p_project_id: projectId, p_name: name, p_base_version: baseVersion, p_source: source, p_helpers: HELPERS,
     p_definition: definition, p_client_id: clientId,

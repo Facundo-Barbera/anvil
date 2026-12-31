@@ -19,7 +19,7 @@ export function changeOf(thread: ThreadSummary, { settled, pinned, snoozed_until
     if (!until && thread.snoozedUntil) next.lastAt = now;
     next.snoozedUntil = until;
   }
-  const own = thread.place === "run" || thread.place === "plan" || thread.place === "rehearsal";
+  const own = thread.place === "run" || thread.place === "rehearsal";
   const place = own ? thread.place : next.settledAt ? "settled" : next.snoozedUntil ? "snoozed" : "current";
   return { ...next, place } as const;
 }

@@ -56,8 +56,8 @@ export function ThreadList() {
   const looking = filter !== now || searching;
   const found = threads.filter((thread) => {
     const { place } = thread;
-    // What was put away is folded, and a thread of a recipe is only found by its words. What is only a plan is in Plans.
-    const shown = filter !== now ? filters[filter](thread) : place !== "rehearsal" && place !== "plan" && (searching || place !== "run");
+    // What was put away is folded, and a thread of a recipe is only found by its words.
+    const shown = filter !== now ? filters[filter](thread) : place !== "rehearsal" && (searching || place !== "run");
     const text = `${thread.title} ${thread.opening} ${thread.projectName ?? "No project"} ${thread.createdByName} ${thread.id}`.toLowerCase();
     return shown && words.every((word) => text.includes(word));
   });
