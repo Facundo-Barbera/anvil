@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+# The machine that makes containers calls this with 077, and the user of Docker has to reach its programs.
+umask 022
 
 agent=anvil-agent
 owner=anvil-docker
@@ -83,7 +85,12 @@ WantedBy=multi-user.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now anvil-docker
+systemctl enable --now anvil-docker || {
+  # The last lines are what the log of a container keeps, so the journal, which has the reason, comes at the end.
+  systemctl status --no-pager --full --lines=0 anvil-docker >&2 || true
+  journalctl --no-pager --output=cat --lines=30 -u anvil-docker >&2 || true
+  exit 1
+}
 
 as_agent() { (cd / && runuser -u "$agent" -- env HOME="/home/$agent" "$@"); }
 as_agent docker context inspect anvil > /dev/null 2>&1 ||
