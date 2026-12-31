@@ -59,6 +59,7 @@ export function createThreadCore(client: SupabaseClient) {
       .select(THREAD)
       .eq("id", threadId)
       .is("undelivered.delivered_at", null)
+      .is("undelivered.removed_at", null)
       .order("created_at", { referencedTable: "undelivered" });
     if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
     if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
@@ -123,6 +124,14 @@ export function createThreadCore(client: SupabaseClient) {
       return data;
     },
 
+    // Its owner only learns here whether the agent still had to read it, or that its worker has to say so.
+    async remove(threadId: string, messageId: string, ownerId: string): Promise<"removed" | "removing" | "read"> {
+      await getFree(threadId, { kind: "owner", id: ownerId });
+      const { data, error } = await client.rpc("remove_message", { p_thread_id: threadId, p_message_id: messageId, p_owner_id: ownerId });
+      if (error) throw toThreadError(error);
+      return data;
+    },
+
     async isDelivered(messageId: string): Promise<boolean> {
       const { data, error } = await client
         .from("thread_messages")
@@ -165,6 +174,7 @@ export function createThreadCore(client: SupabaseClient) {
         .select(THREAD)
         .in("state", ["queued", "running", "waiting"])
         .is("undelivered.delivered_at", null)
+        .is("undelivered.removed_at", null)
         .order("created_at", { referencedTable: "undelivered" })
         .order("created_at");
       if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);

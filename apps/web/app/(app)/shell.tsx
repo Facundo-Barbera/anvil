@@ -15,6 +15,7 @@ import { lookNow } from "./look";
 import { addressOf, pages } from "./pages";
 import { RunStore, useRuns } from "./run-store";
 import { sections } from "./settings/sections";
+import { Shortcuts } from "./shortcuts";
 import { takeSeen, useCollapsed } from "./sidebar-state";
 import { filters, ThreadList } from "./thread-list";
 import { ThreadStore, useThreads } from "./thread-store";
@@ -142,6 +143,7 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
         <Screen>{children}</Screen>
       </AppShell>
       <Jump projects={projects} open={layer === "jump"} onOpenChange={(open) => (open ? show("jump") : hide())} />
+      <Shortcuts mac={mac} />
     </>
   );
 }

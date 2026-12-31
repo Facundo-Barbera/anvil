@@ -251,7 +251,7 @@ export function createRouter({
 
   const messagesFor = (sent: SentMessage[], anyChoice = true): Promise<TurnMessage[]> =>
     Promise.all(
-      sent.map(async ({ id, message, attachments, offered_at, ...stored }) => {
+      sent.map(async ({ id, message, attachments, offered_at, delivered_at, removing_at, ...stored }) => {
         const choice = readChoice(stored);
         const told = choice && (anyChoice || isEarlier(choice)) ? choice : { model: null };
         return {
@@ -260,6 +260,7 @@ export function createRouter({
           ...told,
           attachments: await fileLinks(attachments),
           offered: offered_at !== null,
+          removing: removing_at !== null && delivered_at === null,
         };
       }),
     );
@@ -368,9 +369,10 @@ export function createRouter({
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
     const delivered = isRecord(value) && Array.isArray(value.delivered) ? value.delivered.map(String) : [];
+    const removed = isRecord(value) && Array.isArray(value.removed) ? value.removed.map(String) : [];
     const told = isRecord(value) ? readModelCalls(value.modelCalls) : undefined;
     const [{ working, messages, desktop, controlled, crash }] = await Promise.all([
-      queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered }),
+      queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered, removed }),
       told && saveModelCalls(ticket.threadId, ticket.stateVersion, told),
     ]);
     const reply: HeartbeatReply = {

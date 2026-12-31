@@ -2,25 +2,31 @@
 
 import type { Attachment, ModelChoice } from "@anvil/protocol";
 import { Composer } from "@anvil/ui/composer";
-import { useState, type ReactNode } from "react";
+import { Button } from "@anvil/ui/button";
+import { Archive, Undo2 } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
 import { post } from "../ask";
-import { useDraft } from "../drafts";
+import { composer, joined, sentFrom, useAwaited, useDraft, useDraftFiles, useStash, writeIn, type Held } from "../drafts";
 import { modelChoices } from "../model-choice";
 import type { ThreadMessage } from "./[id]/messages";
 
 export type Draft = ModelChoice & { message: string; attachments: Attachment[] };
 
 // What was written, before its files are stored.
-export type Written = ModelChoice & { message: string; files: File[] };
+export type Written = ModelChoice & { message: string; files: Held[] };
 
-async function upload(files: File[]): Promise<Attachment[]> {
-  const answer = await post<{ id: string; url: string }[]>("/api/uploads", { count: files.length });
+// Those that anvil already has go along as they are.
+async function upload(files: Held[]): Promise<Attachment[]> {
+  const fresh = files.filter((file) => file instanceof File);
+  if (!fresh.length) return files as Attachment[];
+  const answer = await post<{ id: string; url: string }[]>("/api/uploads", { count: fresh.length });
   if ("error" in answer) throw new Error(answer.error);
   const places = answer.data;
   return Promise.all(
-    files.map(async (file, index) => {
-      const { id, url } = places[index];
+    files.map(async (file) => {
+      if (!(file instanceof File)) return file;
+      const { id, url } = places[fresh.indexOf(file)];
       const type = file.type || "application/octet-stream";
       const response = await fetch(url, { method: "PUT", body: file, headers: { "Content-Type": type } });
       if (!response.ok) throw new Error("The file was not stored");
@@ -33,7 +39,7 @@ type Send = () => Promise<ActionResult>;
 
 // What has no files is kept right away. Files can only be kept once they are stored.
 export function deliver({ files, ...rest }: Written, prepare: (draft: Draft) => Send): Send {
-  if (!files.length) return prepare({ ...rest, attachments: [] });
+  if (!files.some((file) => file instanceof File)) return prepare({ ...rest, attachments: files as Attachment[] });
   return async () => {
     const attachments = await upload(files).catch(() => null);
     return attachments ? prepare({ ...rest, attachments })() : { error: "The files could not be uploaded. Try again." };
@@ -41,7 +47,7 @@ export function deliver({ files, ...rest }: Written, prepare: (draft: Draft) => 
 }
 
 // How a message looks from the moment it is sent until anvil shows it back.
-export const outgoing = (id: string, { message, files }: { message: string; files: Pick<File, "name">[] }): ThreadMessage => ({
+export const outgoing = (id: string, { message, files }: { message: string; files: { name: string }[] }): ThreadMessage => ({
   id,
   role: "user",
   metadata: { delivery: "sending" },
@@ -69,8 +75,46 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
   const [chosen, setChosen] = useState<ModelChoice>();
   const value = chosen ?? choice;
   const [text, setText] = useDraft(place);
+  const [files, setFiles] = useDraftFiles(place);
+  const stash = useStash(place);
+  // Which of the texts that were sent from here shows now.
+  const recalled = useRef(-1);
+  useAwaited(place, composer);
 
-  async function send(message: string, files: File[]) {
+  const put = (next: string) => {
+    setText(() => next);
+    writeIn(composer);
+  };
+  function bringBack() {
+    if (stash.last === undefined) return;
+    put(joined(stash.last, text));
+    stash.drop();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    const { key, ctrlKey, metaKey, shiftKey, altKey, repeat, currentTarget } = event;
+    if (event.nativeEvent.isComposing || shiftKey || altKey) return;
+    if (key.toLowerCase() === "s" && (ctrlKey || metaKey)) {
+      event.preventDefault();
+      if (repeat) return;
+      if (!text.trim()) return bringBack();
+      stash.putAway(text);
+      setText(() => "");
+    }
+    if (ctrlKey || metaKey || (key !== "ArrowUp" && key !== "ArrowDown")) return;
+    const sent = sentFrom(place);
+    const shows = text !== "" && sent[recalled.current] === text;
+    const up = key === "ArrowUp";
+    // Inside a text the arrows move the cursor.
+    const { selectionStart, selectionEnd } = currentTarget;
+    if (shows ? (up ? text.slice(0, selectionStart) : text.slice(selectionEnd)).includes("\n") : text || !up || !sent.length) return;
+    event.preventDefault();
+    recalled.current = shows ? Math.max(0, recalled.current + (up ? -1 : 1)) : sent.length - 1;
+    put(sent[recalled.current] ?? "");
+  }
+
+  async function send(message: string, files: Held[]) {
+    recalled.current = -1;
     const result = await onSend({ ...value, message: message || "See the attached files.", files });
     // From here on the thread says it.
     if (!result.error) setChosen((now) => (now === chosen ? undefined : now));
@@ -78,18 +122,36 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
   }
 
   return (
-    <Composer
-      label={label}
-      placeholder={placeholder}
-      model={modelChoices({ value, onChange: setChosen })}
-      autoFocus={autoFocus}
-      disabled={disabled}
-      text={text}
-      onText={setText}
-      onStop={onStop}
-      onSend={send}
-    >
-      {children}
-    </Composer>
+    <div className="grid gap-2 *:min-w-0">
+      {stash.last !== undefined && (
+        <div role="group" aria-label="Text you put away" className="flex min-h-10 items-center gap-2 rounded-lg bg-tint p-1 pl-3 text-sm">
+          <Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">
+            <span className="text-muted-foreground">Put away: </span>
+            {stash.last}
+          </span>
+          <Button variant="ghost" onClick={bringBack}>
+            <Undo2 aria-hidden />
+            Bring back
+          </Button>
+        </div>
+      )}
+      <Composer
+        label={label}
+        placeholder={placeholder}
+        model={modelChoices({ value, onChange: setChosen })}
+        autoFocus={autoFocus}
+        disabled={disabled}
+        text={text}
+        onText={setText}
+        files={files}
+        onFiles={setFiles}
+        onKeyDown={onKeyDown}
+        onStop={onStop}
+        onSend={send}
+      >
+        {children}
+      </Composer>
+    </div>
   );
 }

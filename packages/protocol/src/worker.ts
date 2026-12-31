@@ -32,6 +32,8 @@ export type TurnMessage = {
   fast?: boolean | null;
   attachments: AttachedFile[];
   offered: boolean;
+  // Somebody wants it back, if the agent did not read it yet.
+  removing?: boolean;
 };
 
 // data-message is the place where the agent got a message that was sent to the thread.
@@ -125,8 +127,9 @@ export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd;
 
 type MachineState = { crash?: "worker" | "machine" | null; desktop: boolean; controlled: boolean };
 
-// What the database answers to the heartbeat of a turn, with the messages the agent did not read yet, by id.
-export type TurnBeat = MachineState & { working: boolean; messages: string[] };
+// What the database answers to the heartbeat of a turn, with the messages the agent did not read yet, by id, and
+// those of them that somebody wants back. An earlier database does not say which.
+export type TurnBeat = MachineState & { working: boolean; messages: string[]; removing?: string[] };
 
 // And while the worker waits: whether the website has a turn for it, or wants it to leave.
 export type WaitingBeat = MachineState & { ready: boolean };

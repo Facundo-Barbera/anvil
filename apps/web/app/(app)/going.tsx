@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 
 // What opens over a page and closes with Back.
-type Layer = "menu" | "jump" | "details";
+type Layer = "menu" | "jump" | "shortcuts" | "details";
 
 type Way = {
   path: string;

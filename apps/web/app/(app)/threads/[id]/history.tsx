@@ -14,6 +14,7 @@ import {
   Play,
   Plus,
   Send,
+  Undo2,
   Upload,
   type LucideIcon,
 } from "lucide-react";
@@ -37,6 +38,7 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [OctagonX, "Failed"],
+  withdraw: [Undo2, "removed the message before Claude read it"],
   requeue: [Clock, "The machine stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };

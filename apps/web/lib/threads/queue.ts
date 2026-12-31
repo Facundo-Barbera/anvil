@@ -195,7 +195,7 @@ export function threadQueue(changed: () => void) {
         turnId: String(thread.state_version),
         steps,
         choice: choiceOf(thread),
-        attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments }) => attachments)],
+        attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments, removed_at }) => (removed_at ? [] : attachments))],
         claude,
         messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],
       };
@@ -215,13 +215,14 @@ export function threadQueue(changed: () => void) {
     heartbeat: beat,
 
     // One heartbeat, and with `delivered` also the messages. It says where the thread is, too.
-    async exchange(threadId: string, stateVersion: number, { step, vitals, delivered }: { step?: number; vitals?: Vitals; delivered?: string[] }) {
+    async exchange(threadId: string, stateVersion: number, { step, vitals, delivered, removed }: { step?: number; vitals?: Vitals; delivered?: string[]; removed?: string[] }) {
       const { state, state_version: version, ...answer } = await call<Exchange>("exchange_beat", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_step: step ?? null,
         p_vitals: vitals ?? null,
         p_delivered: delivered ?? null,
+        p_removed: removed ?? [],
       });
       const where: Where | null = state && version ? { state, stateVersion: version } : null;
       return { ...answer, where };
