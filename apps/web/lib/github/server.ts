@@ -1,8 +1,5 @@
 import "server-only";
-import { InvokeCommand, LambdaClient, type LambdaClientConfig } from "@aws-sdk/client-lambda";
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { ThreadStorageAccess } from "@/lib/router/aws";
+import { invoker, type AwsAccess, type ThreadStorageAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
 import { deliveryKey } from "@anvil/protocol";
@@ -39,19 +36,22 @@ const threadRepositories: ThreadRepositoryStore = {
   },
 };
 
-function invokeLambda(lambda: LambdaClient, name: string): InvokeAction {
+function invokeLambda(access: AwsAccess, name: string): InvokeAction {
+  const invoke = invoker(access, name);
   return async (request) => {
-    const { FunctionError, Payload } = await lambda.send(
-      new InvokeCommand({ FunctionName: name, Payload: JSON.stringify(request) }),
-    );
-    if (FunctionError || !Payload) throw new Error("The GitHub action did not answer");
-    return JSON.parse(Payload.transformToString());
+    const reply = await invoke(request);
+    if (!reply) throw new Error("The GitHub action did not answer");
+    return reply as Awaited<ReturnType<InvokeAction>>;
   };
 }
 
 function signedBundles(storage: ThreadStorageAccess): BundleStore {
   return {
     async downloadUrl(threadId, commit) {
+      const [{ S3Client, GetObjectCommand }, { getSignedUrl }] = await Promise.all([
+        import("@aws-sdk/client-s3"),
+        import("@aws-sdk/s3-request-presigner"),
+      ]);
       const { expiration, ...credentials } = await storage.issue(threadId);
       const s3 = new S3Client({
         region: storage.region,
@@ -64,11 +64,11 @@ function signedBundles(storage: ThreadStorageAccess): BundleStore {
 }
 
 export function gitHubRepositories(
-  access: Pick<LambdaClientConfig, "region" | "credentials">,
+  access: AwsAccess,
   { functionName, storage }: { functionName: string; storage: ThreadStorageAccess },
 ) {
   const action = trustedActionWriteAccess(
-    invokeLambda(new LambdaClient(access), functionName),
+    invokeLambda(access, functionName),
     signedBundles(storage),
   );
   return repositoryAccess(threadRepositories, grantedWriteAccess(action, writeLog));

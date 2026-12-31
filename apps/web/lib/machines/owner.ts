@@ -1,6 +1,5 @@
 import "server-only";
 import { after } from "next/server";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, type RunsOn } from "@anvil/protocol";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
@@ -12,40 +11,11 @@ const CONTROL_LEASE = 90_000;
 
 export class OwnerError extends Error {}
 
-export type CostRow = {
-  runs_on: string;
-  // Set when it is not today's price of its type. It has the public address in it.
-  hourly_usd: number | null;
-  // All of its life, from the function hours of the database.
-  hours: { on: number; disk: number };
-};
-
-export const COST_COLUMNS = "runs_on, hourly_usd, hours";
-// A month on average. The page of the machines knows the month and divides by its hours, as AWS does.
-const MONTH_HOURS = 730;
-
 function connected() {
   const current = connection();
   if (!current) throw new OwnerError("Machines are not connected yet.");
   return current;
 }
-
-function costOf({ runs_on, hourly_usd, hours }: CostRow) {
-  const type = computeTypes[runs_on as RunsOn];
-  return hours.on * (hourly_usd ?? type.hourlyUsd + addressHourlyUsd) + (hours.disk * type.diskGiB * diskGiBMonthUsd) / MONTH_HOURS;
-}
-
-export async function threadCosts(threadIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("machines")
-    .select(`thread_id, ${COST_COLUMNS}`)
-    .in("thread_id", threadIds)
-    .returns<(CostRow & { thread_id: string })[]>();
-  if (error) throw new Error(`The cost could not be loaded: ${error.code}`);
-  return (threadId: string) => totalCost(data.filter((row) => row.thread_id === threadId));
-}
-
-export const totalCost = (machines: CostRow[]) => machines.reduce((total, row) => total + costOf(row), 0);
 
 type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
 

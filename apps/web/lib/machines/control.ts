@@ -1,7 +1,6 @@
 import "server-only";
-import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import type { Boot, MachinesReply, MachinesRequest, RunsOn } from "@anvil/protocol";
-import type { AwsAccess } from "@/lib/router/aws";
+import { invoker, type AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
 
@@ -13,14 +12,11 @@ export class MachineRefused extends Error {}
 export class NoRoom extends Error {}
 
 export function machinesControl(access: AwsAccess, functionName: string, queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">) {
-  const lambda = new LambdaClient(access);
+  const invoke = invoker(access, functionName);
 
   async function ask(request: MachinesRequest) {
-    const { FunctionError, Payload } = await lambda.send(
-      new InvokeCommand({ FunctionName: functionName, Payload: JSON.stringify(request) }),
-    );
-    if (FunctionError || !Payload) throw new MachineRefused("The machines function did not answer");
-    const reply = JSON.parse(Payload.transformToString()) as MachinesReply;
+    const reply = (await invoke(request)) as MachinesReply | null;
+    if (!reply) throw new MachineRefused("The machines function did not answer");
     if (!reply.ok) throw reply.noRoom ? new NoRoom(reply.noRoom) : new MachineRefused(reply.message);
 
     if (reply.machine) {

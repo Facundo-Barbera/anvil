@@ -3,7 +3,7 @@ import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { e2e } from "@/lib/access";
 import { directory } from "@/lib/delegation/sources";
-import { threadCosts } from "@/lib/machines/owner";
+import { threadCosts } from "@/lib/machines/cost";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";

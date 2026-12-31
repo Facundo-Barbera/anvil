@@ -1,7 +1,6 @@
 import "server-only";
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { z } from "zod";
+import { once } from "@/lib/once";
 import type { AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import { artifactKey, attachmentKey, type Attachment, type NewArtifact } from "@anvil/protocol";
@@ -35,9 +34,16 @@ export type ArtifactPage = {
 };
 
 export function artifactStore(access: AwsAccess, bucket: string) {
-  const s3 = new S3Client({ ...access, requestChecksumCalculation: "WHEN_REQUIRED" });
+  const storage = once(async () => {
+    const [{ GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client }, { getSignedUrl }] = await Promise.all([
+      import("@aws-sdk/client-s3"),
+      import("@aws-sdk/s3-request-presigner"),
+    ]);
+    return { GetObjectCommand, HeadObjectCommand, PutObjectCommand, getSignedUrl, s3: new S3Client({ ...access, requestChecksumCalculation: "WHEN_REQUIRED" }) };
+  });
 
-  const download = (key: string, { name, type }: Pick<Attachment, "name" | "type">, expiresIn: number) => {
+  const download = async (key: string, { name, type }: Pick<Attachment, "name" | "type">, expiresIn: number) => {
+    const { s3, getSignedUrl, GetObjectCommand } = await storage();
     const shown = SHOWN_INLINE.has(type) ? "inline" : "attachment";
     const file = new GetObjectCommand({
       Bucket: bucket,
@@ -61,8 +67,10 @@ export function artifactStore(access: AwsAccess, bucket: string) {
   return {
     withLinks,
 
-    uploadUrl: (id: string) =>
-      getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: attachmentKey(id) }), { expiresIn: TRANSFER_SECONDS }),
+    async uploadUrl(id: string) {
+      const { s3, getSignedUrl, PutObjectCommand } = await storage();
+      return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: attachmentKey(id) }), { expiresIn: TRANSFER_SECONDS });
+    },
 
     attachmentUrl: (item: Attachment) => download(attachmentKey(item.id), item, TRANSFER_SECONDS),
 
@@ -72,6 +80,7 @@ export function artifactStore(access: AwsAccess, bucket: string) {
     async record(threadId: string, value: unknown) {
       const artifact = newArtifact.safeParse(value);
       if (!artifact.success) return false;
+      const { s3, HeadObjectCommand } = await storage();
       const { ContentLength } = await s3.send(
         new HeadObjectCommand({ Bucket: bucket, Key: artifactKey(threadId, artifact.data.id) }),
       );

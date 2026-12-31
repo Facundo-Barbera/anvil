@@ -2,8 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { ARTIFACT_COLUMNS, type StoredArtifact } from "@/lib/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
-import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/owner";
-import { listPlanVersions } from "@/lib/plans/store";
+import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/cost";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
@@ -243,6 +242,8 @@ export const threads = {
   },
 
   async planVersions(threadId: string) {
+    // Only the page of a plan needs what reads plans, and every page loads this file.
+    const { listPlanVersions } = await import("@/lib/plans/store");
     const versions = await listPlanVersions(await serverClient(), threadId);
     return versions.map((plan) => ({
       version: plan.version,
