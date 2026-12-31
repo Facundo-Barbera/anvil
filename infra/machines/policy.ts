@@ -5,6 +5,11 @@ const offLimit = 4 * 60 * minute;
 export const saveLimit = 3;
 const saveSpacing = 10 * minute;
 
+// Only the website can write the code that starts a machine to save its work. It is asked when a try is due, and every 10
+// minutes about a machine that was given up, because a new worker may save what an earlier one could not.
+export const asksToSave = ({ stoppedAt, saveAttempts }: Pick<Situation, "stoppedAt" | "saveAttempts">, now: number) =>
+  saveAttempts < saveLimit ? now - stoppedAt >= saveAttempts * saveSpacing : Math.floor(now / minute) % 10 === 0;
+
 interface Situation {
   running: boolean;
   working: boolean;

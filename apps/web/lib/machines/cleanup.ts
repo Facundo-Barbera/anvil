@@ -1,9 +1,10 @@
 import "server-only";
-import type { Boot, MachineChange, MachineFacts, Tick } from "@anvil/protocol";
+import type { Boot, MachineChange, MachineFacts, ReviewReply, Tick } from "@anvil/protocol";
+import { directAccess } from "@/lib/direct";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
 
-type Row = Omit<MachineFacts, "save_boot"> & { thread_id: string; state_version: number; may_save: boolean };
+type Row = Omit<MachineFacts, "save_boot" | "may_save"> & { thread_id: string; state_version: number; may_save: boolean };
 
 export function machineCleanup(
   queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">,
@@ -31,7 +32,10 @@ export function machineCleanup(
   }
 
   return async function tick(message: Exclude<Tick, { kind: "bill" }>) {
-    if (message.kind === "review") return { machines: await review(message) };
+    if (message.kind === "review") {
+      const reply: ReviewReply = { machines: await review(message), direct: message.direct ? await directAccess() : undefined };
+      return reply;
+    }
     await Promise.all(message.losses.map(({ id, evidence }) => queue.recordEvidence(id, evidence)));
     await Promise.all(message.changes.map(record));
     return { ok: true };

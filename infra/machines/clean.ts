@@ -1,10 +1,19 @@
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
-import { machineTags, type EndedMachine, type LossEvidence, type MachineChange, type MachineFacts } from "@anvil/protocol";
+import {
+  machineTags,
+  type Direct,
+  type EndedMachine,
+  type LossEvidence,
+  type MachineChange,
+  type MachineFacts,
+  type ReviewReply,
+  type Tick,
+} from "@anvil/protocol";
 import { endUnusedSessions } from "./desktop";
 import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, type Machine, type Tags } from "./fleet";
-import { decide } from "./policy";
+import { asksToSave, decide } from "./policy";
 import { noRoomFor } from "./room";
-import { tellWeb } from "./web";
+import { askWatch, tellWeb } from "./web";
 
 const s3 = new S3Client();
 
@@ -22,6 +31,15 @@ async function savedTurn(threadId: string) {
   }
 }
 
+// Kept while this function stays warm. A new one gets another from the website.
+let direct: Direct | undefined;
+
+// A machine whose work may still have to be saved, which only the website can start.
+const needsWeb = ({ state, tags }: Machine, facts: MachineFacts | undefined, now: number) =>
+  state === "stopped" &&
+  Boolean(facts?.may_save && facts.turn_id !== null && tags[machineTags.savedTurn] !== facts.turn_id) &&
+  asksToSave({ stoppedAt: time(tags[machineTags.stoppedAt]), saveAttempts: Number(tags[machineTags.saveAttempts] ?? 0) }, now);
+
 async function readFacts(machines: Machine[], ended: EndedMachine[], now: Date) {
   const observed = machines.map(({ id, thread_id, runs_on, state, started_at, reason, no_room }) => ({
     id,
@@ -32,8 +50,16 @@ async function readFacts(machines: Machine[], ended: EndedMachine[], now: Date) 
     reason,
     no_room,
   }));
-  const reply = await tellWeb({ kind: "review", observed_at: now.toISOString(), machines: observed, ended });
-  return new Map((reply as { machines: MachineFacts[] }).machines.map((facts) => [facts.id, facts]));
+  const review: Extract<Tick, { kind: "review" }> = { kind: "review", observed_at: now.toISOString(), machines: observed, ended };
+  const byId = (facts: MachineFacts[]) => new Map(facts.map((machine) => [machine.id, machine]));
+  const watched = direct ? await askWatch(direct, review) : null;
+  if (watched) {
+    const facts = byId(watched.machines);
+    if (!machines.some((machine) => needsWeb(machine, facts.get(machine.id), now.getTime()))) return { facts, due: watched.due };
+  }
+  const reply = (await tellWeb({ ...review, direct: !watched })) as ReviewReply;
+  if (!watched) direct = reply.direct;
+  return { facts: byId(reply.machines), due: true };
 }
 
 async function refreshTags(machine: Machine, wanted: Tags) {
@@ -116,7 +142,8 @@ export async function clean() {
   };
 
   const [machines, ended] = await Promise.all([list(), listEnded().catch(report("ended machines"))]);
-  const facts = await readFacts(machines, ended ?? [], now).catch(report("review"));
+  const reviewed = await readFacts(machines, ended ?? [], now).catch(report("review"));
+  const facts = reviewed?.facts;
 
   // Before anything below stops one of them.
   const losses: { id: string; evidence: LossEvidence }[] = await Promise.all(
@@ -135,7 +162,7 @@ export async function clean() {
       .map(async (machine) => {
         try {
           const known = facts?.get(machine.id);
-          const action = await review(machine, known, facts !== null, now.getTime());
+          const action = await review(machine, known, facts !== undefined, now.getTime());
           if (action === "keep") return;
           const done = await apply(machine, action, known);
           if (done && machine.thread_id) changes.push({ id: machine.id, thread_id: machine.thread_id, action });
@@ -146,6 +173,8 @@ export async function clean() {
   );
 
   console.log(JSON.stringify({ machines: machines.length, changes, lost: losses.map(({ id }) => id) }));
-  if (facts) await tellWeb({ kind: "report", changes, losses }).catch(report("report"));
+  // Without anything to do or to tell, the website is left alone.
+  const { due = false } = reviewed ?? {};
+  if (due || (facts && changes.length + losses.length)) await tellWeb({ kind: "report", changes, losses }).catch(report("report"));
   if (problems.length) throw new Error(problems.join("; "));
 }

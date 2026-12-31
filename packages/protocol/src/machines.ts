@@ -1,3 +1,5 @@
+import type { Direct } from "./direct.js";
+
 export const machineTags = {
   managed: "anvil:managed",
   thread: "anvil:thread",
@@ -80,8 +82,16 @@ export interface MachineFacts {
   turn_id: string | null;
   watched: boolean;
   lost: boolean;
-  save_boot: Boot | null;
+  // Said by the database, which cannot write the code that starts a machine to save.
+  may_save?: boolean;
+  // Said by the website.
+  save_boot?: Boot | null;
 }
+
+// What the database answers every minute. "due" says that there is work for the website.
+export type Watched = { machines: MachineFacts[]; due: boolean };
+
+export type ReviewReply = { machines: MachineFacts[]; direct?: Direct };
 
 export type MachineChange = { id: string; thread_id: string; action: "stop" | "destroy" | "save" | "give_up" };
 
@@ -91,7 +101,7 @@ export type BillLine = { service: string; usage_type: string; usd: number; quant
 export type Bill = { month: string; account: BillLine[]; anvil: BillLine[] };
 
 export type Tick =
-  | { kind: "review"; observed_at: string; machines: ObservedMachine[]; ended: EndedMachine[] }
+  | { kind: "review"; observed_at: string; machines: ObservedMachine[]; ended: EndedMachine[]; direct?: boolean }
   | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] }
   | { kind: "bill"; read_at: string; bills: Bill[]; error: string | null };
 

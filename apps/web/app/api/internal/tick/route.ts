@@ -41,6 +41,7 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
       }),
     ),
     ended: z.array(ended).default([]),
+    direct: z.boolean().default(false),
   }),
   z.object({
     kind: z.literal("report"),
