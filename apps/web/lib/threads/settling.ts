@@ -7,6 +7,7 @@ const LOOK_AGAIN = 5 * 60_000;
 
 type Delivered = {
   id: string;
+  owner_id: string;
   state_version: number;
   updated_at: string;
   repository: string;
@@ -23,7 +24,7 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 async function lookForLandings(repositories: RepositoryAccess) {
   const { data, error } = await adminClient()
     .from("threads")
-    .select("id, state_version, updated_at, repository, landing_checked_at, delivered:outputs->delivery")
+    .select("id, owner_id, state_version, updated_at, repository, landing_checked_at, delivered:outputs->delivery")
     .eq("state", "done")
     .eq("outputs->delivery->>status", "published")
     .is("settled_at", null)
@@ -35,9 +36,10 @@ async function lookForLandings(repositories: RepositoryAccess) {
     .returns<Delivered[]>();
   if (error) throw new Error(`Loading the changes to look for failed: ${error.code}`);
   await Promise.all(
-    [...Map.groupBy(data, ({ repository }) => repository)].map(async ([repository, threads]) => {
+    [...Map.groupBy(data, ({ owner_id, repository }) => `${owner_id} ${repository}`).values()].map(async (threads) => {
+      const { owner_id, repository } = threads[0];
       try {
-        const landings = await repositories.landings(repository, threads.map(({ delivered, updated_at }) => ({ ...delivered, endedAt: updated_at })));
+        const landings = await repositories.landings(owner_id, repository, threads.map(({ delivered, updated_at }) => ({ ...delivered, endedAt: updated_at })));
         await Promise.all(
           threads.map(({ id, state_version, updated_at, landing_checked_at }, index) => {
             const landing = landings[index];

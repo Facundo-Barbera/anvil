@@ -8,11 +8,11 @@ type Registered = { id: string; name: string; repository: string; deliver_to_def
 
 export class ProjectError extends Error {}
 
-async function visible(): Promise<AvailableRepository[]> {
+async function visible(ownerId: string): Promise<AvailableRepository[]> {
   const repositories = connection()?.repositories;
   if (!repositories) throw new ProjectError("GitHub is not connected yet.");
   try {
-    return await repositories.available();
+    return await repositories.available(ownerId);
   } catch (error) {
     if (error instanceof RepositoryError) throw new ProjectError(error.message);
     throw error;
@@ -31,7 +31,7 @@ async function registered(ownerId: string) {
 }
 
 export async function availableRepositories(ownerId: string) {
-  const [repositories, projectOf] = await Promise.all([visible(), registered(ownerId)]);
+  const [repositories, projectOf] = await Promise.all([visible(ownerId), registered(ownerId)]);
   return repositories.map((item) => ({ ...item, project: projectOf(item.repository)?.name ?? null }));
 }
 
@@ -43,7 +43,7 @@ const nameFor = (text: string) =>
     .slice(0, 63);
 
 export async function registerProject(ownerId: string, repository: string): Promise<Registered> {
-  const [repositories, projectOf] = await Promise.all([visible(), registered(ownerId)]);
+  const [repositories, projectOf] = await Promise.all([visible(ownerId), registered(ownerId)]);
   const known = projectOf(repository);
   if (known) return known;
   const found = repositories.find((item) => item.repository.toLowerCase() === repository.toLowerCase());

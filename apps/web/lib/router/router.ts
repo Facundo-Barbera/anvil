@@ -4,7 +4,7 @@ import type { ArtifactStore } from "@/lib/artifacts";
 import { directAccess } from "@/lib/direct";
 import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
-import { answer, bearer, isRecord } from "@/lib/http";
+import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
@@ -211,10 +211,10 @@ export function createRouter({
 
   const files = { bucket: storage.bucket, region: storage.region };
 
-  async function repositoryFor(thread: RunningThread) {
+  async function repositoryFor(thread: RunningThread, ticket: string) {
     if (thread.access === "none") return null;
     if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
-    return repositories.grant(thread.id);
+    return repositories.grant(thread.id, ticket);
   }
 
   async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined): Promise<Delivered> {
@@ -227,7 +227,7 @@ export function createRouter({
       if (result.status === "kept") return { delivery: result };
       if (result.code === "rebase_conflict") {
         const { branch, commit, files = [], message } = result;
-        if (solvable) return { conflict: { branch, repository: await repositories.grant(threadId) } };
+        if (solvable) return { conflict: { branch, repository: await repositories.grant(threadId, workerToken({ threadId, stateVersion })) } };
         return { undelivered: { status: "conflict", commit, branch, files, message } };
       }
       const { pullRequestUrl, ...published } = result;
@@ -266,9 +266,10 @@ export function createRouter({
     );
 
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
+    const ticket = workerToken({ threadId: thread.id, stateVersion: thread.stateVersion });
     let repository: TurnGrant["repository"];
     try {
-      repository = await repositoryFor(thread);
+      repository = await repositoryFor(thread, ticket);
     } catch (error) {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "access_unavailable",
@@ -291,7 +292,7 @@ export function createRouter({
         ...thread.choice,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
-        workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
+        workerToken: ticket,
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),
       };
@@ -354,6 +355,12 @@ export function createRouter({
       workerToken: workerToken(ticket),
     };
     return answer(reply);
+  }
+
+  // What git and gh of the machine read from GitHub.
+  async function proxy(request: Request) {
+    if (!repositories) return answer({ message: "Repository access is not available yet" }, 503);
+    return repositories.proxy(request, tickets.read("worker", password(request.headers)));
   }
 
   async function threadStorage(request: Request) {
@@ -526,6 +533,7 @@ export function createRouter({
     saveBoot,
     boot,
     next,
+    proxy,
     storage: threadStorage,
     heartbeat,
     artifact,

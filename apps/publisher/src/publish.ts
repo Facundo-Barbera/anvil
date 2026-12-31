@@ -166,10 +166,10 @@ async function pushDefault(push: Push, ref: string, fallbackBranch: string | nul
 }
 
 export async function publish(app: GitHubApp, request: PublishRequest): Promise<Published> {
-  const { repository, branch, pullRequest, toDefault } = request;
+  const { caller, repository, branch, pullRequest, toDefault } = request;
   const ref = await requireBranchName(branch);
 
-  const { base, ...pushed } = await app.withToken(repository, { contents: "write", workflows: "write" }, async (token) => {
+  const { base, ...pushed } = await app.withToken(caller, repository, { contents: "write", workflows: "write" }, async (token) => {
     const defaultBranch = await app.defaultBranch(repository, token);
     const base = pullRequest?.base ?? defaultBranch;
     const push = { app, request, token };
@@ -187,6 +187,7 @@ export async function publish(app: GitHubApp, request: PublishRequest): Promise<
   if (!pullRequest) return { ...pushed, pullRequestUrl: null };
 
   const pullRequestUrl = await app.withToken(
+    caller,
     repository,
     { contents: "read", pull_requests: "write" },
     (token) => app.openPullRequest(repository, token, { ...pullRequest, head: branch, base }),

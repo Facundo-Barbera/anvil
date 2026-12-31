@@ -1,3 +1,5 @@
+import type { ProxyPermission } from "./github-proxy.js";
+
 export type RepositoryErrorCode =
   | "not_found"
   | "invalid_input"
@@ -38,8 +40,12 @@ export interface Published {
 
 export type AvailableRepository = { repository: string; private: boolean };
 
+// For whom the publisher acts: the person whose work it is, or the release of anvil, which only tags anvil itself.
+export type Caller = { person: string } | { system: "release" };
+
 export interface PublishRequest {
   action: "publish";
+  caller: Caller;
   repository: string;
   commit: string;
   branch: string;
@@ -63,10 +69,11 @@ export type RepositoryChange =
 export type RepositoryChanged = { commit: string | null; pullRequestUrl: string | null; refused: string | null };
 
 export type ActionRequest =
-  | { action: "change"; repository: string; toDefault: boolean; change: RepositoryChange }
-  | { action: "create-tag"; repository: string; tag: string; commit: string }
-  | { action: "list-repositories" }
-  | { action: "read-token"; repository: string; pullRequests?: boolean }
+  | { action: "change"; caller: Caller; repository: string; toDefault: boolean; change: RepositoryChange }
+  | { action: "create-tag"; caller: Caller; repository: string; tag: string; commit: string }
+  | { action: "list-repositories"; caller: Caller }
+  | { action: "read-token"; caller: Caller; repository: string; pullRequests?: boolean }
+  | { action: "proxy-token"; caller: Caller; repository: string; permission: ProxyPermission }
   | PublishRequest;
 
 export type ActionResponse<T> =
