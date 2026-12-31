@@ -126,7 +126,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
         {children}
       </MessageList>
       <ChatFoot>
-        <UndoBar done={moved} className="desk:hidden" />
+        <UndoBar done={moved} className="desk:group-data-[sidebar=open]/shell:hidden" />
         {refusal && <Notice kind="error" title={refusal} />}
         {state !== "canceled" && state !== "waiting" && (
           <ThreadComposer

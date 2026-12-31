@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 
 const KEY = "anvil.sidebar";
@@ -44,6 +44,16 @@ function subscribe(changed: () => void) {
 export function useSidebarState() {
   const raw = useSyncExternalStore(subscribe, read, () => null);
   return useMemo(() => parse(raw), [raw]);
+}
+
+// Whether the sidebar is put away is a cookie, because the server draws the page with it. It is written again on each
+// load, as some browsers keep a cookie of a script for a week.
+export function useCollapsed(left: boolean) {
+  const [collapsed, setCollapsed] = useState(left);
+  useEffect(() => {
+    document.cookie = `sidebar=${collapsed ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=lax; secure`;
+  }, [collapsed]);
+  return [collapsed, setCollapsed] as const;
 }
 
 export const setOpen = (group: string, open: boolean) => save({ open: { ...parse(read()).open, [group]: open } });

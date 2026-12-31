@@ -79,6 +79,21 @@ export function SidebarButton({ icon: Icon, label, end, onClick }: Pick<SidebarR
   );
 }
 
+// What needs someone, while the sidebar is put away: an icon and a number, and the words for them in its name.
+export function SidebarSign({ link: Link, href, label, icon: Icon, count }: Pick<SidebarRowProps, "link" | "href" | "label" | "icon"> & { count: number }) {
+  return (
+    <Link
+      href={href}
+      title={label}
+      aria-label={label}
+      className="grid min-h-11 justify-items-center content-center gap-0.5 rounded-md text-xs font-medium text-foreground no-underline hover:bg-tint"
+    >
+      <Icon aria-hidden className="size-4" />
+      {count}
+    </Link>
+  );
+}
+
 type SidebarGroupProps = {
   name: string;
   icon?: LucideIcon;

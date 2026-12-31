@@ -29,7 +29,7 @@ const now = "Current";
 const tests = "Tests";
 const among = (matches: (thread: ThreadSummary) => boolean) => (thread: ThreadSummary) => thread.place === "current" && matches(thread);
 
-const filters: Record<string, (thread: ThreadSummary) => boolean> = {
+export const filters: Record<string, (thread: ThreadSummary) => boolean> = {
   [now]: among(() => true),
   "Needs you": among(needsYou),
   Working: among(works),

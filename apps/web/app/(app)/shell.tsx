@@ -3,19 +3,19 @@
 import { AppShell } from "@anvil/ui/app-shell";
 import { Button } from "@anvil/ui/button";
 import { PageHeader } from "@anvil/ui/page-header";
-import { SidebarButton, SidebarRow } from "@anvil/ui/sidebar";
-import { ArrowLeft, Plus, Search } from "lucide-react";
+import { SidebarButton, SidebarRow, SidebarSign } from "@anvil/ui/sidebar";
+import { ArrowLeft, CircleAlert, Plus, Search, Workflow } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { Named, ThreadSummary } from "@/lib/delegation/sources";
 import { FlowsScreen } from "./flows/flows-screen";
 import { RunScreen } from "./flows/run-screen";
 import { AppLink, Going, runIn, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
-import { pages } from "./pages";
+import { addressOf, pages } from "./pages";
 import { RunStore, useRuns } from "./run-store";
 import { sections } from "./settings/sections";
-import { takeSeen } from "./sidebar-state";
-import { ThreadList } from "./thread-list";
+import { takeSeen, useCollapsed } from "./sidebar-state";
+import { filters, ThreadList } from "./thread-list";
 import { ThreadStore, useThreads } from "./thread-store";
 import { ThreadScreen } from "./threads/[id]/thread-screen";
 
@@ -46,13 +46,18 @@ function Screen({ children }: { children: ReactNode }) {
 
 const never = () => () => {};
 
-function Frame({ projects, children }: { projects: Named[]; children: ReactNode }) {
+type FrameProps = { projects: Named[]; collapsed: boolean; children: ReactNode };
+
+function Frame({ projects, collapsed: left, children }: FrameProps) {
+  const [collapsed, setCollapsed] = useCollapsed(left);
   const { path, layer, show, hide } = useGoing();
   const { threads, refresh, see } = useThreads();
   const { owed } = useRuns();
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
+  const waiting = threads.filter(filters["Needs you"]);
+  const owedWords = owed === 1 ? "1 needs your answer" : `${owed} need your answer`;
 
   useEffect(() => {
     for (const { id, version } of takeSeen(threads)) see(id, version);
@@ -76,6 +81,24 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
               <Plus aria-hidden />
             </AppLink>
           </Button>
+        }
+        collapsed={collapsed}
+        onCollapsedChange={setCollapsed}
+        mac={mac}
+        signs={
+          <>
+            {waiting.length > 0 && (
+              <SidebarSign
+                link={AppLink}
+                // The next one that is not open already.
+                href={addressOf(waiting.find((thread) => addressOf(thread) !== path) ?? waiting[0])}
+                label={waiting.length === 1 ? "1 thread needs you" : `${waiting.length} threads need you`}
+                icon={CircleAlert}
+                count={waiting.length}
+              />
+            )}
+            {owed > 0 && <SidebarSign link={AppLink} href="/flows" label={`Flows. ${owedWords}`} icon={Workflow} count={owed} />}
+          </>
         }
         sidebar={
           <div className="flex min-h-0 flex-1 flex-col gap-3 phone:gap-2">
@@ -108,7 +131,7 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
                   link={AppLink}
                   {...page}
                   active={!inSettings && path.startsWith(page.href)}
-                  {...(page.href === "/flows" && owed > 0 && { strong: true, count: owed, status: owed === 1 ? "1 needs your answer" : `${owed} need your answer` })}
+                  {...(page.href === "/flows" && owed > 0 && { strong: true, count: owed, status: owedWords })}
                 />
               ))}
             </nav>
@@ -122,14 +145,16 @@ function Frame({ projects, children }: { projects: Named[]; children: ReactNode 
   );
 }
 
-type ShellProps = { threads: ThreadSummary[]; projects: Named[]; children: ReactNode };
+type ShellProps = FrameProps & { threads: ThreadSummary[] };
 
-export function Shell({ threads, projects, children }: ShellProps) {
+export function Shell({ threads, projects, collapsed, children }: ShellProps) {
   return (
     <Going>
       <ThreadStore initial={threads}>
         <RunStore>
-          <Frame projects={projects}>{children}</Frame>
+          <Frame projects={projects} collapsed={collapsed}>
+            {children}
+          </Frame>
         </RunStore>
       </ThreadStore>
     </Going>
