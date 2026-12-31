@@ -4,45 +4,37 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, stateOf, viaMcp } from "./production.mjs";
 
 const PATIENCE_MS = 40 * 60_000;
 // Verify uploads this folder.
 export const PICTURES = "recipe-evidence";
 const SCRATCH = `anvil-check/${Date.now()}`;
 
-// The version that the project uses of each recipe. One that Facundo deleted is not here, and is not checked.
+// The version that the project of the e2e user uses of each recipe. One that was deleted there is not here, nor checked.
 let versions = {};
 const passedKey = (recipe) => `passed:${recipe}:stored-v${versions[recipe]}`;
 const hasPassed = (recipe) =>
   sql(
     `select 1 from public.recipe_runs r join public.clients c on c.id = r.client_id
-     where c.name = :'bot' and r.idempotency_key = :'key' limit 1;`,
-    { bot: BOT, key: passedKey(recipe) },
+     where c.name = :'bot' and c.owner_id = ${E2E_ID} and r.idempotency_key = :'key' limit 1;`,
+    { bot: BOT, e2e: E2E, key: passedKey(recipe) },
   ) === "1";
 
 const branches = new Set([SCRATCH]);
 const runs = [];
 
-// The function behind "Write access" in the settings, with the claims of the owner, as Issue bot token does.
-const asOwner = (work) =>
-  sql(
-    `begin;
-select distinct u.id as owner, u.email from public.projects p join auth.users u on u.id = p.owner_id
-where u.email <> :'e2e' and p.repository = :'repository' \\gset
-select set_config('request.jwt.claims', json_build_object('sub', :'owner', 'email', :'email',
-  'amr', json_build_array(json_build_object('method', 'passkey', 'timestamp', extract(epoch from clock_timestamp()))))::text, true);
-select id as client from public.clients where owner_id = :'owner' and name = :'bot' \\gset
-select id as project from public.projects where owner_id = :'owner' and repository = :'repository' \\gset
-${work}
-commit;`,
-    { e2e: E2E, bot: BOT, repository: REPOSITORY },
-  );
+// The e2e user cannot turn on write access, which needs a passkey, so the check writes it and ends it in the database.
+const writeAccess = (text) => sql(text, { e2e: E2E, bot: BOT, repository: REPOSITORY });
 const grant = () =>
-  asOwner(`select public.grant_repository_write(:'project', :'client', now() + interval '2 hours')
-  where public.active_write_grant(:'project', :'client') is null;`);
+  writeAccess(`insert into public.repository_write_grants (owner_id, project_id, client_id, granted_by, expires_at)
+  select c.owner_id, p.id, c.id, :'bot', now() + interval '2 hours'
+  from public.clients c join public.projects p on p.owner_id = c.owner_id and p.repository = :'repository'
+  where c.owner_id = ${E2E_ID} and c.name = :'bot' and public.active_write_grant(p.id, c.id) is null
+  order by p.created_at limit 1;`);
 const ungrant = () =>
-  asOwner("select public.revoke_repository_write(id) from public.repository_write_grants where client_id = :'client' and revoked_at is null;");
+  writeAccess(`update public.repository_write_grants set revoked_at = clock_timestamp(), revoked_by = :'bot'
+  where revoked_at is null and client_id in (select id from public.clients where owner_id = ${E2E_ID} and name = :'bot');`);
 
 async function thread(title, prompt, branch) {
   const { thread_id: id } = await call("create_thread", { project: "anvil", title, prompt, access: "write", delivery: branch ? { branch } : {} });
@@ -60,7 +52,7 @@ async function thread(title, prompt, branch) {
 
 const statusOf = async (id) => (await call("status", { recipe_run_id: id })).recipe_runs[0];
 
-// The bot is refused first. Then the owner answers, with the function behind the page Flows.
+// The bot is refused first. Then the e2e user, who owns these runs, answers, with the function behind the page Flows.
 async function answerAsOwner(reply) {
   const { recipe_run_id: id, wait, outputs } = reply;
   const refusal = await call("reply", reply).then(() => "no error", (error) => error.message);

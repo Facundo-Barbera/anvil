@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
 import { checkModels, expectUsed } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
@@ -162,17 +162,17 @@ async function refusedWhileItWorks(id) {
   expect(refusal?.includes("state does not allow this"), `${id}: settle was not refused while it worked: ${refusal}`);
 }
 
-// The same call the composer makes for the owner, who can only sign in with a passkey. It is the one thread here that is
-// not marked as a test, so its notices go the way of a real one. Only their address is replaced, before it has any. It is
-// a rehearsal, which keeps it out of the list of the owner and changes nothing about its notices.
+// The same call the composer makes for a person, here the e2e user. It is the one thread here that is not marked as a
+// test, which the database does by itself for that user, so the mark is taken off: its notices go the way of a real one.
+// Only their address is replaced, before it has any. It is a rehearsal, which keeps it out of the list of that user and
+// changes nothing about its notices.
 async function composer() {
   const id = sql(
     `begin;
 select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'write',
        p_delivery => '{}', p_repository => :'repository',
-       p_project_id => (select id from public.projects where repository = :'repository'
-         and owner_id in (select id from auth.users where email <> :'e2e') limit 1)) \\gset
-update public.threads set rehearsed_recipient = 'delivered@resend.dev', is_rehearsal = true where id = :'id';
+       p_project_id => (select id from public.projects where repository = :'repository' and owner_id = ${E2E_ID} limit 1)) \\gset
+update public.threads set rehearsed_recipient = 'delivered@resend.dev', is_rehearsal = true, is_test = false where id = :'id';
 select :'id';
 commit;`,
     { prompt: PROMPT, repository: REPOSITORY, e2e: E2E },
@@ -357,10 +357,10 @@ const lostMachine = () =>
 async function saveEarlier() {
   const ids = sql(
     `select t.id from public.threads t join public.clients c on c.id = t.client_id
-     where c.name = :'bot' and c.is_test and t.state = 'done'
+     where c.name = :'bot' and c.is_test and c.owner_id = ${E2E_ID} and t.state = 'done'
        and exists (select 1 from public.machines m where m.thread_id = t.id and m.state <> 'destroyed' and (m.save_tried_at > t.updated_at
          or exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')));`,
-    { bot: BOT },
+    { bot: BOT, e2e: E2E },
   ).split("\n").filter(Boolean);
   if (!ids.length) return [];
   const results = await Promise.allSettled(
@@ -377,11 +377,11 @@ async function saveEarlier() {
   return results.flatMap(({ reason }) => (reason ? [reason.message] : []));
 }
 
-// Every thread of the bot, of its recipes and of the e2e user is marked, and no other thread is.
+// Every thread of the bot, of its recipes and of the e2e user is marked, but the one like the composer, and no other is.
 async function marks() {
   const [marked, missed, mistaken] = sql(
     `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test)
-     from (select t.is_test, coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or u.email = :'e2e' as of_test
+     from (select t.is_test, (coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or u.email = :'e2e') and t.rehearsed_recipient is null as of_test
        from public.threads t
        join auth.users u on u.id = t.owner_id
        left join public.clients c on c.id = t.client_id
@@ -423,29 +423,44 @@ const ownersList = () =>
 
 const inWords = (counts) => Object.entries(counts).flatMap(([name, count]) => (name === "at" ? [] : [`${name} ${count}`])).join(", ");
 
-// The threads of this run are in the account of the owner. Not one of them may be in its list. What the owner or another
-// bot started meanwhile is counted apart, so that using anvil during the check does not make it fail.
+// What this run made is in the account of the e2e user, and nothing of it in another one. What the owner or another bot
+// started meanwhile is counted apart, so that using anvil during the check does not make it fail.
 async function listAsBefore(before) {
-  const [mine, shown, others] = sql(
-    `select count(*) filter (where mine), count(*) filter (where mine and listed), count(*) filter (where listed and not mine)
-     from (select public.place(t) in ('current', 'snoozed', 'settled') as listed,
-         coalesce(c.name = :'bot', false) or coalesce(r.name = :'bot', false) or t.rehearsed_recipient is not null as mine
-       from public.threads t
-       join auth.users u on u.id = t.owner_id
-       left join public.clients c on c.id = t.client_id
-       left join public.recipe_runs run on run.id = t.recipe_run_id
-       left join public.clients r on r.id = run.client_id
-       where u.email <> :'e2e' and t.created_at > :'at') as made;`,
+  const [threads, plans, runs, recipes, shown, others] = sql(
+    `with checks as (select id from public.clients where name = :'bot'),
+     made as (
+       select t.id, t.owner_id, public.place(t) in ('current', 'snoozed', 'settled') as listed,
+         coalesce(t.client_id in (select id from checks), false) or coalesce(run.client_id in (select id from checks), false)
+           or t.rehearsed_recipient is not null as mine
+       from public.threads t left join public.recipe_runs run on run.id = t.recipe_run_id
+       where t.created_at > :'at'),
+     counted (kind, owner_id) as (
+       select 'thread', owner_id from made where mine
+       union all select 'plan', p.owner_id from public.plans p join made on made.id = p.thread_id and made.mine
+       union all select 'run', owner_id from public.recipe_runs where created_at > :'at' and client_id in (select id from checks)
+       union all select 'recipe', r.owner_id from public.recipe_versions v join public.recipes r on r.id = v.recipe_id
+         where v.created_at > :'at' and v.client_id in (select id from checks)),
+     split as (
+       select kind, concat_ws(' ', count(*) filter (where owner_id = ${E2E_ID}), count(*) filter (where owner_id <> ${E2E_ID})) as pair
+       from counted group by kind)
+     select coalesce((select pair from split where kind = 'thread'), '0 0'), coalesce((select pair from split where kind = 'plan'), '0 0'),
+       coalesce((select pair from split where kind = 'run'), '0 0'), coalesce((select pair from split where kind = 'recipe'), '0 0'),
+       (select count(*) from made where mine and listed and owner_id <> ${E2E_ID}),
+       (select count(*) from made where not mine and listed and owner_id <> ${E2E_ID});`,
     { bot: BOT, e2e: E2E, at: before.at },
-  ).split("|").map(Number);
+  ).split("|");
+  const [ofE2e, ofOthers] = [0, 1].map((side) => [threads, plans, runs, recipes].map((pair) => Number(pair.split(" ")[side])));
+  const said = ([thread, plan, run, recipe]) => `${thread} threads, ${plan} plans, ${run} recipe runs, ${recipe} saved recipe versions`;
   const after = ownersList();
-  publish("The list of the owner before and after this run", [
-    `Before: ${inWords(before)}`,
-    `After: ${inWords(after)}`,
-    `This run made ${mine} threads in that account, and ${shown} of them are in the list`,
+  publish("The account of the owner before and after this run", [
+    `The list before: ${inWords(before)}`,
+    `The list after: ${inWords(after)}`,
+    `This run made in the account of the e2e user: ${said(ofE2e)}`,
+    `And in any other account: ${said(ofOthers)}`,
     `Threads that somebody else started meanwhile: ${others}`,
   ].join("\n"));
-  expect(mine > 0 && shown === 0 && after.all === before.all + others, "Running Verify changed the list of the owner");
+  expect(ofE2e[0] > 0 && ofOthers.every((count) => count === 0), "What Verify made is not all in the account of the e2e user");
+  expect(shown === "0" && after.all === before.all + Number(others), "Running Verify changed the list of the owner");
 }
 
 // The migration settled what had ended. Until then the list had every thread.
@@ -541,7 +556,7 @@ async function noRoomThenMessages() {
     `begin;
 select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code',
   p_title => 'Rehearsal: AWS has no room, and then messages arrive', p_client_id => (
-    select id from public.clients where name = :'bot' and owner_id in (select id from auth.users where email <> :'e2e'))) \\gset
+    select id from public.clients where name = :'bot' and owner_id = ${E2E_ID})) \\gset
 update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';
 select :'id';
 commit;`,
@@ -821,8 +836,8 @@ try {
   cleanup();
   const { repositories } = await call("list_available_repos", {});
   console.log(`The GitHub App can see ${repositories.length} repositories`);
-  const wanted = process.env.REGISTER_ALL === "true" ? repositories.map(({ repository }) => repository) : [REPOSITORY];
-  for (const repository of wanted) await call("register_project", { repository });
+  // The e2e user can use no other repository.
+  await call("register_project", { repository: REPOSITORY });
   const after = (await call("list_available_repos", {})).repositories;
   console.log(`${after.filter(({ project }) => project).length} of them are projects`);
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);

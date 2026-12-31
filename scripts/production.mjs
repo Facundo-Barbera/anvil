@@ -1,4 +1,5 @@
-// What the scripts that check production share: the database, and the bot they act as.
+// What the scripts that check production share: the database, and the bot they act as. It belongs to the e2e user, so that
+// nothing a check makes is in the account of the owner.
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
@@ -7,6 +8,8 @@ const ORIGIN = process.env.SITE ?? "https://anvil.bixku.dev";
 export const BOT = "release-check";
 export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
+// The id of that user, in SQL that is given the variable e2e.
+export const E2E_ID = "(select id from auth.users where email = :'e2e')";
 export const FINAL = ["done", "failed", "canceled"];
 export const LOOK_MS = 10_000;
 
@@ -46,17 +49,16 @@ export const revoke = () =>
 
 export function issue() {
   sql(
-    `insert into public.clients (owner_id, name, is_test)
-     select owner_id, :'bot', true from public.projects
-     where repository = :'repository' and owner_id in (select id from auth.users where email <> :'e2e')
-     on conflict (owner_id, name) do nothing;`,
-    { bot: BOT, repository: REPOSITORY, e2e: E2E },
+    `insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e'
+     on conflict (owner_id, name) do update set is_test = true;`,
+    { bot: BOT, e2e: E2E },
   );
   revoke();
   sql(
     `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
-     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients where name = :'bot';`,
-    { bot: BOT, hash, hint },
+     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients
+     where name = :'bot' and owner_id = ${E2E_ID};`,
+    { bot: BOT, e2e: E2E, hash, hint },
   );
 }
 
