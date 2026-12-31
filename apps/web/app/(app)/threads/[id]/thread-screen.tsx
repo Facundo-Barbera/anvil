@@ -78,6 +78,7 @@ const reasons: Record<FailureCode, string> = {
   rate_limited: "Claude reached its usage limit",
   workflow_invalid: "The project's workflow file has a mistake",
   access_unavailable: "The repository could not be opened",
+  delivery_conflict: "Not delivered: conflict",
 };
 
 function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { thread: ThreadDetail }) {

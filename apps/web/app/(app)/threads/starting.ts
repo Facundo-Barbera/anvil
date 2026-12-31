@@ -40,6 +40,7 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
       latestPlan: null,
       planApproved: false,
       notPushed: false,
+      conflict: null,
       turns: [],
       silentMs: null,
       startSeconds: null,

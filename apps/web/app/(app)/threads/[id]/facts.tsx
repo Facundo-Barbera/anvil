@@ -2,7 +2,7 @@ import { CopyText } from "@anvil/ui/copy-text";
 import { Facts } from "@anvil/ui/facts";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { FileName, type ViewerFile } from "@anvil/ui/viewer";
-import { Check, CircleX, Package } from "lucide-react";
+import { Check, CircleX, GitMerge, Package } from "lucide-react";
 import Link from "next/link";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import type { Pace } from "@/lib/threads/model-calls";
@@ -18,6 +18,7 @@ const results = {
   published: { icon: Check, word: "Pushed", tone: "neutral" },
   kept: { icon: Package, word: "Kept, not pushed", tone: "closed" },
   failed: { icon: CircleX, word: "Not pushed", tone: "problem" },
+  conflict: { icon: GitMerge, word: "Not delivered: conflict", tone: "problem" },
 } as const;
 
 function outputs({ status, message, branch, commit }: DeliveryOutput) {

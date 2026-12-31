@@ -130,16 +130,26 @@ export type FailureCode =
   | "stopped_by_owner"
   | "rate_limited"
   | "workflow_invalid"
-  | "access_unavailable";
+  | "access_unavailable"
+  | "delivery_conflict";
 
 export type Failure = {
   code: FailureCode;
   message: string;
   resetsAt?: string;
   workerEnd?: WorkerEnd;
+  // What could not be delivered, for "delivery_conflict".
+  delivery?: { status: "conflict"; commit: string; branch: string; files: string[]; message?: string };
 };
 
-export type Delivery = { commit: string } | { error: string };
+// unresolved says why the agent could not solve a conflict with the default branch, which ends the thread. With null a
+// conflict comes back to the worker instead. An earlier worker sends neither and cannot take one back.
+export type Delivery = { commit: string; unresolved?: string | null } | { error: string };
+
+// The turn is still open: the agent solves this, and the worker reports again. The token reads the repository.
+export type DeliveryConflict = { branch: string; repository: RepositoryGrant };
+
+export type FinishReply = { conflict?: DeliveryConflict };
 
 export type SavedArtifacts = { saved: number; problems: string[] };
 

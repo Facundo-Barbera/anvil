@@ -1,4 +1,4 @@
-import { Activity, AlarmClock, Archive, Ban, Check, Clock, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, Archive, Ban, Check, Clock, GitMerge, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { Elapsed } from "../elapsed";
 import { until } from "./place";
@@ -16,10 +16,18 @@ const looks: Record<ThreadSummary["state"], Look> = {
   canceled: { icon: Ban, word: "Canceled", short: "Canceled" },
 };
 
-export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, startSeconds, noRoom }: ThreadSummary): Look {
+// How many files of a conflict have room next to a thread. Its page says all of them.
+const NAMED = 3;
+
+export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, conflict, startSeconds, noRoom }: ThreadSummary): Look {
   if (stopped) return { icon: Square, word: "Stopped", short: "Stopped" };
   if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
   if (notPushed) return { icon: TriangleAlert, word: "Done, not pushed", short: "Not pushed" };
+  if (state === "failed" && conflict) {
+    const more = conflict.length - NAMED;
+    const files = `${conflict.slice(0, NAMED).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+    return { icon: GitMerge, word: `Not delivered: conflict${files && ` in ${files}`}`, short: "Not delivered" };
+  }
   if (state === "running") return looks.running;
   if (noRoom) return { icon: Hourglass, word: "Waiting for room in AWS", short: "No room" };
   if (startSeconds !== null) return { ...looks.queued, word: `Starting, about ${startSeconds} s` };

@@ -10,11 +10,11 @@ export async function installIdentity() {
   for (const [key, value] of Object.entries(IDENTITY)) await run("git", ["config", "--system", key, value]);
 }
 
-export async function git(cwd: string, args: string[], user: Identity, token?: string) {
+// Without a user it runs as the worker, which is only for folders the agent cannot write to.
+export async function git(cwd: string, args: string[], user?: Identity, token?: string) {
   const { stdout } = await run("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], {
     cwd,
-    uid: user.uid,
-    gid: user.gid,
+    ...user,
     maxBuffer: Infinity,
     env: {
       NODE_ENV: process.env.NODE_ENV,

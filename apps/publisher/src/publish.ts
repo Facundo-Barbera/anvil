@@ -11,7 +11,6 @@ import type { GitHubApp } from "./app";
 import { git } from "./git";
 
 const HEADER_LIMIT = 64 * 1024;
-const PUSH_ATTEMPTS = 3;
 const REASON_LIMIT = 500;
 const LATEST = "refs/latest/default";
 
@@ -87,8 +86,8 @@ function refusal({ stderr = "" }: { stderr?: string }) {
   return new RepositoryError("push_rejected", `The push failed: ${reason.slice(0, REASON_LIMIT) || "git gave no reason"}`);
 }
 
-const pushCommit = (repository: string, remote: string, commit: string, ref: string, token: string) =>
-  git(repository, ["push", "--quiet", remote, `${commit}:${ref}`], token).catch((error) => {
+const pushCommit = (repository: string, remote: string, commit: string, ref: string, token: string, force = false) =>
+  git(repository, ["push", "--quiet", remote, `${force ? "+" : ""}${commit}:${ref}`], token).catch((error) => {
     throw refusal(error);
   });
 
@@ -100,41 +99,56 @@ async function pushBranch(push: Push, ref: string) {
   });
 }
 
+// The files that a merge would leave in conflict, which it names after the tree it wrote.
+const mergeConflicts = (worktree: string) =>
+  git(worktree, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", LATEST, "HEAD"]).then(
+    () => [],
+    ({ code, stdout }: { code?: unknown; stdout?: string }) => (code === 1 && stdout ? stdout.split("\0").slice(1).filter(Boolean) : []),
+  );
+
+type Problem = { reason: string; files: string[] };
+
 // Returns why the commits cannot go on top of the latest default branch, or null when they now do.
-async function rebase(worktree: string): Promise<string | null> {
+async function rebase(worktree: string): Promise<Problem | null> {
   if (await succeeds(git(worktree, ["merge-base", "--is-ancestor", LATEST, "HEAD"]))) return null;
   // A rebase drops merge commits, and with them what was resolved there.
   if (await git(worktree, ["rev-list", "--merges", "--max-count=1", `${LATEST}..HEAD`])) {
-    return "the commits include a merge";
+    return { reason: "the commits include a merge", files: await mergeConflicts(worktree) };
   }
   try {
     await git(worktree, [...COMMITTER, "rebase", "--quiet", LATEST]);
     return null;
   } catch (error) {
-    const files = await git(worktree, ["diff", "--name-only", "--diff-filter=U"]);
-    if (!files) throw error;
-    return `conflicts in ${files.split("\n").join(", ")}`;
+    const files = (await git(worktree, ["diff", "--name-only", "--diff-filter=U", "-z"])).split("\0").filter(Boolean);
+    if (!files.length) throw error;
+    return { reason: `conflict in ${files.join(", ")}`, files };
   }
 }
 
-async function pushDefault(push: Push, ref: string, fallbackBranch: string): Promise<Omit<Published, "pullRequestUrl">> {
+async function pushDefault(push: Push, ref: string, fallbackBranch: string | null): Promise<Omit<Published, "pullRequestUrl">> {
   const { token, request } = push;
   const { commit, branch } = request;
-  const fallback = await requireBranchName(fallbackBranch);
+  const fallback = fallbackBranch === null ? null : await requireBranchName(fallbackBranch);
   return withCommits(push, [], async (repository, remote) => {
     const worktree = `${repository}.work`;
     await git(repository, ["worktree", "add", "--quiet", "--detach", worktree, commit]);
 
-    for (let attempt = 1; ; attempt++) {
+    const latest = async () => {
       await git(repository, ["fetch", "--quiet", "--no-tags", remote, `+${ref}:${LATEST}`], token);
+      return git(repository, ["rev-parse", LATEST]);
+    };
+    for (let onto = await latest(); ; ) {
       const problem = await rebase(worktree);
       if (problem) {
-        await pushCommit(repository, remote, commit, fallback, token);
+        const { reason, files } = problem;
+        // The branch is the thread's own, and an earlier turn may have left commits there that were rebased since.
+        if (fallback) await pushCommit(repository, remote, commit, fallback, token, true);
         return {
-          branch: fallbackBranch,
+          branch: fallbackBranch ?? branch,
           commit,
           code: "rebase_conflict",
-          message: `Not pushed to ${branch}, which moved: ${problem}. The commits are on ${fallbackBranch} instead`,
+          message: `${branch} moved: ${reason}.${fallback ? ` The commits are on ${fallbackBranch} instead.` : ""}`,
+          files,
         };
       }
       const rebased = await git(worktree, ["rev-parse", "HEAD"]);
@@ -142,7 +156,10 @@ async function pushDefault(push: Push, ref: string, fallbackBranch: string): Pro
         await pushCommit(repository, remote, rebased, ref, token);
         return { branch, commit: rebased };
       } catch (error) {
-        if (attempt === PUSH_ATTEMPTS) throw error;
+        // Somebody else was faster, however often. Any other refusal would only come again.
+        const moved = await latest();
+        if (moved === onto) throw error;
+        onto = moved;
       }
     }
   });

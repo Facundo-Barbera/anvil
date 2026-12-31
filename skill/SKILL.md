@@ -17,7 +17,8 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/settings/write. If it is false, the delivery fails with `branch_not_allowed`.
-- If the default branch moved, anvil puts the commits on top of it first, so `outputs.delivery.commit` can differ from the thread's commit. If that conflicts, the commits go to `anvil/<thread id>` and `outputs.delivery` has `code` "rebase_conflict", the real `branch` and a `message`. Tell Facundo that they are not on the default branch.
+- If the default branch moved, anvil puts the commits on top of it first, so `outputs.delivery.commit` can differ from the thread's commit. If that conflicts, the same agent solves it in the same turn, keeping both changes, runs the checks again and anvil tries again, however often the branch moves. You do nothing.
+- Only if the agent cannot solve it, the thread ends as `failed`, not `done`. `failure` starts with "Not delivered: conflict in" and the files, and `outputs.delivery` has `status` "conflict", the `files`, and the `branch` `anvil/<thread id>` where the commits are. Tell Facundo that they are not on the default branch. A `reply` lets the agent try again.
 - What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread. Only `plan_first` is yours to choose.
 - It starts and finishes on its own. It waits for a decision only if you pass `plan_first` or the project declares an `approval` step, see below.
 - `plan_first`: true makes the thread propose a plan and wait for its approval before it works, without changing the project's workflow. Use it when Facundo wants to see a plan first. It asks once, also if the project declares an `approval` step. For a long proposal, such as a research, ask in the prompt for sections with tables and Mermaid diagrams: the page Plans draws them.
@@ -101,7 +102,7 @@ anvil sends a `POST` with this JSON:
 ```
 
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
-- `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why.
+- `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why. When it is `conflict`, the event is `thread.failed` and `files` are the ones in conflict with the default branch.
 - Any 2xx answer within 10 seconds counts as delivered. Otherwise anvil tries again after about 5 minutes, 15 minutes, 1 hour and 6 hours.
 - `webhook-id`, `webhook-timestamp` and `webhook-signature` follow Standard Webhooks, signed with `signing_secret`. Checking them is optional.
 

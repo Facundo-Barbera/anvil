@@ -22,6 +22,7 @@ import {
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.js";
+import { land } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
@@ -31,6 +32,7 @@ import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
+import type { WorkerTool } from "./tools.js";
 import { shareTurboCache } from "./turbo.js";
 import { readVitals } from "./vitals.js";
 
@@ -237,11 +239,42 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   let session: ThreadSession | null = null;
   let report: FinishReport;
   let outputs: Record<string, unknown> = {};
+  let claudeToken = "";
+  const askClaude = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>
+    runAgent({
+      user,
+      claudeToken,
+      desktop: grant.desktop,
+      prompt,
+      model: grant.model,
+      artifacts: grant.artifacts,
+      signal: abort.signal,
+      control: link.control,
+      prepare: () => prepare(user),
+      session: opened,
+      planning,
+      inbox: box,
+      checkInbox: () => beat(),
+      observe(message) {
+        shown.observe(message);
+        measured.observe(message);
+      },
+      tools: [
+        ...processes(env, box),
+        artifactsTool(user.workspace, (paths) =>
+          opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact)),
+        ),
+        outputsTool(clean, (given) => {
+          outputs = { ...outputs, ...given };
+        }),
+        ...tools,
+      ],
+    });
   try {
     await prepare(user);
     const opened = await open(grant.repository);
     session = opened;
-    const claudeToken = await readClaudeToken(grant.claude);
+    claudeToken = await readClaudeToken(grant.claude);
     clean = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : [])]);
     await downloadAttachments(grant.attachments, abort.signal);
     const offered = grant.messages.filter((message) => message.offered);
@@ -264,46 +297,18 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       },
       async askAgent(prompt, planning) {
         let proposal: Record<string, unknown> | null = null;
-        const answer = await runAgent({
-          user,
-          claudeToken,
-          desktop: grant.desktop,
-          prompt,
-          model: grant.model,
-          artifacts: grant.artifacts,
-          signal: abort.signal,
-          control: link.control,
-          prepare: () => prepare(user),
-          session: opened,
-          planning,
-          inbox: box,
-          checkInbox: () => beat(),
-          observe(message) {
-            shown.observe(message);
-            measured.observe(message);
-          },
-          tools: [
-            ...processes(env, box),
-            artifactsTool(user.workspace, (paths) =>
-              opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact)),
-            ),
-            outputsTool(clean, (given) => {
-              outputs = { ...outputs, ...given };
-            }),
-            ...(planning && grant.plan
-              ? [
-                  planTool({
-                    schema: grant.plan.schema,
-                    redact: clean,
-                    check: (plan) => anvil.checkPlan(link.token(), plan),
-                    accept: (plan) => {
-                      proposal = plan;
-                    },
-                  }),
-                ]
-              : []),
-          ],
-        });
+        const answer = await askClaude(opened, prompt, planning, planning && grant.plan
+          ? [
+              planTool({
+                schema: grant.plan.schema,
+                redact: clean,
+                check: (plan) => anvil.checkPlan(link.token(), plan),
+                accept: (plan) => {
+                  proposal = plan;
+                },
+              }),
+            ]
+          : []);
         if (!planning || answer.outcome !== "done") return answer;
         if (proposal) return { outcome: "planned", plan: proposal };
         const message = `The agent ended without a proposal: ${answer.response}`;
@@ -315,32 +320,53 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   }
 
   await shown.flush();
-  if (report.outcome === "done") report = { ...report, outputs };
   if (session && grant.artifacts.length) {
     const artifacts = await session
       .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact))
       .catch((error) => ({ saved: 0, problems: [clean(describe(error))] }));
     if (report.outcome === "done") report = { ...report, artifacts };
   }
-  if (session && report.outcome === "done" && grant.repository?.access === "write") {
-    const delivery = await session.saveCommits().then(
-      (commit): Delivery | null => commit === null ? null : { commit },
-      (error): Delivery => ({ error: clean(describe(error)) }),
-    );
-    if (delivery) report = { ...report, delivery };
-  }
-  await session
-    ?.save(grant.turnId)
-    .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
+
   // A message that was read must not start another turn.
   const untold = () => !canceled && (box.unreported().length > 0 || measured.unsent().calls.length > 0);
-  ends = true;
-  while (untold()) {
-    await beat();
-    if (untold()) await pause(pauseAfter(failures));
+  let finished = false;
+  let unresolved: string | null = null;
+  // Again each time the default branch moved and conflicts with the commits, until they land or the agent gives up.
+  for (let again = false; ; again = true) {
+    if (report.outcome === "done") report = { ...report, outputs };
+    if (session && report.outcome === "done" && grant.repository?.access === "write") {
+      const delivery = await session.saveCommits().then(
+        (commit): Delivery | null => commit === null ? null : { commit, unresolved },
+        (error): Delivery => ({ error: clean(describe(error)) }),
+      );
+      if (delivery) report = { ...report, delivery };
+    }
+    await session
+      ?.save(grant.turnId, again)
+      .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
+    ends = true;
+    while (untold()) {
+      await beat();
+      if (untold()) await pause(pauseAfter(failures));
+    }
+    finished = !canceled;
+    if (!finished) break;
+    const { conflict } = await anvil.finish(link.token(), cleaned(report, clean));
+    if (!conflict || !session || report.outcome !== "done") break;
+
+    ends = false;
+    const opened = session;
+    const landed = await land({
+      conflict,
+      session: opened,
+      ask: (prompt) => askClaude(opened, prompt, false),
+      installDependencies: () => installDependencies(user, env, abort.signal),
+    }).catch((error) => ({ unresolved: describe(error) }));
+    await shown.flush();
+    if ("failed" in landed) report = landed.failed;
+    else if ("unresolved" in landed) unresolved = clean(landed.unresolved) || "The agent gave no reason";
+    else if (landed.said) report = { ...report, response: `${report.response}\n\n${landed.said}` };
   }
-  const finished = !canceled;
-  if (finished) await anvil.finish(link.token(), cleaned(report, clean));
   over = true;
   clearTimeout(nextBeat);
   await following;
