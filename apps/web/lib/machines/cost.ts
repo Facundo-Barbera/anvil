@@ -19,6 +19,9 @@ function costOf({ runs_on, hourly_usd, hours }: CostRow) {
   return hours.on * (hourly_usd ?? type.hourlyUsd + addressHourlyUsd) + (hours.disk * type.diskGiB * diskGiBMonthUsd) / MONTH_HOURS;
 }
 
+// Of the machines that build the images of environments, which are all of the smallest type.
+export const environmentCost = (hours: number) => costOf({ runs_on: "ec2-small", hourly_usd: null, hours: { on: hours, disk: hours } });
+
 export async function threadCosts(threadIds: string[]) {
   const { data, error } = await adminClient()
     .from("machines")

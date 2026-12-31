@@ -78,7 +78,7 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 What the agent starts with `start_process` (`src/processes.ts`) runs the same way, but belongs to the worker: it outlives the turn and ends when the worker leaves. Its output is in `~/.anvil/processes`, written and read as `anvil-agent`. It does not count as work, so an idle machine stops as before. `wait_process` waits for one of them without asking again and again.
 
-Before the steps, `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
+Before the steps, `src/template.ts` runs `scripts/apply-environment.sh` if the project has an [environment](../../docs/environment.md) and the machine did not start from its image, and `setup/` starts its services. A template that fails does not stop the thread: the agent and the page get the end of the log. Then `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
 
 `scripts/packages.txt` lists the system packages that every machine has, and `scripts/tools.sh` installs gh, bun and pnpm, pinned by version and SHA-256, in `/opt/tools`. A machine starts without the three if a download fails, and the build of an image fails.
 

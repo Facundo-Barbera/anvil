@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Aws, CfnParameter, Stack, type StackProps } from "aws-cdk-lib";
 import { InstanceProfile, ManagedPolicy, Role, ServicePrincipal } from "aws-cdk-lib/aws-iam";
 import {
@@ -34,6 +35,14 @@ const document = JSON.stringify({
     },
   ],
 });
+
+// What a base image has installed, without the worker. A change of it makes the image of every environment anew, because
+// their keys have it. Also the script that applies a template, because it decides what comes out.
+const installed = createHash("sha256");
+for (const name of ["packages.txt", "tools.sh", "browser.sh", "apply-environment.sh"]) {
+  installed.update(readFileSync(new URL(`../../apps/worker/scripts/${name}`, import.meta.url)));
+}
+const base = installed.digest("hex").slice(0, 16);
 
 export class ImagesStack extends Stack {
   constructor(scope: Construct, id: string, props: StackProps) {
@@ -102,7 +111,7 @@ export class ImagesStack extends Stack {
             region: this.region,
             amiDistributionConfiguration: {
               Name: `${name} {{ imagebuilder:buildDate }}`,
-              AmiTags: { [machineTags.managed]: "true", [machineTags.runsOn]: runsOn },
+              AmiTags: { [machineTags.managed]: "true", [machineTags.runsOn]: runsOn, [machineTags.base]: base },
             },
           },
         ],

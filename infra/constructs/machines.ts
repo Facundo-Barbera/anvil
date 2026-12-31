@@ -9,7 +9,7 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { computeTypes, machineTags, tickPath, type RunsOn } from "@anvil/protocol";
+import { computeTypes, machineTags, templateResultKey, tickPath } from "@anvil/protocol";
 import { createWorkerTemplate } from "./worker-template";
 
 const tokenParameter = "/anvil/sweeper-token";
@@ -29,11 +29,18 @@ export class Machines extends Construct {
   constructor(scope: Construct, id: string, props: MachinesProps) {
     super(scope, id);
 
-    const templates = Object.entries(computeTypes).map(([runsOn, options]) => ({
-      runsOn: runsOn as RunsOn,
-      instanceType: options.instanceType,
-      template: createWorkerTemplate(this, runsOn, props, options),
-    }));
+    const { securityGroup } = props;
+    const smallest = computeTypes["ec2-small"];
+    const templates = [
+      ...Object.entries(computeTypes).map(([name, options]) => ({
+        name,
+        instanceType: options.instanceType,
+        template: createWorkerTemplate(this, name, props, options),
+      })),
+      // Builds the image of an environment. It has no role, and its disk is the smallest, because a machine cannot
+      // start from an image that is larger than its own.
+      { name: "builder", instanceType: smallest.instanceType, template: createWorkerTemplate(this, "builder", { securityGroup }, smallest) },
+    ];
 
     this.handler = new NodejsFunction(this, "Function", {
       description: "The only owner of anvil machines: starts, stops, cleans up and destroys them",
@@ -53,7 +60,7 @@ export class Machines extends Construct {
         BUCKET: props.bucket.bucketName,
         SUBNETS: props.vpc.publicSubnets.map(({ subnetId }) => subnetId).join(","),
         TEMPLATES: Stack.of(this).toJsonString(
-          Object.fromEntries(templates.map(({ runsOn, template }) => [runsOn, template.launchTemplateId])),
+          Object.fromEntries(templates.map(({ name, template }) => [name, template.launchTemplateId])),
         ),
       },
       logGroup: new LogGroup(this, "Logs", {
@@ -81,6 +88,10 @@ export class Machines extends Construct {
 
   private allowMachines({ vpc, securityGroup, machineRole, bucket }: MachinesProps) {
     const managed = { StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" } };
+    const ofEnvironment = {
+      ...managed,
+      Null: { [`aws:ResourceTag/${machineTags.environment}`]: "false" },
+    };
     const { idleSince, savedTurn, stoppedAt, saveAttempts, saveRelease } = machineTags;
 
     const statements = [
@@ -106,6 +117,26 @@ export class Machines extends Construct {
         actions: ["ec2:CreateTags"],
         resources: [this.arn("ec2", "instance"), this.arn("ec2", "volume"), this.arn("ec2", "network-interface")],
         conditions: { StringEquals: { "ec2:CreateAction": "RunInstances" } },
+      }),
+      // The images of environments. The base images do not have their tag, so it cannot delete those.
+      new PolicyStatement({
+        actions: ["ec2:CreateImage"],
+        resources: [this.arn("ec2", "instance")],
+        conditions: ofEnvironment,
+      }),
+      new PolicyStatement({
+        actions: ["ec2:CreateImage"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+      }),
+      new PolicyStatement({
+        actions: ["ec2:CreateTags"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+        conditions: { StringEquals: { "ec2:CreateAction": "CreateImage" } },
+      }),
+      new PolicyStatement({
+        actions: ["ec2:DeregisterImage", "ec2:DeleteSnapshot"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+        conditions: ofEnvironment,
       }),
       new PolicyStatement({
         actions: ["ec2:CreateTags", "ec2:DeleteTags"],
@@ -151,7 +182,7 @@ export class Machines extends Construct {
       }),
       new PolicyStatement({
         actions: ["s3:GetObject"],
-        resources: [bucket.arnForObjects("sessions/*/snapshot.json")],
+        resources: [bucket.arnForObjects("sessions/*/snapshot.json"), bucket.arnForObjects(templateResultKey("*"))],
       }),
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
       new PolicyStatement({

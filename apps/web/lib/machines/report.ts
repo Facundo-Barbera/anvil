@@ -4,6 +4,7 @@ import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, model
 import { e2e } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
+import { environmentCost } from "./cost";
 import type { Loss } from "./losses";
 
 const listed = ["starting", "running", "stopping", "stopped"];
@@ -127,22 +128,24 @@ export async function machineReport({ id, email }: Owner, asked: z.output<typeof
   const month = asked.month ?? new Date(at).toISOString().slice(0, 7);
   const [from, to] = [startOf(month), startOf(month, 1)];
   const { state, order, by, account, search, sort, page, size } = asked;
-  const { data, error } = await adminClient().rpc(
+  const span = { p_owner: id, p_tests: email !== e2e.email, p_from: from.toISOString(), p_to: to.toISOString() };
+  // As reads, so that they are asked again when the connection broke.
+  const building = adminClient().rpc("environment_hours", span, { get: true }).single<{ builds: number; hours: number }>();
+  const reading = adminClient().rpc(
     "machines_of_month",
     {
-      p_owner: id,
-      p_tests: email !== e2e.email,
-      p_from: from.toISOString(),
-      p_to: to.toISOString(),
+      ...span,
       p_prices: JSON.stringify(prices),
       p_view: JSON.stringify({ by, account, search, sort, page, size, states: states[state], down: order === "down" }),
     },
-    // As a read, so that it is asked again when the connection broke.
     { get: true },
   );
+  const [{ data, error }, built] = await Promise.all([reading, building]);
   if (error) throw new Error(`Machines could not be loaded: ${error.code}`);
+  if (built.error) throw new Error(`The images of environments could not be loaded: ${built.error.code}`);
   const elapsed = Math.min(1, (at - from.getTime()) / (to.getTime() - from.getTime()));
-  return { ...(data as Report), month, at, elapsed };
+  const environments = { ...built.data, usd: environmentCost(built.data.hours) };
+  return { ...(data as Report), environments, month, at, elapsed };
 }
 
 export type Snapshot = Awaited<ReturnType<typeof machineReport>>;

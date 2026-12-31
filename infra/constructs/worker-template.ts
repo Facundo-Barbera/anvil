@@ -17,7 +17,7 @@ import { machineTags } from "@anvil/protocol";
 export function createWorkerTemplate(
   scope: Construct,
   id: string,
-  { machineRole, securityGroup }: { machineRole: Role; securityGroup: SecurityGroup },
+  { machineRole, securityGroup }: { machineRole?: Role; securityGroup: SecurityGroup },
   { instanceType, diskGiB }: { instanceType: string; diskGiB: number },
 ) {
   const type = new InstanceType(instanceType);

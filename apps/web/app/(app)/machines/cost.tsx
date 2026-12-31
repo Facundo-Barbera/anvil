@@ -18,7 +18,7 @@ const money = (amount: number) => `$${amount.toFixed(2)}`;
 type Line = { key: string; what: string; note: ReactNode; amount: number; exact?: number; show?: Filter; strong?: boolean };
 
 // Every line that is not strong is added once, in cents, so the lines add up to the total that is shown.
-function linesOf({ uses, files }: Snapshot) {
+function linesOf({ uses, files, environments }: Snapshot) {
   const mine = uses.filter(({ grp }) => grp === "mine");
   const [here, gone] = [mine.filter(({ removed }) => !removed), mine.filter(({ removed }) => removed)];
   const [timeHere, timeGone, address, disk] = splitCents([
@@ -63,6 +63,16 @@ function linesOf({ uses, files }: Snapshot) {
     exact: files.usd,
   };
 
+  const images: Line[] = environments.builds
+    ? [{
+        key: "environments",
+        what: "Images of environments",
+        note: `${machinesOf(environments.builds)}, ${hours(environments.hours)}, that installed what .anvil/environment.yml of a project asks for.`,
+        amount: cents(environments.usd) / 100,
+        exact: environments.usd,
+      }]
+    : [];
+
   const mineUsd = sum(own, ({ amount }) => amount);
   const testsUsd = sum(tests, ({ amount }) => amount);
   return {
@@ -70,11 +80,12 @@ function linesOf({ uses, files }: Snapshot) {
       ...own,
       { key: "mine", what: tests.length ? "Your use, without tests" : "All machines", note: null, amount: mineUsd, strong: true },
       ...tests,
+      ...images,
       shared,
     ],
     mineUsd,
     testsUsd,
-    total: mineUsd + testsUsd + shared.amount,
+    total: mineUsd + testsUsd + sum(images, ({ amount }) => amount) + shared.amount,
   };
 }
 
@@ -141,7 +152,7 @@ export function Cost({ snapshot, onShow }: { snapshot: Snapshot; onShow: (filter
         </p>
         <p className="text-sm">
           Not estimated, because anvil does not measure it: CPU above the baseline of ec2-small ($0.04 per vCPU and hour), Lambda, logs,
-          secrets, the saved work of threads, machine images and the machines that build them, and data transfer.
+          secrets, the saved work of threads, the storage of machine images, the machines that build those of anvil, and data transfer.
         </p>
       </Disclosure>
     </section>

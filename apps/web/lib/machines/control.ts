@@ -1,5 +1,6 @@
 import "server-only";
-import type { Boot, MachinesReply, MachinesRequest, RunsOn } from "@anvil/protocol";
+import type { MachinesReply, MachinesRequest } from "@anvil/protocol";
+import { recordBuild } from "@/lib/environments";
 import { invoker, type AwsAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
@@ -10,6 +11,8 @@ export class MachineRefused extends Error {}
 
 // AWS has no room now, so the thread waits.
 export class NoRoom extends Error {}
+
+type Start = Omit<Extract<MachinesRequest, { action: "start" }>, "action" | "threadId" | "alive">;
 
 export function machinesControl(access: AwsAccess, functionName: string, queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">) {
   const invoke = invoker(access, functionName);
@@ -42,9 +45,11 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
   }
 
   return {
-    async start(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
+    async start(threadId: string, start: Start) {
       const alive = await isAlive(threadId);
-      const { outcome } = await ask({ action: "start", threadId, runsOn, alive, boot, rehearsedError });
+      const { outcome, build } = await ask({ action: "start", threadId, alive, ...start });
+      // The machine has started, whatever happens to this.
+      if (build) await recordBuild(build, threadId).catch((error) => console.error("The build was not recorded", error));
       return outcome;
     },
     async stop(threadId: string, lost = false) {

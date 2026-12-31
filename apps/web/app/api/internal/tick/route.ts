@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
+import type { EndedMachine, EnvironmentBuild, LossEvidence, Tick } from "@anvil/protocol";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
@@ -19,6 +19,15 @@ const evidence: z.ZodType<LossEvidence> = z.object({
   host_check: found,
   system_check: found,
   console: found,
+});
+
+const build: z.ZodType<EnvironmentBuild> = z.object({
+  id: z.string(),
+  key: z.string(),
+  repository: z.string(),
+  state: z.enum(["building", "ready", "failed"]),
+  log: found,
+  started_at: z.iso.datetime(),
 });
 
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
@@ -49,6 +58,8 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
     ),
     losses: z.array(z.object({ id: z.string(), evidence })).default([]),
   }),
+  z.object({ kind: z.literal("build"), build }),
+  z.object({ kind: z.literal("environments"), repositories: z.array(z.string()) }),
 ]);
 
 export async function POST(request: Request) {
@@ -57,7 +68,7 @@ export async function POST(request: Request) {
   if (!message.success) return answer({ code: "invalid_input" }, 400);
 
   const connected = connection();
-  if (message.data.kind === "review") {
+  if (message.data.kind !== "report") {
     return connected ? answer(await connected.cleanup(message.data)) : answer({ code: "not_connected" }, 503);
   }
 

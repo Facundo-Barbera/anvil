@@ -71,7 +71,9 @@ export async function assertProcessIsolation(user: AgentUser) {
 
 export const commandEnvironment = (user: AgentUser, desktop: boolean, repository: string | null): Record<string, string> => ({
   // The tools of the repository come last, so that none of them hides one of the system.
-  PATH: `/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:${user.workspace}/node_modules/.bin`,
+  // Those that its environment declares take the place of the ones in /usr/local, and never of one of the system: see
+  // scripts/apply-environment.sh.
+  PATH: `/opt/anvil-environment/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:${user.workspace}/node_modules/.bin`,
   HOME: user.home,
   USER: "anvil-agent",
   LANG: "C.UTF-8",

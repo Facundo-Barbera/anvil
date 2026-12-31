@@ -10,6 +10,7 @@ import {
   type Tick,
 } from "@anvil/protocol";
 import { endUnusedSessions } from "./desktop";
+import { tendEnvironments } from "./environments";
 import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, type Machine, type Tags } from "./fleet";
 import { asksToSave, decide } from "./policy";
 import { noRoomFor } from "./room";
@@ -176,5 +177,6 @@ export async function clean() {
   // Without anything to do or to tell, the website is left alone.
   const { due = false } = reviewed ?? {};
   if (due || (facts && changes.length + losses.length)) await tellWeb({ kind: "report", changes, losses }).catch(report("report"));
+  problems.push(...(await tendEnvironments(now.getTime())));
   if (problems.length) throw new Error(problems.join("; "));
 }

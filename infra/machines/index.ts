@@ -1,12 +1,24 @@
-import { machineTags, type MachinesReply, type MachinesRequest } from "@anvil/protocol";
+import { machineTags, type EnvironmentBuild, type MachinesReply, type MachinesRequest, type WantedTemplate } from "@anvil/protocol";
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
-import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, stop, type Machine } from "./fleet";
+import { buildOf } from "./environments";
+import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, startBuilder, stop, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
 import { noRoomFor } from "./room";
 import { readToken } from "./web";
 
 type Done = Extract<MachinesReply, { ok: true }>;
+
+// The thread goes on without the image, so nothing here can hold it back.
+async function buildMissing(template: WantedTemplate, missing: Parameters<typeof startBuilder>[1]): Promise<EnvironmentBuild | undefined> {
+  try {
+    const builder = await startBuilder(template, missing);
+    return builder ? buildOf(builder, "building") : undefined;
+  } catch (error) {
+    console.error("The image of an environment was not started", error instanceof Error ? error.name : "unknown");
+    return undefined;
+  }
+}
 
 async function startMachine({
   threadId,
@@ -14,9 +26,14 @@ async function startMachine({
   alive,
   boot,
   rehearsedError,
+  template,
 }: Extract<MachinesRequest, { action: "start" }>) {
   const [[machine]] = await Promise.all([list(threadId), readToken()]);
-  if (!machine) return done("started", await launch(threadId, runsOn, boot, rehearsedError));
+  if (!machine) {
+    const launched = await launch(threadId, runsOn, boot, rehearsedError, template);
+    const build = template?.build && launched.missing ? await buildMissing(template, launched.missing) : undefined;
+    return { ...done("started", launched.machine), build };
+  }
   if (machine.state === "starting") return done("wait", machine);
   if (machine.state === "running" && alive) {
     await forgetCleanup(machine);
