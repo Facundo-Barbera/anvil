@@ -36,6 +36,8 @@ const LATEST = [NARROW, PHONES[0].viewport, PHONES[1].viewport, SMALL, WIDE];
 // What a keyboard leaves of the height of a phone.
 const WITH_KEYBOARD = 0.6;
 const TOUCH_PX = 44;
+// What the page of Settings lists on a phone, in this order. General is that page itself.
+const SECTIONS = ["Claude accounts", "Bots and tokens", "Projects and write access", "Approving for you", "Audit log"];
 const SLOW_MS = 1000;
 // A person sees this as at once. The runner is slower than most computers, so it gets a little more than 100 ms.
 const AT_ONCE_MS = 150;
@@ -653,7 +655,7 @@ async function useOnAPhone(phone, long, mine) {
     await page.getByRole("main").getByRole("link", { name: "Settings" }).tap();
     await sections.first().waitFor();
   }
-  check(`Every section of Settings opens from the page ${on}`, names.length === 4 && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
+  check(`Every section of Settings opens from the page ${on}`, names.join() === SECTIONS.join() && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
   await page.context().close();
 }
 

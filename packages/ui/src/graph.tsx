@@ -249,7 +249,8 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                 <path key={`${x} ${y}`} d={`M${x} ${y}l-6 -4v8z`} fill="currentColor" />
               ))}
             </svg>
-            <ul ref={list} aria-label={label}>
+            {/* Its steps are placed by hand, so without a size of its own the list would be an empty box for a screen reader. */}
+            <ul ref={list} aria-label={label} className="size-full">
               {nodes.map(({ id, name, icon: Icon, busy, quiet, strong, state, time }) => {
                 const box = boxes.get(id)!;
                 return (
