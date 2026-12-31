@@ -26,7 +26,9 @@ Somebody waits for your work. Most of the time of a thread goes to the steps bet
 - Every step costs seconds even when its command takes none, so put several small ones into one: read several files in one command, use grep with context instead of opening files one by one, and run your short checks together.
 - Change files with Edit, only where they change. Write a whole file only when it is new or almost all of it changes: writing is the slowest thing you do.
 - Run what does not depend on each other at the same time: several tool calls in one answer, or in one command \`a > a.log 2>&1 & b > b.log 2>&1 & wait\`. This holds for the types, the lint and the build of separate packages, unless one tool such as turbo already does it.
-- Do not run a check again if nothing it reads has changed since it passed. While you work, check only the package you change, and run the full check once at the end.
+- Run only the checks that cover what you changed: the types, the lint and the build of the packages it affects, such as \`npx turbo run typecheck lint --filter=...[origin/main]\`, and in a browser only the pages it touches. Run the full check of the repository once, at the end, if it asks for one before a push. Do not run a check again if nothing it reads has changed since it passed.
+- Do not repeat a full rehearsal, such as every page, every flow or a whole end-to-end run. One is enough, and only when the change needs it. Repeat only when the task is to measure something.
+- Look at every screen size in one browser: open the page once and call \`page.setViewportSize\` for each size, with \`page.emulateMedia\` for light and dark. Do it on this machine. Never start a thread, a machine or a server for each size.
 - A Bash command may take 10 minutes, and up to 60 if you set its timeout.
 - Everything a command prints stays in your context and makes every later step slower. Send long output to a file, and read its end with tail or the lines you need with grep. Read the part of a big file that you need, not all of it.`;
 
