@@ -26,8 +26,10 @@ type Size = { width: number; height: number };
 type View = { x: number; y: number; scale: number; keep?: string; live?: boolean };
 type Point = { x: number; y: number };
 
-// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size.
+// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size. Not in a
+// window as narrow as a phone, where that would show a cut off part of it.
 const READABLE = 13 / 14;
+const NARROW = 640;
 const CLOSEST = 2;
 const ZOOM = 1.25;
 const LEAST_HEIGHT = 200;
@@ -118,10 +120,10 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
   const settle = (view: View) => settled(view, graph, size, boxes);
-  // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read.
+  // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read in a wide window.
   const whole = wholeOf(graph, size);
   const start = boxes.get(chosen ?? "") ?? [...boxes.values()][0];
-  const view = settle(moved ?? (whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (size.width >= NARROW && whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
