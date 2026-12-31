@@ -1,12 +1,18 @@
+import { askDatabase } from "@anvil/protocol";
 import { useEffect, useRef } from "react";
 import type { Look } from "@/lib/look";
+import { openSession, sessionIn } from "@/lib/session-cookie";
+import { supabaseConfig } from "@/lib/supabase/config";
 import { LOST_READ_MS, read } from "./ask";
 
 // How late a change of state can show up.
 const MARKS_MS = 5_000;
 const LONGEST_PAUSE_MS = 30_000;
+// anvil renews a session in its last 90 seconds, and is asked for that once a minute at most: a browser whose clock is
+// wrong would never see the end of it.
+const RENEW_MS = 60_000;
 
-type Asked = { marks?: "1"; rehearsals?: "1"; thread?: string; turn?: string; from?: string; seen?: string; run?: string };
+type Asked = { marks?: true; rehearsals?: true; thread?: string; turn?: number; from?: number; seen?: string; run?: string };
 
 type Watch = {
   ask: () => Asked;
@@ -21,6 +27,27 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let asking = false;
 let marksAt = 0;
 let failures = 0;
+let renewedAt = 0;
+
+const cookies = () =>
+  document.cookie.split("; ").map((cookie) => ({ name: cookie.slice(0, cookie.indexOf("=")), value: cookie.slice(cookie.indexOf("=") + 1) }));
+
+// A page whose session ended goes away here, see leftOut.
+async function renewed() {
+  renewedAt = Date.now();
+  await read("/api/session", AbortSignal.timeout(LOST_READ_MS));
+}
+
+// Asks the database and not the website, whose computing time is limited. This is what every open page asks all the time.
+async function askLook({ marks, rehearsals, thread, turn, from, seen, run }: Asked): Promise<Look | null> {
+  const mine = () => openSession(sessionIn(cookies()));
+  if ((mine()?.endsAt ?? 0) - Date.now() < RENEW_MS && Date.now() - renewedAt >= RENEW_MS) await renewed();
+  const { url, key } = supabaseConfig();
+  const args = { p_marks: marks, p_rehearsals: rehearsals, p_thread_id: thread, p_turn: turn, p_from: from, p_seen: seen, p_run_id: run };
+  const response = await askDatabase({ url, apikey: key }, "look_as_me", args, LOST_READ_MS, mine()?.token).catch(() => null);
+  if (response && [401, 403].includes(response.status)) await renewed();
+  return response?.ok ? await response.json().catch(() => null) : null;
+}
 
 async function look() {
   clearTimeout(timer);
@@ -29,11 +56,11 @@ async function look() {
   const from = Date.now();
   const marks = from - marksAt >= MARKS_MS;
   if (marks) marksAt = from;
-  const asked: Asked = Object.assign(marks ? { marks: "1" } : {}, ...[...watches].map(({ ask }) => ask()));
-  const answer = await read<Look>(`/api/look?${new URLSearchParams(asked)}`, AbortSignal.timeout(LOST_READ_MS));
+  const asked: Asked = Object.assign(marks ? { marks: true } : {}, ...[...watches].map(({ ask }) => ask()));
+  const answer = await askLook(asked);
   asking = false;
-  failures = answer?.data ? 0 : failures + 1;
-  for (const { hear } of [...watches]) hear(answer?.data ?? null, asked);
+  failures = answer ? 0 : failures + 1;
+  for (const { hear } of [...watches]) hear(answer, asked);
   // A slow anvil is asked less, and one that does not answer less and less.
   const took = Date.now() - from;
   const next = Math.min(marksAt + MARKS_MS, ...[...watches].flatMap(({ pace }) => (pace ? from + pace() : []))) - Date.now();

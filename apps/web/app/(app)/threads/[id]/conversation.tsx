@@ -66,15 +66,15 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
           pace: () => (streams.current ? LIVE_MS : QUIET_MS),
           ask: () => {
             const { parts, seen } = got.current.version === version ? got.current : { parts: [], seen: undefined };
-            return { thread: threadId, turn: String(version), from: String(settledUntil(parts)), ...(seen && { seen }) };
+            return { thread: threadId, turn: version, from: settledUntil(parts), ...(seen && { seen }) };
           },
           hear: (look, asked) => {
             streams.current = Boolean(look?.parts?.length);
-            if (!look || asked.thread !== threadId || asked.turn !== String(version)) return;
+            if (!look || asked.thread !== threadId || asked.turn !== version) return;
             if (look.version !== version) void load(threadId);
             else if (look.parts?.length) {
               const before = got.current.version === version ? got.current.parts : [];
-              got.current = { version, parts: [...before.slice(0, Number(asked.from)), ...look.parts], seen: look.seen };
+              got.current = { version, parts: [...before.slice(0, asked.from), ...look.parts], seen: look.seen };
               setLive(got.current);
             }
           },

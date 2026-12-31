@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {
     return [
+      // Pages from before they asked the database themselves load again when an answer comes from elsewhere.
+      { source: "/api/look", destination: "/manifest.webmanifest", permanent: false },
       { source: "/threads/new", destination: "/threads", permanent: false },
       { source: "/delegations", destination: "/settings/write", permanent: true },
       { source: "/bots", has: [{ type: "query", key: "tab", value: "(?<tab>\\w+)" }], destination: "/settings/:tab", permanent: true },

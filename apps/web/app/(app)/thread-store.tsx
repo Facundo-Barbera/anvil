@@ -256,7 +256,7 @@ export function ThreadStore({ initial, mark, children }: { initial: ThreadSummar
   const views = useMemo(() => ({ ...starting, ...loaded }), [starting, loaded]);
 
   useLook({
-    ask: () => (withRehearsals.current ? { rehearsals: "1" } : {}),
+    ask: () => (withRehearsals.current ? { rehearsals: true } : {}),
     hear: (look, asked) => {
       if (look && asked.marks && Boolean(asked.rehearsals) === withRehearsals.current && look.threads !== listed.current) void refresh();
     },
