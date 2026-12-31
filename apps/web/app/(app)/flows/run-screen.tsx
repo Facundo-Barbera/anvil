@@ -122,10 +122,11 @@ function Everything({ view }: { view: RunView }) {
               setSheet(besideFits());
               if (!besideFits()) show("details");
             }}
-            nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt }) => {
+            nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt, round, feedbackSummary }) => {
               const { icon, word, busy } = stepLook(state, waitsFor);
               return {
-                id, icon, busy,
+                id, icon, busy, round,
+                feedback: feedbackSummary,
                 name: label,
                 state: word,
                 quiet: state === "pending" || state === "skipped",

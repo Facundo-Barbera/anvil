@@ -139,9 +139,11 @@ export async function getRun(owner: Owner, id: string) {
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps) {
-    if (!step.threadId || counted.has(step.threadId)) continue;
-    counted.add(step.threadId);
-    step.cost = costOf(step.threadId);
+    for (const thread of [step.threadId, ...(step.rounds ?? []).map(({ threadId }) => threadId)]) {
+      if (!thread || counted.has(thread)) continue;
+      counted.add(thread);
+      step.cost = (step.cost ?? 0) + costOf(thread);
+    }
   }
   // One from before anvil stored the scripts has no code to show.
   const stored = run.recipe_id !== null;
