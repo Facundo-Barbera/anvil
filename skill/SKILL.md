@@ -120,6 +120,11 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | `thread.finished` | The thread is done. Report it, and say so if `delivery.status` is `failed` |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
+| `input.needed` | A recipe run asks something. Review and answer the waits with `for` "bot" yourself. Leave those with `for` "owner" to Facundo. See Recipes |
+| `recipe.finished` | A recipe run is done. Report its `outputs` |
+| `recipe.failed` | A recipe run failed. Report its `failure`, and the thread it names |
+
+The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps.
 
 # Writing to a thread
 
@@ -178,15 +183,27 @@ A recipe runs several threads, code and waits in order, such as "change it, wait
 - `start_recipe` with `project`, `recipe`, `inputs` and an `idempotency_key` starts a run and returns its `recipe_run_id`. `invalid_input` says which inputs it needs.
 - `status` with `recipe_run_id` shows the run: `state`, `waits`, `records` (each thread, step and wait, with its thread and outputs), `outputs` and `failure`.
 - Recipes that push need write access, like a thread.
-- Its threads send no events of their own unless they need someone. The run sends these, with `recipe_run` instead of `thread`:
+- Its threads send no events of their own unless they need someone. The run sends `input.needed`, `recipe.finished` and `recipe.failed`, with `recipe_run` instead of `thread`.
 
-| Event | Usual action |
-| --- | --- |
-| `input.needed` | The run asks something. Read `waits`, ask Facundo, and answer |
-| `recipe.finished` | Report `outputs` |
-| `recipe.failed` | Report `failure`, and the thread it names |
+## When a run asks something
 
-- To answer, call `reply` with `recipe_run_id`, `wait` and `outputs`: `choice` is one of its `choices`. A choice in `note_for` also needs a `note` that says what to change. Facundo can also answer on the page Flows of anvil, and the first answer counts. If the wait has `shown_sha256`, look at the files in `show` first (`artifacts` of their `thread_id`) and send that value back.
+You started the run, so you answer what it asks. Each of its `waits`, in the event and in `status`, says who it is `for`:
+
+- "bot": it is yours. Review and answer it yourself. Do not ask Facundo.
+- "owner": the recipe asks for Facundo's decision. Do not answer it: `reply` returns `owner_decides` with a `review_url`. Tell Facundo once what it asks, with the link `https://anvil.bixku.dev/flows/<recipe_run_id>`. The run goes on by itself after the answer.
+
+To review a wait that is yours:
+
+1. Read `waits` in `status`, not only in the event: it may have an answer already.
+2. Look at the pull request it names, its whole diff and its checks. Compare it with the default branch as it is now, not as it was when the run started: the change must still be needed, fit what was merged since, and have no conflict.
+3. Check that it does what the run was asked, and nothing else.
+4. If the wait has `shown_sha256`, look at the files in `show` (`artifacts` of their `thread_id`).
+5. Choose, and call `reply` with `recipe_run_id`, `wait` and `outputs`: `choice` is one of its `choices`. To send it back, use the choice in `note_for`, with a `note` that says exactly what to change. If the wait has `shown_sha256`, send that value too.
+
+Facundo sees whom a run waits for on the page Flows and can answer there too. The first answer counts, so `invalid_state` means that it has one.
+
+## Other rules of runs
+
 - `owned_by_recipe` means an open run is using that thread. Answer or cancel the run instead.
 - `cancel` with `recipe_run_id` stops the run and all its open threads.
 
