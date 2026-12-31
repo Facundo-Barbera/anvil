@@ -88,9 +88,9 @@ function TokenIssuers({ writers, admins }: { writers: Named[]; admins: Named[] }
         {others.length > 0 && (
           <>{names(others)}, because of write access to anvil, but only for bots that can already use this project. </>
         )}
-        {writers.length + others.length > 0 ? "Each needs a working token that reaches this project. You can too, in " : "Only you, in "}
-        <Link href="/settings/tokens">Bots and tokens</Link>.
+        {writers.length + others.length > 0 ? "Each needs a working token that reaches this project. You can too." : "Only you."}
       </p>
+      <Link href="/settings/tokens" className="target justify-self-start text-sm">Bots and tokens</Link>
     </section>
   );
 }
