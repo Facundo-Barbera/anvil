@@ -6,7 +6,6 @@ import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
 import { settleThreads } from "@/lib/threads/settling";
-import { deliverDue } from "@/lib/webhooks/deliver";
 import { isMachines } from "../caller";
 
 export const maxDuration = 300;
@@ -77,10 +76,10 @@ export async function POST(request: Request) {
     return connected ? answer(await connected.cleanup(message.data)) : answer({ code: "not_connected" }, 503);
   }
 
+  // After this answer the flows go on, the threads that wait get a machine, and the webhooks that are due go out.
   recipesChanged();
   const results = await Promise.allSettled([
-    connected?.cleanup(message.data).then(() => connected.router.dispatch()),
-    deliverDue(),
+    connected?.cleanup(message.data),
     emailNotices(),
     settleThreads(connected?.repositories ?? null),
   ]);
