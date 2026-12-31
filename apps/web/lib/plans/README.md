@@ -2,9 +2,11 @@
 
 `buildPlan(spec)` checks a JSON spec and returns `{ ok: true, spec, html, sha256, summary, sections }`, or `{ ok: false, errors }` where each error has a `path` and a `message`. The same spec always gives the same HTML file. The file has no scripts and loads nothing.
 
+`details` holds sections in Markdown, for a proposal that needs headings, tables, code or more diagrams. The file has them as they were written. The review screens show them with `Markdown` of `packages/ui`, which draws ```` ```mermaid ```` blocks in the browser (`diagram.tsx`) and leaves out pictures, because they could change after the approval.
+
 The layouts drawn so far are `dependency-graph`, `timeline` and `architecture`. Plan types whose usual layout is not drawn yet must use one of these and give a `layout_reason`.
 
-Each block has an HTML `id` that serves as its `section_id` for comments: `identity`, `goal`, `diagram`, `diagram-2`, `steps`, `risks`, `questions`, and items such as `step-1`, `risk-1` and `question-1`.
+Each block has an HTML `id` that serves as its `section_id` for comments: `identity`, `goal`, `diagram`, `diagram-2`, `details-1`, `steps`, `risks`, `questions`, and items such as `step-1`, `risk-1` and `question-1`.
 
 `store.ts` saves and reads versions. `submitPlan(thread, content, submitter)` fills in the identity, builds the plan, stores it as the next version and leaves the thread waiting for approval, in one transaction. Only a step declared as `approval` and a bot that replaces a waiting proposal use it. Any earlier approval is cleared. Stored versions never change. `readPlan` and `listPlanVersions` take a Supabase client: the owner's session, which row level security limits, or the admin client after the caller has checked that the bot owns the thread.
 

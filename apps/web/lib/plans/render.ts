@@ -82,6 +82,9 @@ export const renderPlan = (spec: PlanSpec) => {
     ),
     section("diagram", layoutQuestions[spec.diagram.layout], figure("diagram", spec.diagram, escapeHtml(layoutReason(spec)))),
     spec.second_diagram ? section("diagram-2", layoutQuestions[spec.second_diagram.layout], figure("diagram-2", spec.second_diagram)) : "",
+    spec.details?.length
+      ? section("details", "Details", spec.details.map(({ title, text }, index) => `<div id="details-${index + 1}"><h3>${escapeHtml(title)}</h3><pre>${escapeHtml(text)}</pre></div>`).join(""))
+      : "",
     section(
       "steps",
       "Steps",

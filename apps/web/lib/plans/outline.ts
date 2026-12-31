@@ -10,6 +10,7 @@ export const listSections = (spec: PlanSpec): PlanSection[] => [
   ...(spec.second_diagram
     ? [{ id: "diagram-2", title: `Second diagram: ${layoutQuestions[spec.second_diagram.layout]}` }]
     : []),
+  ...(spec.details ?? []).map(({ title }, index) => ({ id: `details-${index + 1}`, title })),
   { id: "steps", title: "Steps" },
   ...spec.steps.map(({ title }, index) => ({ id: `step-${index + 1}`, title: `Step ${index + 1}: ${title}` })),
   { id: "risks", title: "Risks" },
@@ -29,6 +30,7 @@ export const summarize = (spec: PlanSpec) =>
     spec.title,
     `Goal: ${spec.goal.summary}`,
     `Out of scope: ${spec.goal.out_of_scope}`,
+    ...(spec.details?.length ? numbered("Details", spec.details.map(({ title }) => title)) : []),
     ...numbered("Steps", spec.steps.map(({ title }) => title)),
     ...numbered("Risks", spec.risks.map(({ risk, way_back }) => `${risk} Way back: ${way_back ?? "none"}`)),
     ...numbered(
