@@ -1,6 +1,7 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
 import type { Definition } from "@anvil/recipes";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 import { accountOf } from "@/lib/claude/account-of";
 import { listClaudeAccounts } from "@/lib/claude/accounts";
@@ -13,7 +14,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
-import { changeModels, flowName, flowSource, type StepModels } from "./flow";
+import { changeModels, flowName, flowSource, kindOf, type StepModels } from "./flow";
 import { readPlan } from "./store";
 import { readApproval, readPlannedThread } from "./threads";
 
@@ -28,6 +29,56 @@ async function rulesOf(ownerId: string, repository: string) {
   if (!name) return null;
   const { content } = (await repositories.read(ownerId, repository, `/contents/${name}`)) as { content: string };
   return Buffer.from(content, "base64").toString("utf8").trim();
+}
+
+const workflowFile = z.object({
+  name: z.string().optional(),
+  on: z.union([z.string().transform((event) => [event]), z.array(z.string())]).transform((events) => Object.fromEntries(events.map((event) => [event, null]))).or(z.record(z.string(), z.unknown())),
+  jobs: z.record(z.string(), z.object({ name: z.string().optional() })),
+});
+const trigger = z.object({
+  branches: z.union([z.string().transform((branch) => [branch]), z.array(z.string())]).optional(),
+  workflows: z.union([z.string().transform((name) => [name]), z.array(z.string())]).optional(),
+});
+
+// The names of the jobs that release the default branch after every push to it. A flow waits for them, so a release that
+// may not start, such as one for tags or for some paths, is not one of them.
+async function releasesOf(ownerId: string, repository: string) {
+  const repositories = connection()?.repositories;
+  if (!repositories) return [];
+  const folder = async (path: string) => (await repositories.read(ownerId, repository, `/contents${path}`)) as { name: string; path: string }[];
+  const has = (files: { name: string }[], name: string) => files.some((file) => file.name === name);
+  if (!has(await folder(""), ".github") || !has(await folder("/.github"), "workflows")) return [];
+  const paths = (await folder("/.github/workflows")).map(({ path }) => path).filter((path) => /\.ya?ml$/.test(path));
+  const [{ default_branch: branch }, files] = await Promise.all([
+    repositories.read(ownerId, repository, "") as Promise<{ default_branch: string }>,
+    repositories.filesOf(ownerId, repository, paths),
+  ]);
+  const workflows = files.flatMap((file, index) => {
+    const { data } = workflowFile.safeParse(file && parseDocument(file.toString("utf8")).toJS());
+    return data ? [{ ...data, path: paths[index]!, name: data.name ?? paths[index]! }] : [];
+  });
+
+  const onBranch = (event: unknown) => {
+    const { data } = trigger.safeParse(event ?? {});
+    return data && (!data.branches || data.branches.some((name) => [branch, "*", "**"].includes(name))) ? data : null;
+  };
+  // Each push starts it, or a workflow that each push starts.
+  function followsPush({ name, on }: (typeof workflows)[number], after: string[] = []): boolean {
+    if ("push" in on) {
+      const narrowed = Object.keys(on.push ?? {}).some((key) => key !== "branches");
+      if (!narrowed && onBranch(on.push)) return true;
+    }
+    const before = "workflow_run" in on ? (onBranch(on.workflow_run)?.workflows ?? []) : [];
+    return workflows.some((other) => before.includes(other.name) && !after.includes(other.name) && followsPush(other, [...after, name]));
+  }
+  return workflows
+    .filter((workflow) => /\b(release|deploy)/i.test(`${workflow.name} ${workflow.path}`) && followsPush(workflow))
+    .flatMap(({ jobs }) => {
+      // What GitHub fills in later is not known here, only the words before it.
+      const names = Object.entries(jobs).map(([id, { name = id }]) => name.replace(/(^|\s+)\$\{\{.*$/s, ""));
+      return names.every((name) => name && !name.includes("${{")) ? names : [];
+    });
 }
 
 const planOf = ({ latest }: StoredRecipe) => latest.definition.inputs.plan?.default as { thread_id?: string; version?: number } | undefined;
@@ -69,13 +120,15 @@ export async function prepareFlow(
   // Another plan can have the same title.
   const name = mine?.name ?? (recipes.some((recipe) => recipe.name === wanted) ? `${wanted}-${threadId.slice(4, 12)}` : wanted);
 
+  const toDefaultBranch = project.deliver_to_default;
   const written = stored
     ? (await versionOf(stored.id, stored.latest_version)).source
     : flowSource({
         threadId, version, spec: plan.spec,
         note: note ?? (await readApproval(threadId))?.note ?? null,
         rules: await rulesOf(owner.id, project.repository),
-        toDefaultBranch: project.deliver_to_default,
+        toDefaultBranch,
+        releases: toDefaultBranch ? await releasesOf(owner.id, project.repository) : [],
       });
   const definition = stored?.latest.definition ?? (await describe(written));
   const models = modelsIn(definition);
@@ -110,7 +163,7 @@ export async function prepareFlow(
 export async function previewFlow(owner: Pick<Owner, "id">, plan: Pick<FlowWanted, "threadId" | "version">) {
   const { name, definition, models, noCredits, version, changedVersion, stored } = await prepareFlow(owner, plan);
   const { steps, lines } = graphOf({ recipe: { ...definition, version } });
-  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label }) => ({ id, label })), lines };
+  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label }) => ({ id, label, kind: kindOf(id, models) })), lines };
 }
 
 export type FlowPreview = Awaited<ReturnType<typeof previewFlow>>;
