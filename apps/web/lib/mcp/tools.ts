@@ -10,6 +10,7 @@ import { botClaudeAccounts } from "./claude-accounts";
 import { reviewUrl, runUrl, threadUrl } from "./links";
 import { botPlans } from "./plans";
 import { botRecipes } from "./recipes";
+import { botSecrets } from "./secrets";
 import type { BotThread, BotThreads } from "./threads";
 import { botWebhooks } from "./webhooks";
 
@@ -371,6 +372,20 @@ export const tools = [
     annotations: reads,
     async run(_input, { bot, threads }) {
       return { projects: await threads.projects(bot) };
+    },
+  }),
+  tool({
+    name: "list_secrets",
+    description:
+      "List the names of the secrets that commands of threads get as environment variables, and the ones that the workflow file of a project asks for and nobody stored. No tool shows, takes or changes a value: the owner stores them at anvil, in Settings, Secrets. Never ask for a value in a conversation.",
+    input: z.strictObject({}),
+    output: z.object({
+      secrets: z.array(z.object({ name: z.string(), project: z.string().nullable().describe("null for every project"), stored_at: z.string() })),
+      missing: z.array(z.object({ name: z.string(), project: z.string() })),
+    }),
+    annotations: reads,
+    async run(_input, { bot }) {
+      return botSecrets(bot);
     },
   }),
   tool({

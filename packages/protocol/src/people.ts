@@ -6,3 +6,6 @@ export const projectSecrets = (userId: string, projectId: string) => `/anvil/peo
 
 // The tokens of the person on GitHub, in Secrets Manager.
 export const gitHubUserSecret = (userId: string) => `anvil/people/${userId}/github`;
+
+// A shorter value is part of normal text, so anvil does not hide it.
+export const shortestHidden = 6;

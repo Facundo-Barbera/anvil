@@ -1,17 +1,17 @@
 import type { AgentUser } from "./environment.js";
-import { isolated, type Isolated } from "./isolated.js";
+import { isolated, type Commands, type Isolated } from "./isolated.js";
 import type { FinishReport, GrantedStep } from "@anvil/protocol";
 
 type StepRun = {
   steps: GrantedStep[];
   user: AgentUser;
-  env: Record<string, string>;
+  commands: Commands;
   signal: AbortSignal;
   begin(index: number): void;
   askAgent(prompt: string, planning: boolean): Promise<FinishReport>;
 };
 
-export async function runSteps({ steps, user, env, signal, begin, askAgent }: StepRun): Promise<FinishReport> {
+export async function runSteps({ steps, user, commands, signal, begin, askAgent }: StepRun): Promise<FinishReport> {
   const started: Isolated[] = [];
   const stop = () => started.forEach((command) => command.stop());
   signal.addEventListener("abort", stop);
@@ -23,7 +23,7 @@ export async function runSteps({ steps, user, env, signal, begin, askAgent }: St
       begin(step.index);
 
       if ("run" in step) {
-        const command = isolated(user, ["/bin/bash", "-c", step.run], env);
+        const command = isolated(user, ["/bin/bash", "-c", step.run], commands);
         started.push(command);
         if (step.background) continue;
         const { ok, output } = await command.ended;

@@ -16,6 +16,8 @@ type AgentRun = {
   desktop: boolean;
   // As in owner/name.
   repository: string | null;
+  // The names go into the instructions, and Bash runs the file before every command.
+  secrets: { names: string[]; file: string | null };
   prompt: string;
   // What the agent works with. A message can change it, and it stays for the rest of the turn.
   chosen: { now: ModelChoice };
@@ -121,6 +123,7 @@ async function runUntilTaken({
   claudeToken,
   desktop,
   repository,
+  secrets,
   prompt,
   chosen,
   instructions,
@@ -226,7 +229,7 @@ async function runUntilTaken({
     options: {
       abortController: abort,
       cwd: user.workspace,
-      env: agentEnvironment(user, desktop, repository, claudeToken),
+      env: agentEnvironment(user, desktop, repository, claudeToken, secrets.file),
       model: models[chosen.now.model].id,
       effort: chosen.now.effort,
       settings: { fastMode: chosen.now.fast },

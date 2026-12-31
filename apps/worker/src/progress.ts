@@ -1,6 +1,7 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Progress, ThreadPart } from "@anvil/protocol";
 import { pause, pauseAfter, Refused } from "./anvil.js";
+import type { Redactor } from "./redact.js";
 
 const PAUSE = 1_000;
 const SHOWN = 4_000;
@@ -10,8 +11,6 @@ type ToolPart = Extract<ThreadPart, { type: "dynamic-tool" }>;
 // Postgres refuses NUL and half characters in JSON.
 const storable = (text: string) => Buffer.from(text.replaceAll("\0", "")).toString();
 
-const short = (text: string) => storable(text.length > SHOWN ? `${text.slice(0, SHOWN)}\n[cut]` : text);
-
 const textOf = (content: unknown): string =>
   typeof content === "string"
     ? content
@@ -19,12 +18,7 @@ const textOf = (content: unknown): string =>
       ? content.map((block) => (block?.type === "text" ? block.text : `[${block?.type}]`)).join("\n")
       : "";
 
-function titleOf(name: string, input: Record<string, unknown>) {
-  const about = input.description ?? input.file_path ?? input.pattern ?? input.query ?? input.url;
-  return typeof about === "string" ? storable(`${name}: ${about.slice(0, 120)}`) : undefined;
-}
-
-export function progress(send: (progress: Progress) => Promise<void>, clean: (text: string) => string) {
+export function progress(send: (progress: Progress) => Promise<void>, redact: () => Redactor) {
   const parts: ThreadPart[] = [];
   let writing: Extract<ThreadPart, { type: "text" }> | null = null;
   let changedFrom = Infinity;
@@ -32,6 +26,24 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
   let nextAt = 0;
   let failures = 0;
   let sending: Promise<unknown> | null = null;
+
+  // Secrets go before the text is cut, because half of one would not be found.
+  const short = (text: string) => {
+    const clean = redact().clean(text);
+    return storable(clean.length > SHOWN ? `${clean.slice(0, SHOWN)}\n[cut]` : clean);
+  };
+
+  function titleOf(name: string, input: Record<string, unknown>) {
+    const about = input.description ?? input.file_path ?? input.pattern ?? input.query ?? input.url;
+    return typeof about === "string" ? storable(`${name}: ${redact().clean(about).slice(0, 120)}`) : undefined;
+  }
+
+  // The text that is still being written can end in the first half of a secret.
+  const shown = (part: ThreadPart) => {
+    if (part.type !== "text") return part;
+    const { clean, cleanStart } = redact();
+    return { ...part, text: storable((part === writing ? cleanStart : clean)(part.text)) };
+  };
 
   function changed(part: ThreadPart) {
     changedFrom = Math.min(changedFrom, parts.indexOf(part));
@@ -60,7 +72,7 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
     changedFrom = Infinity;
     nextAt = Date.now() + PAUSE;
     try {
-      await send({ from, parts: JSON.parse(clean(JSON.stringify(parts.slice(from)))) });
+      await send({ from, parts: parts.slice(from).map(shown) });
       failures = 0;
     } catch (error) {
       console.error(`Progress was not sent: ${error instanceof Error ? error.message : "unknown"}`);
@@ -83,7 +95,7 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
 
   function write(text: string, whole: boolean) {
     writing ??= add({ type: "text", text: "" });
-    writing.text = storable(whole ? text : writing.text + text);
+    writing.text = whole ? text : writing.text + text;
     changed(writing);
     if (whole) writing = null;
   }

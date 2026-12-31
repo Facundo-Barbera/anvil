@@ -2,7 +2,7 @@ import { answer, type WorkerTool } from "./tools.js";
 
 type Outputs = Record<string, unknown>;
 
-export function outputsTool(redact: (text: string) => string, accept: (outputs: Outputs) => void): WorkerTool {
+export function outputsTool(clean: (outputs: Outputs) => Outputs, accept: (outputs: Outputs) => void): WorkerTool {
   return {
     name: "set_outputs",
     description:
@@ -14,7 +14,7 @@ export function outputsTool(redact: (text: string) => string, accept: (outputs: 
       additionalProperties: false,
     },
     async run(input) {
-      accept(JSON.parse(redact(JSON.stringify((input as { outputs: Outputs }).outputs))) as Outputs);
+      accept(clean((input as { outputs: Outputs }).outputs));
       return answer("Stored. Finish with your answer.");
     },
   };

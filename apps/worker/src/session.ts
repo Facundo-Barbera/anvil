@@ -3,8 +3,8 @@ import path from "node:path";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { S3Client } from "@aws-sdk/client-s3";
 import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
-import { checkout, removeSandboxLeftovers, repairGit, saveCommits } from "../repo/workspace.js";
-import { abandon, catchUp, fetchLatest, restore } from "../repo/catch-up.js";
+import { checkout, removeSandboxLeftovers, repairGit, bundleCommits, findInCommits, saveCommits } from "../repo/workspace.js";
+import { abandon, catchUp, fetchLatest, latestOf, restore } from "../repo/catch-up.js";
 import { saveArtifacts } from "./artifacts.js";
 import { repositoryOf } from "./github.js";
 import { deliveryKey, type DeliveryConflict, type NewArtifact } from "@anvil/protocol";
@@ -69,6 +69,8 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
   }
   // A machine that was lost can have left the workspace between two commits.
   if (repository.base) await abandon(cwd, user);
+  // The default branch as the commits were last put on top of it.
+  let upstream: string[] = [];
   const removeLeftovers = () => (repository.base ? removeSandboxLeftovers(cwd, user) : repairGit(cwd, user));
   await removeLeftovers();
 
@@ -91,6 +93,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
     // once there is none left.
     async startCatchUp({ branch, repository: from }: DeliveryConflict) {
       const commit = await fetchLatest(cwd, branch, repositoryOf(from), user, STATE_DIRECTORY);
+      const latest = await latestOf(cwd, user);
       let files: string[] = [];
       return {
         async next() {
@@ -98,19 +101,27 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
           files = stop?.files ?? [];
           return stop;
         },
-        end: () => abandon(cwd, user),
+        async end() {
+          await abandon(cwd, user);
+          upstream = [latest];
+        },
         restore: () => restore(cwd, commit, user),
       };
     },
-    saveArtifacts: (paths: string[], record: (artifact: NewArtifact) => Promise<void>) =>
-      saveArtifacts({ paths, record, threadId, objects, repo: { dir: cwd, user }, stateDir: STATE_DIRECTORY }),
-    async saveCommits() {
+    saveArtifacts: (paths: string[], record: (artifact: NewArtifact) => Promise<void>, clean: (text: string) => string) =>
+      saveArtifacts({ paths, record, clean, threadId, objects, repo: { dir: cwd, user }, stateDir: STATE_DIRECTORY }),
+    // Null without new commits. When some have what `finds` looks for, it only says where.
+    async saveCommits(finds: ((text: string) => boolean) | null): Promise<{ commit: string; secretsIn: string[] } | null> {
       if (!repository.base) return null;
+      const commit = await saveCommits(cwd, repository.base, threadId, user);
+      if (!commit) return null;
+      const secretsIn = finds ? await findInCommits(cwd, [repository.base, ...upstream], user, finds) : [];
+      if (secretsIn.length) return { commit, secretsIn };
       const bundle = path.join(STATE_DIRECTORY, "delivery.bundle");
       try {
-        const commit = await saveCommits(cwd, repository.base, threadId, bundle, user);
-        if (commit) await objects.putFile(deliveryKey(threadId, commit), bundle);
-        return commit;
+        await bundleCommits(cwd, repository.base, bundle, user);
+        await objects.putFile(deliveryKey(threadId, commit), bundle);
+        return { commit, secretsIn };
       } finally {
         await rm(bundle, { force: true });
       }
