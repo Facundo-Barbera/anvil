@@ -471,19 +471,25 @@ const shareOf = (page) =>
 
 // The only page for a person who is not signed in, so no other part of this check opens it.
 async function openSignIn() {
-  for (const viewport of [...PHONES.map((phone) => phone.viewport), WIDE]) {
-    for (const colorScheme of THEMES) {
-      const size = `${viewport.width}x${viewport.height}`;
-      const context = await browser.newContext({ viewport, colorScheme, isMobile: viewport !== WIDE, hasTouch: viewport !== WIDE });
-      const page = await context.newPage();
-      await page.goto(SITE);
-      const passkey = page.getByRole("button", { name: "Sign in with passkey" });
-      await passkey.waitFor();
-      const small = viewport === WIDE ? [] : await misfits(page);
-      check(`A person who is not signed in can sign in at ${size}, ${colorScheme}`, new URL(page.url()).pathname === "/sign-in" && !small.length, small.slice(0, 3).join(", "));
-      await page.screenshot({ path: path.join(FOLDER, `11-sign-in-${size}-${colorScheme}.png`) });
-      await context.close();
+  // One page for the phones and one for a computer. It takes every size and theme without asking the website again.
+  for (const viewports of [PHONES.map((phone) => phone.viewport), [WIDE]]) {
+    const touch = viewports[0] !== WIDE;
+    const context = await browser.newContext({ viewport: viewports[0], isMobile: touch, hasTouch: touch });
+    const page = await context.newPage();
+    await page.goto(SITE);
+    await page.getByRole("button", { name: "Sign in with passkey" }).waitFor();
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      for (const colorScheme of THEMES) {
+        const size = `${viewport.width}x${viewport.height}`;
+        await page.emulateMedia({ colorScheme });
+        await pause(200);
+        const small = touch ? await misfits(page) : [];
+        check(`A person who is not signed in can sign in at ${size}, ${colorScheme}`, new URL(page.url()).pathname === "/sign-in" && !small.length, small.slice(0, 3).join(", "));
+        await page.screenshot({ path: path.join(FOLDER, `11-sign-in-${size}-${colorScheme}.png`) });
+      }
     }
+    await context.close();
   }
 }
 
@@ -917,7 +923,7 @@ async function cleanUp() {
       });
       console.log(`Stop ${thread_id}: ${status}`);
     }
-    await pause(5000);
+    await pause(10_000);
   }
   console.log("The machines of the test threads are off");
 }
