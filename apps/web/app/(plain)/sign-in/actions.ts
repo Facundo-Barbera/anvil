@@ -2,7 +2,6 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
-import { ownerEmail } from "@/lib/access";
 import { claimAttempt } from "@/lib/attempts";
 import { isNotAnswering } from "@/lib/passkey-error";
 import { supabaseConfig } from "@/lib/supabase/config";
@@ -19,7 +18,7 @@ const UNAVAILABLE = "Email codes are not available right now. Check the server l
 const NOT_ANSWERING = "The sign-in service is not answering. Try again in a moment.";
 const REFUSED = "That code did not work. After 5 tries, wait 15 minutes.";
 
-// Asked for every address, so that the answer does not tell which one is allowed here.
+// Asked for every address, so that the answer does not tell whose address it is.
 async function answers() {
   const { url, key } = supabaseConfig();
   const response = await supabaseFetch(`${url}/auth/v1/health`, { headers: { apikey: key } }).catch(() => null);
@@ -27,22 +26,16 @@ async function answers() {
 }
 
 async function sendCode(email: string): Promise<RecoveryState> {
-  const owner = ownerEmail();
-  if (!owner) {
-    console.error("ANVIL_OWNER_EMAIL is missing");
-    return { step: "email", email, error: UNAVAILABLE };
-  }
-
   if (!(await answers())) return { step: "email", email, error: NOT_ANSWERING };
 
-  if (email.toLowerCase() === owner && (await claimAttempt("send"))) {
+  if (await claimAttempt("send", email)) {
     const { url, key } = supabaseConfig();
     const supabase = createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { fetch: supabaseFetch },
     });
     const { error } = await supabase.auth.signInWithOtp({
-      email: owner,
+      email,
       options: { shouldCreateUser: false },
     });
     if (error) console.error("Sending the email code failed", error.code);
@@ -53,12 +46,10 @@ async function sendCode(email: string): Promise<RecoveryState> {
 
 async function verifyCode(email: string, token: string): Promise<RecoveryState> {
   const refused: RecoveryState = { step: "code", email, error: REFUSED };
-  const owner = ownerEmail();
-  if (!owner || email.toLowerCase() !== owner || !/^\d{6,10}$/.test(token)) return refused;
-  if (!(await claimAttempt("verify"))) return refused;
+  if (!/^\d{6,10}$/.test(token) || !(await claimAttempt("verify", email))) return refused;
 
   const supabase = await serverClient();
-  const { error } = await supabase.auth.verifyOtp({ email: owner, token, type: "email" });
+  const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
   if (error) return isNotAnswering(error) ? { ...refused, error: NOT_ANSWERING } : refused;
 
   redirect("/passkey");

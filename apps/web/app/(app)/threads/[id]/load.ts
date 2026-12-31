@@ -14,7 +14,7 @@ export async function loadView(owner: Owner, id: string) {
   const [files, pushes, accounts] = await Promise.all([
     filesToView(artifacts.length > 0 || attachedTo(thread)),
     // Only a thread that may write has pushed.
-    thread.access === "write" ? listAudit(owner.email, { threadId: id }) : null,
+    thread.access === "write" ? listAudit(owner, { threadId: id }) : null,
     listClaudeAccounts(owner.id),
   ]);
   return {

@@ -2,6 +2,7 @@ import { defaultChoice, readChoice } from "@anvil/protocol";
 import { Card, CardFooter, CardHeader, CardTitle } from "@anvil/ui/card";
 import { CopyButton } from "@anvil/ui/copy-text";
 import { DataTable } from "@anvil/ui/data-table";
+import { EmptyState } from "@anvil/ui/empty-state";
 import { Facts } from "@anvil/ui/facts";
 import { Field, Input } from "@anvil/ui/field";
 import { KeyRound, Pencil, Plus, Trash2, UserRound } from "lucide-react";
@@ -47,14 +48,14 @@ function TokenSteps() {
 function NameField({ value }: { value?: string }) {
   return (
     <Field label="Name" note="required">
-      <Input name="name" maxLength={60} defaultValue={value} placeholder="iAware" autoComplete="off" required />
+      <Input name="name" maxLength={60} defaultValue={value} placeholder="Work" autoComplete="off" required />
     </Field>
   );
 }
 
-function AddClaude() {
+function AddClaude({ primary }: { primary?: boolean }) {
   return (
-    <ActionDialog trigger="Add account" icon={<Plus aria-hidden />} title="Add a Claude account" action={addClaude}>
+    <ActionDialog trigger="Add account" primary={primary} icon={<Plus aria-hidden />} title="Add a Claude account" action={addClaude}>
       <NameField />
       <TokenSteps />
     </ActionDialog>
@@ -66,8 +67,10 @@ const usedBy = (projects: string[], isDefault: boolean) => {
   return isDefault ? "Threads without a project" : "No project yet. Choose it below";
 };
 
-function AccountCard({ account, fallback, replaces }: { account: ClaudeAccount; fallback: string; replaces: boolean }) {
+// fallback is the account that its work uses after it is removed.
+function AccountCard({ account, fallback, replaces }: { account: ClaudeAccount; fallback: string | undefined; replaces: boolean }) {
   const { id, name, state, projects, is_default: isDefault } = account;
+  const using = projects.length ? `${projects.join(", ")} and its` : "Its";
   return (
     <Card aria-label={name}>
       <CardHeader>
@@ -111,13 +114,13 @@ function AccountCard({ account, fallback, replaces }: { account: ClaudeAccount; 
         <ActionDialog trigger="Rename" about={name} icon={<Pencil aria-hidden />} title={`Rename ${name}`} action={renameClaude.bind(null, id)}>
           <NameField value={name} />
         </ActionDialog>
-        {!isDefault && (
+        {!account.is_shared && (
           <ActionDialog
             trigger="Remove"
             about={name}
             icon={<Trash2 aria-hidden />}
             title={`Remove ${name}?`}
-            description={`anvil deletes its token. ${projects.length ? `${projects.join(", ")} and its` : "Its"} threads use ${fallback} from their next turn on. The token itself stays valid at Claude until you revoke it in the settings of that account.`}
+            description={`anvil deletes its token. ${using} threads ${fallback ? `use ${fallback} from their next turn on` : "stop working until you add another account"}. The token itself stays valid at Claude until you revoke it in the settings of that account.`}
             cancel="Keep account"
             action={removeClaude.bind(null, id)}
           />
@@ -127,9 +130,17 @@ function AccountCard({ account, fallback, replaces }: { account: ClaudeAccount; 
   );
 }
 
-export async function ClaudeAccounts({ ownerId, replacesDefault }: { ownerId: string; replacesDefault: boolean }) {
+export async function ClaudeAccounts({ ownerId, replacesShared }: { ownerId: string; replacesShared: boolean }) {
   const [accounts, projects] = await Promise.all([listClaudeAccounts(ownerId), directory.projects()]);
-  const fallback = accounts.find(({ is_default }) => is_default)!.name;
+  if (!accounts.length) {
+    return (
+      <EmptyState title="Add a Claude account" description="Threads work with your own Claude account. Without one they stop before they start.">
+        <AddClaude primary />
+      </EmptyState>
+    );
+  }
+  // The default one, and after that one the next that was added.
+  const fallbackOf = (removed: ClaudeAccount) => (accounts.find(({ id, is_default }) => is_default && id !== removed.id) ?? (accounts.length > 1 ? { name: "the next account" } : undefined))?.name;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground">
@@ -138,7 +149,7 @@ export async function ClaudeAccounts({ ownerId, replacesDefault }: { ownerId: st
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {accounts.map((account) => (
-          <AccountCard key={account.id} account={account} fallback={fallback} replaces={!account.is_default || replacesDefault} />
+          <AccountCard key={account.id} account={account} fallback={fallbackOf(account)} replaces={!account.is_shared || replacesShared} />
         ))}
       </div>
       {projects.length > 0 && (

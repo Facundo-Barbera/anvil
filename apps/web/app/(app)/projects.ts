@@ -7,7 +7,7 @@ import { requireAccess, type Owner } from "@/lib/session";
 
 type Failure = { error: string };
 
-const mayUse = (owner: Owner, repository: string) => owner.email !== e2e.email || repository === e2e.repository;
+const mayUse = (owner: Owner, repository: string) => !owner.isTest || repository === e2e.repository;
 
 async function attempt<T>(work: (owner: Owner) => Promise<T>): Promise<T | Failure> {
   const owner = await requireAccess("passkey");

@@ -1,16 +1,20 @@
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardTitle } from "@anvil/ui/card";
-import { Archive, Bell, KeyRound, Palette } from "lucide-react";
+import { Field, Input } from "@anvil/ui/field";
+import { Archive, Bell, KeyRound, Mail, Palette } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { SignOut } from "@/app/sign-out";
+import { noticeEmailOf } from "@/lib/people";
 import { settleAfterDays } from "@/lib/threads/settling";
+import { ActionDialog } from "../action-dialog";
+import { saveNoticeEmail } from "./actions";
 import { Notifications } from "./notifications";
 import { SettleAfter } from "./settle-after";
 import { Theme } from "./theme";
 
 export async function General({ id, email }: { id: string; email: string }) {
-  const [jar, days] = await Promise.all([cookies(), settleAfterDays(id)]);
+  const [jar, days, noticeEmail] = await Promise.all([cookies(), settleAfterDays(id), noticeEmailOf(id)]);
   const current = jar.get("theme")?.value ?? "system";
   return (
     <>
@@ -19,7 +23,7 @@ export async function General({ id, email }: { id: string; email: string }) {
           <KeyRound aria-hidden />
           Your account
         </CardTitle>
-        <p className="wrap-anywhere">Signed in with your passkey as {email}.</p>
+        <p className="wrap-anywhere">Signed in as {email}.</p>
         <CardFooter>
           <Button asChild>
             <Link href="/passkey" prefetch={false}>
@@ -40,6 +44,30 @@ export async function General({ id, email }: { id: string; email: string }) {
           browser while anvil is open, also in the background, and can be a minute late.
         </p>
         <Notifications />
+      </Card>
+      <Card>
+        <CardTitle>
+          <Mail aria-hidden />
+          Email
+        </CardTitle>
+        <p className="max-w-[72ch] text-muted-foreground">
+          anvil writes to you when a thread has worked for 4 hours or its work could not be saved.
+        </p>
+        <p className="wrap-anywhere">{noticeEmail ? `It writes to ${noticeEmail}.` : "It has no address, so it writes to nobody."}</p>
+        <CardFooter>
+          <ActionDialog
+            trigger="Change address"
+            icon={<Mail aria-hidden />}
+            title="Address for emails"
+            description="Leave it empty to get no emails."
+            confirm="Save address"
+            action={saveNoticeEmail}
+          >
+            <Field label="Email" note="optional">
+              <Input type="email" name="email" defaultValue={noticeEmail ?? ""} autoComplete="email" />
+            </Field>
+          </ActionDialog>
+        </CardFooter>
       </Card>
       <Card>
         <CardTitle>

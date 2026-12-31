@@ -1,4 +1,5 @@
 import "server-only";
+import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { botLabel } from "@/lib/tokens/bot-name";
 
@@ -20,6 +21,8 @@ export type AuditEntry = {
   actor_kind: "owner" | "bot";
   actor_id: string;
   actor_name: string;
+  // False for what another person did to a repository that both use.
+  mine: boolean;
   on_behalf_of: string | null;
   delegation_id: string | null;
   project_name: string | null;
@@ -38,28 +41,29 @@ export type AuditEntry = {
 
 const AUDIT_PAGE = 50;
 
-export async function listAudit(owner: string, filter: { threadId?: string; before?: number } = {}) {
+export async function listAudit(owner: Pick<Owner, "id" | "email">, filter: { threadId?: string; before?: number } = {}) {
   let query = adminClient()
     .from("audit_log")
     .select(
       "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, recipe_run_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
     )
-    .or(`actor_id.eq."${owner}",on_behalf_of.eq."${owner}"`)
+    .eq("owner_id", owner.id)
     .order("id", { ascending: false })
     .limit(AUDIT_PAGE + 1);
   if (filter.threadId) query = query.eq("thread_id", filter.threadId);
   if (filter.before) query = query.lt("id", filter.before);
 
-  const { data, error } = await query.returns<AuditEntry[]>();
+  const { data, error } = await query.returns<Omit<AuditEntry, "mine">[]>();
   if (error) throw new Error(`The audit log could not be loaded: ${error.code}`);
 
-  const entries = data.slice(0, AUDIT_PAGE);
+  const entries = data.slice(0, AUDIT_PAGE).map((entry) => ({ ...entry, mine: entry.actor_kind === "bot" || entry.actor_id === owner.email }));
   return { entries, next: data.length > AUDIT_PAGE ? entries[entries.length - 1].id : null };
 }
 
-const writer = (entry: AuditEntry) => (entry.actor_kind === "bot" ? botLabel(entry.actor_name) : "You");
-
-const who = ({ actor_kind, actor_name }: AuditEntry) => (actor_kind === "bot" ? botLabel(actor_name) : "You");
+function who({ actor_kind, actor_name, mine }: AuditEntry) {
+  if (actor_kind === "bot") return botLabel(actor_name);
+  return mine ? "You" : actor_name;
+}
 const behalf = ({ actor_kind }: AuditEntry) => (actor_kind === "bot" ? " on your behalf" : "");
 
 export function describeAudit(entry: AuditEntry): string {
@@ -87,9 +91,9 @@ export function describeAudit(entry: AuditEntry): string {
     case "write_revoked":
       return `You turned off write access for ${client} on ${project}`;
     case "default_branch_allowed":
-      return `You let threads push straight to main in ${project}`;
+      return `${who(entry)} let threads push straight to main in ${project}, for everybody who works on it`;
     case "default_branch_blocked":
-      return `You stopped threads from pushing straight to main in ${project}`;
+      return `${who(entry)} stopped threads from pushing straight to main in ${project}, for everybody who works on it`;
     case "machine_delete_requested":
       return "You asked to delete the machine and its disk, with work that was not saved";
     case "recipe_write":
@@ -97,8 +101,8 @@ export function describeAudit(entry: AuditEntry): string {
     case "recipe_answered":
       return entry.actor_kind === "bot" ? `${botLabel(entry.actor_name)} answered a flow on your behalf` : "You answered a flow";
     case "write_started":
-      return `${writer(entry)} started a push to branch ${entry.branch}`;
+      return `${who(entry)} started a push to branch ${entry.branch}`;
     case "write_published":
-      return `${writer(entry)} pushed branch ${entry.branch}${entry.pull_request_url ? " and opened a pull request" : ""}`;
+      return `${who(entry)} pushed branch ${entry.branch}${entry.pull_request_url ? " and opened a pull request" : ""}`;
   }
 }

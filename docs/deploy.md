@@ -145,7 +145,7 @@ Keep the automatic deploy of Supabase's GitHub integration off, so that migratio
 2. Set up the GitHub environment as above.
 3. In Vercel, set the production variables that the release does not set:
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
-   - `SUPABASE_SECRET_KEY`, `ANVIL_OWNER_EMAIL`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
+   - `SUPABASE_SECRET_KEY`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and the webhook variables if they are used. See the [README](../README.md).
 4. In Vercel, set the Root Directory to `apps/web`.
 5. In Actions, Release, choose "Run workflow" on `main`.
 6. The release creates the stack and then **waits up to 30 minutes** for the AWS secrets that are missing. Store them as shown below and it goes on by itself. If the time runs out, store them and run `Release` again.
@@ -190,7 +190,7 @@ stty echo
 
 ## Claude accounts
 
-anvil works with one or more Claude accounts. The first one, "Facundo (personal)", is the default and its token is `anvil/claude-token`. The owner adds the others, without a release:
+Each person has their own Claude accounts, and starts without one. Only the first person and the [test person](e2e.md) share an account, which is their default and whose token is `anvil/claude-token`. Everybody adds the others in Settings, without a release:
 
 1. On a computer with Claude Code, run `claude setup-token` and sign in with the account to add. If the browser opens with another account, open the link in a private window.
 2. In anvil: Settings, Claude accounts, Add account. Give it a name and paste the token, which starts with `sk-ant-oat`. It lasts one year.

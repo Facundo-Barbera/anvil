@@ -4,6 +4,8 @@ import type { EnvironmentBuild, WantedTemplate } from "./environment.js";
 export const machineTags = {
   managed: "anvil:managed",
   thread: "anvil:thread",
+  // The person whose thread it is.
+  owner: "anvil:owner",
   runsOn: "anvil:runs-on",
   idleSince: "anvil:idle-since",
   savedTurn: "anvil:saved-turn",
@@ -62,6 +64,7 @@ export interface LossEvidence {
   console: string | null;
 }
 
+// An earlier website does not say whose thread it is.
 export type MachinesRequest =
   | {
       action: "start";
@@ -71,6 +74,7 @@ export type MachinesRequest =
       boot: Boot;
       rehearsedError: string | null;
       template: WantedTemplate | null;
+      ownerId?: string;
     }
   | { action: "stop"; threadId: string; lost: boolean }
   | { action: "delete" | "desktop"; threadId: string }

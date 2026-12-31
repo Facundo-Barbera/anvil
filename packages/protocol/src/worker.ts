@@ -79,6 +79,8 @@ export type TurnGrant = Grant & {
   fast?: boolean;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
+  // Whose thread it is, for the folder of the turbo cache. An earlier website does not say.
+  ownerId?: string;
   claude: { secretId: string; region: string; credentials: SecretCredentials };
   // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
   secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
@@ -155,6 +157,8 @@ export type FailureCode =
   | "stopped_by_owner"
   | "rate_limited"
   | "session_failed"
+  // Its person has none, so no machine started.
+  | "no_claude_account"
   | "workflow_invalid"
   | "access_unavailable"
   | "delivery_conflict";

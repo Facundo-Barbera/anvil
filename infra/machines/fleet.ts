@@ -224,7 +224,14 @@ async function run({ templateId, image, script, tags, token }: Run, rehearsedErr
 
 // Starts from the image of its environment if there is one. If not, the worker applies the template itself, and the
 // answer says which image is missing.
-export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null, template: WantedTemplate | null) {
+export async function launch(
+  threadId: string,
+  runsOn: RunsOn,
+  boot: Boot,
+  rehearsedError: string | null,
+  template: WantedTemplate | null,
+  ownerId: string | undefined,
+) {
   const script = userData(bootScript(boot));
   const base = await baseImage(runsOn);
   const environment = template && environmentOf(template, base);
@@ -238,7 +245,7 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehea
       image: (ready ?? base)?.ImageId,
       script,
       token: script,
-      tags: { [machineTags.thread]: threadId, [machineTags.runsOn]: runsOn },
+      tags: { [machineTags.thread]: threadId, [machineTags.runsOn]: runsOn, ...(ownerId ? { [machineTags.owner]: ownerId } : {}) },
     },
     rehearsedError,
   );

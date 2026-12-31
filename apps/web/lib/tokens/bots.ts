@@ -18,27 +18,28 @@ export type Bot = {
 };
 
 export async function listBots(): Promise<Bot[]> {
-  const [bots, open, webhooks] = await Promise.all([
-    (await serverClient())
-      .from("clients")
-      .select("id, name, client_tokens(hint, expires_at, revoked_at, last_used_at)")
-      .is("client_tokens.name", null)
-      .order("name")
-      .order("created_at", { referencedTable: "client_tokens", ascending: false })
-      .limit(1, { referencedTable: "client_tokens" })
-      .returns<Row[]>(),
+  const bots = await (await serverClient())
+    .from("clients")
+    .select("id, name, client_tokens(hint, expires_at, revoked_at, last_used_at)")
+    .is("client_tokens.name", null)
+    .order("name")
+    .order("created_at", { referencedTable: "client_tokens", ascending: false })
+    .limit(1, { referencedTable: "client_tokens" })
+    .returns<Row[]>();
+  if (bots.error) throw new Error(`Bots could not be loaded: ${bots.error.code}`);
+  const ids = bots.data.map(({ id }) => id);
+  const [open, webhooks] = await Promise.all([
     adminClient()
       .from("threads")
       .select("client_id")
       .in("state", ["queued", "running", "waiting"])
-      .not("client_id", "is", null),
-    listWebhooks(),
+      .in("client_id", ids),
+    listWebhooks(ids),
   ]);
-  const failure = bots.error ?? open.error;
-  if (failure) throw new Error(`Bots could not be loaded: ${failure.code}`);
+  if (open.error) throw new Error(`Bots could not be loaded: ${open.error.code}`);
 
   const now = Date.now();
-  return (bots.data ?? []).map(({ id, name, client_tokens: [token] }) => {
+  return bots.data.map(({ id, name, client_tokens: [token] }) => {
     const daysLeft = token ? Math.max(0, Math.ceil((Date.parse(token.expires_at) - now) / DAY)) : 0;
     return {
       id,
@@ -46,7 +47,7 @@ export async function listBots(): Promise<Bot[]> {
       token: token
         ? { ...token, daysLeft, state: stateOf(token) }
         : null,
-      openThreads: open.data?.filter((thread) => thread.client_id === id).length ?? 0,
+      openThreads: open.data.filter((thread) => thread.client_id === id).length,
       webhook: webhooks.find(({ bot_id }) => bot_id === id) ?? null,
     };
   });

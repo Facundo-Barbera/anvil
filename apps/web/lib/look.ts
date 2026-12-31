@@ -1,6 +1,5 @@
 import "server-only";
 import type { ThreadPart } from "@anvil/protocol";
-import { e2e } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -28,4 +27,4 @@ async function ask<T>(name: string, args: Record<string, unknown>) {
 
 export const threadsMark = (ownerId: string, rehearsals = false) => ask<string>("threads_mark", { p_owner_id: ownerId, p_rehearsals: rehearsals });
 
-export const runsMark = (owner: Owner) => ask<string>("runs_mark", { p_owner_id: owner.id, p_tests: owner.email === e2e.email });
+export const runsMark = (owner: Owner) => ask<string>("runs_mark", { p_owner_id: owner.id, p_tests: owner.isTest });

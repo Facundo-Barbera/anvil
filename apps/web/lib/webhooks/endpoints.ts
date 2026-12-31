@@ -18,10 +18,11 @@ export function isAllowedUrl(value: string) {
   );
 }
 
-export async function listEndpoints() {
+export async function listEndpoints(botIds: string[]) {
   const { data, error } = await adminClient()
     .from("webhook_endpoints")
-    .select("bot_id, url, routine_key_sealed, updated_at");
+    .select("bot_id, url, routine_key_sealed, updated_at")
+    .in("bot_id", botIds);
   if (error) throw new Error(`Loading the webhook endpoints failed: ${error.code}`);
   return data.map(({ routine_key_sealed, ...endpoint }) => ({
     ...endpoint,

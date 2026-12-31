@@ -46,15 +46,11 @@ function linesOf({ uses, files, environments }: Snapshot) {
       amount: disk,
     },
   ];
-  const tests = [
-    { grp: "checks", what: "Checks of anvil in your account" },
-    { grp: "e2e", what: "Test account, e2e@anvil.bixku.dev" },
-  ].flatMap(({ grp, what }): Line[] => {
-    const list = uses.filter((use) => use.grp === grp);
-    if (!list.length) return [];
-    const note = `${machinesOf(sum(list, (use) => use.machines))}, ${hours(sum(list, ({ on_hours }) => on_hours))} on. Machines, addresses and disks.`;
-    return [{ key: grp, what, note, amount: cents(sum(list, costOf)) / 100, show: { by: grp } }];
-  });
+  const checks = uses.filter(({ grp }) => grp === "checks");
+  const checksNote = `${machinesOf(sum(checks, (use) => use.machines))}, ${hours(sum(checks, ({ on_hours }) => on_hours))} on. Machines, addresses and disks.`;
+  const tests: Line[] = checks.length
+    ? [{ key: "checks", what: "Checks of anvil", note: checksNote, amount: cents(sum(checks, costOf)) / 100, show: { by: "checks" } }]
+    : [];
   const shared: Line = {
     key: "files",
     what: "Files kept from threads",
@@ -78,7 +74,7 @@ function linesOf({ uses, files, environments }: Snapshot) {
   return {
     lines: [
       ...own,
-      { key: "mine", what: tests.length ? "Your use, without tests" : "All machines", note: null, amount: mineUsd, strong: true },
+      { key: "mine", what: tests.length ? "Your use, without tests" : "All your machines", note: null, amount: mineUsd, strong: true },
       ...tests,
       ...images,
       shared,

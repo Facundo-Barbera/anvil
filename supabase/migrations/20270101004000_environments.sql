@@ -80,7 +80,7 @@ end;
 $$;
 
 -- What building images took in a month. A machine whose end nobody told counts for one hour, which is more than any lives.
-create function public.environment_hours(p_owner uuid, p_tests boolean, p_from timestamptz, p_to timestamptz)
+create function public.environment_hours(p_owner uuid, p_from timestamptz, p_to timestamptz)
 returns table (builds bigint, hours double precision)
 language sql
 stable
@@ -91,7 +91,7 @@ as $$
     select greatest(b.started_at, p_from) as began,
       least(coalesce(b.ended_at, pg_catalog.clock_timestamp()), b.started_at + interval '1 hour', p_to) as ended
     from public.environment_builds b join public.threads t on t.id = b.thread_id
-    where t.owner_id = p_owner or p_tests and t.is_test
+    where t.owner_id = p_owner
   )
   select count(*), coalesce(sum(extract(epoch from ended - began)), 0)::double precision / 3600 from lasted where ended > began;
 $$;
@@ -100,11 +100,11 @@ revoke all on function
   public.record_environment_build(jsonb, text),
   public.environments_of(uuid),
   public.unused_environments(text[]),
-  public.environment_hours(uuid, boolean, timestamptz, timestamptz)
+  public.environment_hours(uuid, timestamptz, timestamptz)
 from public, anon, authenticated;
 grant execute on function
   public.record_environment_build(jsonb, text),
   public.environments_of(uuid),
   public.unused_environments(text[]),
-  public.environment_hours(uuid, boolean, timestamptz, timestamptz)
+  public.environment_hours(uuid, timestamptz, timestamptz)
 to service_role;

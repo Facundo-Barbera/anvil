@@ -199,6 +199,7 @@ export function createRouter({
         boot: bootWith("boot", { threadId: id, stateVersion }),
         rehearsedError: thread.rehearsedAwsError,
         template: environment.template && (await environments.wanted(environment.template)),
+        ownerId: thread.ownerId,
       });
       if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
     } catch (error) {
@@ -317,6 +318,7 @@ export function createRouter({
         ...thread.choice,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
+        ownerId: thread.ownerId,
         workerToken: ticket,
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),

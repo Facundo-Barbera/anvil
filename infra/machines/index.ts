@@ -27,10 +27,11 @@ async function startMachine({
   boot,
   rehearsedError,
   template,
+  ownerId,
 }: Extract<MachinesRequest, { action: "start" }>) {
   const [[machine]] = await Promise.all([list(threadId), readToken()]);
   if (!machine) {
-    const launched = await launch(threadId, runsOn, boot, rehearsedError, template);
+    const launched = await launch(threadId, runsOn, boot, rehearsedError, template, ownerId);
     const build = template?.build && launched.missing ? await buildMissing(template, launched.missing) : undefined;
     return { ...done("started", launched.machine), build };
   }
