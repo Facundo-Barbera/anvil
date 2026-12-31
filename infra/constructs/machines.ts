@@ -73,15 +73,6 @@ export class Machines extends Construct {
         input: ScheduleTargetInput.fromObject({ action: "clean" }),
       }),
     });
-    // Once a day, because each of its two questions costs $0.01 and AWS has new figures only a few times a day.
-    new Schedule(this, "BillSchedule", {
-      description: "What AWS billed, for the page of the machines",
-      schedule: ScheduleExpression.cron({ hour: "9", minute: "0" }),
-      target: new LambdaInvoke(this.handler, {
-        retryAttempts: 0,
-        input: ScheduleTargetInput.fromObject({ action: "bill" }),
-      }),
-    });
   }
 
   private arn(service: string, resource: string, resourceName = "*", account?: string) {
@@ -163,7 +154,6 @@ export class Machines extends Construct {
         resources: [bucket.arnForObjects("sessions/*/snapshot.json")],
       }),
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
-      new PolicyStatement({ actions: ["ce:GetCostAndUsage"], resources: ["*"] }),
       new PolicyStatement({
         actions: ["ssm:GetParameter"],
         resources: [this.arn("ssm", "parameter", tokenParameter.slice(1))],

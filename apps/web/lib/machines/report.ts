@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, type Bill, type Vitals } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, type Vitals } from "@anvil/protocol";
 import { e2e } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
@@ -71,7 +71,6 @@ type Report = {
     title: string;
   }[];
   since: string | null;
-  bill: (Pick<Bill, "account" | "anvil"> & { read_at: string | null; error: string | null }) | null;
 };
 
 const prices = {

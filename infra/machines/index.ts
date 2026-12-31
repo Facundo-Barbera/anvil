@@ -1,5 +1,4 @@
 import { machineTags, type MachinesReply, type MachinesRequest } from "@anvil/protocol";
-import { readBill } from "./bill";
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
 import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, stop, type Machine } from "./fleet";
@@ -60,7 +59,7 @@ async function showDesktop(threadId: string): Promise<MachinesReply> {
   return desktop ? { ...done("running", machine), desktop } : done("wait", machine);
 }
 
-function answer(request: Exclude<MachinesRequest, { action: "clean" | "bill" }>) {
+function answer(request: Exclude<MachinesRequest, { action: "clean" }>) {
   switch (request.action) {
     case "start":
       return startMachine(request);
@@ -86,7 +85,6 @@ function done(outcome: Done["outcome"], machine: Machine | null): Done {
 
 export async function handler(request: MachinesRequest): Promise<MachinesReply | void> {
   if (request.action === "clean") return clean();
-  if (request.action === "bill") return readBill();
   try {
     return await answer(request);
   } catch (error) {
