@@ -26,6 +26,8 @@ export class Access extends Construct {
   readonly threadStorageRole: Role;
   readonly claudeTokenRole: Role;
   readonly releaseRole: Role;
+  readonly ciRole: Role;
+  readonly pullRequestRole: Role;
 
   constructor(scope: Construct, id: string, props: AccessProps) {
     super(scope, id);
@@ -36,10 +38,22 @@ export class Access extends Construct {
     this.threadStorageRole = this.createThreadStorageRole(props.bucket);
     this.createBrowserCheckRole();
     this.releaseRole = this.createReleaseRole();
+    this.ciRole = this.createWorkflowRole(
+      "CiRole",
+      "Anvil-github-ci",
+      "CI of main: reads and writes the shared turbo cache",
+      "ref:refs/heads/main",
+    );
+    this.pullRequestRole = this.createWorkflowRole(
+      "PullRequestRole",
+      "Anvil-github-pull-request",
+      "CI of a pull request: only reads the shared turbo cache",
+      "pull_request",
+    );
   }
 
-  // Trusts what infra/bootstrap trusts: jobs of main in the production environment.
-  private createWorkflowRole(id: string, roleName: string, description: string) {
+  // Without a subject it trusts what infra/bootstrap trusts: jobs of main in the production environment.
+  private createWorkflowRole(id: string, roleName: string, description: string, subject = "environment:production") {
     const issuer = "token.actions.githubusercontent.com";
     const { account } = Stack.of(this);
     return new Role(this, id, {
@@ -49,8 +63,8 @@ export class Access extends Construct {
       assumedBy: new WebIdentityPrincipal(`arn:aws:iam::${account}:oidc-provider/${issuer}`, {
         StringEquals: {
           [`${issuer}:aud`]: "sts.amazonaws.com",
-          [`${issuer}:sub`]: "repo:Facundo-Barbera@51800760/anvil@1516023187:environment:production",
-          [`${issuer}:ref`]: "refs/heads/main",
+          [`${issuer}:sub`]: `repo:Facundo-Barbera@51800760/anvil@1516023187:${subject}`,
+          ...(subject === "pull_request" ? {} : { [`${issuer}:ref`]: "refs/heads/main" }),
         },
       }),
     });
@@ -102,7 +116,7 @@ export class Access extends Construct {
 
   private createMachineRole() {
     const role = new Role(this, "MachineRole", {
-      description: "anvil machines: Session Manager only",
+      description: "anvil machines: Session Manager and the shared turbo cache",
       assumedBy: new ServicePrincipal("ec2.amazonaws.com"),
     });
     role.addToPrincipalPolicy(

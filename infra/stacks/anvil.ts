@@ -7,6 +7,7 @@ import { machineTags } from "@anvil/protocol";
 import { Access } from "../constructs/access";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
+import { TurboCache } from "../constructs/turbo-cache";
 import { GitHubAction } from "./github";
 
 interface AnvilStackProps extends StackProps {
@@ -45,6 +46,7 @@ export class AnvilStack extends Stack {
       bucket,
       claudeToken,
     });
+    const turboCache = new TurboCache(this, "TurboCache", access);
     const machines = new Machines(this, "Machines", {
       appUrl: props.appUrl,
       vpc,
@@ -60,6 +62,7 @@ export class AnvilStack extends Stack {
     Tags.of(this).add(machineTags.managed, "true");
 
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });
+    new CfnOutput(this, "TurboCacheBucket", { value: turboCache.bucket.bucketName });
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });
     new CfnOutput(this, "AppRoleArn", { value: access.appRole.roleArn });
     new CfnOutput(this, "ClaudeTokenRoleArn", { value: access.claudeTokenRole.roleArn });

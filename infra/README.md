@@ -18,6 +18,17 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `plans/` | The app role |
 | `artifacts/<thread>/` | The thread writes, the app reads |
 
+## Turbo cache
+
+The bucket `anvil-turbo-cache-800407728644` holds what turbo built, for the machines of threads and CI, and deletes it after 14 days. Nothing in it is needed: without it turbo builds again.
+
+| Prefix | Writes | Reads |
+| --- | --- | --- |
+| `ci/<owner>/<name>/` | CI of `main` | CI, machines |
+| `threads/<owner>/<name>/` | Machines | Machines |
+
+CI never reads what a thread wrote, because a thread could store a result that hides an error. `packages/turbo-cache` serves the Remote Cache API of turbo on localhost and signs every artifact with the secret `anvil/turbo-cache-key`, which the stack generates. One that does not match counts as missing. The signature of turbo itself is not used, because its key would have to be in the environment of the agent. The worker and `run.js` in CI keep the key and the AWS credentials to themselves.
+
 ## Machines
 
 `machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
@@ -60,7 +71,7 @@ The types that `runs-on` accepts, with their prices, are in `packages/protocol/s
 
 ### Images
 
-The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
 
 | Newest image | A new machine |
 | --- | --- |

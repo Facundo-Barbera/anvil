@@ -37,6 +37,11 @@
         "src/helpers.ts"
       ]
     },
+    "packages/turbo-cache": {
+      "entry": [
+        "src/run.ts"
+      ]
+    },
     "packages/ui": {
       "includeEntryExports": true
     }

@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,12 +29,22 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.sha }}
-          restore-keys: turbo-${{ runner.os }}-
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
+      # Only for the shared turbo cache, which main writes and a pull request of this repository reads. Without it the
+      # check does everything itself. A fork gets no access.
+      - name: Sign in to AWS, only for the turbo cache
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/${{ github.event_name == 'push' && 'Anvil-github-ci' || 'Anvil-github-pull-request' }}
+          aws-region: us-east-1
+          retry-max-attempts: 3
+      # Not kept, so that the check builds these two again and stores them in the shared cache.
+      - name: Build what connects turbo to the cache
+        run: npx turbo run build --filter=@anvil/turbo-cache --no-cache
       - name: Boundaries, types, lint, build, unused code and sizes
-        run: npm run check
+        env:
+          ACCESS: ${{ github.event_name == 'push' && 'write' || 'read' }}
+        run: node packages/turbo-cache/dist/run.js "$ACCESS" npm run check

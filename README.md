@@ -22,6 +22,7 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | `packages/protocol` | The messages and names those parts agree on |
 | `packages/recipes` | The engine that runs recipes, and the helpers their scripts import. The recipes are data in Supabase. See [docs/recipes.md](docs/recipes.md) |
 | `packages/git` | How the worker and the publisher run Git |
+| `packages/turbo-cache` | The shared cache of turbo, for the worker and CI |
 | `packages/ui` | The components, on BiXKU tokens |
 | `packages/config` | TypeScript and lint settings |
 | [`infra`](infra/README.md) | AWS, with CDK |

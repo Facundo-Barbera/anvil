@@ -19,6 +19,7 @@
 - packages/recipes: the neutral engine and the helpers of scripts. The
   recipes are data in Supabase, never code here. The engine never
   reads a result. See docs/recipes.md
+- packages/turbo-cache: the shared cache of turbo, for the worker and CI
 - packages/git: how the worker and the publisher run Git
 - packages/ui: every component (shadcn/ui on BiXKU tokens). Never
   edit tokens here. No data loading
