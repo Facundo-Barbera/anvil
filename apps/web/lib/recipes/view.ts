@@ -67,6 +67,31 @@ function asksOf(run: Row, records: JoinedRecord[], files: FilesToView) {
 const headOf = (run: RecipeRun, records: JoinedRecord[]) =>
   records.map(({ result }) => (result?.thread_id ? commitOf(result.outputs) : null)).findLast(Boolean) ?? commitOf(run.inputs);
 
+// A hash of 8 or more, with both digits and letters so that dates and words stay. Parts of longer ids are left alone.
+const HASH = /(?:\b(commit)\s+)?(?<![\w-])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,40}(?![\w-])/gi;
+
+// The first of several parts names them all. The hashes stay in what was asked, which the page of the run shows.
+function readableTitle(asked: string, flow: string) {
+  const title = shortTitle(asked.replace(/^1\. /, "").replace(HASH, (_, word: string | undefined) => word ?? "commit"));
+  return /^commit$/i.test(title) ? flow : title;
+}
+
+// Errors of the engine and of GitHub, in words about what happened. Others are shown as they are.
+const EXPLANATIONS: [RegExp, string | ((...found: string[]) => string)][] = [
+  [/^The job does not declare (.+), which [\w-]+ needs$/, (_, missing) => `Recipe was missing the ${missing} GitHub ${missing.includes(",") ? "permissions" : "permission"}`],
+  [/^(?:(?:main|master) did not take the commit: )?Update is not a fast forward\.?$/i, "Default branch moved before landing"],
+  [/^(\S+) did not take the commit: Update is not a fast forward\.?$/i, "Branch $1 moved before landing"],
+  [/^(\S+) did not take the commit: /, "Branch $1 did not accept the commit: "],
+  [/Resource not accessible by integration/, "The GitHub App of anvil is not allowed to do this"],
+  [/^CI did not pass for [0-9a-f]+:/, "Checks on GitHub did not pass:"],
+  [/^The script waits for something that never comes: .*$/, "The recipe waited for something that could never happen"],
+  [/^There is no stored version (\d+) of .+$/, "Version $1 of this recipe is no longer stored"],
+  [/^\S+ has no result$/, "A step ended without a result"],
+];
+
+const explained = (failure: string) =>
+  EXPLANATIONS.reduce((words, [error, plain]) => words.replace(error, plain as string), plainFailure(failure));
+
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
 
 function present(run: Row, recipe: Declared, records: JoinedRecord[], files: FilesToView) {
@@ -78,8 +103,7 @@ function present(run: Row, recipe: Declared, records: JoinedRecord[], files: Fil
     recipe: run.recipe,
     version: run.version,
     flow: recipe?.title ?? run.recipe,
-    // The first of several parts names them all.
-    title: shortTitle(asked.replace(/^1\. /, "")),
+    title: readableTitle(asked, recipe?.title ?? run.recipe),
     asked,
     state: run.state,
     projectName: run.project.name,
@@ -90,7 +114,7 @@ function present(run: Row, recipe: Declared, records: JoinedRecord[], files: Fil
     now: now.map((record) => titleOf(recipe, stepId(record), now.length)),
     failure: run.failure && {
       step: failedStep && titleOf(recipe, failedStep, 1),
-      reason: plainFailure(run.failure),
+      reason: explained(run.failure),
     },
     asks: asksOf(run, records, files),
     // Threads of the run that wait for a decision about their plan. They are answered where plans are.
@@ -98,7 +122,28 @@ function present(run: Row, recipe: Declared, records: JoinedRecord[], files: Fil
   };
 }
 
-export type RunSummary = ReturnType<typeof present>;
+// A later run for the same request, so that an old failure does not look like one to act on.
+type Superseding = { id: string; state: "done" | "running"; label: "Resolved" | "Relaunched" };
+
+export type RunSummary = ReturnType<typeof present> & { supersededBy?: Superseding };
+
+// Takes the runs newest first. The same request is the same words in the same project, whatever recipe ran it.
+function supersededIn(runs: Row[]) {
+  const newer = new Map<string, { done?: string; open?: string }>();
+  const found = new Map<string, Superseding>();
+  for (const run of runs) {
+    const request = JSON.stringify([run.project_id, run.asked ?? run.recipe]);
+    const seen = newer.get(request) ?? {};
+    if (run.state === "failed") {
+      if (seen.done) found.set(run.id, { id: seen.done, state: "done", label: "Resolved" });
+      else if (seen.open) found.set(run.id, { id: seen.open, state: "running", label: "Relaunched" });
+    }
+    if (run.state === "done") seen.done ??= run.id;
+    else if (isOpen(run)) seen.open ??= run.id;
+    newer.set(request, seen);
+  }
+  return found;
+}
 export type Ask = RunSummary["asks"][number];
 
 export async function listRuns(owner: Owner): Promise<RunSummary[]> {
@@ -111,7 +156,8 @@ export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   const records = Map.groupBy(found, ({ run_id }) => run_id);
   // Only what an open question shows. The pictures of the steps come with the run.
   const files = await filesToView(found.some(({ state, options }) => state === "pending" && "ask" in options && options.show?.length));
-  return data.map((run) => present(run, declared(run), records.get(run.id) ?? [], files));
+  const superseded = supersededIn(data);
+  return data.map((run) => ({ ...present(run, declared(run), records.get(run.id) ?? [], files), supersededBy: superseded.get(run.id) }));
 }
 
 async function ownRun(owner: Owner, id: string) {

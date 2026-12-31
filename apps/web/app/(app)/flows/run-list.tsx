@@ -2,10 +2,12 @@
 
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Item, ItemList } from "@anvil/ui/item-list";
-import { Play } from "lucide-react";
+import { ItemList } from "@anvil/ui/item-list";
+import { StatusBadge } from "@anvil/ui/status-badge";
+import { CircleCheck, Play, RotateCw } from "lucide-react";
 import { isOpen } from "@/lib/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
+import { Elapsed } from "../elapsed";
 import { AppLink } from "../going";
 import { useRuns } from "../run-store";
 import { When } from "../threads/when";
@@ -14,27 +16,54 @@ import { runLook } from "./looks";
 export function Run({ run }: { run: RunSummary }) {
   const { icon, word, busy } = runLook(run);
   const { views, load } = useRuns();
-  const reach = () => views[run.id] === undefined && void load(run.id);
+  const reach = (id: string) => () => views[id] === undefined && void load(id);
+  const open = isOpen(run);
+  const newer = run.supersededBy;
+  const Newer = newer?.state === "done" ? CircleCheck : RotateCw;
   return (
-    <Item
-      icon={icon}
-      busy={busy}
-      title={
-        <AppLink href={`/flows/${run.id}`} className="target" onPointerEnter={reach} onFocus={reach}>
+    <li className="grid gap-0.5 py-2 wrap-anywhere">
+      <strong className="font-medium">
+        <AppLink href={`/flows/${run.id}`} className="target" onPointerEnter={reach(run.id)} onFocus={reach(run.id)}>
           {run.title}
         </AppLink>
-      }
-    >
-      <p className="text-sm">
-        <strong>{word}</strong>
-        {run.now.length > 0 && `: ${run.now.join(", ")}`}
-        {run.failure && (run.failure.step ? ` at “${run.failure.step}”. ${run.failure.reason}` : `. ${run.failure.reason}`)}
+      </strong>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span className="flex text-foreground">
+          <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : run.state === "failed" ? "problem" : "neutral"}>
+            {word}
+          </StatusBadge>
+        </span>
+        <span>{run.projectName}</span>
+        <span>by {run.by}</span>
+        <span>
+          {open ? "going for " : "took "}
+          <Elapsed from={run.createdAt} to={open ? null : run.updatedAt} />, started <When at={run.createdAt} />
+        </span>
       </p>
-      <p className="text-sm text-muted-foreground">
-        {run.flow}, {run.projectName}
-        {run.by !== "you" && `, by ${run.by}`}, started <When at={run.createdAt} />
-      </p>
-    </Item>
+      {run.now.length > 0 && <p className="text-sm">Now: {run.now.join(", ")}</p>}
+      {run.failure && (
+        <p className="text-sm">
+          {run.failure.step && `At “${run.failure.step}”: `}
+          {run.failure.reason}
+        </p>
+      )}
+      {newer && (
+        <p className="text-sm">
+          <AppLink
+            href={`/flows/${newer.id}`}
+            className="target inline-flex"
+            onPointerEnter={reach(newer.id)}
+            onFocus={reach(newer.id)}
+          >
+            {/* The tint is inside, so that it stays small where the link is as high as a finger needs. */}
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-tint-strong px-2 py-0.5">
+              <Newer aria-hidden className="size-4 shrink-0" />
+              {newer.label === "Resolved" ? "Resolved in newer run" : newer.label}
+            </span>
+          </AppLink>
+        </p>
+      )}
+    </li>
   );
 }
 
