@@ -5,12 +5,9 @@ import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/v
 import { forYou, isOpen } from "@/lib/recipes/steps";
 import { shortTitle } from "@/lib/threads/title";
 import type { ActionResult } from "./action-dialog";
-import { every, LOST_READ_MS, post, read, readSurely } from "./ask";
+import { LOST_READ_MS, post, read, readSurely } from "./ask";
 import { useGoing } from "./going";
-
-const LIST_MS = 10_000;
-// While a run that is on the screen goes on.
-const CLOSE_MS = 3_000;
+import { useLook } from "./look";
 
 export type Tab = "needs-you" | "runs" | "start";
 export type Values = Record<string, unknown>;
@@ -80,6 +77,7 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     steps: recipe.steps,
     lines: recipe.lines,
     cost: 0,
+    mark: null,
   };
 }
 
@@ -98,6 +96,8 @@ export function RunStore({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<StartOptions | null>(null);
   const [forms, setForms] = useState<Store["forms"]>({});
   const unstored = useRef(new Set<string>());
+  // Which state of the list this is.
+  const listed = useRef<string | null>(null);
   // Answers can arrive in another order than they were asked for. One counts unless a newer one came before it, so that
   // a slow answer still shows while the page has already asked again. A failure is no answer, and never holds one back.
   const asked = useRef(0);
@@ -115,7 +115,9 @@ export function RunStore({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const counts = newer("list");
     const answer = await read<RunSummary[]>("/api/recipes");
-    if (counts(Boolean(answer?.data))) setKnown(answer!.data);
+    if (!counts(Boolean(answer?.data))) return;
+    listed.current = answer!.mark ?? null;
+    setKnown(answer!.data);
   }, [newer]);
 
   const load = useCallback(
@@ -233,10 +235,14 @@ export function RunStore({ children }: { children: ReactNode }) {
   );
   const owed = useMemo(() => (runs ?? []).reduce((total, { asks, plans }) => total + asks.filter(forYou).length + plans.length, 0), [runs]);
 
-  const pace = path.startsWith("/flows") && runs?.some(isOpen) ? CLOSE_MS : LIST_MS;
-  useEffect(() => every(pace, refresh, LOST_READ_MS), [refresh, pace]);
-  // Once at the start, and again with each page.
-  useEffect(() => void Promise.resolve().then(refresh), [refresh, path]);
+  useEffect(() => void Promise.resolve().then(refresh), [refresh]);
+  useLook({
+    ask: () => ({}),
+    hear: (look, { marks }) => {
+      // Who looks at the flows is told when anvil does not answer.
+      if (look ? marks && (look.runs !== listed.current || stale.list) : path.startsWith("/flows")) void refresh();
+    },
+  });
 
   const store = useMemo(
     () => ({ runs, stale, views, owed, tab, setTab, refresh, load, answer, cancel, start, refused, options, loadOptions, turn, forms, write }),

@@ -6,8 +6,9 @@ import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { errand, LOST_READ_MS } from "../../ask";
+import { useRef, useState, type ReactNode } from "react";
+import { errand } from "../../ask";
+import { useLook } from "../../look";
 import { useThreads } from "../../thread-store";
 import { duration } from "../format";
 import { changeOf } from "../place";
@@ -16,8 +17,9 @@ import { When } from "../when";
 import type { ThreadView } from "./load";
 import { turnMessage, withSent, type ThreadMessage } from "./messages";
 
-// As often as a worker sends something new.
+// As often as a worker sends something new, while it does. What begins after a rest shows within the second one.
 const LIVE_MS = 1_000;
+const QUIET_MS = 2_000;
 
 type Delivery = NonNullable<NonNullable<ThreadMessage["metadata"]>["delivery"]>;
 
@@ -38,7 +40,7 @@ function DeliveryState({ state }: { state: Delivery }) {
   );
 }
 
-type Live = { version: number; parts: ThreadPart[] };
+type Live = { version: number; parts: ThreadPart[]; seen?: string };
 
 const settledUntil = (parts: ThreadPart[]) => {
   const open = parts.findIndex((part) => part.type === "dynamic-tool" && part.state === "input-available");
@@ -55,33 +57,30 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
   const working = state === "queued" || state === "running";
   const stored = version > 0;
 
-  useEffect(() => {
-    if (!working || !stored) return;
-    let parts: ThreadPart[] = [];
-    let timer: ReturnType<typeof setTimeout>;
-    let over = false;
-    async function look() {
-      const from = Date.now();
-      const next: Live | null = document.hidden
-        ? null
-        : await fetch(`/api/threads/${encodeURIComponent(threadId)}/live?version=${version}&from=${settledUntil(parts)}`, { cache: "no-store", signal: AbortSignal.timeout(LOST_READ_MS) })
-            .then((response) => (response.ok ? response.json() : null))
-            .catch(() => null);
-      if (over) return;
-      if (next && next.version !== version) void load(threadId);
-      else if (next?.parts.length) {
-        parts = [...parts.slice(0, settledUntil(parts)), ...next.parts];
-        setLive({ version, parts });
-      }
-      // A slow anvil is asked less.
-      timer = setTimeout(look, Math.max(LIVE_MS, Date.now() - from));
-    }
-    void look();
-    return () => {
-      over = true;
-      clearTimeout(timer);
-    };
-  }, [threadId, version, working, stored, load]);
+  // What came with the last answer, so that the next question starts from there.
+  const got = useRef<Live>({ version: 0, parts: [] });
+  const streams = useRef(false);
+  useLook(
+    working && stored
+      ? {
+          pace: () => (streams.current ? LIVE_MS : QUIET_MS),
+          ask: () => {
+            const { parts, seen } = got.current.version === version ? got.current : { parts: [], seen: undefined };
+            return { thread: threadId, turn: String(version), from: String(settledUntil(parts)), ...(seen && { seen }) };
+          },
+          hear: (look, asked) => {
+            streams.current = Boolean(look?.parts?.length);
+            if (!look || asked.thread !== threadId || asked.turn !== String(version)) return;
+            if (look.version !== version) void load(threadId);
+            else if (look.parts?.length) {
+              const before = got.current.version === version ? got.current.parts : [];
+              got.current = { version, parts: [...before.slice(0, Number(asked.from)), ...look.parts], seen: look.seen };
+              setLive(got.current);
+            }
+          },
+        }
+      : null,
+  );
 
   const turns = view.messages.filter(({ id }) => live.version !== version || id !== String(version));
   if (live.version === version && live.parts.length) turns.push(turnMessage(version, live.parts));

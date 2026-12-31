@@ -14,8 +14,9 @@ import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isOpen, type Step } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
-import { every, LOST_READ_MS } from "../ask";
+import { every } from "../ask";
 import { AppLink, useGoing } from "../going";
+import { useLook } from "../look";
 import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
 import { When } from "../threads/when";
@@ -26,8 +27,8 @@ import { Stale } from "./stale";
 import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
 
-const OPEN_MS = 3_000;
-const ENDED_MS = 60_000;
+// What it cost so far grows without any other change.
+const COST_MS = 60_000;
 
 // Where the details stand next to the graph, as beside.tsx has it.
 const besideFits = () => matchMedia("(width >= 80rem)").matches;
@@ -160,9 +161,13 @@ export function RunScreen({ id }: { id: string }) {
   const failed = stale[id] ?? false;
 
   useEffect(() => void load(id), [id, load]);
-  // A run that ended is asked for as often as an open one until its steps are there.
-  const pace = open || !view || failed ? OPEN_MS : ENDED_MS;
-  useEffect(() => every(pace, () => load(id), LOST_READ_MS), [id, pace, load]);
+  useLook({
+    ask: () => ({ run: id }),
+    hear: (look, asked) => {
+      if (!look || (asked.marks && asked.run === id && (view === undefined || failed || (look.run ?? null) !== (view?.mark ?? null)))) void load(id);
+    },
+  });
+  useEffect(() => (open ? every(COST_MS, () => load(id)) : undefined), [id, open, load]);
 
   const back = (
     <Button asChild variant="ghost" className="-ml-2">

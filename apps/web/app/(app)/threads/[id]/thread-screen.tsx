@@ -16,6 +16,7 @@ import { setDetails, useSidebarState } from "../../sidebar-state";
 import { errand } from "../../ask";
 import { useDraft } from "../../drafts";
 import { useGoing } from "../../going";
+import { useLook } from "../../look";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { PlaceLabel, StateLabel } from "../state-label";
@@ -24,9 +25,12 @@ import { When } from "../when";
 import { Conversation } from "./conversation";
 import { Details, Files, Losses } from "./facts";
 import { History } from "./history";
+import type { ThreadMessage } from "./messages";
 import { MissingThread } from "./missing";
 
-const WORKING_MS = 10_000;
+// What it cost so far grows without any other change.
+const COST_MS = 60_000;
+// The links to files end after a while.
 const LINKS_MS = 4 * 60_000;
 
 function PullRequest({ url }: { url?: string | null }) {
@@ -120,6 +124,8 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
   );
 }
 
+const hasFiles = ({ parts }: ThreadMessage) => parts.some(({ type }) => type === "file");
+
 function watchPage(changed: () => void) {
   document.addEventListener("visibilitychange", changed);
   return () => document.removeEventListener("visibilitychange", changed);
@@ -136,21 +142,31 @@ export function ThreadScreen({ id }: { id: string }) {
   const summary = threads.find((thread) => thread.id === id);
   const state = view?.thread.state ?? summary?.state;
   const working = state === "queued" || state === "running";
-  const loaded = view !== undefined;
+  const linked = Boolean(view?.files?.length || view?.sent.some(hasFiles) || view?.messages.some(hasFiles));
 
   const looking = useSyncExternalStore(watchPage, () => !document.hidden, () => false);
   const unread = view?.thread.unread ? view.thread.version : null;
 
-  useEffect(() => void load(id), [id, load]);
+  const missing = view === undefined || (view !== null && summary !== undefined && view.thread.updatedAt < summary.updatedAt);
+  useEffect(() => {
+    if (missing) void load(id);
+  }, [id, missing, load]);
   useEffect(() => {
     if (looking && unread !== null) see(id, unread);
   }, [id, looking, unread, see]);
+  useLook({
+    ask: () => ({ thread: id }),
+    hear: (look, asked) => {
+      if (look && asked.marks && asked.thread === id && (view === undefined || (look.view ?? null) !== (view?.mark ?? null))) void load(id);
+    },
+  });
   useEffect(() => {
+    if (!working && !linked) return;
     const timer = setInterval(() => {
       if (!document.hidden) void load(id);
-    }, working || !loaded ? WORKING_MS : LINKS_MS);
+    }, working ? COST_MS : LINKS_MS);
     return () => clearInterval(timer);
-  }, [id, working, loaded, load]);
+  }, [id, working, linked, load]);
 
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {

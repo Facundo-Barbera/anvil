@@ -62,6 +62,10 @@ export function ThreadList() {
     return shown && words.every((word) => text.includes(word));
   });
 
+  const isLatest = ({ id, updatedAt }: ThreadSummary) => {
+    const view = views[id];
+    return view !== undefined && (view === null || view.thread.updatedAt >= updatedAt);
+  };
   const isOpen = (thread: ThreadSummary) => path === `/threads/${thread.id}`;
   const isNew = (thread: ThreadSummary) => thread.unread && thread.place !== "settled" && !isOpen(thread);
 
@@ -75,7 +79,7 @@ export function ThreadList() {
       <SidebarRow
         key={thread.id}
         link={AppLink}
-        onReach={() => views[thread.id] === undefined && void load(thread.id)}
+        onReach={() => !isLatest(thread) && void load(thread.id)}
         href={addressOf(thread)}
         label={thread.title}
         icon={icon}

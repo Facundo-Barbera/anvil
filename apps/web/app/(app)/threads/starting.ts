@@ -13,6 +13,7 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
   const opening = message.split("\n")[0].slice(0, 80);
   const now = new Date().toISOString();
   return {
+    mark: null,
     thread: {
       id,
       title: shortTitle(opening),

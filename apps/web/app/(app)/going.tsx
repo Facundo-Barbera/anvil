@@ -96,13 +96,23 @@ export function Going({ children }: { children: ReactNode }) {
   return <Context value={value}>{children}</Context>;
 }
 
-// Threads and flows are drawn from a store, so only the other pages are worth fetching ahead.
-export function AppLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
+// Threads and flows are drawn from a store, so only the other pages are worth fetching ahead, and only once somebody is
+// about to open one: each of them is a whole page for the server.
+export function AppLink({ href, onPointerEnter, onFocus, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const { go, leave, layer } = useGoing();
+  const [reached, setReached] = useState(false);
   return (
     <Link
       href={href}
-      prefetch={!isDrawn(href)}
+      prefetch={reached && !isDrawn(href)}
+      onPointerEnter={(event) => {
+        setReached(true);
+        onPointerEnter?.(event);
+      }}
+      onFocus={(event) => {
+        setReached(true);
+        onFocus?.(event);
+      }}
       replace={layer !== null}
       onNavigate={(event) => {
         if (!isDrawn(href) && !isHere(href)) return leave(href);
