@@ -88,7 +88,6 @@ export function DataTable<Row, Key extends string = string>({
                     onClick={() => sort.onSort(key)}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-md hover:text-foreground touch:min-h-11",
-                      numeric && "flex-row-reverse",
                       sorted && "text-foreground",
                     )}
                   >
