@@ -20,6 +20,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
+import { Elapsed } from "../../elapsed";
 import { duration } from "../format";
 import { When } from "../when";
 import type { ThreadView } from "./load";
@@ -54,11 +55,10 @@ function noteOf({ action, detail }: HistoryItem) {
 function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }) {
   if (entry.action === "start") {
     const index = thread.turns.findIndex(({ version }) => version === entry.state_version);
-    const { ms, live } = thread.turns[index];
+    const { ms, startedAt } = thread.turns[index];
     return (
       <p className="text-sm text-muted-foreground">
-        Turn {index + 1}. {duration(ms)}
-        {live && " so far"}
+        Turn {index + 1}. {ms === null ? <><Elapsed from={startedAt} /> so far</> : duration(ms)}
       </p>
     );
   }

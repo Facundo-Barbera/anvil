@@ -7,7 +7,7 @@ const kinds = {
   error: { icon: CircleX, className: "bg-tint-strong" },
 };
 
-type NoticeProps = { kind: keyof typeof kinds; title: string; children?: ReactNode };
+type NoticeProps = { kind: keyof typeof kinds; title: ReactNode; children?: ReactNode };
 
 export function Notice({ kind, title, children }: NoticeProps) {
   const { icon: Icon, className } = kinds[kind];

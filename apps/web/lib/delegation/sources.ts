@@ -20,7 +20,8 @@ export type DeliveryOutput = {
   pull_request_url?: string | null;
 };
 
-type Turn = { version: number; ms: number; live: boolean };
+// A turn that still goes on has no `ms`: what it took so far is old when it arrives, so the page counts from the start.
+type Turn = { version: number; startedAt: string; ms: number | null };
 
 export type Named = { id: string; name: string };
 
@@ -92,12 +93,11 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "failure"
   > & { mark: string | null; pace: Pace | null; runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
-function turnsOf(steps: Step[], now: number): Turn[] {
+function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
     if (action !== "start" || never_ran) return [];
     const end = steps[index + 1]?.created_at;
-    const ms = Math.max(0, (end ? Date.parse(end) : now) - Date.parse(created_at));
-    return [{ version: state_version, ms, live: !end }];
+    return [{ version: state_version, startedAt: created_at, ms: end ? Math.max(0, Date.parse(end) - Date.parse(created_at)) : null }];
   });
 }
 
@@ -155,7 +155,7 @@ function summary(row: SummaryRow, newMachine: number) {
     latestPlan: row.latest_plan_version,
     planApproved: row.latest_plan_version !== null && row.approved_plan_version === row.latest_plan_version,
     notPushed: row.delivered?.status === "failed",
-    turns: turnsOf(row.thread_history, now),
+    turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
     startSeconds: row.waits_for_room ? null : startSeconds(row, now, newMachine),
     longTask: row.notices.some(

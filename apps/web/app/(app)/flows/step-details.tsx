@@ -9,10 +9,10 @@ import { Check, CircleX, FileCheck, GitCommitHorizontal, GitPullRequest, Message
 import type { ComponentProps, ReactNode } from "react";
 import type { Step } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
+import { Elapsed } from "../elapsed";
 import { AppLink } from "../going";
 import { usd } from "../threads/format";
 import { When } from "../threads/when";
-import { Elapsed } from "./elapsed";
 import { shownPictures } from "./files";
 import { stepLook } from "./looks";
 import { Question } from "./question";
@@ -58,7 +58,7 @@ const unused: Partial<Record<Step["state"], string>> = {
 // Everything there is to know about one step of a run.
 export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunView; onAnswer: ComponentProps<typeof Question>["onAnswer"] }) {
   const { state, threadId, planOf, pullRequest, commit, checks, answer, pictures, startedAt, endedAt, cost } = step;
-  const { icon, word } = stepLook(state, step.waitsFor);
+  const { icon, word, busy } = stepLook(state, step.waitsFor);
   const ask = view.asks.find(({ wait }) => wait === step.id);
   const { repository, failure } = view;
   const facts = [
@@ -71,7 +71,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
     <>
       <div className="grid justify-items-start gap-2 pr-12">
         <h2 className="wrap-anywhere">{step.label}</h2>
-        <StatusBadge icon={icon} tone={state === "yours" ? "attention" : state === "failed" ? "problem" : "neutral"}>
+        <StatusBadge icon={icon} busy={busy} tone={state === "yours" ? "attention" : state === "failed" ? "problem" : "neutral"}>
           {word}
         </StatusBadge>
       </div>

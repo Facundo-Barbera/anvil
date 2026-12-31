@@ -14,6 +14,7 @@ import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
 import { errand } from "../../ask";
+import { Elapsed } from "../../elapsed";
 import { useDraft } from "../../drafts";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
@@ -80,6 +81,7 @@ const reasons: Record<FailureCode, string> = {
 };
 
 function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { thread: ThreadDetail }) {
+  const turn = turns.at(-1);
   return (
     <>
       {waitingFor === "approval" && (
@@ -106,8 +108,8 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
           <p>After 10 minutes of silence it starts again and continues the work, twice at most.</p>
         </Notice>
       )}
-      {longTask && (
-        <Notice kind="info" title={`This task has been running for ${duration(turns.at(-1)?.ms ?? 0)}`}>
+      {longTask && turn?.ms === null && (
+        <Notice kind="info" title={<>This task has been running for <Elapsed from={turn.startedAt} /></>}>
           <p>It keeps going by itself.</p>
         </Notice>
       )}
@@ -182,7 +184,8 @@ export function ThreadScreen({ id }: { id: string }) {
       </>
     );
   }
-  const known = view?.thread ?? summary;
+  // The list can hear of a change before the thread is loaded again, and the bar shows it at once.
+  const known = missing ? summary : (view?.thread ?? summary);
   // The list knows first where a thread went by itself.
   const listed = summary ?? known;
   return (

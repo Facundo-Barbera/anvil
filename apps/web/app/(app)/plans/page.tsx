@@ -9,6 +9,7 @@ import { requireAccess } from "@/lib/session";
 import { shortTitle } from "@/lib/threads/title";
 import { Revalidate } from "../revalidate";
 import { PlanStatus } from "./plan-status";
+import { WatchPlans } from "./watch-plans";
 
 const now = () => Date.now();
 
@@ -20,6 +21,7 @@ export default async function Plans() {
     <>
       <PageHeader title="Plans" />
       <Revalidate at={now()} />
+      <WatchPlans />
       {planned.length === 0 ? (
         <EmptyState
           title="No plans yet"

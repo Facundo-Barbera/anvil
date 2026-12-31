@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "./cn";
 
 const badgeVariants = cva("inline-flex items-center gap-1.5 text-sm whitespace-nowrap", {
   variants: {
@@ -16,13 +17,14 @@ const badgeVariants = cva("inline-flex items-center gap-1.5 text-sm whitespace-n
 
 type StatusBadgeProps = VariantProps<typeof badgeVariants> & {
   icon: LucideIcon;
+  busy?: boolean;
   children: ReactNode;
 };
 
-export function StatusBadge({ icon: Icon, tone, children }: StatusBadgeProps) {
+export function StatusBadge({ icon: Icon, busy, tone, children }: StatusBadgeProps) {
   return (
     <span className={badgeVariants({ tone })}>
-      <Icon aria-hidden className="size-4 shrink-0" />
+      <Icon aria-hidden className={cn("size-4 shrink-0", busy && "motion-safe:animate-spin")} />
       {children}
     </span>
   );

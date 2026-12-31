@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import type { Pace } from "@/lib/threads/model-calls";
+import { Elapsed } from "../../elapsed";
 import { LossCard } from "../losses";
 import { settledBecause, until } from "../place";
 import { When } from "../when";
@@ -70,10 +71,11 @@ function paceFacts(pace: Pace) {
 
 export function Details({ thread, cost, pace }: { thread: ThreadDetail; cost: number; pace: Pace | null }) {
   const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
+  const last = turns.at(-1);
   return (
     <div className="grid gap-3 text-sm">
       <p>
-        <strong>{turns.length ? duration(totalMs(turns)) : state === "queued" ? "Starting" : "Not started"}</strong>
+        <strong>{last?.ms === null ? <Elapsed from={last.startedAt} before={totalMs(turns)} /> : last ? duration(totalMs(turns)) : state === "queued" ? "Starting" : "Not started"}</strong>
         {turns.length > 1 && ` across ${turns.length} turns`}
         {turns.length > 0 && `, ${usd(cost)} estimated`}
       </p>

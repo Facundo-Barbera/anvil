@@ -1,6 +1,6 @@
 import { Activity, AlarmClock, Archive, Ban, Check, Clock, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
-import { duration } from "./format";
+import { Elapsed } from "../elapsed";
 import { until } from "./place";
 
 // Each state has a shape of its own, because the list shows only the icon and colors are not for everyone. `short` is
@@ -16,22 +16,26 @@ const looks: Record<ThreadSummary["state"], Look> = {
   canceled: { icon: Ban, word: "Canceled", short: "Canceled" },
 };
 
-export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, turns, startSeconds, noRoom }: ThreadSummary): Look {
+export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, startSeconds, noRoom }: ThreadSummary): Look {
   if (stopped) return { icon: Square, word: "Stopped", short: "Stopped" };
   if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
   if (notPushed) return { icon: TriangleAlert, word: "Done, not pushed", short: "Not pushed" };
-  if (state === "running") return { ...looks.running, word: `Running, ${duration(turns.at(-1)?.ms ?? 0)}` };
+  if (state === "running") return looks.running;
   if (noRoom) return { icon: Hourglass, word: "Waiting for room in AWS", short: "No room" };
   if (startSeconds !== null) return { ...looks.queued, word: `Starting, about ${startSeconds} s` };
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }
 
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
-  const { word, icon: Icon } = lookOf(thread);
+  const { word, icon: Icon, busy } = lookOf(thread);
+  const turn = thread.turns.at(-1);
   return (
     <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-      <Icon aria-hidden className="size-3.5 shrink-0" />
-      {word}
+      <Icon aria-hidden className={`size-3.5 shrink-0 ${busy ? "motion-safe:animate-spin" : ""}`} />
+      <span>
+        {word}
+        {busy && turn?.ms === null && <>, <Elapsed from={turn.startedAt} /></>}
+      </span>
     </span>
   );
 }

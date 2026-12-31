@@ -55,6 +55,8 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
       <Icon aria-hidden className={cn("size-4 shrink-0", !active && !strong && "text-muted-foreground", busy && "motion-safe:animate-spin")} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {status && <span className="sr-only">{status}</span>}
+      {/* Without motion the icon stands still, so a word says it. */}
+      {busy && <span aria-hidden className="shrink-0 text-xs font-normal text-muted-foreground motion-safe:hidden">Running</span>}
       {fresh && <Circle aria-hidden className="size-2 shrink-0 fill-current" />}
       {end && <span className="shrink-0 text-xs font-normal text-muted-foreground phone:hidden">{end}</span>}
       {count !== undefined && <span className="shrink-0 text-xs font-medium">{count}</span>}

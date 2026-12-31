@@ -15,12 +15,12 @@ import { useEffect, useState } from "react";
 import { isOpen, type Step } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { every } from "../ask";
+import { Elapsed } from "../elapsed";
 import { AppLink, useGoing } from "../going";
 import { useLook } from "../look";
 import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
 import { When } from "../threads/when";
-import { Elapsed } from "./elapsed";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
 import { Stale } from "./stale";
@@ -214,7 +214,7 @@ export function RunScreen({ id }: { id: string }) {
     );
   }
 
-  const { icon, word } = runLook(known);
+  const { icon, word, busy } = runLook(known);
   return (
     <>
       <PageHeader
@@ -223,7 +223,7 @@ export function RunScreen({ id }: { id: string }) {
         actions={
           <>
             <span className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground touch:min-h-11">
-              <StatusBadge icon={icon} tone={word === "Needs you" ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
+              <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
                 {word}
               </StatusBadge>
               <span>

@@ -11,10 +11,14 @@ import { readPlan } from "@/lib/plans/store";
 import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
+import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
 import { PlanReview } from "../plan-review";
 import { PlanStatus } from "../plan-status";
 import { SectionBody } from "../section-body";
+import { WatchPlans } from "../watch-plans";
+
+const now = () => Date.now();
 
 export default async function Plan({ params, searchParams }: PageProps<"/plans/[thread]">) {
   const owner = await requireAccess("passkey");
@@ -30,6 +34,8 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
 
   return (
     <>
+      <Revalidate at={now()} />
+      <WatchPlans thread={id} />
       <PageHeader
         title={plan.spec.title}
         back={

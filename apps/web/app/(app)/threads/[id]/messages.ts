@@ -93,7 +93,7 @@ export async function messagesOf(
     if (action === "start") {
       const parts = turnOf(version);
       const turn = turns.find((item) => item.version === version);
-      return parts.length ? turnMessage(version, parts, turn?.live ? undefined : turn?.ms) : null;
+      return parts.length ? turnMessage(version, parts, turn?.ms ?? undefined) : null;
     }
     if (action === "finish") {
       const response = String(detail.response);
