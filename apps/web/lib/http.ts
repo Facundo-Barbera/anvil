@@ -11,5 +11,11 @@ export function isOwnPage(request: Request) {
 
 export const bearer = (headers: Headers) => /^Bearer +(\S+)$/i.exec(headers.get("authorization") ?? "")?.[1] ?? "";
 
+// Git sends what it knows as a password, with any name.
+export function password(headers: Headers) {
+  const given = /^Basic +(\S+)$/i.exec(headers.get("authorization") ?? "")?.[1] ?? "";
+  return Buffer.from(given, "base64").toString().split(":")[1] ?? "";
+}
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

@@ -7,6 +7,7 @@ export type ThreadRepository = {
   ownerId: string;
   title: string;
   state: ThreadState;
+  stateVersion: number;
   repository: string | null;
   access: ThreadAccess;
   latestPlan: PlanReference | null;

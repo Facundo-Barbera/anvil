@@ -22,6 +22,7 @@ import {
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.js";
+import { gitHubRelayOf, repositoryOf } from "./github.js";
 import { land } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
@@ -163,6 +164,7 @@ type Turn = {
   database: Database;
   link: ReturnType<typeof connect>;
   processes: ReturnType<typeof agentProcesses>;
+  github: ReturnType<typeof gitHubRelayOf>;
   open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
 };
 
@@ -177,7 +179,7 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
   }
 }
 
-async function runTurn({ user, grant, anvil, database, link, processes, open }: Turn) {
+async function runTurn({ user, grant, anvil, database, link, processes, github, open }: Turn) {
   const turn = Number(grant.turnId);
   await turnStarted(turn);
   const abort = new AbortController();
@@ -189,7 +191,8 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   type News = { messages: TurnMessage[]; removing: string[] } | null;
   let beating: Promise<News> | null = null;
   let following: Promise<News> | null = null;
-  const env = commandEnvironment(user, grant.desktop);
+  const repository = grant.repository && repositoryOf(grant.repository);
+  const env = commandEnvironment(user, grant.desktop, repository);
   let clean = redactor([]);
   const measured = modelCalls();
   const chosen = { now: readChoice(grant) ?? defaultChoice };
@@ -255,6 +258,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       user,
       claudeToken,
       desktop: grant.desktop,
+      repository,
       prompt,
       chosen,
       artifacts: grant.artifacts,
@@ -369,6 +373,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
 
     ends = false;
     const opened = session;
+    await github.use(conflict.repository);
     const landed = await land({
       conflict,
       session: opened,
@@ -406,7 +411,10 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
 
   const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
-  const open = async (repository: TurnGrant["repository"]) => {
+  const github = gitHubRelayOf(user, link.token);
+  const open = async (grant: TurnGrant["repository"]) => {
+    if (grant) await github.use(grant);
+    const repository = grant && repositoryOf(grant);
     if (session) return session;
     session = await openSession({
       threadId: first.threadId,
@@ -429,7 +437,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, database, link, processes, open });
+    const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
     grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
   }

@@ -27,6 +27,7 @@ const threadRepositories: ThreadRepositoryStore = {
         ownerId: data.owner_id,
         title: data.title,
         state: data.state,
+        stateVersion: data.state_version,
         repository: data.repository,
         access: data.access,
         latestPlan: plan(data.latest_plan_version, data.latest_plan_sha256),

@@ -1,9 +1,12 @@
 import type { Direct } from "./direct.js";
 import type { Effort, Model } from "./models.js";
-import type { WorkspaceToken } from "./publisher.js";
 
-export interface RepositoryGrant extends WorkspaceToken {
+// The address of the GitHub proxy of anvil, and the ticket of the worker as its token. An earlier website sends the address
+// at GitHub and a token that reads there.
+export interface RepositoryGrant {
   access: "read" | "write";
+  cloneUrl: string;
+  token: string;
 }
 
 export type Setup = "docker";
@@ -167,7 +170,7 @@ export type Failure = {
 // conflict comes back to the worker instead. An earlier worker sends neither and cannot take one back.
 export type Delivery = { commit: string; unresolved?: string | null } | { error: string };
 
-// The turn is still open: the agent solves this, and the worker reports again. The token reads the repository.
+// The turn is still open: the agent solves this, and the worker reports again.
 export type DeliveryConflict = { branch: string; repository: RepositoryGrant };
 
 export type FinishReply = { conflict?: DeliveryConflict };

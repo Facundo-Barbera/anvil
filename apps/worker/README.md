@@ -17,6 +17,19 @@ The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the
 
 The checks in step 2 run again before every agent step, because the agent could have changed files in between.
 
+## Git and gh
+
+No token of GitHub is on the machine. `src/github.ts` is a relay on `127.0.0.1:9418` for git and on the socket `/run/anvil-gh.sock` for gh, and neither needs a login. It passes each request to `/api/proxy` of web and adds the token of the worker, which stays in the worker's process. That token also opens the rest of `/api/worker` for the thread, so the relay refuses every address that would leave the proxy.
+
+- The Git settings of the system replace `https://github.com/<owner>/<name>` with the relay, only for the repository of the thread. The worker's own clone and fetch name the relay themselves.
+- gh talks to the socket through its setting `http_unix_socket`. `GH_REPO` names the repository, because gh does not recognize the address of the relay. `GH_HOST` would not work: gh then insists on HTTPS.
+
+In web, `lib/github/proxy.ts` has the list of what can be read: clone, fetch and LFS downloads, the contents and history, Actions with logs and artifacts, and checks. It takes the repository from the thread, and only while its turn runs. Everything else is refused, also pushes, pull requests and GraphQL. For each operation the publisher mints a token for that repository with one permission (`proxy-token`), and web revokes it when the answer ends. Web follows redirects itself, without the token, so signed addresses do not reach the machine either. If an account has not accepted a permission, the refusal says where to accept it. An answer can take 300 seconds, also a clone.
+
+The log of web has the thread, the kind of operation, the status and the bytes.
+
+An earlier website sends an address at GitHub and a token for it. The relay then uses those for git, and gh has no API.
+
 ## Saved sessions
 
 `lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.

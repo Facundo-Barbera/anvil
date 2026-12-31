@@ -1,3 +1,5 @@
+import type { ProxyPermission } from "./github-proxy.js";
+
 export type RepositoryErrorCode =
   | "not_found"
   | "invalid_input"
@@ -71,6 +73,7 @@ export type ActionRequest =
   | { action: "create-tag"; caller: Caller; repository: string; tag: string; commit: string }
   | { action: "list-repositories"; caller: Caller }
   | { action: "read-token"; caller: Caller; repository: string; pullRequests?: boolean }
+  | { action: "proxy-token"; caller: Caller; repository: string; permission: ProxyPermission }
   | PublishRequest;
 
 export type ActionResponse<T> =

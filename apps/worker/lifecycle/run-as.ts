@@ -53,6 +53,10 @@ export async function shell(repo: Repo, script: string, ...args: string[]) {
   return stdout;
 }
 
+// For a file in a folder that the agent can change.
+export const writeAs = (repo: Repo, file: string, text: string) =>
+  shell(repo, `mkdir -p "$(dirname "$1")" && printf '%s' "$2" > "$1"`, file, text);
+
 export async function git(repo: Repo, args: string[], index?: string) {
   const { stdout } = await execute("git", gitArguments(repo, args), settings(repo, index));
   return stdout;

@@ -69,18 +69,20 @@ export async function assertProcessIsolation(user: AgentUser) {
   });
 }
 
-export const commandEnvironment = (user: AgentUser, desktop: boolean): Record<string, string> => ({
+export const commandEnvironment = (user: AgentUser, desktop: boolean, repository: string | null): Record<string, string> => ({
   // The tools of the repository come last, so that none of them hides one of the system.
   PATH: `/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:${user.workspace}/node_modules/.bin`,
   HOME: user.home,
   USER: "anvil-agent",
   LANG: "C.UTF-8",
   ...(desktop ? { DISPLAY } : {}),
+  // gh does not recognize the address that git uses.
+  ...(repository ? { GH_REPO: repository } : {}),
 });
 
-export function agentEnvironment(user: AgentUser, desktop: boolean, claudeToken: string): Record<string, string> {
+export function agentEnvironment(user: AgentUser, desktop: boolean, repository: string | null, claudeToken: string): Record<string, string> {
   return {
-    ...commandEnvironment(user, desktop),
+    ...commandEnvironment(user, desktop, repository),
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
