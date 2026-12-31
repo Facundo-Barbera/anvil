@@ -8,7 +8,7 @@ export default function NotFound() {
     <main className="mx-auto max-w-160 px-4 pt-[14dvh]">
       <EmptyState
         title="Page not found"
-        description="This page or thread does not exist. The address may have a mistake."
+        description="This page or thread does not exist. The address may be wrong."
       >
         <Button asChild>
           <Link href="/">
