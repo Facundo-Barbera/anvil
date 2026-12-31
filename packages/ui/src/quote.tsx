@@ -1,6 +1,6 @@
 "use client";
 
-import { TextQuote } from "lucide-react";
+import { MessageSquarePlus, TextQuote } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./button";
@@ -10,7 +10,7 @@ export const quotable = { "data-quotable": "" };
 
 type Found = { text: string; from: Element; left: number; top: number };
 
-const WIDTH = 104;
+const WIDTH = 112;
 const HEIGHT = 44;
 // Until a selection rests, so that the button does not run after the pointer.
 const REST_MS = 150;
@@ -36,8 +36,8 @@ function find(): Found | null {
   };
 }
 
-// Offers to quote the text that somebody selected.
-export function QuoteButton({ onQuote }: { onQuote: (text: string, from: Element) => void }) {
+// Offers to quote the text that somebody selected. With comment, the quote starts one.
+export function QuoteButton({ onQuote, comment }: { onQuote: (text: string, from: Element) => void; comment?: boolean }) {
   const [found, setFound] = useState<Found | null>(null);
 
   useEffect(() => {
@@ -85,8 +85,8 @@ export function QuoteButton({ onQuote }: { onQuote: (text: string, from: Element
         setFound(null);
       }}
     >
-      <TextQuote aria-hidden />
-      Quote
+      {comment ? <MessageSquarePlus aria-hidden /> : <TextQuote aria-hidden />}
+      {comment ? "Comment" : "Quote"}
     </Button>,
     document.body,
   );

@@ -38,7 +38,7 @@ const definitions = (diagrams: Diagram[]) => {
   const used = new Set(diagrams.flatMap((diagram) => (diagram.layout === "architecture" ? diagram.nodes.map((node) => node.icon) : [])));
   const symbols = iconNames
     .filter((name) => used.has(name))
-    .map((name) => `<symbol id="icon-${name}" viewBox="0 0 24 24"><g class="glyph">${icons[name]}</g></symbol>`);
+    .map((name) => `<symbol id="icon-${name}" viewBox="0 0 24 24">${icons[name]}</symbol>`);
   return `<svg width="0" height="0" class="defs" aria-hidden="true"><defs>${symbols.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 10 5 0 10z" class="mark"/></marker><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" class="stripe"/></pattern><pattern id="dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" class="speck"/></pattern></defs></svg>`;
 };
 
