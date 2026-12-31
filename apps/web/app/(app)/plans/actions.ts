@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
-import { prepareFlow } from "@/lib/plans/run";
+import { prepareFlow, previewFlow, type FlowPreview } from "@/lib/plans/run";
 import { RecipeError } from "@/lib/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
@@ -14,6 +14,9 @@ import { requireAccess } from "@/lib/session";
 import { wantedModel } from "@/lib/threads/requests";
 
 type ReviewState = { error?: string };
+
+// The flow as it was shown, with the models that were changed there.
+const shownFlow = z.object({ name: z.string(), version: z.int(), models: z.record(z.string(), z.object(wantedModel)) });
 
 const messages: Record<DecisionError | "empty_comment", string> = {
   empty_comment: "Write what should change in every section marked as needing changes.",
@@ -32,6 +35,16 @@ const reasonOf = (error: unknown) => {
   return "Try again.";
 };
 
+// The flow that approving this version as one would start. It stores and starts nothing.
+export async function showFlow(threadId: string, version: number): Promise<{ flow: FlowPreview } | { error: string }> {
+  const { id, email } = await requireAccess("passkey");
+  try {
+    return { flow: await previewFlow({ id, email }, { threadId, version }) };
+  } catch (error) {
+    return { error: reasonOf(error) };
+  }
+}
+
 export async function review(_: ReviewState, form: FormData): Promise<ReviewState> {
   const { id, email } = await requireAccess("passkey");
 
@@ -47,12 +60,14 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
   const decision = form.get("decision");
   // For the work, whether the thread does it or a flow.
   const wanted = z.object(wantedModel).parse(JSON.parse(String(form.get("model") ?? "{}")));
-  let start: Awaited<ReturnType<typeof prepareFlow>> | undefined;
+  let flow: Awaited<ReturnType<typeof prepareFlow>> | undefined;
   let input: Decision;
   if (decision === "flow") {
     // Before the decision, so that a plan that cannot be a flow is not approved as one.
     try {
-      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note, wanted });
+      const shown = shownFlow.parse(JSON.parse(String(form.get("flow"))));
+      flow = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note, wanted, models: shown.models });
+      if (flow.name !== shown.name || flow.version !== shown.version) return { error: "The flow changed after it was shown. Go back and open it again." };
     } catch (error) {
       return { error: `The flow could not be made. ${reasonOf(error)}` };
     }
@@ -79,10 +94,10 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
 
   after(() => connection()?.router.dispatch());
   revalidatePath("/", "layout");
-  if (!start) return {};
+  if (!flow) return {};
   let run: string;
   try {
-    run = await start();
+    run = await flow.start();
   } catch (error) {
     return { error: `The plan is approved, but its flow did not start. Reload the page to start it there. ${reasonOf(error)}` };
   }
@@ -93,8 +108,8 @@ export async function runFlow(_: ReviewState, form: FormData): Promise<ReviewSta
   const { id, email } = await requireAccess("passkey");
   let run: string;
   try {
-    const start = await prepareFlow({ id, email }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
-    run = await start();
+    const flow = await prepareFlow({ id, email }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
+    run = await flow.start();
   } catch (error) {
     return { error: reasonOf(error) };
   }
