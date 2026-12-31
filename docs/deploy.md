@@ -226,7 +226,9 @@ Fast mode is paid with usage credits. When the latest call of an account that as
 Anybody can sign in with their own GitHub account, without an invitation, and sees only what is theirs. It is off, and the page of sign-in has no button for it, until the GitHub App has a client secret in AWS:
 
 1. In the settings of the App, set the callback URL `https://anvil.bixku.dev/api/github/callback`, keep "Expire user authorization tokens" on, and create a client secret.
-2. Store it in CloudShell, next to the key of the App:
+2. Save it as the GitHub Actions secret `ANVIL_GITHUB_CLIENT_SECRET`, and run the workflow `GitHub client secret` on `main`. It adds `clientSecret` next to the key of the App and prints only the names of the keys. It needs one release with the resource policy of that secret, which lets the deploy role read and write it.
+
+Without the workflow, store it in CloudShell:
 
 ```sh
 SECRET="$(aws cloudformation describe-stacks --region us-east-1 --stack-name Anvil \
