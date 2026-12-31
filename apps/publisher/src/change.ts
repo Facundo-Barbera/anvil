@@ -10,24 +10,24 @@ function requireCommit(commit: string) {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new RepositoryError("invalid_input", "A full commit id is required");
 }
 
-export async function createTag(app: GitHubApp, { repository, tag, commit }: TagRequest): Promise<RepositoryChanged> {
+export async function createTag(app: GitHubApp, { caller, repository, tag, commit }: TagRequest): Promise<RepositoryChanged> {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(tag)) throw new RepositoryError("invalid_input", "The tag name is not valid");
   requireCommit(commit);
   // Without workflows, GitHub refuses a commit whose .github/workflows differ from the default branch.
-  await app.withToken(repository, { contents: "write", workflows: "write" }, (token) =>
+  await app.withToken(caller, repository, { contents: "write", workflows: "write" }, (token) =>
     app.createRef(repository, token, `tags/${tag}`, commit),
   );
   return { commit, pullRequestUrl: null, refused: null };
 }
 
-export async function changeRepository(app: GitHubApp, { repository, toDefault, change }: ChangeRequest): Promise<RepositoryChanged> {
+export async function changeRepository(app: GitHubApp, { caller, repository, toDefault, change }: ChangeRequest): Promise<RepositoryChanged> {
   if ("branch" in change) await requireBranchName(change.branch);
   if ("commit" in change) requireCommit(change.commit);
   const opens = change.kind === "open-pull-request";
   // What it moves may touch .github/workflows, as in publish.
   const permissions: Permissions = opens ? { contents: "read" } : { contents: "write", workflows: "write" };
   if (opens || change.kind === "merge-pull-request") permissions.pull_requests = "write";
-  return app.withToken(repository, permissions, async (token) => {
+  return app.withToken(caller, repository, permissions, async (token) => {
     if (!opens && (!toDefault || change.kind === "delete-branch")) {
       const branch = change.kind === "merge-pull-request" ? await app.baseOf(repository, change.number, token) : change.branch;
       if (branch === (await app.defaultBranch(repository, token))) {

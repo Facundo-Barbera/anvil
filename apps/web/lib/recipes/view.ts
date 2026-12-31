@@ -169,9 +169,9 @@ export async function changesOf(owner: Owner, id: string) {
   const commit = headOf(run, records);
   if (!commit) return null;
   const opened = records.map(({ result }) => result?.outputs.base).findLast((base) => typeof base === "string");
-  const base = opened ?? run.inputs.base ?? ((await repositories.read(repository, "")) as { default_branch: string }).default_branch;
+  const base = opened ?? run.inputs.base ?? ((await repositories.read(owner.id, repository, "")) as { default_branch: string }).default_branch;
   const { html_url: url, files } = compared.parse(
-    await repositories.read(repository, `/compare/${encodeURIComponent(String(base))}...${encodeURIComponent(commit)}`),
+    await repositories.read(owner.id, repository, `/compare/${encodeURIComponent(String(base))}...${encodeURIComponent(commit)}`),
   );
   return { url, files };
 }

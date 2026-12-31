@@ -20,13 +20,13 @@ import { readApproval, readPlannedThread } from "./threads";
 const RULES = ["AGENTS.md", "CLAUDE.md"];
 
 // The first file with rules at the root of the repository.
-async function rulesOf(repository: string) {
+async function rulesOf(ownerId: string, repository: string) {
   const repositories = connection()?.repositories;
   if (!repositories) return null;
-  const files = (await repositories.read(repository, "/contents")) as { name: string; type: string }[];
+  const files = (await repositories.read(ownerId, repository, "/contents")) as { name: string; type: string }[];
   const name = RULES.find((rule) => files.some((file) => file.name === rule && file.type === "file"));
   if (!name) return null;
-  const { content } = (await repositories.read(repository, `/contents/${name}`)) as { content: string };
+  const { content } = (await repositories.read(ownerId, repository, `/contents/${name}`)) as { content: string };
   return Buffer.from(content, "base64").toString("utf8").trim();
 }
 
@@ -74,7 +74,7 @@ export async function prepareFlow(
     : flowSource({
         threadId, version, spec: plan.spec,
         note: note ?? (await readApproval(threadId))?.note ?? null,
-        rules: await rulesOf(project.repository),
+        rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch: project.deliver_to_default,
       });
   const definition = stored?.latest.definition ?? (await describe(written));
