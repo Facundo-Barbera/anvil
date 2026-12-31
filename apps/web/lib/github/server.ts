@@ -24,6 +24,7 @@ const threadRepositories: ThreadRepositoryStore = {
     return (
       data && {
         threadId: data.id,
+        ownerId: data.owner_id,
         title: data.title,
         state: data.state,
         repository: data.repository,

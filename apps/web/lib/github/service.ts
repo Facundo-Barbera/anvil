@@ -23,8 +23,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return thread;
   }
 
-  const get = async (repository: string, path: string, accept: string) =>
-    ask((await writeAccess.workspaceToken(repository, "read")).token, repository, path, accept);
+  const get = async (person: string, repository: string, path: string, accept: string) =>
+    ask((await writeAccess.workspaceToken(person, repository, "read")).token, repository, path, accept);
 
   function ask(token: string, repository: string, path: string, accept = "application/vnd.github+json") {
     return fetch(`https://api.github.com/repos/${repository}${path}`, {
@@ -42,16 +42,16 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     available: writeAccess.available,
     change: writeAccess.change,
 
-    async read(repository: string, path: string): Promise<unknown> {
-      const response = await get(repository, path, "application/vnd.github+json");
+    async read(person: string, repository: string, path: string): Promise<unknown> {
+      const response = await get(person, repository, path, "application/vnd.github+json");
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
       return response.json();
     },
 
     // When each change got to the default branch, or its pull request was merged or closed. "before" is a change that
     // is there and has no time of its own, and null one that is not there yet.
-    async landings(repository: string, changes: Change[]): Promise<(string | "before" | null)[]> {
-      const { token } = await writeAccess.reviewToken(repository);
+    async landings(person: string, repository: string, changes: Change[]): Promise<(string | "before" | null)[]> {
+      const { token } = await writeAccess.reviewToken(person, repository);
       const read = async <T>(path: string) => {
         const response = await ask(token, repository, path);
         // A commit that was only on a deleted branch.
@@ -78,9 +78,9 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     },
 
     async readFile(threadId: string, path: string): Promise<string | null> {
-      const { repository } = await loadThread(threadId, ["queued"]);
+      const { ownerId, repository } = await loadThread(threadId, ["queued"]);
       if (!repository) return null;
-      const response = await get(repository, `/contents/${path}`, "application/vnd.github.raw+json");
+      const response = await get(ownerId, repository, `/contents/${path}`, "application/vnd.github.raw+json");
       if (response.status === 404) return null;
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
       return response.text();
@@ -92,7 +92,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       if (!thread.repository || access === "none") {
         throw new RepositoryError("access_not_allowed", "This thread has no repository access");
       }
-      return { ...(await writeAccess.workspaceToken(thread.repository, access)), access };
+      return { ...(await writeAccess.workspaceToken(thread.ownerId, thread.repository, access)), access };
     },
 
     // A conflict with the default branch pushes the commits to the branch of the thread only if it ends the delivery.
@@ -109,6 +109,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       const ownBranch = `anvil/${threadId}`;
       const { branch = ownBranch, pullRequest } = thread.delivery;
       const published = await writeAccess.publish({
+        person: thread.ownerId,
         threadId,
         repository: thread.repository,
         commit,
