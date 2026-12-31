@@ -26,9 +26,8 @@ type Size = { width: number; height: number };
 type View = { x: number; y: number; scale: number; keep?: string; live?: boolean };
 type Point = { x: number; y: number };
 
-// Under this scale the names cannot be read, so the graph opens at the other one.
-const READABLE = 0.72;
-const OPENS_AT = 0.85;
+// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size.
+const READABLE = 13 / 14;
 const CLOSEST = 2;
 const ZOOM = 1.25;
 const LEAST_HEIGHT = 200;
@@ -74,10 +73,10 @@ function settled(view: View, graph: Size, room: Size, boxes: Map<string, Box>): 
   return { ...view, scale, x: along(view.x, "width", box?.x), y: along(view.y, "height", box?.y) };
 }
 
-const centred = (box: Box, room: Size, scale: number): View => ({
-  scale,
-  x: room.width / 2 - (box.x + box.width / 2) * scale,
-  y: room.height / 2 - (box.y + box.height / 2) * scale,
+const centred = (box: Box, room: Size): View => ({
+  scale: 1,
+  x: room.width / 2 - (box.x + box.width / 2),
+  y: room.height / 2 - (box.y + box.height / 2),
 });
 
 const nearer = (view: View, by: number, at: Point, graph: Size, room: Size): View => {
@@ -115,14 +114,14 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const shape = JSON.stringify([nodes.map(({ id }) => id), lines]);
   const { boxes, heads, path, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [string[], Line[]])), [shape]);
   // With a finger the page is what moves up and down, so there the graph has all the height it opens with.
-  const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, room?.most ? Math.min(graph.height, room.most) : graph.height * OPENS_AT) };
+  const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
   const settle = (view: View) => settled(view, graph, size, boxes);
   // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read.
   const whole = wholeOf(graph, size);
   const start = boxes.get(chosen ?? "") ?? [...boxes.values()][0];
-  const view = settle(moved ?? (whole < READABLE && start ? centred(start, size, OPENS_AT) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
@@ -278,9 +277,9 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                     >
                       <Icon aria-hidden className={cn("mt-0.5 size-4", busy && "motion-safe:animate-spin")} />
                       <span className={cn("line-clamp-2 text-base wrap-anywhere", !quiet && "font-medium")}>{name}</span>
-                      <span className={cn("col-start-2 truncate text-sm", !quiet && "font-medium")}>{state}</span>
+                      <span className={cn("col-start-2 truncate text-base", !quiet && "font-medium")}>{state}</span>
                       {time && (
-                        <span className="col-start-2 truncate text-sm text-muted-foreground">
+                        <span className="col-start-2 truncate text-base text-muted-foreground">
                           <span className="sr-only">, </span>
                           {time}
                         </span>

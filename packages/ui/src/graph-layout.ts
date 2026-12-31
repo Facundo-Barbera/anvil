@@ -6,8 +6,8 @@ export type Line = { from: string; to: string };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
-const WIDTH = 184;
-const HEIGHT = 88;
+const WIDTH = 208;
+const HEIGHT = 96;
 const SPACE = 20;
 const LANE = 14;
 const GAP = 36;
