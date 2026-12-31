@@ -1,8 +1,8 @@
 // Chooses the model of a project in Settings, and sends a thread from the composer without choosing. It starts no machine:
 // the database knows its words. What each model really used is checked in verify-models.mjs.
-import { E2E, REPOSITORY, sql } from "./production.mjs";
+import { E2E, pause, query, REPOSITORY } from "./production.mjs";
 
-const ask = (query, variables) => sql(query, { e2e: E2E, repository: REPOSITORY, ...variables });
+const ask = (text, variables) => query(text, { e2e: E2E, repository: REPOSITORY, ...variables });
 const PROJECT = "p.repository = :'repository' and p.owner_id = (select id from auth.users where email = :'e2e')";
 
 const forget = () => ask(`update public.projects p set model = null, effort = null, fast = null where ${PROJECT};`);
@@ -10,14 +10,15 @@ const chosen = () => ask(`select concat_ws(' ', p.model, p.effort, p.fast) from 
 
 // What is asked for is stored a moment after it shows.
 async function until(read, wanted) {
-  let found = read();
-  for (const started = Date.now(); found !== wanted && Date.now() - started < 10_000; found = read()) await new Promise((resolve) => setTimeout(resolve, 500));
-  return found;
+  for (const from = Date.now(); ; await pause(500)) {
+    const found = await read();
+    if (found === wanted || Date.now() - from > 10_000) return found;
+  }
 }
 
 export async function useModels({ open, check, shoot, wide, nonce }) {
-  const name = ask(`select p.name from public.projects p where ${PROJECT};`);
-  forget();
+  const name = await ask(`select p.name from public.projects p where ${PROJECT};`);
+  await forget();
   const page = await open(wide, "/settings/claude");
   try {
     const button = page.getByRole("button", { name: new RegExp(`^Model of ${name}: `) });
@@ -49,6 +50,6 @@ export async function useModels({ open, check, shoot, wide, nonce }) {
     check("A new thread takes the model of its project", thread === "sonnet low f", thread);
   } finally {
     await page.context().close();
-    forget();
+    await forget();
   }
 }
