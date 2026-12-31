@@ -2,7 +2,7 @@ import { chooseModel, models as facts, type ModelChoice as Chosen } from "@anvil
 import { Facts } from "@anvil/ui/facts";
 import { Graph } from "@anvil/ui/graph";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { ArrowDown, Cog, MessageCircleQuestion, MessagesSquare, Pencil, Split } from "lucide-react";
+import { ArrowDown, Cog, GitBranch, Merge, MessageCircleQuestion, MessagesSquare, Pencil, Split } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FlowPreview } from "@/lib/plans/run";
 import { ModelChoice, usable } from "../model-choice";
@@ -14,11 +14,12 @@ export type ChangedModels = Record<string, Chosen>;
 export const versionToRun = ({ version, changedVersion }: FlowPreview, changed: ChangedModels) =>
   Object.keys(changed).length ? (changedVersion ?? version) : version;
 
-// The steps that have a thread, in the order they can start. Those of one group can run at the same time.
+// The steps that have a thread, in the order they can start. Those of one group can run at the same time, also when one of
+// them asks something first.
 function groupsOf({ steps, lines, models }: FlowPreview) {
   const known = new Map<string, number>();
   const placeOf = (id: string): number => {
-    const place = known.get(id) ?? Math.max(0, ...lines.filter(({ to }) => to === id).map(({ from }) => placeOf(from) + 1));
+    const place = known.get(id) ?? Math.max(0, ...lines.filter(({ to }) => to === id).map(({ from }) => placeOf(from) + (models && from in models ? 1 : 0)));
     known.set(id, place);
     return place;
   };
@@ -26,10 +27,22 @@ function groupsOf({ steps, lines, models }: FlowPreview) {
   return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group);
 }
 
-function afterWords({ steps, lines }: FlowPreview, id: string) {
-  const before = lines.flatMap(({ from, to }) => (to === id ? (steps.find((step) => step.id === from)?.label ?? []) : []));
-  if (!before.length) return "Starts first";
-  return `After ${before.length > 2 ? `${before.length} steps` : before.map((label) => `“${label}”`).join(" and ")}`;
+const listed = new Intl.ListFormat("en");
+
+const beforeOf = ({ steps, lines }: FlowPreview, id: string) =>
+  lines.flatMap(({ from, to }) => (to === id ? (steps.find((step) => step.id === from)?.label ?? []) : []));
+
+function afterWords(flow: FlowPreview, id: string) {
+  const before = beforeOf(flow, id);
+  if (!before.length) return "Starts right away";
+  return `${before.length > 1 ? "Joins" : "After"} ${listed.format(before.map((label) => `“${label}”`))}`;
+}
+
+// What the steps of a group are to those before them: side by side, the place where branches meet, or the next one.
+function headOf(flow: FlowPreview, group: FlowPreview["steps"]) {
+  if (group.length > 1) return { icon: Split, words: `In parallel: ${group.length} branches` };
+  const branches = beforeOf(flow, group[0]!.id).length;
+  return branches > 1 ? { icon: Merge, words: `Join: ${branches} branches come together` } : { icon: ArrowDown, words: "One step" };
 }
 
 type Props = { flow: FlowPreview; work: Chosen; models: ChangedModels; onChange: (models: ChangedModels) => void };
@@ -61,6 +74,8 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
   }
 
   const version = versionToRun(flow, models);
+  const groups = groupsOf(flow);
+  const widest = Math.max(0, ...groups.map(({ length }) => length));
   return (
     <section ref={section} tabIndex={-1} aria-label="The flow that will run" className="grid scroll-mt-4 gap-4 border-t pt-4 outline-none *:min-w-0">
       <h3>The flow that will run</h3>
@@ -69,6 +84,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
           items={[
             { label: "Recipe", value: flow.name },
             { label: "Version", value: flow.stored && version === flow.version ? `${version}, already stored` : `${version}, stored when you approve` },
+            ...(groups.length ? [{ label: "In parallel", value: widest > 1 ? `Up to ${widest} steps side by side` : "None, each step waits for the one before" }] : []),
           ]}
         />
       </div>
@@ -84,18 +100,24 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
       />
       {flow.models ? (
         <ol aria-label="Model of each step" className="grid gap-4">
-          {groupsOf(flow).map((group, index) => {
-            const Icon = group.length > 1 ? Split : ArrowDown;
+          {groups.map((group, index) => {
+            const { icon: Icon, words } = headOf(flow, group);
             return (
               <li key={group[0]!.id} className="grid gap-2">
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Icon aria-hidden className="size-4 shrink-0" />
-                  {index + 1}. {group.length > 1 ? `At the same time: ${group.length} steps` : "One step alone"}
+                  {index + 1}. {words}
                 </p>
                 <ul className="grid divide-y rounded-lg border">
-                  {group.map(({ id, label }) => (
+                  {group.map(({ id, label }, branch) => (
                     <li key={id} data-step={id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2">
                       <div className="grid min-w-0 grow basis-64 gap-0.5">
+                        {group.length > 1 && (
+                          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <GitBranch aria-hidden className="size-4 shrink-0" />
+                            Branch {branch + 1} of {group.length}
+                          </span>
+                        )}
                         <span className="font-medium wrap-anywhere">{label}</span>
                         <span className="text-sm text-muted-foreground wrap-anywhere">{afterWords(flow, id)}</span>
                       </div>

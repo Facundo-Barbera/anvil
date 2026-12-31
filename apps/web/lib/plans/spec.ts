@@ -30,6 +30,9 @@ export const layoutByPlanType = {
 
 export type PlanType = keyof typeof layoutByPlanType;
 
+// A diagram with these words was drawn by anvil from the steps, so it is drawn again whenever they change. See drawn.ts.
+export const DRAWN_CLAIM = "The steps, and what each one waits for";
+
 const planTypes = Object.keys(layoutByPlanType) as [PlanType, ...PlanType[]];
 
 const text = (max: number) =>
@@ -151,7 +154,7 @@ export const planSpec = z.strictObject({
           .array(z.int().min(1))
           .optional()
           .describe(
-            "Numbers of the steps that have to end before this one starts, from 1, or [] when it can start right away. The plan can run as a flow, where each step is a thread of its own and those that do not wait for each other run at the same time. Give it in every step",
+            "Numbers, from 1, of the steps whose result this one cannot start without. Steps run in parallel by default: the plan can run as a flow, where each step is a thread of its own, and all that do not wait for each other run at the same time. So give [] for every independent step, and list only true prerequisites, such as a step that makes the code this one builds on or that changes the same files. The order of the list is no reason to wait. Give it in every step",
           ),
         simple: z.boolean().optional().describe("true for small work without hard decisions, which a smaller model does in a flow"),
         owner_decides: z
