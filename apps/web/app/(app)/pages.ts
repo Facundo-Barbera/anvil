@@ -8,5 +8,5 @@ export const pages = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-// A thread of a recipe belongs to its run.
-export const addressOf = ({ id, runId }: ThreadSummary) => (runId ? `/flows/${runId}` : `/threads/${id}`);
+// A thread of a recipe belongs to its run, and one that never worked is only its plan.
+export const addressOf = ({ id, runId, place }: ThreadSummary) => (runId ? `/flows/${runId}` : place === "plan" ? `/plans/${id}` : `/threads/${id}`);

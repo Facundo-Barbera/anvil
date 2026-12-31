@@ -88,6 +88,8 @@ export type Thread = StoredChoice & {
   workflow: Workflow | null;
   workflow_step: number;
   recipe_run_id: string | null;
+  // Its plan was written by hand, and it never had a turn. Null for every other one.
+  only_plan: boolean | null;
   claude?: ClaudeOfThread;
   models_used?: ModelUse[];
   settled_at: string | null;
