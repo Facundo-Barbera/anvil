@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
@@ -15,6 +16,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
 import { ClaudeChoice } from "../claude-choice";
+import { ModelChoice } from "../model-choice";
 import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
@@ -115,6 +117,7 @@ type StartFormProps = { recipe: Offered; project: Project } & Pick<StartOptions,
 
 function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
   const [claudeAccountId, setAccount] = useState<string>();
+  const [choice, setChoice] = useState<Chosen>();
   const { start, forms, write } = useRuns();
   const { go } = useGoing();
   const key = `${project.id} ${recipe.name}`;
@@ -144,7 +147,7 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
     const [first] = needed.length ? needed.filter(({ from }) => !from || from === "title") : [];
     const said = first && inputs[first.name];
     const asked = Array.isArray(said) ? said.join("\n") : String(said ?? recipe.title);
-    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId })}`);
+    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, choice })}`);
   }
 
   return (
@@ -162,6 +165,11 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
         </div>
       )}
       {needed.map(control)}
+      <div className="grid justify-items-start gap-1.5 text-sm font-medium">
+        <span>Model</span>
+        <ModelChoice value={choice ?? project.choice} onChange={setChoice} className="max-w-full bg-tint text-foreground" />
+        <p className="font-normal text-muted-foreground">For every step whose script names no other one.</p>
+      </div>
       {accounts.length > 1 && (
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>Claude account</span>

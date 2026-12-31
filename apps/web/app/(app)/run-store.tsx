@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelChoice } from "@anvil/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/view";
 import { forYou, isOpen } from "@/lib/recipes/steps";
@@ -12,7 +13,7 @@ import { useLook } from "./look";
 export type Tab = "needs-you" | "runs" | "start";
 export type Values = Record<string, unknown>;
 type Answer = { wait: string; choice: string; note?: string; shown?: string };
-type Starting = { recipe: Offered; projectId: string; projectName: string; inputs: Values; asked: string; claudeAccountId?: string };
+type Starting = { recipe: Offered; projectId: string; projectName: string; inputs: Values; asked: string; claudeAccountId?: string; choice?: ModelChoice };
 
 type Store = {
   // Null until they were loaded once.
@@ -167,12 +168,12 @@ export function RunStore({ children }: { children: ReactNode }) {
   const start = useCallback<Store["start"]>(
     (what) => {
       const id = `run_${crypto.randomUUID().replaceAll("-", "")}`;
-      const { recipe, projectId, inputs, claudeAccountId } = what;
+      const { recipe, projectId, inputs, claudeAccountId, choice } = what;
       unstored.current.add(id);
       setStarting((current) => ({ ...current, [id]: viewOf(id, what) }));
       // A recipe that was turned on a moment ago has to be on before it can start.
       void turning.current.then(async () => {
-        const { error } = errorOf(await post("/api/recipes", { action: "start", id, projectId, recipe: recipe.name, inputs, claudeAccountId }));
+        const { error } = errorOf(await post("/api/recipes", { action: "start", id, projectId, recipe: recipe.name, inputs, claudeAccountId, ...choice }));
         if (error) return setRefused((current) => ({ ...current, [id]: error }));
         unstored.current.delete(id);
         setForms((current) => without(current, `${projectId} ${recipe.name}`));

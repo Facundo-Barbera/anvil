@@ -12,7 +12,7 @@ import { settledBecause, until } from "../place";
 import { When } from "../when";
 import { AccountFacts } from "./claude-account";
 import type { ThreadView } from "./load";
-import { duration, fileSize, models, totalMs, usd } from "../format";
+import { duration, fileSize, inWords, refusedInWords, tokens, totalMs, usd, usedInWords } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
 
@@ -52,8 +52,22 @@ function whereItIs({ settledAt, settledBecause: because, snoozedUntil, pinned }:
 
 const seconds = (ms: number | null) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
 
-const tokens = (count: number) =>
-  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
+// What the last turn that asked Claude something really used.
+function usedFacts({ used }: ThreadDetail) {
+  const last = used.filter(({ turn }) => turn === used.at(-1)?.turn);
+  if (!last.length) return [];
+  return [
+    {
+      label: "Model used",
+      value: last.map((use) => (
+        <p key={`${use.model} ${use.effort} ${use.fast} ${use.fast_refused}`}>
+          {usedInWords(use)}
+          {use.fast_refused && <span className="block text-muted-foreground">{refusedInWords(use.fast_refused)}</span>}
+        </p>
+      )),
+    },
+  ];
+}
 
 // How much of the time was the model, and whether it wrote for long or only took long to begin.
 function paceFacts(pace: Pace) {
@@ -103,7 +117,8 @@ export function Details({ thread, cost, pace, accounts }: DetailsProps) {
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
           { label: "Claude account", value: <AccountFacts thread={thread} accounts={accounts} /> },
-          { label: "Last model", value: models[thread.model].name },
+          { label: "Next model", value: inWords(thread.choice) },
+          ...usedFacts(thread),
           ...(pace ? paceFacts(pace) : []),
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
           { label: "Created by", value: thread.createdByName },

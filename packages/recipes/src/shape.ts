@@ -1,4 +1,4 @@
-import { computeTypes } from "@anvil/protocol";
+import { computeTypes, efforts, modelNames } from "@anvil/protocol";
 import { z } from "zod";
 import { events } from "./events.js";
 
@@ -84,7 +84,10 @@ const thread = z.strictObject({
   prompt: text,
   title: text.optional(),
   access: z.enum(["none", "read", "write"]).optional(),
-  model: z.enum(["sonnet", "opus"]).optional(),
+  // Without them, those of the run.
+  model: z.enum(modelNames).optional(),
+  effort: z.enum(efforts).optional(),
+  fast: z.boolean().optional(),
   continue: text.optional(),
 });
 export type ThreadOptions = z.output<typeof thread>;

@@ -1,5 +1,6 @@
 import "server-only";
 import { listClaudeAccounts } from "@/lib/claude/accounts";
+import { defaultChoice, readChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { e2e } from "@/lib/access";
@@ -246,6 +247,7 @@ export async function startOptions({ id, email }: Owner) {
       .map((project) => ({
         id: project.id,
         name: project.name,
+        choice: readChoice(project) ?? defaultChoice,
         // The ids of the recipes it can use. Its own win over general ones with the same name.
         recipes: usableIn(recipes, project.id).map((recipe) => recipe.id),
         active: Object.fromEntries(active.filter(({ project_id }) => project_id === project.id).map(({ recipe, inputs }) => [recipe, inputs])),
@@ -269,11 +271,11 @@ export async function turn(owner: Owner, projectId: string, recipe: string, on: 
   await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string }) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string } & WantedModel) {
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

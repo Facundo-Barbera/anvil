@@ -2,17 +2,19 @@ import type { Attachment, ThreadPart } from "@anvil/protocol";
 import type { UIMessage } from "ai/ui";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { attachmentsOf } from "@/lib/threads/prompt";
+import type { ModelUse } from "@/lib/threads/types";
 import type { listParts } from "@/lib/threads/parts";
 import type { FilesToView } from "@/lib/files";
+import { usedInWords } from "../format";
 
 export type ThreadMessage = UIMessage<
-  { author?: string; at?: string; key?: string; ms?: number; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
+  { author?: string; at?: string; key?: string; ms?: number; used?: string; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
 >;
 
-export const turnMessage = (version: number, parts: ThreadPart[], ms?: number): ThreadMessage => ({
+export const turnMessage = (version: number, parts: ThreadPart[], end?: { ms?: number; used?: string }): ThreadMessage => ({
   id: String(version),
   role: "assistant",
-  metadata: { ms },
+  metadata: { ...end },
   parts: parts as ThreadMessage["parts"],
 });
 
@@ -29,7 +31,7 @@ function said({ action, detail }: ThreadDetail["history"][number], prompt: strin
 export function withSent(messages: ThreadMessage[], sent: ThreadMessage[]) {
   const left = new Map(sent.map((message) => [message.id, message]));
   const placed = messages.flatMap((message) => {
-    const { ms, ...metadata } = message.metadata ?? {};
+    const { ms, used, ...metadata } = message.metadata ?? {};
     const pieces: ThreadMessage[] = [{ ...message, metadata, parts: [] }];
     for (const part of message.parts) {
       if (part.type !== "data-message") {
@@ -46,7 +48,7 @@ export function withSent(messages: ThreadMessage[], sent: ThreadMessage[]) {
     }
     const shown = pieces.filter(({ parts }) => parts.length);
     const last = shown.findLast(({ role }) => role === "assistant");
-    if (last && ms !== undefined) last.metadata = { ...last.metadata, ms };
+    if (last && ms !== undefined) last.metadata = { ...last.metadata, ms, used };
     return shown;
   });
   return { placed, left: [...left.values()] };
@@ -73,8 +75,15 @@ export const sentOf = ({ sent, state }: ThreadDetail, files: FilesToView): Threa
     parts: [{ type: "text", text: message }, ...filesOf(attachments, files)],
   }));
 
+// What the agent of a turn used. Its helpers do not say their effort, and the details show them.
+function usedIn(used: ModelUse[], version: number) {
+  const own = used.filter(({ turn, effort }) => turn === version && effort);
+  const words = own.map((use) => usedInWords(use) + (use.fast_refused ? ", fast mode not given" : ""));
+  return words.length ? words.join(", then ") : undefined;
+}
+
 export function messagesOf(
-  { id, history, prompt, turns }: ThreadDetail,
+  { id, history, prompt, turns, used }: ThreadDetail,
   rows: Awaited<ReturnType<typeof listParts>>,
   files: FilesToView,
 ): ThreadMessage[] {
@@ -85,7 +94,7 @@ export function messagesOf(
     if (action === "start") {
       const parts = turnOf(version);
       const turn = turns.find((item) => item.version === version);
-      return parts.length ? turnMessage(version, parts, turn?.ms ?? undefined) : null;
+      return parts.length ? turnMessage(version, parts, { ms: turn?.ms ?? undefined, used: usedIn(used, version) }) : null;
     }
     if (action === "finish") {
       const response = String(detail.response);

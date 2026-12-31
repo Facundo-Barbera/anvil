@@ -1,4 +1,5 @@
 import "server-only";
+import { ModelChoiceError, readChoice, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
 import { activeRecipes, answerWait, call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
@@ -16,6 +17,7 @@ async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   try {
     return await work;
   } catch (error) {
+    if (error instanceof ModelChoiceError) throw new ToolError("invalid_input", error.message);
     if (error instanceof RecipeError) {
       throw new ToolError(error.code, error.message, error.code === "owner_decides" && runId ? { reviewUrl: runUrl(runId) } : {});
     }
@@ -34,6 +36,7 @@ function present(run: Listed, records: RecipeRecord[]) {
     outputs: run.outputs,
     failure: run.failure,
     claude_account: run.claude_account?.name ?? null,
+    model: readChoice(run),
     waits: records.flatMap((record) => {
       const { options } = record;
       if (record.state !== "pending" || !("ask" in options)) return [];
@@ -160,12 +163,12 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
-    const { inputs, idempotencyKey, version = recipe.latest_version } = input;
+    const { inputs, wanted, idempotencyKey, version = recipe.latest_version } = input;
     const claudeAccountId = await accountId(bot, input.claudeAccount);
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, idempotencyKey }));
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, idempotencyKey }));
     return get(bot, run.id);
   },
 

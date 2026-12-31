@@ -51,7 +51,7 @@ A part `data-message` in the progress marks where the agent read a message, and 
 
 ## What the model took
 
-`src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written and thought, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
+`src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written to the cache, written and thought, the effort that Claude Code applied, whether it answered in fast mode and why not, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
 
 ## Planning turns
 
@@ -95,7 +95,9 @@ In every case the turn is queued again with the code `machine_lost`, at most twi
 
 `src/managed-settings.ts` is written to `/etc/claude-code`. It allows only Anthropic's own API, pins the endpoint, proxy and certificate variables, and blanks every setting that runs a helper command. `allowedProviders` alone is not enough: a project `apiKeyHelper` runs with the token in its environment, and a proxy is not checked.
 
-The same file sets how the agent works: Opus at medium effort, 10 minutes for a Bash command and up to 60 if it asks, and at most 16,000 characters of its output in the conversation. Longer output goes to a file.
+The same file sets how the agent works: 10 minutes for a Bash command and up to 60 if it asks, and at most 16,000 characters of its output in the conversation. Longer output goes to a file.
+
+The model, its effort and fast mode are not in it, because each thread has its own. The grant of a turn names them, a message can change them in the middle of one, and `src/agent.ts` gives them to Claude Code. A worker says `choices` when it asks for work. One that does not is from before them: anvil leaves it only the turns it can do, Opus or Sonnet in medium.
 
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
 

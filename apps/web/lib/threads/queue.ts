@@ -1,10 +1,11 @@
 import "server-only";
-import type { Attachment, Failure, GrantedStep, LossEvidence, LostJournal, Model, Vitals } from "@anvil/protocol";
+import type { Attachment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
 import { turnSteps } from "@/lib/workflow/turn";
-import { attachmentsOf, modelOf, pendingEntries, versionOfLastTurn, type Entry } from "./prompt";
+import { CHOICE, choiceOf } from "./choice";
+import { attachmentsOf, pendingEntries, versionOfLastTurn, type Entry } from "./prompt";
 import type { SentMessage, Thread, ThreadAccess } from "./types";
 
 export type QueuedThread = {
@@ -22,7 +23,7 @@ export type RunningThread = QueuedThread & {
   workflow: Workflow;
   turnId: string;
   steps: GrantedStep[];
-  model: Model;
+  choice: ModelChoice;
   attachments: Attachment[];
   messages: SentMessage[];
   claude: ClaudeOfTurn;
@@ -133,15 +134,16 @@ export function threadQueue(changed: () => void) {
     async current(threadId: string) {
       const { data, error } = await admin
         .from("threads")
-        .select("state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step")
+        .select(`state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step, ${CHOICE}`)
         .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & Approvable>();
+        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & StoredChoice & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
       if (!data) return null;
       const step = data.workflow?.steps[data.workflow_step];
       return {
         state: data.state,
         stateVersion: data.state_version,
+        choice: choiceOf(data),
         needsApproval: needsApproval(data) || (step !== undefined && "approval" in step),
       };
     },
@@ -192,7 +194,7 @@ export function threadQueue(changed: () => void) {
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
         turnId: String(thread.state_version),
         steps,
-        model: modelOf(history, sent, thread.model),
+        choice: choiceOf(thread),
         attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments }) => attachments)],
         claude,
         messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],

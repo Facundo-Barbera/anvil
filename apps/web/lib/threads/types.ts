@@ -1,4 +1,4 @@
-import type { Attachment, Failure as WorkerFailure, Model } from "@anvil/protocol";
+import type { Attachment, Failure as WorkerFailure, StoredChoice, WantedModel } from "@anvil/protocol";
 import type { Workflow } from "@/lib/workflow/declaration";
 
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
@@ -30,10 +30,9 @@ export type ClaudeState = {
 };
 
 // A message somebody wrote to a thread, as the table keeps it.
-export type SentMessage = {
+export type SentMessage = StoredChoice & {
   id: string;
   message: string;
-  model: Model | null;
   attachments: Attachment[];
   actor_kind: "owner" | "bot";
   actor_id: string | null;
@@ -44,7 +43,21 @@ export type SentMessage = {
   created_at: string;
 };
 
-export type Thread = {
+// What a turn really used, as the function models_used adds up its calls. An earlier worker did not tell the effort.
+export type ModelUse = {
+  turn: number;
+  // The id of the model, as Claude names it.
+  model: string;
+  effort: string | null;
+  fast: boolean;
+  // Why Claude did not answer in fast mode, when that was asked for.
+  fast_refused: string | null;
+  account: string | null;
+  calls: number;
+};
+
+// Its model is the one of the next turn. Without one it is a thread from before there was a choice.
+export type Thread = StoredChoice & {
   id: string;
   owner_id: string;
   client_id: string | null;
@@ -56,7 +69,6 @@ export type Thread = {
   // A plan has to be approved before the work, also when the workflow asks for none.
   ask_first: boolean;
   delivery: DeliveryRequest | null;
-  model: string | null;
   idempotency_key: string | null;
   state: ThreadState;
   state_version: number;
@@ -72,6 +84,7 @@ export type Thread = {
   workflow_step: number;
   recipe_run_id: string | null;
   claude?: ClaudeOfThread;
+  models_used?: ModelUse[];
   settled_at: string | null;
   machine_report?: string | null;
   undelivered?: Pick<SentMessage, "id" | "message" | "created_at">[];
@@ -80,7 +93,7 @@ export type Thread = {
   updated_at: string;
 };
 
-export type NewThread = {
+export type NewThread = WantedModel & {
   prompt: string;
   title?: string;
   project_id?: string;
@@ -88,15 +101,13 @@ export type NewThread = {
   access?: ThreadAccess;
   ask_first?: boolean;
   delivery?: DeliveryRequest;
-  model?: Model;
   claude_account_id?: string;
   attachments?: Attachment[];
   idempotency_key?: string;
 };
 
-export type NewMessage = {
+export type NewMessage = WantedModel & {
   message: string;
-  model?: Model;
   attachments?: Attachment[];
   idempotency_key?: string;
 };

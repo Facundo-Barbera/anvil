@@ -1,11 +1,10 @@
 import type { Direct } from "./direct.js";
+import type { Effort, Model } from "./models.js";
 import type { WorkspaceToken } from "./publisher.js";
 
 export interface RepositoryGrant extends WorkspaceToken {
   access: "read" | "write";
 }
-
-export type Model = "sonnet" | "opus";
 
 export type Setup = "docker";
 
@@ -23,11 +22,14 @@ export type Attachment = { id: string; name: string; type: string; size: number 
 
 export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
 
-// A message for the agent. offered says that a worker had it before, so the conversation may already hold it.
+// A message for the agent. offered says that a worker had it before, so the conversation may already hold it. The model
+// is the one to go on with from here, or null to keep the one there is.
 export type TurnMessage = {
   id: string;
   text: string;
   model: Model | null;
+  effort?: Effort | null;
+  fast?: boolean | null;
   attachments: AttachedFile[];
   offered: boolean;
 };
@@ -65,6 +67,8 @@ export type TurnGrant = Grant & {
   attachments: AttachedFile[];
   messages: TurnMessage[];
   model: Model;
+  effort?: Effort;
+  fast?: boolean;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   claude: { secretId: string; region: string; credentials: SecretCredentials };
@@ -92,6 +96,15 @@ export interface ModelCall {
   // Everything it read, with what came from the cache.
   inputTokens: number;
   cachedTokens: number;
+  // What it wrote to the cache, also part of what it read, and how much of that is kept for an hour. An earlier worker
+  // does not say, and neither the rest down to fastRefused.
+  cacheWriteTokens?: number;
+  cacheWrite1hTokens?: number;
+  // The effort that Claude Code applied. Null when it does not say, as for a helper of the agent.
+  effort?: Effort | null;
+  // Whether Claude answered in fast mode, and why not when that was asked for.
+  fast?: boolean;
+  fastRefused?: string | null;
   // Everything it wrote, with its thinking.
   outputTokens: number;
   thinkingTokens: number;

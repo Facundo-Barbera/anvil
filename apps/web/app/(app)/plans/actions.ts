@@ -3,12 +3,15 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
+import { ModelChoiceError } from "@anvil/protocol";
+import { z } from "zod";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { prepareFlow } from "@/lib/plans/run";
 import { RecipeError } from "@/lib/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
+import { wantedModel } from "@/lib/threads/requests";
 
 type ReviewState = { error?: string };
 
@@ -24,7 +27,7 @@ const messages: Record<DecisionError | "empty_comment", string> = {
 };
 
 const reasonOf = (error: unknown) => {
-  if (error instanceof RecipeError) return error.message;
+  if (error instanceof RecipeError || error instanceof ModelChoiceError) return error.message;
   console.error("The flow of a plan failed", error instanceof Error ? error.message : "unknown");
   return "Try again.";
 };
@@ -42,18 +45,20 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
 
   const note = String(form.get("note") ?? "").trim();
   const decision = form.get("decision");
+  // For the work, whether the thread does it or a flow.
+  const wanted = z.object(wantedModel).parse(JSON.parse(String(form.get("model") ?? "{}")));
   let start: Awaited<ReturnType<typeof prepareFlow>> | undefined;
   let input: Decision;
   if (decision === "flow") {
     // Before the decision, so that a plan that cannot be a flow is not approved as one.
     try {
-      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note });
+      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note, wanted });
     } catch (error) {
       return { error: `The flow could not be made. ${reasonOf(error)}` };
     }
-    input = { ...target, decision: "approved", note, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
+    input = { ...target, decision: "approved", note, wanted, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
   } else if (decision === "approved") {
-    input = { ...target, decision: "approved", note };
+    input = { ...target, decision: "approved", note, wanted };
   } else {
     const comments = [...form.entries()]
       .filter(([name]) => name.startsWith("comment:"))
@@ -67,6 +72,7 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     const result = await decidePlan(input);
     if (!result.ok) return { error: messages[result.code] };
   } catch (error) {
+    if (error instanceof ModelChoiceError) return { error: error.message };
     console.error("Review failed", error instanceof Error ? error.message : "unknown");
     return { error: "The decision was not saved. Try again." };
   }

@@ -29,7 +29,7 @@ An approved plan can run as a flow, from its page in Plans or with the decision 
 
 - `apps/web/lib/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, one that puts their commits together, and one that checks the result. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
 - What each step waits for is its `after`. A plan without it uses the arrows of its dependency graph, if every step is one of its parts, and otherwise the steps go one after the other (`streams.ts`). Steps that do not wait for each other run at the same time. A step at the end that changes nothing is part of the last check.
-- Each step gets its part of the plan, the sections of `details` that name it or no step, the note of the approval, and the `AGENTS.md` or `CLAUDE.md` of the repository. Steps run on Opus, and on Sonnet if they are `simple` or change nothing. The last check runs on Sonnet.
+- Each step gets its part of the plan, the sections of `details` that name it or no step, the note of the approval, and the `AGENTS.md` or `CLAUDE.md` of the repository. Steps run on the model chosen for the work with the approval, else on the one that wrote the plan, and always on Sonnet if they are `simple` or change nothing. The last check runs on Sonnet.
 - The commits are merged on top of the newest default branch, checked by CI, and pushed there if the project allows it. Otherwise a pull request is opened. If CI fails or the branch moved meanwhile, another round starts from the newest one.
 - Only a step with `owner_decides` asks the owner something.
 - The input `plan` of the recipe has the thread and version of the plan, and is how its page finds the runs. A recipe that was already made from that version is started as it is, so an edit stays. A newer version of the plan is a newer version of the recipe.
@@ -71,6 +71,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 | `step(name, code)` | Runs code once. Code is a function, or commands on a machine of their own | `outputs`, `artifacts` |
 | `wait(name, options)` | Sleeps until someone answers `ask`, or an `event` happens | `outputs`, `answered_by` |
 
+- `thread` takes `model` ("opus", "sonnet" or "fable"), `effort` ("low" to "max") and `fast`, only for fable. What a step names wins. The rest comes from the choice the run was started with, else from the project, else Opus in medium. A thread that goes on with `continue` keeps its own.
 - Every result is stored before the script goes on. To continue, anvil runs the script again from its first line, and each verb that already has a result returns it. So code outside a step must not read or write anything, and names must not repeat within a job.
 - Whoever started the run answers its `ask`: the bot, or the person if a person did. With `for: "owner"` it is for the owner, and `reply` refuses the answer of a bot with `owner_decides`. Use it only for a decision that is the owner's by design. `waits` in `status` and in the webhook have `for`, "owner" or "bot".
 - If the server stops in the middle of a step, the step runs again. Its code must be safe to repeat, as every GitHub change is.

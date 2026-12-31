@@ -1,9 +1,11 @@
 import "server-only";
+import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { ownerEmail } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { WHOLE_PLAN, type PlanComment } from "@/lib/plans/outline";
 import { readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
+import { choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { ThreadState } from "@/lib/threads/types";
@@ -26,8 +28,9 @@ export type Decision = {
   planVersion: number;
   planSha256: string;
 } & (
-  // With handOver something else does the work, so the thread is done, and that is what it answers.
-  | { decision: "approved"; note?: string; handOver?: string }
+  // The model is for the work, instead of the one that wrote the plan. With handOver something else does the work, so the
+  // thread is done, and that is what it answers.
+  | { decision: "approved"; note?: string; wanted?: WantedModel; handOver?: string }
   | { decision: "changes_requested"; comments: PlanComment[] }
 );
 
@@ -73,6 +76,8 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
   }
 
   const bot = input.actor.kind === "bot" ? input.actor.bot : null;
+  const wanted = input.decision === "approved" ? (input.wanted ?? {}) : {};
+  const choice = wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), input.threadId), wanted) : null;
   const { data, error } = await adminClient().rpc("decide_plan", {
     p_owner: owner,
     p_client_id: bot?.id ?? null,
@@ -84,6 +89,7 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     p_note: input.decision === "approved" ? input.note?.trim() || null : null,
     p_comments: input.decision === "changes_requested" ? input.comments : null,
     p_hand_over: input.decision === "approved" ? (input.handOver ?? null) : null,
+    ...choiceArgs(choice),
   });
 
   if (error) {

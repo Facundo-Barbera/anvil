@@ -18,7 +18,7 @@ function connected() {
   return current;
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "claude_account_id" | "attachments" | "idempotency_key">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "effort" | "fast" | "claude_account_id" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
@@ -33,10 +33,10 @@ export async function launchThread(ownerId: string, task: Launch) {
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id" | "ask_first" | "claude_account_id">,
+  { prompt: message, ...rest }: Omit<Launch, "project_id" | "ask_first" | "claude_account_id">,
 ) {
   const { router } = connected();
-  await threadCore().send(threadId, { message, model, attachments, idempotency_key }, { kind: "owner", id: ownerId });
+  await threadCore().send(threadId, { message, ...rest }, { kind: "owner", id: ownerId });
   after(() => router.dispatch());
 }
 

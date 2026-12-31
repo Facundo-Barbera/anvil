@@ -1,4 +1,5 @@
 import "server-only";
+import { efforts, ModelChoiceError, modelNames } from "@anvil/protocol";
 import { z } from "zod";
 import { attachment } from "@/lib/artifacts";
 import { answer, isOwnPage } from "@/lib/http";
@@ -9,9 +10,12 @@ import { requireAccess, type Owner } from "@/lib/session";
 import { withTimes } from "@/lib/timing";
 import { ThreadError } from "./core";
 
+// A page that was open before there was a choice names only the model, or nothing.
+export const wantedModel = { model: z.enum(modelNames).optional(), effort: z.enum(efforts).optional(), fast: z.boolean().optional() };
+
 export const draft = z.object({
   message: z.string().trim().min(1),
-  model: z.enum(["sonnet", "opus"]),
+  ...wantedModel,
   attachments: z.array(attachment),
 });
 
@@ -29,7 +33,7 @@ const recipeRefusals: Record<RecipeError["code"], string | null> = {
 
 function refusalOf(error: unknown) {
   if (error instanceof RecipeError) return recipeRefusals[error.code] ?? error.message;
-  if (error instanceof OwnerError || error instanceof ClaudeAccountError) return error.message;
+  if (error instanceof OwnerError || error instanceof ClaudeAccountError || error instanceof ModelChoiceError) return error.message;
   if (!(error instanceof ThreadError) || error.code === "internal") return null;
   if (error.code === "owned_by_recipe") return "A flow is using this thread. Continue it when the flow has ended.";
   return "This thread changed. Reload the page.";

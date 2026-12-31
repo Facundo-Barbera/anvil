@@ -1,0 +1,31 @@
+"use client";
+
+import type { ModelChoice as Chosen } from "@anvil/protocol";
+import { Notice } from "@anvil/ui/notice";
+import { useRef, useState } from "react";
+import { ModelChoice } from "../model-choice";
+import { chooseModelOf } from "./actions";
+
+export function ProjectModel({ id, name, saved }: { id: string; name: string; saved: Chosen }) {
+  const [chosen, setChosen] = useState<Chosen>();
+  const [error, setError] = useState<string>();
+  const last = useRef(0);
+
+  // The menu stays open, so the next choice can come before the last one is stored.
+  async function choose(next: Chosen) {
+    const turn = ++last.current;
+    setChosen(next);
+    setError(undefined);
+    const result = await chooseModelOf(id, next).catch(() => ({ error: "anvil could not be reached. Try again." }));
+    if (turn !== last.current) return;
+    setChosen(undefined);
+    setError(result.error);
+  }
+
+  return (
+    <div className="grid justify-items-start gap-2">
+      <ModelChoice label={`Model of ${name}`} value={chosen ?? saved} onChange={(next) => void choose(next)} className="max-w-full bg-tint text-foreground" />
+      {error && <Notice kind="error" title={error} />}
+    </div>
+  );
+}

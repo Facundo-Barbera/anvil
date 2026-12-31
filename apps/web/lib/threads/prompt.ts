@@ -1,18 +1,11 @@
-import { attachmentPath, type Attachment, type Model } from "@anvil/protocol";
+import { attachmentPath, type Attachment } from "@anvil/protocol";
 import type { StoredPlan } from "@/lib/plans/store";
-import type { HistoryEntry, SentMessage } from "./types";
+import type { HistoryEntry } from "./types";
 
 type ApprovedPlan = Pick<StoredPlan, "version" | "sha256" | "spec">;
 export type Entry = Pick<HistoryEntry, "action" | "detail" | "state_version">;
 
 export const attachmentsOf = ({ detail }: Pick<Entry, "detail">) => (detail.attachments ?? []) as Attachment[];
-
-// Replies were part of the history before they had a table of their own.
-export function modelOf(history: Pick<Entry, "detail">[], messages: Pick<SentMessage, "model">[], first: string | null): Model {
-  const chosen =
-    messages.findLast(({ model }) => model)?.model ?? history.findLast(({ detail }) => detail.model)?.detail.model ?? first;
-  return chosen === "opus" ? "opus" : "sonnet";
-}
 
 export function withFiles(message: string, attachments: Attachment[]) {
   const files = attachments.map((file) => `- ${attachmentPath(file)}`);

@@ -1,3 +1,5 @@
+import { efforts, modelNames, type WantedModel } from "@anvil/protocol";
+import { wantsModel } from "@/lib/threads/choice";
 import { z } from "zod";
 import { planContent } from "@/lib/plans";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -16,6 +18,16 @@ const text = z.string().trim().min(1);
 const nextAction = z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }).nullable();
 
 const accountState = z.enum(["connected", "session_failed", "out_of_limit"]);
+const modelName = z.enum(modelNames);
+const effortLevel = z.enum(efforts);
+// The same three for whatever starts work. What is left out stays as it is, or comes from the flow, the project or anvil.
+const wantedModel = {
+  model: modelName.optional().describe("opus (Opus 5.6) for most work, sonnet (Sonnet 5.6) for simple tasks, fable (Fable 5.2) only when the owner asked for it, never by your own choice. Leave it out to use what the thread, flow or project has; anvil's own default is opus in medium"),
+  effort: effortLevel.optional().describe("How much it thinks. medium by default for each model"),
+  fast: z.boolean().optional().describe("Fast mode, only for fable, and only when the owner asked for it. It is paid with usage credits, also when the plan has usage left"),
+};
+const modelChoice = z.object({ model: modelName, effort: effortLevel, fast: z.boolean() });
+
 const accountName = text.max(60).describe("Its name, as list_claude_accounts shows it");
 const setupToken = z
   .string()
@@ -55,6 +67,10 @@ const threadStatus = z.object({
     .object({ name: z.string(), state: accountState, out_of_limit_until: z.string().nullable() })
     .nullable()
     .describe("The Claude account of its next turn. A queued thread whose account is out of limit starts by itself after that time, or at once with another account: claude_account in reply"),
+  model: modelChoice.describe("What its next turn uses"),
+  model_used: z
+    .array(z.object({ model: z.string(), effort: z.string().nullable(), fast: z.boolean(), fast_refused: z.string().nullable(), claude_account: z.string().nullable(), calls: z.number() }))
+    .describe("What its last turn really used, by the calls to Claude. fast_refused says why Claude did not give fast mode"),
   undelivered_messages: z
     .array(z.object({ message_id: z.string(), message: z.string(), sent_at: z.string() }))
     .describe("Messages the agent has not read yet"),
@@ -82,6 +98,7 @@ const recipeStatus = z.object({
   outputs: values,
   failure: z.string().nullable(),
   claude_account: z.string().nullable().describe("The Claude account chosen for this run. null is that of the project"),
+  model: modelChoice.nullable().describe("The model chosen for this run. null is that of the project. A step of the recipe can name another one"),
   waits: z.array(
     z.object({
       wait: z.string(),
@@ -120,7 +137,6 @@ export default {
   asked: ({ topic }) => topic,                         // what a run was asked, in words. Its first line names the run
   inputs: {                                            // plain data. type is text, list, choice, number, switch or json
     topic: { type: "text", title: "What to look at", long: true },
-    model: { type: "choice", title: "Model", options: { sonnet: "Simple work", opus: "Hard work" }, default: "sonnet" },
   },
   steps: [                                             // labels in order, as job/name. Names in one entry run together
     { names: { "bugs/look": "Look for bugs", "tests/look": "Look for missing tests" } },
@@ -131,15 +147,15 @@ export default {
     { names: { "fix/merge-pr": "Merge it" }, sometimes: true },
   ],
   jobs: {                                              // jobs without needs start at once, side by side
-    bugs: { run: ({ input, thread }) => thread("look", { model: input.model, prompt: \`Look for bugs in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
-    tests: { run: ({ input, thread }) => thread("look", { model: input.model, prompt: \`Look for missing tests in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
+    bugs: { run: ({ input, thread }) => thread("look", { prompt: \`Look for bugs in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
+    tests: { run: ({ input, thread }) => thread("look", { prompt: \`Look for missing tests in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
     fix: {
       needs: ["bugs", "tests"],                        // waits for both, and gets their outputs
       permissions: { github: ["contents:write", "pull_requests:write"] },
       async run({ input, needs, thread, step, wait }) {
         const found = [...(needs.bugs.found ?? []), ...(needs.tests.found ?? [])];
         if (!found.length) return { outputs: { found: 0 } };
-        const work = await thread("fix", { access: "write", model: input.model, prompt: "Fix these and commit:\\n" + found.join("\\n") });
+        const work = await thread("fix", { access: "write", effort: "high", prompt: "Fix these and commit:\\n" + found.join("\\n") });
         const { branch, commit } = pushed(work);
         const pr = await openPr({ step }, { branch, title: "Fix " + input.topic.split("\\n")[0], body: found.join("\\n") });
         const ci = await wait("ci", { event: "github.checks", match: { sha: commit } });
@@ -152,7 +168,7 @@ export default {
 };
 
 The three verbs, each with a name (a-z, 0-9, -) used once in its job. In a loop, add the round to the name.
-- thread(name, { prompt, access: "none" | "read" | "write", model, title, continue }) runs an agent. It returns outputs (what it passed to set_outputs, plus delivery), response, thread_id and artifacts. continue is the thread_id of an earlier one.
+- thread(name, { prompt, access: "none" | "read" | "write", model, effort, fast, title, continue }) runs an agent. model is "opus", "sonnet" for simple tasks, or "fable" only when the owner asked for it. effort is "low", "medium", "high", "xhigh" or "max". Leave them out to use what the run was started with; what a step names wins. It returns outputs (what it passed to set_outputs, plus delivery), response, thread_id and artifacts. continue is the thread_id of an earlier one.
 - step(name, async ({ github, now, random }) => ({ outputs })) runs code once. step(name, { runsOn: "ec2-small", commands: ["npm test"], setup: ["docker"], artifacts: ["report/"] }) runs commands on a machine, without an agent.
 - wait(name, { ask, choices, note_for, show, for: "owner" }) asks whoever started the run, or only the owner. It returns outputs.choice and outputs.note. wait(name, { event: "github.checks", match: { sha } }) returns outputs.conclusion, "success" or "failure", and outputs.summary.
 Each run of a job returns { outputs: { ... } }. An error it throws fails the run.
@@ -226,9 +242,13 @@ function statusOf(thread: BotThread): z.input<typeof threadStatus> {
     next_action: nextFor(thread),
     failure: thread.failure,
     claude_account: thread.claude ? { name: thread.claude.name, state: thread.claude.state, out_of_limit_until: thread.claude.until } : null,
+    model: thread.choice,
+    model_used: thread.used.map(({ model, effort, fast, fast_refused, account, calls }) => ({ model, effort, fast, fast_refused, claude_account: account, calls })),
     undelivered_messages: thread.undelivered.map(({ id, message, sentAt }) => ({ message_id: id, message, sent_at: sentAt })),
   };
 }
+
+const wantedOf = ({ model, effort, fast }: WantedModel): WantedModel => ({ model, effort, fast });
 
 function changeOf(thread: BotThread): z.input<typeof stateChange> {
   return { thread_id: thread.id, state: thread.state, state_version: thread.stateVersion };
@@ -244,7 +264,7 @@ export const tools = [
       title: text.optional(),
       project: projectName.optional(),
       access: z.enum(["none", "read", "write"]).optional().describe("What the thread may touch in the project's repository: read by default. write needs the owner's grant for this bot and project; list_projects shows it"),
-      model: z.enum(["sonnet", "opus"]).optional(),
+      ...wantedModel,
       plan_first: z.boolean().optional().describe("true: the thread first hands in a plan and waits for approval, then runs the steps of the workflow. It asks only once if the workflow has an approval step of its own"),
       claude_account: accountName.optional().describe("The Claude account that works on it, by name. That of the project by default. list_claude_accounts shows them"),
       delivery: z
@@ -272,7 +292,7 @@ export const tools = [
         project: input.project,
         access: input.access,
         planFirst: input.plan_first,
-        model: input.model,
+        wanted: wantedOf(input),
         claudeAccount: input.claude_account,
         delivery: input.delivery && {
           branch: input.delivery.branch,
@@ -542,12 +562,13 @@ export const tools = [
       version: recipeVersion.optional(),
       inputs: values.default({}).describe("Added to the default inputs of the project"),
       claude_account: accountName.optional().describe("The Claude account of all its threads, by name. That of the project by default"),
+      ...wantedModel,
       idempotency_key: z.string().min(1).optional(),
     }),
     output: recipeStatus,
     annotations: writes,
-    async run({ project, recipe, version, inputs, claude_account, idempotency_key }, { bot, wakeRecipes }) {
-      const run = await botRecipes.start(bot, { project, recipe, version, inputs, claudeAccount: claude_account, idempotencyKey: idempotency_key });
+    async run({ project, recipe, version, inputs, claude_account, idempotency_key, ...wanted }, { bot, wakeRecipes }) {
+      const run = await botRecipes.start(bot, { project, recipe, version, inputs, claudeAccount: claude_account, wanted, idempotencyKey: idempotency_key });
       wakeRecipes();
       return run;
     },
@@ -632,6 +653,7 @@ export const tools = [
       plan_version: planVersion,
       plan_sha256: z.string().regex(/^[0-9a-f]{64}$/),
       note: text.optional(),
+      ...wantedModel,
     }),
     output: stateChange.extend({
       approved_by: z.string(),
@@ -645,6 +667,7 @@ export const tools = [
         input.thread_id,
         { version: input.plan_version, sha256: input.plan_sha256 },
         input.note,
+        wantedOf(input),
       );
       wake();
       return {
@@ -683,12 +706,14 @@ export const tools = [
         message: text.optional().describe("For a thread"),
         idempotency_key: z.string().min(1).optional().describe("For a thread: send the same one if you repeat the call, so the message is stored once"),
         claude_account: accountName.optional().describe("For a thread: go on with this Claude account, from its next turn on"),
+        ...wantedModel,
         wait: text.optional().describe("For a recipe run: which of its waits"),
         outputs: values.optional().describe("For a recipe run: choice is one of the choices, and note says what to change"),
         shown_sha256: z.string().optional().describe("For a wait that shows files: its shown_sha256, once you have looked at them"),
       })
       .refine(oneId, ONE_ID)
       .refine(({ thread_id, message }) => !thread_id === !message, { error: "message goes with thread_id." })
+      .refine((input) => !input.recipe_run_id || !wantsModel(input), { error: "model, effort and fast go with thread_id." })
       .refine(({ recipe_run_id, wait, outputs }) => !recipe_run_id === !(wait && outputs), { error: "wait and outputs go with recipe_run_id." }),
     output: eitherChange.extend({
       message_id: z.string().optional(),
@@ -701,7 +726,7 @@ export const tools = [
         wakeRecipes();
         return stateOfRun(run);
       }
-      const thread = await threads.reply(bot, input.thread_id!, input.message!, input.idempotency_key, input.claude_account);
+      const thread = await threads.reply(bot, input.thread_id!, input.message!, wantedOf(input), input.idempotency_key, input.claude_account);
       wake();
       const { id, delivered } = thread.message;
       return { ...changeOf(thread), message_id: id, message_state: delivered ? ("delivered" as const) : ("waiting" as const) };

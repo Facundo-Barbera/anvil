@@ -1,3 +1,4 @@
+import { defaultChoice, readChoice } from "@anvil/protocol";
 import { Card, CardFooter, CardHeader, CardTitle } from "@anvil/ui/card";
 import { CopyButton } from "@anvil/ui/copy-text";
 import { DataTable } from "@anvil/ui/data-table";
@@ -12,6 +13,7 @@ import { until } from "../threads/place";
 import { When } from "../threads/when";
 import { addClaude, removeClaude, renameClaude, replaceClaude } from "./actions";
 import { ProjectAccount } from "./project-account";
+import { ProjectModel } from "./project-model";
 
 const COMMAND = "claude setup-token";
 
@@ -142,7 +144,7 @@ export async function ClaudeAccounts({ ownerId, replacesDefault }: { ownerId: st
         <section className="grid gap-3 pt-2">
           <h2>Projects</h2>
           <DataTable
-            label="Claude account of each project"
+            label="Claude account and model of each project"
             stacked
             rows={projects}
             rowKey={({ id }) => id}
@@ -158,9 +160,10 @@ export async function ClaudeAccounts({ ownerId, replacesDefault }: { ownerId: st
                 ),
               },
               { header: "Claude account", cell: ({ id, name }) => <ProjectAccount id={id} name={name} accounts={accounts} /> },
+              { header: "Model", cell: (project) => <ProjectModel id={project.id} name={project.name} saved={readChoice(project) ?? defaultChoice} /> },
             ]}
           />
-          <p className="text-sm text-muted-foreground">A change counts from the next turn of its threads. Work that is running ends with the account it began with.</p>
+          <p className="text-sm text-muted-foreground">A change of account counts from the next turn of its threads, and work that is running ends with the account it began with. A change of model is for new threads and flows.</p>
         </section>
       )}
     </>

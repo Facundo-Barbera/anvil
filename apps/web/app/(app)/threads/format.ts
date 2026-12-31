@@ -1,9 +1,23 @@
-import type { Model } from "@anvil/protocol";
+import { models, type ModelChoice } from "@anvil/protocol";
+import type { ModelUse } from "@/lib/threads/types";
 
-export const models: Record<Model, { name: string; use: string }> = {
-  sonnet: { name: "Sonnet 5.6", use: "simple work" },
-  opus: { name: "Opus 5.6", use: "complex work" },
+export const inWords = ({ model, effort, fast }: ModelChoice) => [models[model].name, effort, ...(fast ? ["fast"] : [])].join(", ");
+
+// One that nobody chooses here, such as that of a helper of the agent, keeps the name Claude gives it.
+export const nameOfModel = (id: string) => Object.values(models).find((model) => model.id === id)?.name ?? id;
+
+export const usedInWords = ({ model, effort, fast, account }: ModelUse) =>
+  [nameOfModel(model), effort, fast && "fast", account].filter(Boolean).join(", ");
+
+const refusals: Record<string, string> = {
+  extra_usage_disabled: "the account has no usage credits turned on",
+  free: "the account has no paid plan",
+  cooldown: "it was used too much, and rests for a while",
 };
+
+export const refusedInWords = (why: string) => `Fast mode was asked for, and Claude did not give it${why === "unknown" ? "" : `: ${refusals[why] ?? why}`}`;
+
+export const tokens = (count: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
 
 // `exact` is for what still goes on: it always has its seconds, so that a person sees it move.
 export function duration(ms: number, exact = false) {
