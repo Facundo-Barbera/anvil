@@ -93,8 +93,7 @@ cat > anvil-cfn-exec.json <<'JSON'
       "Action": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:GetRepositoryPolicy", "ecr:SetRepositoryPolicy"],
       "Resource": "arn:aws:ecr:us-east-1:800407728644:repository/cdk-hnb659fds-container-assets-800407728644-us-east-1"
     },
-    { "Effect": "Allow", "Action": "ssm:GetParameters", "Resource": "*" },
-    { "Effect": "Allow", "Action": "ssm:*", "Resource": "arn:aws:ssm:us-east-1:800407728644:parameter/anvil/github-accounts" }
+    { "Effect": "Allow", "Action": "ssm:GetParameters", "Resource": "*" }
   ]
 }
 JSON

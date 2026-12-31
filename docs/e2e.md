@@ -39,6 +39,17 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 
 It can revoke a token that a bot issued. It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
 
+## Rehearse a loss of access
+
+Only the owner of the database can do it, in the SQL editor of Supabase. The publisher then answers as if GitHub had refused the test user:
+
+```sql
+update public.projects set rehearses_access_loss = true, access_checked_at = null
+where repository = 'Facundo-Barbera/anvil' and owner_id = (select user_id from public.people where is_test);
+```
+
+Within about a minute its running turns stop and the project disappears for the test user. The same with `false` brings it back.
+
 ## Create, change and revoke the token
 
 anvil never reads the token. It reads the tag `sha256` of the secret, which holds its hash. This creates the token without showing it:

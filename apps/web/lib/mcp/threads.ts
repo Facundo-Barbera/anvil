@@ -96,7 +96,7 @@ export type BotThread = ReturnType<typeof present>;
 const actor = (bot: BotIdentity): Actor => ({ kind: "bot", id: bot.id });
 
 export async function findProject(bot: BotIdentity, name: string) {
-  let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId);
+  let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId).is("access_lost_at", null);
   if (bot.projectIds) visible = visible.in("id", bot.projectIds);
   const { data, error } = await visible
     .ilike(name.includes("/") ? "repository" : "name", name.replace(/[\\%_]/g, "\\$&"))

@@ -73,6 +73,7 @@ export async function runsOfPlan(ownerId: string, threadId: string) {
     .from("recipe_runs")
     .select("id, created_at")
     .eq("owner_id", ownerId)
+    .is("hidden", false)
     .eq("inputs->plan->>thread_id", threadId)
     .order("created_at", { ascending: false })
     .returns<{ id: string; created_at: string }[]>();

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
+import { checkAccess } from "@/lib/github/access-checks";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
     connected?.cleanup(message.data),
     emailNotices(),
     settleThreads(connected?.repositories ?? null),
+    checkAccess(connected?.repositories ?? null),
   ]);
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   failures.forEach((reason) => console.error("Tick failed", reason));

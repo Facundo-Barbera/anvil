@@ -68,7 +68,7 @@ function present(run: Listed, records: RecipeRecord[]) {
 }
 
 function runsOf(bot: BotIdentity) {
-  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id);
+  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id).is("hidden", false);
   return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
 }
 
@@ -98,7 +98,7 @@ async function exact(bot: BotIdentity, name: string, project?: string) {
 const get = async (bot: BotIdentity, id: string) => present(await load(bot, id), await recordsOf([id]));
 
 async function projectNames(bot: BotIdentity) {
-  const { data, error } = await adminClient().from("projects").select("id, name").eq("owner_id", bot.ownerId).returns<{ id: string; name: string }[]>();
+  const { data, error } = await adminClient().from("projects").select("id, name").eq("owner_id", bot.ownerId).is("access_lost_at", null).returns<{ id: string; name: string }[]>();
   if (error) throw new Error(`Loading the projects failed: ${error.code}`);
   return { names: new Map(data.map(({ id, name }) => [id, name])) };
 }

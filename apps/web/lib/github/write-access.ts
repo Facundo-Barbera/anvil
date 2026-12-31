@@ -1,5 +1,5 @@
 import type { ThreadAccess } from "@/lib/threads/types";
-import type { ActionRequest, ActionResponse, AvailableRepository, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, GitHubUser, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 
 export type BundleStore = { downloadUrl(threadId: string, commit: string): Promise<string> };
@@ -16,6 +16,12 @@ type PublishInput = Omit<PublishRequest, "action" | "caller" | "bundleUrl"> & { 
 // person is the user whose work it is.
 export interface WriteAccess {
   available(person: string): Promise<AvailableRepository[]>;
+  // Fails with access_lost when GitHub says no.
+  check(person: string, repository: string): Promise<void>;
+  signInClient(): Promise<{ clientId: string | null }>;
+  // sealed holds the tokens of this user, which only the publisher can open.
+  exchangeCode(input: { code: string; verifier: string; redirectUri: string }): Promise<GitHubUser & { sealed: string }>;
+  keepTokens(person: string, sealed: string): Promise<void>;
   workspaceToken(person: string, repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
   // Also reads pull requests. No machine gets it.
   reviewToken(person: string, repository: string): Promise<WorkspaceToken>;
@@ -32,6 +38,10 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
 
   return {
     available: (person) => call({ action: "list-repositories", caller: { person } }),
+    check: async (person, repository) => void (await call({ action: "check-access", caller: { person }, repository })),
+    signInClient: () => call({ action: "sign-in-client" }),
+    exchangeCode: (input) => call({ action: "exchange-code", ...input }),
+    keepTokens: async (person, sealed) => void (await call({ action: "keep-tokens", caller: { person }, sealed })),
     workspaceToken: (person, repository) => call({ action: "read-token", caller: { person }, repository }),
     reviewToken: (person, repository) => call({ action: "read-token", caller: { person }, repository, pullRequests: true }),
     async publish({ person, threadId, ...input }) {
@@ -44,10 +54,7 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
 
 export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAccess {
   return {
-    available: access.available,
-    workspaceToken: access.workspaceToken,
-    reviewToken: access.reviewToken,
-    change: access.change,
+    ...access,
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);
       const published = await access.publish(input);

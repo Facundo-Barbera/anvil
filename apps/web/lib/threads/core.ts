@@ -58,6 +58,7 @@ export function createThreadCore(client: SupabaseClient) {
       .from("threads")
       .select(THREAD)
       .eq("id", threadId)
+      .is("hidden", false)
       .is("undelivered.delivered_at", null)
       .is("undelivered.removed_at", null)
       .order("created_at", { referencedTable: "undelivered" });
@@ -173,6 +174,7 @@ export function createThreadCore(client: SupabaseClient) {
         .from("threads")
         .select(THREAD)
         .in("state", ["queued", "running", "waiting"])
+        .is("hidden", false)
         .is("undelivered.delivered_at", null)
         .is("undelivered.removed_at", null)
         .order("created_at", { referencedTable: "undelivered" })

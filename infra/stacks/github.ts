@@ -1,12 +1,12 @@
 import { fileURLToPath } from "node:url";
-import { Duration, RemovalPolicy, Size } from "aws-cdk-lib";
+import { Duration, RemovalPolicy, Size, Stack } from "aws-cdk-lib";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { Architecture, DockerImageCode, DockerImageFunction } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
-import type { IGrantable } from "aws-cdk-lib/aws-iam";
+import { PolicyStatement, type IGrantable } from "aws-cdk-lib/aws-iam";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
-import { StringListParameter } from "aws-cdk-lib/aws-ssm";
 import { Construct } from "constructs";
+import { gitHubUserSecret } from "@anvil/protocol";
 
 const PUBLISHER = fileURLToPath(new URL("../../apps/publisher", import.meta.url));
 
@@ -18,15 +18,8 @@ export class GitHubAction extends Construct {
     super(scope, id);
 
     this.appSecret = new Secret(this, "AppSecret", {
-      description: "GitHub App credentials: JSON with appId and privateKey",
+      description: "GitHub App credentials: JSON with appId, privateKey and, for the sign-in with GitHub, clientSecret",
       removalPolicy: RemovalPolicy.RETAIN,
-    });
-
-    // Only the first value. A release overwrites what the owner changed in AWS only if this list changes.
-    const accounts = new StringListParameter(this, "Accounts", {
-      parameterName: "/anvil/github-accounts",
-      description: "GitHub accounts whose installations of the App anvil uses. It ignores every other one",
-      stringListValue: ["Facundo-Barbera", "focaltec", "NuSkills-Inc", "ozom-ai"],
     });
 
     this.action = new DockerImageFunction(this, "Action", {
@@ -42,7 +35,6 @@ export class GitHubAction extends Construct {
       retryAttempts: 0,
       environment: {
         GITHUB_APP_SECRET_ARN: this.appSecret.secretArn,
-        GITHUB_ACCOUNTS_PARAMETER: accounts.parameterName,
       },
       logGroup: new LogGroup(this, "Logs", {
         retention: RetentionDays.ONE_MONTH,
@@ -51,7 +43,13 @@ export class GitHubAction extends Construct {
     });
 
     this.appSecret.grantRead(this.action);
-    accounts.grantRead(this.action);
+    // The tokens of each person on GitHub. Nothing else in anvil can read them.
+    this.action.addToRolePolicy(
+      new PolicyStatement({
+        actions: ["secretsmanager:CreateSecret", "secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+        resources: [Stack.of(this).formatArn({ service: "secretsmanager", resource: `secret:${gitHubUserSecret("*")}*` })],
+      }),
+    );
     this.action.grantInvoke(caller);
   }
 }

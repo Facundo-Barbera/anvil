@@ -21,6 +21,7 @@ export async function readPlannedThread(ownerId: string, threadId: string): Prom
       `id, title, state, state_version, waiting_for, recipe_run_id, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), claude, project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
     )
     .eq("owner_id", ownerId)
+    .is("hidden", false)
     .eq("id", threadId)
     .not("latest_plan_version", "is", null)
     .maybeSingle<PlannedThread>();

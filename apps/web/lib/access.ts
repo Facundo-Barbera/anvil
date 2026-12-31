@@ -15,7 +15,9 @@ export function ownerEmail() {
 
 export function readAccess(claims: JwtPayload | undefined): Access {
   const email = claims?.email?.toLowerCase();
-  if (!email || (email !== ownerEmail() && email !== e2e.email)) return "none";
+  // Who signed in with GitHub has their number there, and only the server can write it.
+  const isPerson = Number.isSafeInteger(claims?.app_metadata?.github_id);
+  if (!email || (!isPerson && email !== ownerEmail() && email !== e2e.email)) return "none";
 
   const now = Date.now() / 1000;
   const usedWithin = (method: string, maxAge: number) =>

@@ -24,7 +24,7 @@ const RECIPE = `id, name, project_id, latest_version, latest:recipe_versions!rec
 
 const parsed = ({ latest, ...recipe }: Row): StoredRecipe => ({ ...recipe, latest: { ...latest, definition: JSON.parse(latest.definition) as Definition } });
 
-const live = (ownerId: string) => adminClient().from("recipes").select(RECIPE).eq("owner_id", ownerId).is("deleted_at", null).order("name");
+const live = (ownerId: string) => adminClient().from("recipes").select(RECIPE).eq("owner_id", ownerId).is("hidden", false).is("deleted_at", null).order("name");
 
 export async function recipesOf(ownerId: string) {
   const { data, error } = await live(ownerId).returns<Row[]>();
