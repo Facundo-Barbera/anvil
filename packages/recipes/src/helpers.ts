@@ -3,7 +3,7 @@
 // of a recipe keeps the text it was saved with, so a later one never changes a run. It can therefore import nothing,
 // and has to stay plain JavaScript once its types are gone.
 import type { RecipeEvent, Result } from "./engine.js";
-import type { GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, WaitOptions } from "./shape.js";
+import type { Action, GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, ToolCall, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 type Tools = { github: GitHub; now: number; random: number };
@@ -15,7 +15,8 @@ type Verbs = {
 };
 // What a gate said in a round.
 type Verdict = Omit<GateResult, "goto" | "stalled" | "escalated"> & { job: string };
-type Context = Verbs & {
+// What a job knows when it starts, which is also what its with and its templates can use.
+type Given = {
   input: Outputs;
   event: RecipeEvent | null;
   needs: Record<string, Outputs>;
@@ -30,11 +31,19 @@ type Context = Verbs & {
   // The last round found the same as an earlier one, so it takes another model, effort or approach.
   escalate: boolean;
 };
+type Job = {
+  needs?: string[];
+  permissions?: Permissions;
+  on_fail?: OnFail;
+  uses?: Action;
+  with?: Outputs | ((given: Given) => Outputs | Promise<Outputs>);
+  run?: string | string[] | ((context: Given & Verbs) => Promise<{ outputs: Outputs }>);
+} & Partial<Pick<MachineCode, "runsOn" | "setup" | "artifacts">>;
 type Recipe = {
   title: string;
   asked?(input: Outputs): string;
   inputs?: Record<string, RecipeInput>;
-  jobs: Record<string, { needs?: string[]; permissions?: Permissions; on_fail?: OnFail; run(context: Context): Promise<{ outputs: Outputs }> }>;
+  jobs: Record<string, Job>;
 };
 type Order =
   | { do: "describe" }
@@ -136,7 +145,9 @@ function describeRecipe(recipe: Recipe) {
       problems.push({ input, message: describe(error) });
     }
   }
-  return { definition, problems };
+  // What the code of each job says, to find what it needs. See readJobs in recipe.ts.
+  const code = Object.fromEntries(Object.entries(definition?.jobs ?? {}).flatMap(([name, job]) => (job?.run === "function" ? [[name, String(recipe.jobs[name]!.run)]] : [])));
+  return { definition, problems, code };
 }
 
 function askedOf(recipe: Recipe, inputs: Outputs) {
@@ -177,6 +188,103 @@ function fingerprint(findings: string[]) {
   return [...new Set(plain.filter(Boolean))].sort().join("\n");
 }
 
+const TEMPLATE = /\$\{\{\s*([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
+
+// Puts the values in that ${{ needs.build.commit }} and the like name. A text that is only one of them becomes its value.
+function filled(value: unknown, given: Given): unknown {
+  const named = (template: string, path: string) => {
+    let found: unknown = given;
+    for (const part of path.split(".")) {
+      const at = Object(found) as Outputs;
+      // What a thread pushed is in delivery, and nobody has to know that.
+      found = Object.hasOwn(at, part) ? at[part] : (Object(at.delivery) as Outputs)[part];
+    }
+    if (found === undefined || found === null) throw new Error(`${template} has no value`);
+    return found;
+  };
+  if (typeof value === "string") {
+    const [whole] = value.matchAll(TEMPLATE);
+    if (whole && whole[0] === value.trim()) return named(whole[0], whole[1]!);
+    return value.replace(TEMPLATE, (template, path: string) => {
+      const found = named(template, path);
+      return typeof found === "object" ? JSON.stringify(found) : String(found);
+    });
+  }
+  if (Array.isArray(value)) return value.map((item) => filled(item, given));
+  if (typeof value === "object" && value) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, filled(item, given)]));
+  return value;
+}
+
+// Does what a job declares, without an agent. If it does not pass, a gate says why to the job it goes back to, and any
+// other job fails the run, so that nothing after it goes on from there.
+async function automate(name: string, job: Job, given: Given, { step, wait, tool }: Verbs & { tool(name: string, options: Partial<ToolCall>): Promise<Result> }): Promise<{ outputs: Outputs }> {
+  const uses = job.uses ?? "anvil/command";
+  const options = filled(typeof job.with === "function" ? await job.with(given) : (job.with ?? {}), given) as Record<string, unknown>;
+  const said = (key: string) => written(options[key]) ?? undefined;
+  // What the jobs before it made. It is passed on, so that the one after a check still knows what was checked.
+  const made = [...new Set(Object.values(given.needs).flatMap((outputs) => written((Object(outputs.delivery) as Outputs).commit) ?? written(outputs.commit) ?? []))];
+  const carried = made.length === 1 ? { commit: made[0] } : {};
+  const commitFrom = (key: string) => {
+    const commit = said(key) ?? carried.commit;
+    if (commit) return commit;
+    throw new Error(`${name} does not know which commit ${uses} is about: ${made.length ? "the jobs it needs made more than one" : "no job it needs has a commit in its outputs"}. Say it in with, as ${key}`);
+  };
+  const ended = (outputs: Outputs, about: string) => {
+    if (outputs.passed !== false || job.on_fail) return { outputs };
+    throw new Error(`${about} did not pass:\n${written(outputs.feedback) ?? written(outputs.summary) ?? "It did not say why."}`);
+  };
+  const waited = async (called: string, event: string, match: Record<string, string | undefined>, about: string) =>
+    ended((await wait(called, { event, match: JSON.parse(JSON.stringify(match)) as Record<string, string> })).outputs, about);
+
+  switch (uses) {
+    case "anvil/command": {
+      const { runsOn = "ec2-small", setup = [], artifacts = [], run } = { ...job, ...options } as Partial<MachineCode> & { run: string | string[] };
+      const commands = filled([run].flat(), given) as string[];
+      try {
+        const { outputs } = await step("run", { runsOn, setup, artifacts, commands });
+        return { outputs: { ...carried, ...outputs, passed: true } };
+      } catch (error) {
+        // Only a command that failed says something about the work. A machine that broke does not.
+        const why = job.on_fail && /^Thread \S+ failed: (Step \d+ failed: [^]*)$/.exec((error as Error).message)?.[1];
+        if (!why) throw error;
+        return { outputs: { ...carried, passed: false, summary: why.split("\n")[0], feedback: why, findings: [why] } };
+      }
+    }
+    case "anvil/wait-ci": {
+      const [workflow, branch] = [said("workflow"), said("branch")];
+      const sha = branch ? said("sha") : commitFrom("sha");
+      return waited("ci", workflow ? "github.workflow_run" : "github.checks", { workflow, sha, branch: sha ? undefined : branch }, `CI of ${sha ?? branch}`);
+    }
+    case "anvil/wait-release": {
+      const [workflow, sha] = [said("workflow") ?? "Release", commitFrom("sha")];
+      return waited("release", "github.workflow_run", { workflow, sha, contained: "true" }, `${workflow} of ${sha}`);
+    }
+    case "anvil/deploy": {
+      const [workflow, environment] = [said("workflow"), said("environment")];
+      const sha = environment ? (said("sha") ?? carried.commit) : commitFrom("sha");
+      if (workflow) return waited("deploy", "github.workflow_run", { workflow, sha, contained: "true" }, `${workflow} of ${sha}`);
+      return waited("deploy", "github.deployment", { environment, sha }, `The deployment of ${sha ?? environment}`);
+    }
+    case "anvil/wait-event":
+      return waited("event", String(options.event), options.match as Record<string, string>, String(options.event));
+    case "anvil/land":
+    case "anvil/merge": {
+      const lands = uses === "anvil/land";
+      const commit = commitFrom("commit");
+      const { outputs } = await step(lands ? "land" : "merge", async ({ github }) => {
+        const branch = said("branch") ?? (await github.defaultBranch());
+        // If the branch moved or conflicts, anvil brings the commit up to date in this step and says which one landed. See land.ts.
+        const landed = await github.change({ kind: lands ? "forward-branch" : "merge-into-branch", branch, commit });
+        if (landed.refused) return { outputs: { branch, commit, passed: false, feedback: `${branch} did not take the commit: ${landed.refused}` } };
+        return { outputs: { branch, commit: landed.commit, passed: true } };
+      });
+      return ended(outputs, `${uses} of ${commit}`);
+    }
+    case "anvil/mcp":
+      return ended((await tool("mcp", options)).outputs, `The tool ${String(options.tool)}`);
+  }
+}
+
 async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null) {
   const failedAt = new Map<unknown, string>();
   // The last result each job got. What the script does with a result can fail too.
@@ -194,7 +302,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     threadsOf.get(job)?.findLast((thread) => thread.id && thread.round < round && (name === undefined || thread.name === name))?.id ?? null;
   const origins = new Set(Object.values(recipe.jobs).map(({ on_fail }) => on_fail?.goto));
 
-  function verbsOf(job: string, round: number): Verbs {
+  function verbsOf(job: string, round: number) {
     const used = usedBy.get(job) ?? new Map<string, number>();
     usedBy.set(job, used);
     // A later round has its number in every name. A script may write it there itself.
@@ -214,7 +322,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
       return result as Result;
     };
     return {
-      async thread(given, options) {
+      async thread(given: string, options: ThreadOptions) {
         // Work that came back is fixed where it was made: in the thread of the same name, or else in the last one.
         const before = origins.has(job) && options?.continue === undefined ? (threadBefore(job, round, given) ?? threadBefore(job, round)) : null;
         const thread: { name: string; round: number; id?: string } = { name: given, round };
@@ -223,8 +331,9 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
         thread.id = result.thread_id;
         return result;
       },
-      wait: (given, options) => verb("wait", named(given), { options }),
-      async step(given, code) {
+      wait: (given: string, options: WaitOptions) => verb("wait", named(given), { options }),
+      tool: (given: string, options: Partial<ToolCall>) => verb("tool", named(given), { options }),
+      async step(given: string, code: StepCode) {
         const name = named(given);
         if (typeof code !== "function") return verb("machine", name, { options: code });
         const id = `${job}/${name}`;
@@ -318,16 +427,16 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
         if (kept) return kept;
         const job = recipe.jobs[name]!;
         const needs: Record<string, Outputs> = {};
-        const given = await Promise.all((job.needs ?? []).map(async (need) => [need, await (members.includes(need) ? roundOf(need) : outputsOf(need))] as const));
-        for (const [need, outputs] of given) {
+        const needed = await Promise.all((job.needs ?? []).map(async (need) => [need, await (members.includes(need) ? roundOf(need) : outputsOf(need))] as const));
+        for (const [need, outputs] of needed) {
           if (!outputs) return null;
           needs[need] = outputs;
         }
         const mine = before.filter(({ reruns }) => reruns.has(name));
         const said = mine.flatMap(({ verdict: { job: gate, feedback } }) => (feedback ? [mine.length > 1 ? `${gate}:\n${feedback}` : feedback] : []));
-        const verbs = verbsOf(name, round);
+        const { tool, ...verbs } = verbsOf(name, round);
         try {
-          const made = await job.run({
+          const given: Given = {
             input,
             event,
             needs,
@@ -337,8 +446,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
             history: past,
             previousThreadId: threadBefore(name, round),
             escalate: mine.some(({ escalate }) => escalate),
-            ...verbs,
-          });
+          };
+          const made = typeof job.run === "function" ? await job.run({ ...given, ...verbs }) : await automate(name, job, given, { ...verbs, tool });
           if (typeof made?.outputs !== "object") throw new Error(`The job ${name} has to return { outputs: { ... } }`);
           if (job.on_fail) {
             const judgement = await judge(name, job.on_fail, made.outputs, round, verbs);

@@ -4,15 +4,19 @@ import { after } from "next/server";
 import {
   advance,
   events,
+  NEEDED,
   type GitHub,
   type Host,
+  type Outputs,
   type Permissions,
   type StoredArtifact,
 } from "@anvil/recipes";
-import { chooseModel, defaultChoice, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
+import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { signed } from "@/lib/github/signature";
-import { runUrl } from "@/lib/mcp/links";
+import { ToolError } from "@/lib/mcp/errors";
+import { ORIGIN, runUrl } from "@/lib/mcp/links";
+import { botThreads } from "@/lib/mcp/threads";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
@@ -39,14 +43,20 @@ const describeChange = ({ kind, ...values }: RepositoryChange) => {
   return `${kind} ${target}${"commit" in values ? ` at ${values.commit}` : ""}`;
 };
 
-const NEEDED: Record<RepositoryChange["kind"], NonNullable<Permissions["github"]>> = {
-  "create-branch": ["contents:write"],
-  "merge-into-branch": ["contents:write"],
-  "forward-branch": ["contents:write"],
-  "delete-branch": ["contents:write"],
-  "open-pull-request": ["pull_requests:write"],
-  "merge-pull-request": ["contents:write", "pull_requests:write"],
-};
+// What the token of every other read does not reach. A log is text, and everything else JSON.
+const OF_ACTIONS = /^\/(actions\/(runs|jobs|workflows|artifacts)|check-runs)(\/|$)/;
+
+// Reads it as a machine does, with a token for only that.
+async function readActions(repositories: RepositoryAccess, run: RecipeRun, repository: string, path: string) {
+  const request = new Request(`${ORIGIN}${gitHubProxy}/api/repos/${repository}${path}`, {
+    headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const response = await repositories.proxy(request, null, () => Promise.resolve({ reader: `recipe run ${run.id}`, person: run.owner_id, repository }));
+  const text = await response.text();
+  if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+  return response.headers.get("content-type")?.startsWith("application/json") ? (JSON.parse(text) as unknown) : text;
+}
 
 function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null, permissions: Permissions): GitHub {
   const { repository } = project;
@@ -58,10 +68,12 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
     const { repository, repositories } = connected();
     // A bot wrote the path. It stays inside the repository, whatever the token could reach.
     const root = `/repos/${repository}`;
-    const { pathname, origin } = new URL(`https://api.github.com${root}${path && `/${path}`}`);
+    const { pathname, origin, search } = new URL(`https://api.github.com${root}${path && `/${path}`}`);
     if (origin !== "https://api.github.com" || (pathname !== root && !pathname.startsWith(`${root}/`))) {
       throw new RepositoryError("invalid_input", `${path} is outside of the repository of the project`);
     }
+    const inside = pathname.slice(root.length);
+    if (OF_ACTIONS.test(inside)) return readActions(repositories, run, repository, `${inside}${search}`);
     return repositories.read(run.owner_id, repository, path && `/${path}`);
   };
   return {
@@ -82,7 +94,45 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
 const shownHash = (files: StoredArtifact[]) =>
   createHash("sha256").update(files.map(({ name, sha256 }) => `${sha256} ${name}\n`).join("")).digest("hex");
 
-function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null): Host {
+// Their answer or what they are given is a secret, and a run stores and shows both.
+const WITH_SECRETS = ["issue_bot_token", "list_bot_tokens", "revoke_bot_token", "add_claude_account", "update_claude_account", "register_webhook", "rotate_webhook_secret"];
+
+// Calls a tool of MCP as the bot that started the run, or else as the one that saved the recipe, and only in the project
+// of the run.
+async function callTool(run: RecipeRun, savedBy: string | null, id: string, wanted: { tool: string; arguments: Outputs }) {
+  const refused = (why: string) => ({ refused: why });
+  const bot = run.client_id ?? savedBy;
+  if (!bot) return refused("anvil/mcp works as a bot, and a person saved this recipe and started this run");
+  // The tools also start runs, which come back to this file.
+  const { tools } = await import("@/lib/mcp/tools");
+  const tool = tools.find(({ name }) => name === wanted.tool);
+  if (!tool) return refused(`There is no tool named ${wanted.tool}`);
+  if (WITH_SECRETS.includes(tool.name)) return refused(`${tool.name} is about a secret, which a run would store. A bot calls it by itself`);
+  // Otherwise a bot could save a recipe and wait for one with more rights to start it.
+  const isOfAnother = run.client_id && savedBy && run.client_id !== savedBy;
+  if (isOfAnother && !tool.annotations.readOnlyHint && !(await call<boolean>("recipe_may_write", { p_run_id: run.id }))) {
+    return refused(`${tool.name} changes something, and another bot saved this recipe. Both need write access to the project`);
+  }
+  // The same call again, after the server stopped in the middle of it, does nothing twice.
+  const once = "idempotency_key" in tool.input.shape && wanted.arguments.idempotency_key === undefined && (tool.name !== "approve" || wanted.arguments.as_flow) ? { idempotency_key: `${run.id}:${id}` } : {};
+  const input = tool.input.safeParse({ ...wanted.arguments, ...once });
+  if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
+  try {
+    const context = {
+      bot: { id: bot, ownerId: run.owner_id, tokenId: "", projectIds: [run.project_id] },
+      threads: botThreads(),
+      // Every pass goes on with what is new when it ends. See advanceRecipes.
+      wake() {},
+      wakeRecipes() {},
+    };
+    return { outputs: tool.output.parse(await tool.run(input.data, context)) as Outputs };
+  } catch (error) {
+    if (error instanceof ToolError) return refused(error.message);
+    throw error;
+  }
+}
+
+function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null, savedBy: string | null): Host {
   const at = ({ job, name }: { job: string; name: string }) => ({ p_run_id: run.id, p_job: job, p_name: name });
   const titled = (name: string) => `${run.recipe}: ${name}`;
   const started = (key: { job: string; name: string }, args: Record<string, unknown>) =>
@@ -127,6 +177,8 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
 
     saveStep: (key, result) => call("save_recipe_step", { ...at(key), p_result: result }),
 
+    callTool: (key, wanted) => callTool(run, savedBy, stepId(key), wanted),
+
     addWait(key, options) {
       const asks = "ask" in options;
       const shown = asks && options.show?.length ? { shown_sha256: shownHash(options.show) } : {};
@@ -163,9 +215,9 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
     await save(run, "failed", { p_failure: `There is no stored version ${run.version} of ${run.recipe}` });
     return;
   }
-  const [project, records, { source, helpers, definition }] = await Promise.all([projectOf(run), recordsOf([run.id]), versionOf(run.recipe_id, run.version)]);
+  const [project, records, { source, helpers, definition, client_id: savedBy }] = await Promise.all([projectOf(run), recordsOf([run.id]), versionOf(run.recipe_id, run.version)]);
   const recipe = { source, helpers: helpers.source, definition };
-  const outcome = await advance(recipe, { input: run.inputs, event: run.event, records }, hostFor(run, project, repositories));
+  const outcome = await advance(recipe, { input: run.inputs, event: run.event, records }, hostFor(run, project, repositories, savedBy));
   if (outcome.state === "done") {
     await startFollowing(run, outcome.outputs);
     await save(run, "done", { p_outputs: outcome.outputs });
@@ -177,7 +229,8 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
   }
 }
 
-async function lookForEvents(repositories: RepositoryAccess | null) {
+// With a repository, only what is waited for in it.
+async function lookForEvents(repositories: RepositoryAccess | null, repository?: string) {
   const { data, error } = await adminClient()
     .from("recipe_records")
     .select("*, run:recipe_runs!inner(*)")
@@ -191,8 +244,9 @@ async function lookForEvents(repositories: RepositoryAccess | null) {
     data.map(async ({ run, job, name, options }) => {
       if (!("event" in options)) return;
       try {
-        const github = gitHubFor(run, await projectOf(run), repositories, {});
-        const outputs = await events[options.event]?.(github, options.match);
+        const project = await projectOf(run);
+        if (repository && project.repository?.toLowerCase() !== repository.toLowerCase()) return;
+        const outputs = await events[options.event]?.look(gitHubFor(run, project, repositories, {}), options.match);
         if (!outputs) return;
         await call("settle_recipe_wait", {
           p_run_id: run.id,
@@ -207,10 +261,10 @@ async function lookForEvents(repositories: RepositoryAccess | null) {
   );
 }
 
-async function advanceRecipes() {
+async function advanceRecipes(repository?: string) {
   const connected = connection();
   if (!connected) return;
-  await lookForEvents(connected.repositories);
+  await lookForEvents(connected.repositories, repository);
   for (;;) {
     const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: new Date(Date.now() + LEASE_MS).toISOString() });
     if (!run) break;
@@ -229,6 +283,7 @@ async function advanceRecipes() {
   await deliverDue();
 }
 
-export function recipesChanged() {
-  after(() => advanceRecipes().catch((error) => console.error("Recipes failed", error instanceof Error ? error.message : "unknown")));
+// Goes on with every run that can. repository is the one that something happened in, if that is known.
+export function recipesChanged(repository?: string) {
+  after(() => advanceRecipes(repository).catch((error) => console.error("Recipes failed", error instanceof Error ? error.message : "unknown")));
 }

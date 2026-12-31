@@ -45,7 +45,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 
 - `save_recipe` takes the version it started from, and refuses with `version_conflict` if there is a newer one. A deleted recipe that is saved again goes on counting its versions.
 - `recipe_runs.recipe_id` and `version` are the exact version of a run. It runs that source with those helpers to the end, so neither an edit, a delete nor a release changes a run that is open, or how an old one looks. `asked` is stored when it starts.
-- What stays in anvil is what the verbs do: starting threads and machines, changing GitHub, and looking for events.
+- What stays in anvil is what the verbs do: starting threads and machines, changing GitHub, calling tools, and looking for events.
 - `recipe_activations` keeps the default inputs of a project, and turns on the recipes that start after another one (`on`). Nothing else needs it.
 - A run writes only if whoever started it may write to the project, and the bot that saved its version may too (`recipe_may_write`). What a person starts or saves needs nothing.
 
@@ -82,7 +82,27 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - An error in a job fails the run and cancels its open threads. Their commits stay on their branches.
 - A run that has nothing left to wait for and does not end fails, and says so.
 
-`github.checks` is the only event so far. anvil looks once a minute, and the wait goes on until every check of the commit ended and at least one passed or failed. A repository without checks therefore waits until you cancel it. Reading the checks of a private repository also needs the permission Checks (read) in the GitHub App.
+## Events
+
+| Event | `match` | When it has happened |
+| --- | --- | --- |
+| `github.checks` | `sha` or `branch` | Every check of the commit ended, and at least one passed or failed |
+| `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. With `contained: "true"`, a run of a newer commit that contains `sha` counts if `sha` got none of its own, as in a release that takes the newest commit |
+| `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
+
+- With `branch` it is about the newest commit of the branch when anvil looks.
+- Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate.
+- What never comes is waited for until you cancel it: a repository without checks, a workflow with another name, or a release that does not start because CI failed. So wait for CI before you wait for the release.
+- A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
+- The GitHub App needs Checks (read) and Actions (read). `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
+
+anvil looks when GitHub says that something happened, and once a minute in any case. For the first, add a webhook to the repository or to the GitHub App:
+
+1. The address is `https://anvil.bixku.dev/api/webhooks/github`, and the content type is `application/json`.
+2. The events are Check suites, Check runs, Workflow runs, Deployment statuses and Pushes.
+3. The secret is also the variable `GITHUB_WEBHOOK_SECRET` of the website. Without that variable anvil takes every request.
+
+A webhook only wakes the flows that wait for that repository. What happened is always read from GitHub, so a false one changes nothing. The code is in `apps/web/app/api/webhooks/github/route.ts` and `packages/recipes/src/events.ts`.
 
 ## Writing one
 
@@ -98,6 +118,58 @@ Start from the example in the description of `save_recipe`, or from a stored one
 | `note_for` of a wait | The choices that need a note |
 
 The helpers that a script imports from "anvil" are in `packages/recipes/src/helpers.ts`. A change there is for the versions saved after it.
+
+### Jobs without an agent
+
+A job can say what it does instead of doing it in code, as in GitHub Actions. No model runs in it:
+
+```js
+jobs: {
+  build: {
+    permissions: { github: ["pull_requests:write"] },
+    async run({ thread, step, input, feedback }) {
+      const work = await thread("build", { access: "write", prompt: feedback ?? input.task });
+      await openPr({ step }, { branch: pushed(work).branch, title: "Build it", body: input.task });
+      return work;
+    },
+  },
+  test: { needs: ["build"], run: ["git checkout ${{ needs.build.commit }}", "npm ci && npm test"], on_fail: { goto: "build" } },
+  ci: { needs: ["test"], uses: "anvil/wait-ci", with: { workflow: "CI" }, on_fail: { goto: "build" } },
+  land: { needs: ["ci"], uses: "anvil/land", permissions: { github: ["contents:write"] } },
+  main: { needs: ["land"], uses: "anvil/wait-ci", with: { workflow: "CI" } },
+  release: { needs: ["main"], uses: "anvil/wait-release" },
+}
+```
+
+| `uses` | `with` | What it does | Its step |
+| --- | --- | --- | --- |
+| `anvil/command` | `run`, `runsOn`, `setup`, `artifacts` | Runs commands on a machine of their own, which has the repository at its default branch | `run` |
+| `anvil/wait-ci` | `sha`, `workflow`, `branch` | Waits for `github.checks`, or for one workflow | `ci` |
+| `anvil/wait-release` | `sha`, `workflow` ("Release") | Waits for that workflow, also in a newer commit that contains this one | `release` |
+| `anvil/land` | `commit`, `branch` | Moves the branch to the commit, and brings it up to date first [if the branch moved](#when-the-branch-moved) | `land` |
+| `anvil/merge` | `commit`, `branch` | The same, always with a merge commit | `merge` |
+| `anvil/deploy` | `workflow` or `environment`, `sha` | Waits for a workflow that deploys, or for `github.deployment` | `deploy` |
+| `anvil/wait-event` | `event`, `match` | Waits for any [event](#events) | `event` |
+| `anvil/mcp` | `tool`, `arguments` | Calls a tool of the MCP server of anvil, and its answer is the outputs | `mcp` |
+
+- `run` as a command or a list of them is short for `anvil/command`, with `runsOn` ("ec2-small"), `setup` and `artifacts` next to it. Each command is a shell of its own in the same folder.
+- `with` has values, or is a function of what the job gets that returns them. A text in `with` or in the commands can name a value: `${{ needs.build.commit }}`, `${{ input.branch }}`, `${{ feedback }}`. `commit` and `branch` of a thread are found in its `delivery`. Write these texts in quotes, because in backticks JavaScript reads `${` itself. A value in a command is put in as it is, as on GitHub, so do not put a text there that somebody else wrote.
+- Without `sha` or `commit`, it is the commit of the jobs in `needs`, if they have exactly one. These jobs pass it on in their outputs, and `land` and `merge` give the one that landed. The branch is the default one.
+- If a command, a check or a landing does not pass and the job has `on_fail`, it returns `passed: false` with why in `feedback`, and the work goes back, as in any [review gate](#review-gates). Without `on_fail` the run fails with the same text, so nothing after it lands work that did not pass. Any of these jobs can also be the one in `goto`.
+- CI has to run for the commit. Most projects run it for pull requests, so open one before `anvil/wait-ci`, or use `checkCommit`.
+- `anvil/mcp` works as the bot that started the run, or as the one that saved the recipe if a person started it, and only in the project of the run. If another bot saved the recipe, a tool that changes something needs the write access of both. Tools whose answer or arguments are secrets are refused, because a run stores them. A tool that takes `idempotency_key` gets one from anvil.
+- `kind` of a job is "agent" or "automation". anvil finds out by itself: a job is of an agent if its code starts a thread.
+
+### Permissions
+
+A recipe that is saved without a permission it needs is refused, with the name of the job and what it lacks. anvil reads the code of each job for it, with the functions of the script that it names and the helpers it imports:
+
+| Permission | What needs it |
+| --- | --- |
+| `contents:write` | `anvil/land`, `anvil/merge`, `pushMain`, `discard`, `enqueue`, `checkCommit`, `mergeQueue`, `mergePr`, and the changes `create-branch`, `merge-into-branch`, `forward-branch`, `delete-branch` and `merge-pull-request` |
+| `pull_requests:write` | `openPr`, `mergePr`, `checkCommit`, `mergeQueue`, and the changes `open-pull-request` and `merge-pull-request` |
+
+A change whose kind the script puts together while it runs is only checked when it happens. This is in `packages/recipes/src/script.ts` and `recipe.ts`.
 
 ### Review gates
 
@@ -138,11 +210,11 @@ A round stalls when it finds the same as any earlier round of that gate. Upper c
 `pushMain` moves the default branch to a commit. If the branch moved meanwhile, the run brings the commit up to date by itself, without a new approval, and with the permissions the push already needs:
 
 1. The publisher merges the commit into the default branch: one merge commit on top of its newest head, with both.
-2. On a conflict a thread with access write merges it on its own branch, keeps what both sides meant, runs the checks of the project and commits. The run shows it as `push-main-resolve-<round>`.
+2. On a conflict a thread with access write merges it on its own branch, keeps what both sides meant, runs the checks of the project and commits. The run shows it as `<step>-resolve-<round>`, such as `push-main-resolve-1`.
 3. The branch moves to that commit, or it starts again from 1 if the branch moved meanwhile. There is no limit on rounds.
 
 The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. The merge commit is not checked by CI before it lands: a flow that needs that uses `mergeQueue`, which checks exactly what it moves the branch to.
 
-This is in `packages/recipes/src/land.ts`, which the server runs for every `forward-branch` of a step named `push-main`. A forward that GitHub refuses for another reason still fails the run. A step with another name gets `refused` and decides itself, as `mergeQueue` and the flows of plans do.
+This is in `packages/recipes/src/land.ts`, which the server runs for every `forward-branch` of a step named `push-main`, and for `anvil/land` and `anvil/merge` in any round. A forward that GitHub refuses for another reason still fails the run. A step with another name gets `refused` and decides itself, as `mergeQueue` and the flows of plans do.
 
 `Verify` runs each version of the recipes it knows once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.

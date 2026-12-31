@@ -1,4 +1,4 @@
-import { computeTypes, efforts, modelNames } from "@anvil/protocol";
+import { computeTypes, efforts, modelNames, type RepositoryChange } from "@anvil/protocol";
 import { z } from "zod";
 import { events } from "./events.js";
 
@@ -35,6 +35,16 @@ export type RecipeInput = z.output<typeof input>;
 const permissions = z.strictObject({ github: z.array(z.enum(["contents:write", "pull_requests:write"])) });
 export type Permissions = Partial<z.output<typeof permissions>>;
 
+// What a job has to declare for each change to GitHub.
+export const NEEDED: Record<RepositoryChange["kind"], NonNullable<Permissions["github"]>> = {
+  "create-branch": ["contents:write"],
+  "merge-into-branch": ["contents:write"],
+  "forward-branch": ["contents:write"],
+  "delete-branch": ["contents:write"],
+  "open-pull-request": ["pull_requests:write"],
+  "merge-pull-request": ["contents:write", "pull_requests:write"],
+};
+
 // A function crosses as this word.
 const code = z.literal("function", { error: "must be a function" });
 
@@ -61,7 +71,86 @@ export type GateResult = {
   escalated: boolean;
 };
 
-const job = z.strictObject({ needs: z.array(z.string()).optional(), permissions: permissions.optional(), on_fail: onFail.optional(), run: code });
+// Commands on a machine of their own, without an agent.
+const place = {
+  runsOn: z.enum(Object.keys(computeTypes) as (keyof typeof computeTypes)[]),
+  setup: z.array(z.enum(["docker"])),
+  artifacts: z.array(text),
+};
+const machine = z.strictObject({ runsOn: place.runsOn, setup: place.setup.default([]), commands: z.array(text).min(1), artifacts: place.artifacts.default([]) });
+export type MachineCode = z.output<typeof machine>;
+
+const event = z.strictObject({ event: z.enum(Object.keys(events)), match: z.record(z.string(), z.string()) }).superRefine(({ event: name, match }, { addIssue }) => {
+  for (const { path, message } of events[name]!.match.safeParse(match).error?.issues ?? []) addIssue({ code: "custom", path: ["match", ...path], message });
+});
+
+const tool = z.strictObject({ tool: text, arguments: z.record(z.string(), z.unknown()).default({}) });
+export type ToolCall = z.output<typeof tool>;
+
+const commands = z.union([text, z.array(text).min(1)], { error: "must be a function, a command or a list of commands" });
+const onto = z.strictObject({ commit: text.optional(), branch: text.optional() });
+
+// What a job can use instead of code, each with what it takes in with. See automate in helpers.ts for what they do.
+const actions = {
+  "anvil/command": z.strictObject({ run: commands.optional(), ...z.object(place).partial().shape }),
+  "anvil/wait-ci": z.strictObject({ sha: text.optional(), workflow: text.optional(), branch: text.optional() }),
+  "anvil/wait-release": z.strictObject({ sha: text.optional(), workflow: text.optional() }),
+  "anvil/land": onto,
+  "anvil/merge": onto,
+  "anvil/deploy": z
+    .strictObject({ workflow: text.optional(), environment: text.optional(), sha: text.optional() })
+    .refine(({ workflow, environment }) => !workflow || !environment, { error: "takes workflow or environment, and not both" }),
+  "anvil/wait-event": event,
+  "anvil/mcp": tool,
+};
+export type Action = keyof typeof actions;
+// The ones that need a commit, with what says which one. Without it they take the one of the jobs before them.
+const NAMED_BY: Partial<Record<Action, string[]>> = {
+  "anvil/wait-ci": ["sha", "branch"],
+  "anvil/wait-release": ["sha"],
+  "anvil/land": ["commit"],
+  "anvil/merge": ["commit"],
+  "anvil/deploy": ["sha", "environment"],
+};
+
+const job = z
+  .strictObject({
+    needs: z.array(z.string()).optional(),
+    permissions: permissions.optional(),
+    on_fail: onFail.optional(),
+    // If an agent works in it. Without it, describeRecipe finds out.
+    kind: z.enum(["agent", "automation"]).optional(),
+    uses: z.enum(Object.keys(actions) as Action[]).optional(),
+    with: z.union([code, z.record(z.string(), z.unknown())], { error: "must be an object, or a function that returns one" }).optional(),
+    // A function, or commands for a machine.
+    run: commands.optional(),
+    ...z.object(place).partial().shape,
+  })
+  .superRefine(({ needs, uses, with: given, run, ...rest }, { addIssue }) => {
+    const say = (path: PropertyKey[], message: string) => addIssue({ code: "custom", path, message });
+    if (!uses && run === undefined) return say([], "a job needs run, or uses");
+    if (!uses && given !== undefined) say(["with"], "goes with uses");
+    if (uses && run !== undefined && (uses !== "anvil/command" || run === "function")) say(["run"], `${uses} does the work of this job, so it cannot have run too`);
+    if (uses ? uses !== "anvil/command" : run === "function") {
+      for (const name of ["runsOn", "setup", "artifacts"] as const) if (rest[name] !== undefined) say([name], "goes with commands in run");
+    }
+    if (!uses || given === "function") return;
+    const values = (given ?? {}) as Record<string, unknown>;
+    const read = actions[uses].safeParse(values);
+    for (const { path, message } of read.error?.issues ?? []) say(["with", ...path], message);
+    if (uses === "anvil/command" && (run === undefined) === (values.run === undefined)) say(["run"], "anvil/command needs its commands once, in run");
+    const names = NAMED_BY[uses];
+    if (names && !needs?.length && !names.some((name) => values[name] !== undefined)) say(["with"], `${uses} needs ${names.join(" or ")}, because no job comes before this one`);
+  });
+
+// What the text between ${{ and }} can start with. See filled in helpers.ts.
+const TEMPLATE = /\$\{\{(.*?)\}\}/gs;
+const REFERENCE = /^\s*(input|event|needs|round|feedback|findings|history|previousThreadId|escalate)((?:\.[A-Za-z0-9_-]+)*)\s*$/;
+
+function* textsIn(value: unknown): Generator<string> {
+  if (typeof value === "string") yield value;
+  else if (typeof value === "object" && value) for (const item of Object.values(value)) yield* textsIn(item);
+}
 
 export const definition = z
   .strictObject({
@@ -84,6 +173,16 @@ export const definition = z
       needs.forEach((need, index) => {
         if (!names.includes(need)) say(["jobs", name, "needs", index], `there is no job named ${need}. The jobs are: ${names.join(", ")}`);
       });
+    }
+    for (const [name, { needs = [], with: given, run }] of Object.entries(jobs)) {
+      for (const [field, value] of Object.entries({ with: given, run })) {
+        for (const [template, inside = ""] of [...textsIn(value)].flatMap((given) => [...given.matchAll(TEMPLATE)])) {
+          const [, root, path = ""] = REFERENCE.exec(inside) ?? [];
+          const need = path.split(".")[1];
+          if (!root) say(["jobs", name, field], `${template} is not understood. It names a value, such as \${{ needs.build.commit }} or \${{ input.branch }}`);
+          else if (root === "needs" && !needs.includes(need ?? "")) say(["jobs", name, field], `${template} names a job that is not in needs of ${name}`);
+        }
+      }
     }
     for (const [name, { on_fail }] of Object.entries(jobs)) {
       if (!on_fail) continue;
@@ -124,15 +223,6 @@ const thread = z.strictObject({
 });
 export type ThreadOptions = z.output<typeof thread>;
 
-// Commands on a machine of their own, without an agent.
-const machine = z.strictObject({
-  runsOn: z.enum(Object.keys(computeTypes) as (keyof typeof computeTypes)[]),
-  setup: z.array(z.enum(["docker"])).default([]),
-  commands: z.array(text).min(1),
-  artifacts: z.array(text).default([]),
-});
-export type MachineCode = z.output<typeof machine>;
-
 const question = z
   .strictObject({
     ask: text,
@@ -143,7 +233,6 @@ const question = z
     note_for: z.array(text).optional(),
     show: z.array(artifact).optional(),
   });
-const event = z.strictObject({ event: z.enum(Object.keys(events)), match: z.record(z.string(), z.string()) });
 export type WaitOptions = z.output<typeof question> | z.output<typeof event>;
 // The first one reads better when it is neither.
 const wait = z.unknown().transform((given, context): WaitOptions => {
@@ -173,10 +262,11 @@ export const request = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("thread"), ...at, options: z.unknown().optional() }),
   z.object({ kind: z.literal("machine"), ...at, options: z.unknown().optional() }),
   z.object({ kind: z.literal("wait"), ...at, options: z.unknown().optional() }),
+  z.object({ kind: z.literal("tool"), ...at, options: z.unknown().optional() }),
   z.object({ kind: z.literal("step"), ...at }),
   z.object({ kind: z.literal("save"), ...at, outputs: z.unknown().optional() }),
   z.object({ kind: z.literal("github"), ...at, method: z.enum(["read", "defaultBranch", "change"]), argument: z.unknown().optional() }),
 ]);
 export type Request = z.output<typeof request>;
 
-export const verbs = { thread, machine, wait, change, outputs };
+export const verbs = { thread, machine, wait, tool, change, outputs };
