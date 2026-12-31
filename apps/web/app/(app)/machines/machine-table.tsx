@@ -4,9 +4,9 @@ import { DataTable } from "@anvil/ui/data-table";
 import { Facts } from "@anvil/ui/facts";
 import { Input } from "@anvil/ui/field";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Activity, Ban, ChevronLeft, ChevronRight, CircleOff, Clock, Monitor, MonitorOff, Pause, Play, Trash2, TriangleAlert } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Ban, ChevronLeft, ChevronRight, CircleOff, Clock, MessageSquare, Monitor, MonitorOff, Pause, Play, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { ActionDialog, type ActionResult } from "../action-dialog";
 import { shortTitle } from "@/lib/threads/title";
 import { duration, usd } from "../threads/format";
@@ -36,6 +36,8 @@ function MachineBadge({ machine, now }: { machine: Machine; now: number }) {
   if (machine.thread_state === "running") return <StatusBadge icon={Play}>Running</StatusBadge>;
   return <StatusBadge icon={Pause}>Idle</StatusBadge>;
 }
+
+const threadOf = ({ thread_id }: Machine) => `/threads/${encodeURIComponent(thread_id)}`;
 
 function Actions({ machine, onAction, onRun }: Handlers & { machine: Machine }) {
   const { id, thread_id, title, desktop } = machine;
@@ -101,6 +103,15 @@ function Details({ machine, now, ...handlers }: Handlers & { machine: Machine; n
     <div className="grid gap-3 pl-8.5 text-sm phone:pl-0 *:min-w-0">
       {isSilent(machine, now) && <p>It does not answer. It is cleaned up after 10 minutes without an answer.</p>}
       <Actions machine={machine} {...handlers} />
+      {/* On a phone the whole card opens these details, so the name is not the link there. */}
+      {machine.own && (
+        <Button asChild className="justify-self-start desk:hidden">
+          <Link href={threadOf(machine)}>
+            <MessageSquare aria-hidden />
+            Open thread
+          </Link>
+        </Button>
+      )}
       {machine.last_loss && <LossCard loss={machine.last_loss} open />}
       <Facts items={facts.filter(({ value }) => value)} />
     </div>
@@ -183,6 +194,65 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
       order: sort === view.sort ? (view.order === "down" ? "up" : "down") : ["name", "by", "type", "state"].includes(sort) ? "up" : "down",
     });
 
+  // A card of a phone has the name, the state, the hours and the cost. The rest is in its details or only on a wider screen.
+  const columns: ComponentProps<typeof DataTable<Machine, MachineView["sort"]>>["columns"] = [
+    {
+      header: "Name",
+      sort: "name",
+      onSmall: "title",
+      cell: (machine) => {
+        const name = shortTitle(machine.title);
+        const text = (className: string) => (
+          <span title={machine.title} className={`line-clamp-2 font-medium ${className}`}>
+            {name}
+          </span>
+        );
+        if (!machine.own) return text("");
+        return (
+          <>
+            <Link href={threadOf(machine)} title={machine.title} className="line-clamp-2 font-medium phone:hidden">
+              {name}
+            </Link>
+            {text("desk:hidden")}
+          </>
+        );
+      },
+      total: `${total.machines} ${total.machines === 1 ? "machine" : "machines"}`,
+    },
+    { header: "Asked by", onSmall: "hidden", sort: "by", cell: ({ asked_by }) => asked_by },
+    { header: "Type", onSmall: "hidden", sort: "type", cell: ({ runs_on }) => <span className="whitespace-nowrap">{runs_on}</span> },
+    {
+      header: "State",
+      sort: "state",
+      onSmall: "plain",
+      cell: (machine) => (
+        <div className="grid justify-items-start gap-1">
+          <MachineBadge machine={machine} now={at} />
+          {machine.last_loss && <StatusBadge icon={TriangleAlert} tone="problem">Was lost</StatusBadge>}
+        </div>
+      ),
+    },
+    { header: "Memory", onSmall: "hidden", sort: "memory", numeric: true, cell: ({ vitals }) => free(vitals?.memory?.freeMb) },
+    { header: "Disk", onSmall: "hidden", sort: "disk", numeric: true, cell: ({ vitals }) => free(vitals?.disk?.freeMb) },
+    { header: "Load", onSmall: "hidden", sort: "load", numeric: true, cell: ({ vitals }) => vitals?.load ?? "None" },
+    { header: "Started", onSmall: "hidden", sort: "started", cell: ({ started_at }) => <When at={started_at} /> },
+    {
+      header: "Stopped",
+      onSmall: "hidden",
+      sort: "stopped",
+      cell: (machine) => (machine.stopped_at && !isOn(machine) ? <When at={machine.stopped_at} /> : "Not yet"),
+    },
+    { header: "Hours", sort: "hours", numeric: true, cell: ({ on_hours }) => on_hours.toFixed(2), total: total.on_hours.toFixed(2) },
+    {
+      header: "Cost",
+      sort: "cost",
+      numeric: true,
+      cell: ({ time_usd, address_usd, disk_usd }) => usd(time_usd + address_usd + disk_usd).replace("less than ", "<"),
+      total: `$${parts.reduce((sum, part) => sum + part, 0).toFixed(2)}`,
+    },
+  ];
+  const Order = view.order === "down" ? ArrowDown : ArrowUp;
+
   return (
     <div className="grid gap-3 *:min-w-0">
       <div role="search" aria-label="Machines" className="flex flex-wrap items-center gap-2">
@@ -203,6 +273,19 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
         />
         <Pick label="Asked by" options={askerOptions(snapshot)} value={view.by} onChange={(by) => onView({ by, page: 0 })} />
         {months.length > 1 && <Pick label="Month" options={months} value={view.month} onChange={(month) => onView({ month, page: 0 })} />}
+        {/* Cards have no headers to press. */}
+        <div className="flex flex-wrap gap-2 desk:hidden">
+          <Pick
+            label="Sort"
+            options={columns.flatMap(({ header, sort }) => (sort ? [{ value: sort, label: header }] : []))}
+            value={view.sort}
+            onChange={(sort) => sort !== view.sort && sortBy(sort as MachineView["sort"])}
+          />
+          <Button onClick={() => sortBy(view.sort)}>
+            <Order aria-hidden />
+            {view.order === "down" ? "Descending" : "Ascending"}
+          </Button>
+        </div>
       </div>
       <DataTable
         label="Machines"
@@ -216,52 +299,8 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
           name: ({ title }) => shortTitle(title),
           of: (machine) => <Details machine={machine} now={at} onAction={onAction} onRun={onRun} />,
         }}
-        columns={[
-          {
-            header: "Name",
-            sort: "name",
-            cell: ({ thread_id, title, own }) =>
-              own ? (
-                <Link href={`/threads/${encodeURIComponent(thread_id)}`} title={title} className="line-clamp-2 font-medium">
-                  {shortTitle(title)}
-                </Link>
-              ) : (
-                <span title={title} className="line-clamp-2 font-medium">
-                  {shortTitle(title)}
-                </span>
-              ),
-            total: `${total.machines} ${total.machines === 1 ? "machine" : "machines"}`,
-          },
-          { header: "Asked by", sort: "by", cell: ({ asked_by }) => asked_by },
-          { header: "Type", sort: "type", cell: ({ runs_on }) => <span className="whitespace-nowrap">{runs_on}</span> },
-          {
-            header: "State",
-            sort: "state",
-            cell: (machine) => (
-              <div className="grid justify-items-start gap-1">
-                <MachineBadge machine={machine} now={at} />
-                {machine.last_loss && <StatusBadge icon={TriangleAlert} tone="problem">Was lost</StatusBadge>}
-              </div>
-            ),
-          },
-          { header: "Memory", sort: "memory", numeric: true, cell: ({ vitals }) => free(vitals?.memory?.freeMb) },
-          { header: "Disk", sort: "disk", numeric: true, cell: ({ vitals }) => free(vitals?.disk?.freeMb) },
-          { header: "Load", sort: "load", numeric: true, cell: ({ vitals }) => vitals?.load ?? "None" },
-          { header: "Started", sort: "started", cell: ({ started_at }) => <When at={started_at} /> },
-          {
-            header: "Stopped",
-            sort: "stopped",
-            cell: (machine) => (machine.stopped_at && !isOn(machine) ? <When at={machine.stopped_at} /> : "Not yet"),
-          },
-          { header: "Hours", sort: "hours", numeric: true, cell: ({ on_hours }) => on_hours.toFixed(2), total: total.on_hours.toFixed(2) },
-          {
-            header: "Cost",
-            sort: "cost",
-            numeric: true,
-            cell: ({ time_usd, address_usd, disk_usd }) => usd(time_usd + address_usd + disk_usd).replace("less than ", "<"),
-            total: `$${parts.reduce((sum, part) => sum + part, 0).toFixed(2)}`,
-          },
-        ]}
+        stacked
+        columns={columns}
       />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
         <p role="status" className="text-muted-foreground">
