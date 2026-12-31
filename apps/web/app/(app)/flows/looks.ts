@@ -1,4 +1,4 @@
-import { Ban, Bot, Check, CircleDashed, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, type LucideIcon } from "lucide-react";
+import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, type LucideIcon } from "lucide-react";
 import { forYou, type StepState } from "@/lib/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 
@@ -15,6 +15,7 @@ const looks: Record<StepState, Look> = {
   done: { icon: Check, word: "Done" },
   failed: { icon: OctagonX, word: "Failed" },
   canceled: { icon: Ban, word: "Canceled" },
+  skipped: { icon: CircleSlash, word: "Skipped" },
 };
 
 // Whoever it waits for is named, unless it is the person who reads.

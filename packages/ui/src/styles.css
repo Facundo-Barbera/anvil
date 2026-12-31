@@ -47,6 +47,9 @@
   --tint: color-mix(in srgb, var(--color-text) 6%, transparent);
   --tint-strong: color-mix(in srgb, var(--color-text) 9%, transparent);
   --hairline: color-mix(in srgb, var(--color-text) 11%, transparent);
+  /* The lines of a graph, which cross each other, so they are not see-through. */
+  --line: color-mix(in srgb, var(--color-text) 55%, var(--color-page));
+  --card-hover: color-mix(in srgb, var(--color-text) 6%, var(--color-surface));
   --raised: 0 0 0 1px var(--hairline), 0 1px 2px rgb(7 12 17 / 5%), 0 8px 24px -16px rgb(7 12 17 / 30%);
   --floating: 0 0 0 1px var(--hairline), 0 16px 40px -12px rgb(7 12 17 / 35%);
 

@@ -76,12 +76,8 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     failure: null,
     asks: [],
     plans: [],
-    steps: recipe.steps.map((group) =>
-      group.map(({ id: step, label }) => ({
-        id: step, label, state: "pending", startedAt: null, endedAt: null, threadId: null, planOf: null, waitsFor: null,
-        pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
-      })),
-    ),
+    steps: recipe.steps,
+    lines: recipe.lines,
     cost: 0,
   };
 }

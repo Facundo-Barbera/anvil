@@ -9,7 +9,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
 import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
-import { answererOf, commitOf, failedStepOf, isOpen, picturesOf, plainFailure, pullRequestOf, stepsOf, titleOf, type JoinedRecord } from "./steps";
+import { answererOf, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
 type Row = RecipeRun & { project: { name: string; repository: string | null }; client: { name: string } | null };
@@ -122,15 +122,15 @@ export async function getRun(owner: Owner, id: string) {
   const threadIds = [...new Set(records.flatMap(({ thread_id }) => thread_id ?? []))];
   const costOf = await threadCosts(threadIds);
   const nameOf = (by: string) => (by === "owner" ? "you" : (bots.find((bot) => by === `bot ${bot.id}`)?.name ?? "a bot"));
-  const steps = stepsOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf });
+  const { steps, lines } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
-  for (const step of steps.flat()) {
+  for (const step of steps) {
     if (!step.threadId || counted.has(step.threadId)) continue;
     counted.add(step.threadId);
     step.cost = costOf(step.threadId);
   }
-  return { ...present(run, recipe, records), steps, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  return { ...present(run, recipe, records), steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;
@@ -200,7 +200,7 @@ const offeredOf = ({ id, name, project_id, latest_version, latest: { definition 
   // The recipe it starts after by itself, where it is on.
   after: definition.on?.recipe ?? null,
   fields: fieldsOf(definition.inputs),
-  steps: definition.steps.filter(({ sometimes }) => !sometimes).map(({ names }) => Object.entries(names).map(([step, label]) => ({ id: step, label }))),
+  ...graphOf({ recipe: { ...definition, version: latest_version } }),
 });
 
 export type Offered = ReturnType<typeof offeredOf>;

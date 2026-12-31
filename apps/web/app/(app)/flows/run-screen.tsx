@@ -1,17 +1,16 @@
 "use client";
 
+import { Beside } from "@anvil/ui/beside";
 import { Button } from "@anvil/ui/button";
-import { Disclosure } from "@anvil/ui/disclosure";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Facts } from "@anvil/ui/facts";
+import { Graph } from "@anvil/ui/graph";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
-import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Step, StepGroup, Steps } from "@anvil/ui/steps";
-import { ArrowLeft, Ban, Check, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Pencil } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { isOpen, type Step as RunStep } from "@/lib/recipes/steps";
+import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
+import { useEffect, useState } from "react";
+import { isOpen, type Step } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { every, LOST_READ_MS } from "../ask";
 import { AppLink, useGoing } from "../going";
@@ -19,93 +18,94 @@ import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { Elapsed } from "./elapsed";
-import { shownPictures } from "./files";
 import { runLook, stepLook } from "./looks";
-import { Asked, Question } from "./question";
+import { Asked } from "./question";
 import { Stale } from "./stale";
+import { StepDetails } from "./step-details";
 
 const OPEN_MS = 3_000;
 const ENDED_MS = 60_000;
 
-const outside = (href: string, icon: ReactNode, words: string) => (
-  <a href={href} target="_blank" rel="noreferrer" className="target inline-flex items-center gap-1.5 [&_svg]:size-4">
-    {icon}
-    {words}
-  </a>
-);
+// Where the details stand next to the graph, as beside.tsx has it.
+const besideFits = () => matchMedia("(width >= 80rem)").matches;
 
-function RunStepRow({ step, repository }: { step: RunStep; repository: string | null }) {
-  const { state, threadId, planOf, pullRequest, commit, checks, answer, pictures } = step;
-  const { icon, word, busy } = stepLook(state, step.waitsFor);
-  const failed = checks.filter(({ conclusion }) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion));
-  const links = Boolean(threadId || planOf || pullRequest || (commit && repository) || checks.length);
+// A step that was still to come gets the number of its round when it starts, and stays chosen.
+const stepIn = (steps: Step[], id: string) => steps.find((step) => step.id === id) ?? steps.findLast((step) => step.id.replace(/-\d+$/, "") === id);
+
+type Answered = { choice: string; error?: string };
+
+const Answer = ({ choice, error }: Answered) =>
+  error ? (
+    <Notice kind="error" title="Your answer was not saved">
+      <p>{error}</p>
+    </Notice>
+  ) : (
+    <p role="status" className="flex items-center gap-2 pr-12 xl:pr-0">
+      <Check aria-hidden className="size-4 shrink-0" />
+      You answered “{choice}”
+    </p>
+  );
+
+function Everything({ view }: { view: RunView }) {
+  const { layer, show, hide } = useGoing();
+  const [picked, setPicked] = useState<string>();
+  const [answered, setAnswered] = useState<Answered>();
+  const { steps, lines } = view;
+  const urgent = steps.find(({ state }) => state === "failed") ?? steps.find(({ state }) => state === "yours");
+  // Until the person chooses, it follows the run: what needs somebody, then what goes on, then what came last.
+  const kept = picked === undefined ? undefined : stepIn(steps, picked);
+  if (kept && kept.id !== picked) setPicked(kept.id);
+  const chosen =
+    kept ||
+    urgent ||
+    steps.find(({ state }) => ["running", "starting", "waiting", "bot"].includes(state)) ||
+    steps.findLast(({ state }) => state === "done") ||
+    steps[0];
+  // The sheet of a phone is open from the start only for what needs somebody. Later it opens only when a node is pressed,
+  // so that it never comes up under a finger.
+  const [sheet, setSheet] = useState(Boolean(urgent));
+  const open = isOpen(view);
+
   return (
-    <Step
-      icon={icon}
-      busy={busy}
-      quiet={state === "pending"}
-      title={step.label}
-      state={word}
-      note={
+    <Beside
+      label="Details of the step"
+      open={sheet || layer === "details"}
+      onClose={() => {
+        setSheet(false);
+        if (layer === "details") hide();
+      }}
+      aside={
         <>
-          {step.startedAt && (
-            <>
-              , <Elapsed from={step.startedAt} to={step.endedAt} />
-            </>
-          )}
-          {step.cost !== null && step.cost > 0 && `, about ${usd(step.cost)}`}
+          {answered && <Answer {...answered} />}
+          {chosen && <StepDetails key={chosen.id} step={chosen} view={view} onAnswer={setAnswered} />}
         </>
       }
     >
-      {answer && (
-        <p className="whitespace-pre-wrap">
-          {answer.by === "you" ? "You" : answer.by} answered “{answer.choice}”{answer.note && `: ${answer.note}`}
-        </p>
-      )}
-      {checks.length > 0 && <p>{failed.length ? `${failed.length} of ${checks.length} checks failed` : `${checks.length} ${checks.length === 1 ? "check" : "checks"} passed or skipped`}</p>}
-      {links && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          {threadId && (
-            <AppLink href={`/threads/${threadId}`} className="target inline-flex items-center gap-1.5">
-              <MessagesSquare aria-hidden className="size-4" />
-              Open thread
-            </AppLink>
-          )}
-          {planOf && (
-            <AppLink href={`/plans/${planOf}`} className="target inline-flex items-center gap-1.5">
-              <FileCheck aria-hidden className="size-4" />
-              Decide on its plan
-            </AppLink>
-          )}
-          {pullRequest && outside(pullRequest.url, <GitPullRequest aria-hidden />, `Pull request #${pullRequest.number}`)}
-          {commit && repository && outside(`https://github.com/${repository}/commit/${commit}`, <GitCommitHorizontal aria-hidden />, `Commit ${commit.slice(0, 7)}`)}
-          {failed.map(({ name, url }) => url && <span key={name}>{outside(url, <Ban aria-hidden />, name)}</span>)}
-        </div>
-      )}
-      {pictures.length > 0 && (
-        <Disclosure title={`${pictures.length} ${pictures.length === 1 ? "picture" : "pictures"}`}>
-          <Pictures label={`Pictures of ${step.label}`} items={shownPictures(pictures)} />
-        </Disclosure>
-      )}
-    </Step>
-  );
-}
-
-function Everything({ view }: { view: RunView }) {
-  const open = isOpen(view);
-  return (
-    <>
-      <section className="grid gap-3">
+      <section className="grid gap-3 *:min-w-0">
         <h2>Steps</h2>
-        <Steps label="Steps">
-          {view.steps.map((group) => (
-            <StepGroup key={group[0].id} words={group.length > 1 ? `${group.length} at the same time` : undefined}>
-              {group.map((step) => (
-                <RunStepRow key={step.id} step={step} repository={view.repository} />
-              ))}
-            </StepGroup>
-          ))}
-        </Steps>
+        <Graph
+          label="Steps"
+          lines={lines}
+          chosen={chosen?.id}
+          onChoose={(id) => {
+            setPicked(id);
+            setAnswered(undefined);
+            setSheet(false);
+            if (besideFits()) return;
+            show("details");
+          }}
+          nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt }) => {
+            const { icon, word, busy } = stepLook(state, waitsFor);
+            return {
+              id, icon, busy,
+              name: label,
+              state: word,
+              quiet: state === "pending" || state === "skipped",
+              strong: state === "failed" || state === "yours",
+              time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
+            };
+          })}
+        />
       </section>
       <section aria-label="About this run" className="text-sm">
         <Facts
@@ -118,14 +118,13 @@ function Everything({ view }: { view: RunView }) {
           ]}
         />
       </section>
-    </>
+    </Beside>
   );
 }
 
 export function RunScreen({ id }: { id: string }) {
   const { runs, views, stale, refused, load, cancel, setTab } = useRuns();
   const { go } = useGoing();
-  const [answered, setAnswered] = useState<{ question: string; choice: string; error?: string }>();
   const [error, setError] = useState<string>();
   const view = views[id];
   const known = view ?? runs?.find((run) => run.id === id);
@@ -214,24 +213,12 @@ export function RunScreen({ id }: { id: string }) {
       />
       {failed && <Stale empty={!view} onRetry={() => void load(id)} />}
       {error && <Notice kind="error" title="The flow was not canceled"><p>{error}</p></Notice>}
-      {answered &&
-        (answered.error ? (
-          <Notice kind="error" title="Your answer was not saved"><p>{answered.error}</p></Notice>
-        ) : (
-          <p role="status" className="flex items-center gap-2 text-sm">
-            <Check aria-hidden className="size-4 shrink-0" />
-            You answered “{answered.choice}”
-          </p>
-        ))}
-      {known.failure && (
+      {known.failure && view && !view.steps.some(({ state }) => state === "failed") && (
         <Notice kind="error" title={known.failure.step ? `It failed at “${known.failure.step}”` : "It failed"}>
           <p className="whitespace-pre-wrap">{known.failure.reason}</p>
         </Notice>
       )}
       <Asked>{known.asked}</Asked>
-      {known.asks.map((ask) => (
-        <Question key={ask.wait} run={known} ask={ask} onAnswer={setAnswered} />
-      ))}
       {view ? <Everything view={view} /> : !failed && <p role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
     </>
   );

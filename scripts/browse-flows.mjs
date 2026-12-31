@@ -9,6 +9,8 @@ const LOOK_MS = 4000;
 const RUN_MS = 60 * 60_000;
 const THREAD_MS = 15 * 60_000;
 const FINAL = ["done", "failed", "canceled"];
+// How a step of an ended run ends. One that the run did not get to was skipped.
+const ENDED = [...FINAL, "skipped"];
 const WORDS = { queued: "Queued", running: "Running", waiting: "Waiting for GitHub", done: "Done", failed: "Failed", canceled: "Canceled" };
 
 // The words of each run stay the same, so that a later check finds the run that passed.
@@ -36,7 +38,6 @@ const SENT_BACK = "Make that sentence shorter: at most eight words. Commit it.";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const wordOf = ({ state, asks, plans }) =>
   asks.some(({ waitsFor }) => waitsFor === "you") || plans.length ? "Needs you" : asks.length ? `Waiting for ${asks[0].waitsFor}` : WORDS[state];
-const stepsOf = (run) => run.steps.flat();
 
 export async function useFlows({ site, folder, headers, open, check, misfits, viewOf, nonce, wide, phone, themes, atOnce, threads }) {
   const runs = new Set();
@@ -47,7 +48,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   const runOf = async (id) => {
     const run = await viewOf(`/recipes/${id}`);
     if (!run) throw new Error(`${id} could not be read`);
-    for (const { threadId } of stepsOf(run)) if (threadId) threads.add(threadId);
+    for (const { threadId } of run.steps) if (threadId) threads.add(threadId);
     return run;
   };
 
@@ -170,6 +171,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     return seen;
   });
 
+  const node = (page, id) => main(page).locator(`[data-node="${id}"]`);
   const says = (page, word) => main(page).locator("header").getByText(word, { exact: true });
 
   // One picture for each state of each kind of run.
@@ -276,7 +278,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const [ask] = run.asks;
     const answered = await until(`Storing the answer to ${run.id}`, 60_000, async () => {
       const now = await runOf(run.id);
-      return stepsOf(now).find((step) => step.id === ask.wait)?.answer;
+      return now.steps.find((step) => step.id === ask.wait)?.answer;
     });
     check(`${run.flow}: the answer is stored as that of the person`, answered.by === "you" && answered.choice === choice && (answered.note ?? "") === (note ?? ""), JSON.stringify(answered));
     await page.goto(`${site}/flows/${run.id}`);
@@ -312,8 +314,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
 
   function ended(run, state) {
     if (run.state !== state) throw new Error(`${run.flow} ${run.id} ended as ${run.state}, and not ${state}: ${JSON.stringify(run.failure)}`);
-    const all = stepsOf(run);
-    const open = all.filter((step) => !FINAL.includes(step.state));
+    const all = run.steps;
+    const open = all.filter((step) => !ENDED.includes(step.state));
     check(`${run.flow}: every step of an ended run says how it ended`, all.length > 0 && !open.length, `${all.length} steps${open.length ? `, open: ${open.map(({ label }) => label).join(", ")}` : ""}`);
     return run;
   }
@@ -341,8 +343,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         await card.getByLabel("Branch it goes to").fill(base);
       });
       const run = ended(await follow(page, "one-pr", id, [{ choice: "change", note: SENT_BACK }, { choice: "merge" }]), "done");
-      const labels = stepsOf(run).map(({ label }) => label);
-      check("One pull request: sent back once, then merged", labels.includes("Merge it") && labels.some((label) => label.startsWith("Work on what came back")), labels.join(", "));
+      const labels = run.steps.map(({ label }) => label);
+      check("One pull request: sent back once, then merged", run.steps.some(({ id, state }) => id === "change/merge-pr" && state === "done") && labels.some((label) => label.startsWith("Work on what came back")), labels.join(", "));
     },
     async pictures(page, { base, change }) {
       const id = await start(page, RUNS.pictures, async (card) => {
@@ -359,7 +361,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
           .fill("cd apps/web && NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local npx next dev");
       });
       const run = ended(await follow(page, "pictures", id, [{ choice: "open" }]), "done");
-      check("Before and after pictures: the pull request was opened", stepsOf(run).some(({ pullRequest }) => pullRequest));
+      check("Before and after pictures: the pull request was opened", run.steps.some(({ pullRequest }) => pullRequest));
     },
     async parts(page, { base }) {
       const id = await start(page, RUNS.parts, async (card) => {
@@ -391,7 +393,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const running = await until(`Work on ${id}`, THREAD_MS, async () => {
       const run = await runOf(id);
       if (FINAL.includes(run.state)) throw new Error(`${id} ended before it was canceled: ${run.state}`);
-      return stepsOf(run).some(({ state }) => state === "running") && run;
+      return run.steps.some(({ state }) => state === "running") && run;
     });
     await says(page, "Running").waitFor();
     await shootRun("canceled", running, "Running");
@@ -402,7 +404,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       return FINAL.includes(now.state) && now;
     });
     ended(run, "canceled");
-    const states = await Promise.all(stepsOf(run).flatMap(({ threadId }) => (threadId ? [viewOf(`/threads/${threadId}`)] : [])));
+    const states = await Promise.all(run.steps.flatMap(({ threadId }) => (threadId ? [viewOf(`/threads/${threadId}`)] : [])));
     check("A canceled run ends its threads", states.length > 0 && states.every((view) => view?.thread.state === "canceled"), states.map((view) => view?.thread.state).join(", "));
     await page.reload();
     await says(page, "Canceled").waitFor();
@@ -415,23 +417,32 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const page = await openOn(false, `/flows/${run.id}`);
     await main(page).getByRole("list", { name: "Steps" }).waitFor();
     const text = await main(page).innerText();
-    const steps = stepsOf(run);
+    const steps = run.steps;
     if (name === "fails") {
       const said = await main(page).getByRole("alert").or(main(page).getByText(/^It failed at/)).first().innerText();
+      check("The step that failed is chosen when the page opens", (await node(page, "change/implement").getAttribute("aria-pressed")) === "true");
       check("A failed run names its step and says why in plain words", text.includes("It failed at “Make the change”") && !/thr_|Error:|undefined/.test(run.failure?.reason ?? "thr_"), `${said} ${run.failure?.reason}`);
     }
     if (name === "parts") {
-      const together = run.steps.filter((group) => group.length > 1).map((group) => group.map(({ label }) => label).join(" + "));
-      check("Parts that ran at the same time are together", together.length >= 2 && text.includes("3 at the same time") && text.includes("2 at the same time"), together.join("; "));
+      const from = (id) => run.lines.filter((line) => line.to === id).map((line) => line.from);
+      const [merge, integrate] = ["merge/merge", "integrate/integrate"].map(from);
+      check("A step that waits for several has a line from each", merge.length === 3 && ["test/test-a", "test/test-b"].every((id) => integrate.includes(id)), `${merge.join(" + ")}; ${integrate.join(" + ")}`);
+      const tops = await Promise.all(["test/test-a", "test/test-b"].map(async (id) => (await node(page, id).boundingBox()).y));
+      check("Steps that ran at the same time are next to each other", tops[0] === tops[1], tops.join(", "));
     }
     if (name === "pictures") {
-      await main(page).locator("summary", { hasText: /^\d+ pictures$/ }).first().click();
+      await node(page, run.steps.find((step) => step.pictures.length).id).click();
       const link = await main(page).getByRole("list", { name: /^Pictures of/ }).locator("a").first().getAttribute("href");
       const image = await fetch(`${site}${link}`, { headers });
       check("A step opens its pictures", image.ok && image.headers.get("content-type")?.startsWith("image/"), `${image.status} ${image.headers.get("content-type")}`);
     }
     const own = steps.flatMap(({ threadId }) => (threadId ? [`/threads/${threadId}`] : []));
-    const links = await main(page).locator('a[href^="/threads/"]').evaluateAll((all) => all.map((link) => link.getAttribute("href")));
+    const links = [];
+    for (const { id, threadId } of steps) {
+      if (!threadId) continue;
+      await node(page, id).click();
+      links.push(await main(page).getByRole("link", { name: "Open thread" }).getAttribute("href"));
+    }
     check(`${run.flow}, ${run.state}: each step with a thread opens it`, own.join() === links.join(), `${links.length} links for ${own.length} steps`);
     await page.context().close();
     await shootRun(name === "fails" ? "failed" : run.recipe, run, WORDS[run.state]);
@@ -440,7 +451,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   // Questions are rare, so the screen gets two that were answered before, as if they were open. What it sends goes nowhere.
   async function rehearse(answered) {
     const waiting = answered.map((run) => {
-      const steps = stepsOf(run);
+      const steps = run.steps;
       const commit = steps.findLast((step) => step.commit)?.commit ?? "0".repeat(40);
       const pullRequest = steps.find((step) => step.pullRequest)?.pullRequest ?? null;
       const pictures = steps.findLast((step) => step.pictures.length)?.pictures ?? [];
@@ -540,7 +551,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const run = await viewOf(`/recipes/${id}`);
       if (!run) continue;
       if (!FINAL.includes(run.state)) await send(`/recipes/${id}`, { action: "cancel" });
-      for (const { threadId, commit } of stepsOf(run)) {
+      for (const { threadId, commit } of run.steps) {
         if (threadId) branches.add(`anvil/${threadId}`);
         if (commit) commits.push(commit);
       }
