@@ -1,9 +1,10 @@
 import type { ThreadState } from "@/lib/threads/types";
 import type { Published, RepositoryGrant } from "@anvil/protocol";
 import { gitHubProxy, RepositoryError } from "@anvil/protocol";
-import { ORIGIN } from "@/lib/mcp/links";
+import { ORIGIN, threadUrl } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
 import { proxyGitHub } from "./proxy";
+import { signed } from "./signature";
 import type { WriteAccess } from "./write-access";
 
 export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepository | null> };
@@ -47,6 +48,10 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
 
   return {
     available: writeAccess.available,
+    check: writeAccess.check,
+    signInClient: writeAccess.signInClient,
+    exchangeCode: writeAccess.exchangeCode,
+    keepTokens: writeAccess.keepTokens,
     change: writeAccess.change,
 
     async read(person: string, repository: string, path: string): Promise<unknown> {
@@ -144,7 +149,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         pullRequest: pullRequest
           ? {
               title: pullRequest.title ?? thread.title,
-              body: pullRequest.body ?? "",
+              body: await signed(pullRequest.body ?? "", thread.ownerId, threadUrl(threadId)),
               base: pullRequest.base,
               draft: pullRequest.draft ?? false,
             }

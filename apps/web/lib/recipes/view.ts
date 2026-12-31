@@ -21,7 +21,8 @@ const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
     .select(`*, project:projects(name, repository), client:clients(name)${more}`)
-    .eq("owner_id", id);
+    .eq("owner_id", id)
+    .is("hidden", false);
 
 async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
@@ -233,6 +234,7 @@ export async function startOptions({ id, isTest }: Owner) {
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
       .eq("owner_id", id)
+      .is("hidden", false)
       .eq("is_test", isTest)
       .eq("outputs->delivery->>status", "published")
       .order("updated_at", { ascending: false })
@@ -262,7 +264,7 @@ export async function startOptions({ id, isTest }: Owner) {
 export type StartOptions = Awaited<ReturnType<typeof startOptions>>;
 
 async function ownProject({ id }: Owner, projectId: string) {
-  const { data, error } = await adminClient().from("projects").select("id").eq("id", projectId).eq("owner_id", id).maybeSingle();
+  const { data, error } = await adminClient().from("projects").select("id").eq("id", projectId).eq("owner_id", id).is("access_lost_at", null).maybeSingle();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new RecipeError("not_found", "There is no such project.");
 }
@@ -294,6 +296,7 @@ export async function getRecipe({ id: ownerId }: Owner, id: string, version?: nu
     .select("name, project_id, latest_version, deleted_at")
     .eq("id", id)
     .eq("owner_id", ownerId)
+    .is("hidden", false)
     .maybeSingle<Pick<StoredRecipe, "name" | "project_id" | "latest_version"> & { deleted_at: string | null }>();
   if (error) throw new Error(`Loading the recipe failed: ${error.code}`);
   if (!data) return null;

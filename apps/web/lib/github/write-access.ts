@@ -1,4 +1,4 @@
-import type { ActionRequest, ActionResponse, AvailableRepository, ProxyPermission, ProxyToken, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, GitHubUser, ProxyPermission, ProxyToken, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 
 export type BundleStore = { downloadUrl(threadId: string, commit: string): Promise<string> };
@@ -17,6 +17,12 @@ export interface WriteAccess {
   available(person: string): Promise<AvailableRepository[]>;
   // No machine gets one of these. The second also reads pull requests.
   readToken(person: string, repository: string): Promise<WorkspaceToken>;
+  // Fails with access_lost when GitHub says no.
+  check(person: string, repository: string): Promise<void>;
+  signInClient(): Promise<{ clientId: string | null }>;
+  // sealed holds the tokens of this user, which only the publisher can open.
+  exchangeCode(input: { code: string; verifier: string; redirectUri: string }): Promise<GitHubUser & { sealed: string }>;
+  keepTokens(person: string, sealed: string): Promise<void>;
   reviewToken(person: string, repository: string): Promise<WorkspaceToken>;
   // For one operation of the GitHub proxy.
   proxyToken(person: string, repository: string, permission: ProxyPermission): Promise<ProxyToken>;
@@ -34,6 +40,10 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
   return {
     available: (person) => call({ action: "list-repositories", caller: { person } }),
     readToken: (person, repository) => call({ action: "read-token", caller: { person }, repository }),
+    check: async (person, repository) => void (await call({ action: "check-access", caller: { person }, repository })),
+    signInClient: () => call({ action: "sign-in-client" }),
+    exchangeCode: (input) => call({ action: "exchange-code", ...input }),
+    keepTokens: async (person, sealed) => void (await call({ action: "keep-tokens", caller: { person }, sealed })),
     reviewToken: (person, repository) => call({ action: "read-token", caller: { person }, repository, pullRequests: true }),
     proxyToken: (person, repository, permission) => call({ action: "proxy-token", caller: { person }, repository, permission }),
     async publish({ person, threadId, ...input }) {
@@ -46,11 +56,7 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
 
 export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAccess {
   return {
-    available: access.available,
-    readToken: access.readToken,
-    reviewToken: access.reviewToken,
-    proxyToken: access.proxyToken,
-    change: access.change,
+    ...access,
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);
       const published = await access.publish(input);

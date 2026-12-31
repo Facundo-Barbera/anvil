@@ -221,21 +221,42 @@ The choice is the one of the message or thread, else of the step of a flow, else
 
 Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
 
-## GitHub accounts
+## Sign-in with GitHub
 
-The GitHub App is public, so anyone can install it. anvil only uses installations on the accounts in the parameter `/anvil/github-accounts`: `Facundo-Barbera`, `focaltec`, `NuSkills-Inc` and `ozom-ai`. The publisher, the only holder of the App key, reads it every time and compares it with the account that GitHub gives for the installation. For any other account it creates no token and answers `account_not_allowed`, and its repositories are not in "Add project", `list_available_repos` or `register_project`. If it cannot read the list, it creates no token at all.
+Anybody can sign in with their own GitHub account, without an invitation, and sees only what is theirs. It is off, and the page of sign-in has no button for it, until the GitHub App has a client secret in AWS:
 
-To change the list, write all of it, in CloudShell. It applies at once, without a release:
+1. In the settings of the App, set the callback URL `https://anvil.bixku.dev/api/github/callback`, keep "Expire user authorization tokens" on, and create a client secret.
+2. Store it in CloudShell, next to the key of the App:
 
 ```sh
-aws ssm put-parameter --region us-east-1 --name /anvil/github-accounts --type StringList --overwrite \
-  --value Facundo-Barbera,focaltec,NuSkills-Inc,ozom-ai
+SECRET="$(aws cloudformation describe-stacks --region us-east-1 --stack-name Anvil \
+  --query "Stacks[0].Outputs[?OutputKey=='GitHubAppSecret'].OutputValue" --output text)"
+read -rsp 'Client secret: ' VALUE; echo
+aws secretsmanager get-secret-value --region us-east-1 --secret-id "$SECRET" --query SecretString --output text |
+  V="$VALUE" jq -c '. + {clientSecret: env.V}' |
+  aws secretsmanager put-secret-value --region us-east-1 --secret-id "$SECRET" --secret-string file:///dev/stdin
+unset VALUE
 ```
 
-- The first value is in `infra/stacks/github.ts`. A release keeps what was changed in AWS, unless that value changes too.
-- `Facundo-Barbera` has to stay: the publisher also tags the releases of anvil. A release names itself as the caller, and may only tag `Facundo-Barbera/anvil`. Everything else names the person whose work it is.
-- The list has names. If an account is renamed or deleted, change it here first, because someone else can then take the name.
-- Make the App public only after the release that brought this list. Before going back with `infra_from` to an earlier one, make it private again: the publisher of that release uses every installation.
+The publisher and the website each look for it at most once a minute, so the button shows within about two minutes, without a release. Removing `clientSecret` from that JSON turns the sign-in off in the same way. Tokens that have to be renewed then fail until it is back.
+
+- A person is found only by their number on GitHub, never by an email address. A new number gets a new person who owns nothing yet. After GitHub they create a passkey, as after a code by email.
+- Their tokens are in the secret `anvil/people/<user id>/github`. Only the publisher reads it. The website carries them once, sealed, and machines never get them. They last 8 hours, and a lease in the database lets one request at a time renew them.
+- "Add project" lists what both the person and the App reach. Somebody with access to a repository of an existing installation installs nothing.
+
+## Access to a repository
+
+The publisher is the only holder of the App key, and `authorize` in `apps/publisher/src/authorize.ts` is its only door to a token of a repository. It asks GitHub for the repository with the token of the person: reading needs access and writing needs `push`. It reuses an answer for one minute. The website also asks every 15 minutes about the projects of who has a token of their own.
+
+A clear 404 or 403 means that the access is lost. The turns of the project that run or wait in the queue stop, and its threads, flows, plans and files are hidden from that person. Nothing is deleted, and everything shows again when the access returns. A limit or an outage of GitHub changes nothing. A repository that moved keeps its project, because anvil knows its number.
+
+Three callers have no token of their own:
+
+- **Who used anvil before this sign-in** reaches the accounts in `people.legacy_accounts` until their first sign-in with GitHub, which empties it.
+- **The test user** reaches only `Facundo-Barbera/anvil`. [e2e.md](e2e.md#rehearse-a-loss-of-access) says how to rehearse a loss.
+- **A release** may only tag `Facundo-Barbera/anvil`.
+
+A website from before its requests named a person still works with this publisher, for the four accounts that it used. Before going back with `infra_from` to a release that had the parameter `/anvil/github-accounts`, remove the client secret: that publisher does not check people.
 
 ## Cost alert
 

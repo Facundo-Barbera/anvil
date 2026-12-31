@@ -1,9 +1,9 @@
 import type { ActionRequest, ProxyToken } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
-import type { Installation } from "./authorize";
+import { onlyOf, type Authorized } from "./authorize";
 
 // GitHub says this about every installation: what the account accepted, and the page where it accepts more.
-type Accepted = Installation & { permissions: Record<string, string>; html_url: string };
+type Accepted = Authorized & { permissions: Record<string, string>; html_url: string };
 
 // One token for one operation of a machine. Whoever asked for it revokes it.
 export async function proxyToken(
@@ -14,7 +14,7 @@ export async function proxyToken(
   // GitHub refuses a token that asks for more than the account accepted.
   const accepted = permission in installation.permissions;
   const { token } = await app.installationToken(installation, {
-    repositories: [repository.split("/")[1]],
+    ...onlyOf(installation, repository),
     permissions: { metadata: "read", ...(accepted ? { [permission]: "read" } : {}) },
   });
   const name = `${permission[0]!.toUpperCase()}${permission.slice(1)}`;

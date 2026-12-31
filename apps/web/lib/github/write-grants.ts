@@ -28,7 +28,7 @@ export async function hasWriteGrant(projectId: string, clientId: string): Promis
 
 export async function projectAccess(bot: BotIdentity) {
   const admin = adminClient();
-  let visible = admin.from("projects").select("id, name, repository, deliver_to_default").eq("owner_id", bot.ownerId);
+  let visible = admin.from("projects").select("id, name, repository, deliver_to_default").eq("owner_id", bot.ownerId).is("access_lost_at", null);
   if (bot.projectIds) visible = visible.in("id", bot.projectIds);
   const [projects, grants] = await Promise.all([
     visible
