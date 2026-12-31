@@ -59,6 +59,10 @@ export const diagramStyles = [
   ".icon{color:var(--color-accent);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}",
   ".stripe{stroke:var(--color-muted);stroke-width:1.6}",
   ".speck{fill:var(--color-muted)}",
+  // As wide as a phone, and not so much wider that its text would be larger than the rest.
+  ".narrow{display:none;width:100%;max-width:400px;height:auto;margin:0 auto}",
+  ".narrow text{font-size:var(--font-size-md)}",
+  "@media (max-width:639px){.wide{display:none}.narrow{display:block}}",
 ].join("");
 
 export const styles = [

@@ -52,7 +52,7 @@ const list = <T>(id: string, items: T[], empty: string, render: (item: T) => str
 const figure = (id: string, diagram: Diagram, reason = "") => {
   const { svg, key, description } = draw(diagram, `${id}-text`);
   const items = description.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
-  return `<figure><div class="scroll" tabindex="0" role="group" aria-label="Diagram, scrolls sideways on small screens">${svg}</div><figcaption><b>${escapeHtml(endSentence(diagram.claim))}</b> ${key}${reason}</figcaption></figure><details><summary>Read the diagram as text</summary><ul id="${id}-text">${items}</ul></details>`;
+  return `<figure><div class="scroll" tabindex="0" role="group" aria-label="Diagram, scrolls sideways where it does not fit">${svg}</div><figcaption><b>${escapeHtml(endSentence(diagram.claim))}</b> ${key}${reason}</figcaption></figure><details><summary>Read the diagram as text</summary><ul id="${id}-text">${items}</ul></details>`;
 };
 
 export const drawFigure = (id: string, diagram: Diagram, reason: string) =>
