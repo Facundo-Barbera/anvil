@@ -269,6 +269,7 @@ function verification(title: string, toDefaultBranch: boolean, releases: string[
             commit ? ${toDefaultBranch ? landed : "`Commit ${commit} is in the pull request ${url}, and its CI passed.`"} : "The steps changed nothing in the repository.",
             ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
             CHECKS,
+            "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.",
             'Call set_outputs with "verdict", "pass" or "fail", and with "not_checked", a list of what you could not check and why. Then write what you did and what you saw.',
             PLAN,
           ].join("\\n\\n"),
