@@ -1,10 +1,12 @@
 "use client";
 
-import { Maximize, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Maximize, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { layout, SLIM, type Box, type Line } from "./graph-layout";
+import { LABEL, layout, SLIM, type Box, type Item, type Line } from "./graph-layout";
+
+export type { Line };
 
 type Node = {
   id: string;
@@ -16,6 +18,9 @@ type Node = {
   strong?: boolean;
   state: string;
   time?: ReactNode;
+  // In a loop: which time it runs, and what the last review said, in a few words.
+  round?: number;
+  feedback?: string | null;
 };
 
 type GraphProps = { label: string; nodes: Node[]; lines: Line[]; chosen?: string; onChoose: (id: string) => void };
@@ -54,8 +59,10 @@ function nextTo(from: Box, boxes: Map<string, Box>, [wayX, wayY]: [number, numbe
   return found.sort((a, b) => a.far - b.far)[0]?.id;
 }
 
+const isLater = ({ round = 1 }: Node) => round > 1;
+
 function afterWords(id: string, nodes: Node[], lines: Line[]) {
-  const before = lines.flatMap(({ from, to }) => (to === id ? (nodes.find((node) => node.id === from)?.name ?? []) : []));
+  const before = lines.flatMap(({ from, to, kind }) => (to === id && kind !== "loop" ? (nodes.find((node) => node.id === from)?.name ?? []) : []));
   if (!before.length) return "";
   return `, after ${before.length > 3 ? `${before.length} steps` : before.join(" and ")}`;
 }
@@ -113,9 +120,10 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   }, []);
 
   // A graph is asked for every few seconds and is nearly always the same, so it is placed again only when it changed.
-  const shape = JSON.stringify([nodes.map(({ id }) => id), lines]);
-  const turned = room && room.width < NARROW ? room.width : null;
-  const { boxes, heads, path, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [string[], Line[]]), turned), [shape, turned]);
+  const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: Number(isLater(node)) + Number(Boolean(node.feedback)) })), lines]);
+  const narrow = room && room.width < NARROW ? room.width : null;
+  const { boxes, heads, path, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), narrow), [shape, narrow]);
+  const nameOf = (id: string) => nodes.find((node) => node.id === id)?.name;
   // With a finger the page is what moves up and down, so there the graph has all the height it opens with.
   const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
@@ -249,10 +257,26 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
             <svg aria-hidden width={graph.width} height={graph.height} className="pointer-events-none absolute inset-0 text-(--line)">
               <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" />
               <path d={heads} fill="currentColor" />
+              {loops.map(({ from, to, d, head }) => (
+                <g key={`${from} ${to}`} className="text-foreground">
+                  <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 4" />
+                  <path d={head} fill="currentColor" />
+                </g>
+              ))}
             </svg>
+            {narrow === null && loops.map(({ from, to, label: words, x, y, width }) => (
+              // The list below the canvas says the same to a screen reader.
+              <div key={`${from} ${to}`} aria-hidden className="absolute flex justify-center" style={{ left: x - width / 2, top: y - LABEL / 2, width, height: LABEL }}>
+                <span title={words} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--line) bg-card px-2.5 font-mono text-sm font-medium">
+                  <RotateCw className="size-3.5 shrink-0" />
+                  <span className="truncate">{words}</span>
+                </span>
+              </div>
+            ))}
             {/* Its steps are placed by hand, so without a size of its own the list would be an empty box for a screen reader. */}
             <ul ref={list} aria-label={label} className="size-full">
-              {nodes.map(({ id, name, icon: Icon, busy, quiet, strong, state, time }) => {
+              {nodes.map((node) => {
+                const { id, name, icon: Icon, busy, quiet, strong, state, time, round, feedback } = node;
                 const box = boxes.get(id)!;
                 // Its words get the whole width, below the icon.
                 const slim = box.width <= SLIM;
@@ -289,6 +313,19 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                           {time}
                         </span>
                       )}
+                      {isLater(node) && (
+                        <span className={cn("flex items-center gap-1.5 text-base font-medium", !slim && "col-start-2")}>
+                          <span className="sr-only">, </span>
+                          <RotateCw aria-hidden className="size-3.5 shrink-0" />
+                          Round {round}
+                        </span>
+                      )}
+                      {feedback && (
+                        <span title={feedback} className={cn("truncate text-base text-muted-foreground", !slim && "col-start-2")}>
+                          <span className="sr-only">, feedback: </span>
+                          {feedback}
+                        </span>
+                      )}
                       <span className="sr-only">{afterWords(id, nodes, lines)}</span>
                     </button>
                   </li>
@@ -298,6 +335,20 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
           </div>
         )}
       </div>
+      {loops.length > 0 && (
+        // In a narrow window the graph has no room for its labels, so there they are below it.
+        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", narrow === null && "sr-only")}>
+          {loops.map(({ from, to, label: words }) => (
+            <li key={`${from} ${to}`} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
+              <RotateCw aria-hidden className="mt-0.5 size-4" />
+              <span className="font-medium wrap-anywhere">{words}</span>
+              <span className="col-start-2 text-muted-foreground wrap-anywhere">
+                From “{nameOf(from)}” back to “{nameOf(to)}”
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="flex min-h-12 items-center gap-1 border-t px-2 py-1">
         <Button variant="ghost" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)" className="touch:min-w-11" onClick={() => zoom(1 / ZOOM)}>
           <ZoomOut aria-hidden />

@@ -38,7 +38,30 @@ export type Permissions = Partial<z.output<typeof permissions>>;
 // A function crosses as this word.
 const code = z.literal("function", { error: "must be a function" });
 
-const job = z.strictObject({ needs: z.array(z.string()).optional(), permissions: permissions.optional(), run: code });
+// Makes a job a gate: while it returns passed: false, the work goes back to the job in goto, and what needs the gate waits.
+const onFail = z.strictObject({
+  goto: z.string().regex(NAME),
+  // What happens when a round finds the same as an earlier one. Without it, "escalate".
+  on_stall: z.enum(["escalate", "ask"]).optional(),
+  // Who is asked then, as in a wait.
+  for: z.literal("owner").optional(),
+});
+export type OnFail = z.output<typeof onFail>;
+
+// What a gate decided in a round, as _loop in the outputs of its step _gate. escalated says that the next round has to go
+// another way, because this one found the same as an earlier one.
+export type GateResult = {
+  round: number;
+  goto: string;
+  passed: boolean;
+  feedback: string | null;
+  summary: string | null;
+  findings: string[];
+  stalled: boolean;
+  escalated: boolean;
+};
+
+const job = z.strictObject({ needs: z.array(z.string()).optional(), permissions: permissions.optional(), on_fail: onFail.optional(), run: code });
 
 export const definition = z
   .strictObject({
@@ -61,6 +84,15 @@ export const definition = z
       needs.forEach((need, index) => {
         if (!names.includes(need)) say(["jobs", name, "needs", index], `there is no job named ${need}. The jobs are: ${names.join(", ")}`);
       });
+    }
+    for (const [name, { on_fail }] of Object.entries(jobs)) {
+      if (!on_fail) continue;
+      const path = ["jobs", name, "on_fail", "goto"];
+      // A set also goes through what is added to it meanwhile.
+      const before = new Set(jobs[name]!.needs);
+      for (const job of before) for (const need of jobs[job]?.needs ?? []) before.add(need);
+      if (!names.includes(on_fail.goto)) say(path, `there is no job named ${on_fail.goto}. The jobs are: ${names.join(", ")}`);
+      else if (on_fail.goto === name || !before.has(on_fail.goto)) say(path, `${name} can only go back to a job that comes before it through needs, and ${on_fail.goto} does not`);
     }
     // What can finish, finishes. Jobs that are left wait for each other.
     const done = new Set<string>();

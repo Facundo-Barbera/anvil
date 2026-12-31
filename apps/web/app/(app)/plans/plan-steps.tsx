@@ -7,7 +7,7 @@ import { Switch } from "@anvil/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from "lucide-react";
 import type { PlanDraft } from "@/lib/plans";
-import { flowInWords } from "@/lib/plans/streams";
+import { flowInWords, wavesOf } from "@/lib/plans/streams";
 import { newStep, type FormStep } from "./form";
 
 type Props = {
@@ -19,6 +19,8 @@ type Props = {
 
 function orderOf(draft: PlanDraft) {
   try {
+    // A flow leaves out what makes a circle, and here the person who made it has to know.
+    wavesOf(draft.steps.map((step, index) => ({ ...step, number: index + 1, needs: step.after ?? [] })));
     return flowInWords({ steps: draft.steps });
   } catch {
     return null;

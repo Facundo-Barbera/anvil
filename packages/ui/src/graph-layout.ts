@@ -1,15 +1,22 @@
 // Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
-// a lane of its own in each column between, so it stays straight and never passes behind a node.
+// a lane of its own in each column between, so it stays straight and never passes behind a node. A loop goes back, so it
+// has no say in any of that: it returns above all the rest.
 // In a narrow window the same graph is turned: its columns are rows from top to bottom, with what can run at the same
-// time side by side. Only what this gives back is turned, so below everything is said as from left to right.
+// time side by side, and loops return on the left. Only what this gives back is turned, so below everything is said as
+// from left to right.
 
-export type Line = { from: string; to: string };
+export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string };
+// `rows` is how many lines of text a node has more than the others.
+export type Item = { id: string; rows?: number };
+// `head` is the drawing of its arrowhead, and x and y are the middle of its label, for which a turned graph has no room.
+type Loop = { from: string; to: string; label?: string; d: string; head: string; x: number; y: number; width: number };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
 const WIDTH = 208;
 const HEIGHT = 96;
+const ROW = 20;
 const SPACE = 20;
 // Turned, a node is as wide as the window lets it be, and one that is this narrow or less needs the height for its words.
 const WIDTHS = [WIDTH, 176, 156, 136, 120, 104];
@@ -23,20 +30,32 @@ const STEP = 10;
 const HEAD = 14;
 const AROUND = 12;
 const TURN = 8;
+// The height that each loop takes above the nodes, the one of its label, how far from a corner of a node it starts or
+// ends, and how far next to a node it passes when another one is above.
+const RETURN = 40;
+export const LABEL = 28;
+// What a loop takes next to a turned graph.
+const TRACK = 14;
+const INSET = 20;
+const ASIDE = 10;
 // A line that is almost straight looks like a mistake.
 const ALMOST = 20;
 const STARTS = 6;
 const SWEEPS = 12;
 
 // The size of a node along the way of the lines and across it, and the room between two that are side by side.
-type Shape = { along: number; across: number; space: number };
-type Spot = { id: string; column: number; lane: boolean; before: Spot[]; after: Spot[] };
+type Shape = { along: number; across: number; space: number; turned: boolean };
+type Spot = { id: string; column: number; lane: boolean; rows: number; before: Spot[]; after: Spot[] };
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const heightOf = ({ lane }: Spot, { across, space }: Shape) => (lane ? LANE : across + space);
+// More text makes a node higher, which in a turned graph is along the way.
+const acrossOf = ({ lane, rows }: Spot, { across, turned }: Shape) => (lane ? 0 : across + (turned ? 0 : rows * ROW));
+const alongOf = (column: Spot[], { along, turned }: Shape) => along + (turned ? Math.max(...column.map(({ rows }) => rows)) * ROW : 0);
+const heightOf = (spot: Spot, shape: Shape) => (spot.lane ? LANE : acrossOf(spot, shape) + shape.space);
 
-function columnsOf(ids: string[], lines: Line[]) {
-  const spots = new Map<string, Spot>(ids.map((id) => [id, { id, column: 0, lane: false, before: [], after: [] }]));
+function columnsOf(items: Item[], lines: Line[]) {
+  const ids = items.map(({ id }) => id);
+  const spots = new Map<string, Spot>(items.map(({ id, rows = 0 }) => [id, { id, column: 0, lane: false, rows, before: [], after: [] }]));
   const known = new Set<string>();
   const depthOf = (id: string): number => {
     const spot = spots.get(id)!;
@@ -54,7 +73,7 @@ function columnsOf(ids: string[], lines: Line[]) {
     const goal = spots.get(to)!;
     while (last.column < goal.column) {
       const column = last.column + 1;
-      const next: Spot = column === goal.column ? goal : { id: `${from} ${to} ${column}`, column, lane: true, before: [], after: [] };
+      const next: Spot = column === goal.column ? goal : { id: `${from} ${to} ${column}`, column, lane: true, rows: 0, before: [], after: [] };
       if (next !== goal) columns[column]!.push(next);
       last.after.push(next);
       next.before.push(last);
@@ -256,15 +275,42 @@ function draw(points: Point[]) {
     .join("");
 }
 
-function place(columns: Spot[][], shape: Shape, turned: boolean) {
-  const { along, across } = shape;
-  const boxes = new Map<string, Box>();
+// Each loop has a height of its own, the shortest one nearest to the nodes. It leaves and arrives at the top of a node, or
+// at its side when another node is above it.
+function loopsOf(lines: Line[], boxes: Map<string, Box>, top: number, turned: boolean): Loop[] {
+  const spanOf = ({ from, to }: Line) => Math.abs(boxes.get(from)!.x - boxes.get(to)!.x);
+  const isTop = (box: Box) => ![...boxes.values()].some(({ x, y }) => x === box.x && y < box.y);
+  return lines
+    .toSorted((a, b) => spanOf(a) - spanOf(b))
+    .map(({ from, to, label }, index) => {
+      const [start, end] = [boxes.get(from)!, boxes.get(to)!];
+      const y = turned ? top - (index + 1) * TRACK : top - (index + 1) * RETURN + LABEL / 2;
+      const right = start.x + start.width;
+      const out: Point[] = isTop(start) ? [[right - INSET, start.y], [right - INSET, y]] : [[right, start.y + INSET], [right + ASIDE, start.y + INSET], [right + ASIDE, y]];
+      const back: Point[] = isTop(end) ? [[end.x + INSET, y], [end.x + INSET, end.y]] : [[end.x - ASIDE, y], [end.x - ASIDE, end.y + INSET], [end.x, end.y + INSET]];
+      const [x1, x2] = [out.at(-1)![0], back[0]![0]];
+      const points = [...out, ...back].map(([x, y]): Point => (turned ? [y, x] : [x, y]));
+      const [headX, headY] = points.at(-1)!;
+      return {
+        from, to, label, y,
+        d: draw(points),
+        head: `M${headX} ${headY}${isTop(end) === turned ? "l-8 -5v10z" : "l-5 -8h10z"}`,
+        x: (x1 + x2) / 2,
+        width: Math.abs(x1 - x2) - 4 * TURN,
+      };
+    });
+}
+
+function place(columns: Spot[][], returns: Line[], shape: Shape) {
+  const { turned } = shape;
+  const flat = new Map<string, Box>();
   const middles = heightsOf(columns, shape);
   const nodes = columns.flat().filter(({ lane }) => !lane);
   // A lane can be the highest or the lowest of all.
-  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - (spot.lane ? 0 : across / 2), middles.get(spot)! + (spot.lane ? 0 : across / 2)]);
+  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - acrossOf(spot, shape) / 2, middles.get(spot)! + acrossOf(spot, shape) / 2]);
   const highest = Math.min(...edges);
-  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + AROUND]));
+  const top = AROUND + returns.length * (turned ? TRACK : RETURN);
+  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + top]));
   const at = (x: number, y: number): Point => (turned ? [y, x] : [x, y]);
 
   const paths: string[] = [];
@@ -272,10 +318,10 @@ function place(columns: Spot[][], shape: Shape, turned: boolean) {
   let left = AROUND;
   let end = 0;
   for (const column of columns) {
+    const along = alongOf(column, shape);
     for (const spot of column) {
-      if (spot.lane) continue;
-      const [x, top] = at(left, y.get(spot)! - across / 2);
-      boxes.set(spot.id, { x, y: top, width: turned ? across : along, height: turned ? along : across });
+      const across = acrossOf(spot, shape);
+      if (!spot.lane) flat.set(spot.id, { x: left, y: y.get(spot)! - across / 2, width: along, height: across });
     }
     const right = left + along;
     end = right;
@@ -294,6 +340,7 @@ function place(columns: Spot[][], shape: Shape, turned: boolean) {
     }
     left = right + gap;
   }
+  const boxes = new Map([...flat].map(([id, box]) => [id, turned ? { x: box.y, y: box.x, width: box.height, height: box.width } : box]));
   const heads = nodes
     .filter(({ before }) => before.length)
     .map(({ id }) => {
@@ -301,19 +348,21 @@ function place(columns: Spot[][], shape: Shape, turned: boolean) {
       return turned ? `M${x + width / 2} ${y}l-4 -6h8z` : `M${x} ${y + height / 2}l-6 -4v8z`;
     })
     .join("");
-  const [width, height] = at(end + AROUND, Math.max(...edges) - highest + 2 * AROUND);
-  return { boxes, path: paths.join(""), heads, width, height };
+  const [width, height] = at(end + AROUND, Math.max(...edges) - highest + top + AROUND);
+  return { boxes, path: paths.join(""), heads, loops: loopsOf(returns, flat, top, turned), width, height };
 }
 
-// `turned` is the width of a window that is too narrow to go from left to right.
-export function layout(ids: string[], lines: Line[], turned: number | null) {
-  if (!ids.length) return { boxes: new Map<string, Box>(), path: "", heads: "", width: 0, height: 0 };
-  const found = columnsOf(ids, lines);
+// `narrow` is the width of a window that is too narrow to go from left to right.
+export function layout(items: Item[], all: Line[], narrow: number | null) {
+  if (!items.length) return { boxes: new Map<string, Box>(), path: "", heads: "", loops: [], width: 0, height: 0 };
+  const lines = all.filter(({ kind }) => kind !== "loop");
+  const returns = all.filter(({ kind }) => kind === "loop");
+  const found = columnsOf(items, lines);
   const columns = withoutCrossings(found) ?? nearlyBest(found);
-  if (turned === null) return place(columns, { along: WIDTH, across: HEIGHT, space: SPACE }, false);
+  if (narrow === null) return place(columns, returns, { along: WIDTH, across: HEIGHT, space: SPACE, turned: false });
   const fitted = (across: number) =>
-    place(columns, across > SLIM ? { along: HEIGHT, across, space: SPACE } : { along: SLIM_HEIGHT, across, space: SLIM_SPACE }, true);
+    place(columns, returns, { across, turned: true, ...(across > SLIM ? { along: HEIGHT, space: SPACE } : { along: SLIM_HEIGHT, space: SLIM_SPACE }) });
   // The widest nodes that fit. If not even the slimmest do, the window shows a part of the graph.
   const [widest, ...slimmer] = WIDTHS;
-  return slimmer.reduce((best, across) => (best.width > turned ? fitted(across) : best), fitted(widest!));
+  return slimmer.reduce((best, across) => (best.width > narrow ? fitted(across) : best), fitted(widest!));
 }

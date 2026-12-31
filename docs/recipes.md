@@ -1,6 +1,6 @@
 # Recipes
 
-A recipe is a script that runs threads, code and waits in order. It is data, not code of anvil: it is stored in the database with its versions, and a person or a bot creates, edits, runs and deletes it without a release. anvil runs it and stores what each part returns. It never decides what a result means: everything with an opinion, such as pull requests, queues and reviews, is in the recipes and the helpers they import. A single thread needs no recipe.
+A recipe is a script that runs threads, code and waits in order. It is data, not code of anvil: it is stored in the database with its versions, and a person or a bot creates, edits, runs and deletes it without a release. anvil runs it and stores what each part returns. It never decides what a result means: everything with an opinion, such as pull requests, queues and reviews, is in the recipes and the helpers they import. The one exception is `passed` of a job that declares itself a [review gate](#review-gates). A single thread needs no recipe.
 
 Six recipes were code until they were stored. A migration put them there once, as general ones. They are like any other now, so what they do is whatever their last version says, and no release brings one back:
 
@@ -98,6 +98,40 @@ Start from the example in the description of `save_recipe`, or from a stored one
 | `note_for` of a wait | The choices that need a note |
 
 The helpers that a script imports from "anvil" are in `packages/recipes/src/helpers.ts`. A change there is for the versions saved after it.
+
+### Review gates
+
+A job that reviews, tests or verifies can send the work back to the job that made it:
+
+```js
+jobs: {
+  build: {
+    run: async ({ thread, input, feedback, escalate }) =>
+      thread("build", { access: "write", prompt: feedback ?? input.task, ...(escalate ? { effort: "max" } : {}) }),
+  },
+  review: {
+    needs: ["build"],
+    on_fail: { goto: "build", on_stall: "escalate" },
+    run: async ({ thread, needs }) => thread("review", { prompt: `Review ${needs.build.delivery.commit}. Set the outputs passed, feedback and findings.` }),
+  },
+  land: { needs: ["review"], run: ... },
+}
+```
+
+- The gate is closed while the job returns `passed: false` in its `outputs`, with `feedback`, and `findings` and `summary` if it has them. Anything else opens it. What `needs` the gate starts only then.
+- `goto` names a job that comes before the gate through `needs`. That job runs again, then every job between it and the gate, then the gate. There is no limit on rounds. A job outside the loop always gets the outputs of the last round, also from a job in the middle of it.
+- Each job gets `round` (from 1), `feedback`, `findings`, `history` (what the gates said in each earlier round), `previousThreadId` (its own last thread) and `escalate`. In a later round, `thread` in the job of `goto` continues its thread of the same name, or else its last one, unless it gets `continue`.
+- From round 2 on, the names of threads, steps and waits get the number of the round, such as `build-2`.
+- Loops that share a job go round together. A round ends when all of its jobs did, and the job they go back to gets what every closed gate said.
+- Each gate stores a step per round, `_gate` and then `_gate-<round>`, with `_loop` in its outputs: `round`, `goto`, `passed`, `feedback`, `summary`, `findings`, `stalled` and `escalated`.
+
+A round stalls when it finds the same as any earlier round of that gate. Upper case, order, punctuation, commits and line numbers do not count, and `feedback` is compared only without `findings`. The first time, the next round gets `escalate: true`. If the same comes again, or right away with `on_stall: "ask"`, the wait `stall-round-<round>` asks whoever started the run, or the owner with `for: "owner"` in `on_fail`:
+
+| Choice | What it does |
+| --- | --- |
+| `retry-with-guidance` | Another round, with the note added to `feedback` |
+| `accept-anyway` | Opens the gate. Its outputs still say `passed: false` |
+| `abort` | Fails the run |
 
 ### When the branch moved
 

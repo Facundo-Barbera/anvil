@@ -2,12 +2,13 @@
 
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Facts } from "@anvil/ui/facts";
+import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Check, CircleX, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Minus } from "lucide-react";
+import { Check, CircleX, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import type { Step } from "@/lib/recipes/steps";
+import type { Step, StepRound } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { Elapsed } from "../elapsed";
 import { FileGroup } from "../file-group";
@@ -52,6 +53,50 @@ function Checks({ checks }: { checks: Step["checks"] }) {
   );
 }
 
+// What the review said wins over how the step ended, because a review that sends the work back is done as well.
+function roundLook({ passed, state }: StepRound, waitsFor: string | null) {
+  if (passed === null || state !== "done") return stepLook(state, waitsFor);
+  return passed ? { icon: Check, word: "Passed" } : { icon: Undo2, word: "Did not pass" };
+}
+
+function Rounds({ rounds, waitsFor }: { rounds: StepRound[]; waitsFor: string | null }) {
+  return (
+    <section aria-label="Rounds" className="grid gap-2">
+      <h3>Rounds</h3>
+      <ol className="grid divide-y rounded-lg border">
+        {rounds.map((entry) => {
+          const { round, state, threadId, feedback, summary, stalled, escalated, startedAt, endedAt } = entry;
+          const { icon, word, busy } = roundLook(entry, waitsFor);
+          const said = feedback ?? summary;
+          return (
+            <li key={round} className="grid min-w-0 gap-2 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <h4>Round {round}</h4>
+                <StatusBadge icon={icon} busy={busy} tone={state === "failed" ? "problem" : "neutral"}>{word}</StatusBadge>
+                {stalled && <StatusBadge icon={Repeat} tone="attention">Stalled</StatusBadge>}
+                {escalated && <StatusBadge icon={TriangleAlert} tone="attention">Escalated</StatusBadge>}
+                {startedAt && <span className="text-sm text-muted-foreground"><Elapsed from={startedAt} to={endedAt} /></span>}
+              </div>
+              {said && (
+                <div className="grid min-w-0 gap-1">
+                  <p className="text-sm text-muted-foreground">Feedback</p>
+                  <Markdown>{said}</Markdown>
+                </div>
+              )}
+              {threadId && (
+                <AppLink href={`/threads/${threadId}`} aria-label={`Open thread of round ${round}`} className="target inline-flex items-center gap-1.5 justify-self-start">
+                  <MessagesSquare aria-hidden className="size-4" />
+                  Open thread
+                </AppLink>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
 const unused: Partial<Record<Step["state"], string>> = {
   pending: "This step starts when the ones before it are done.",
   skipped: "The flow ended without this step.",
@@ -63,7 +108,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
   const { load } = useRuns();
   const pictures = inOrder(step.pictures);
   const { icon, word, busy } = stepLook(state, step.waitsFor);
-  const ask = view.asks.find(({ wait }) => wait === step.id);
+  const ask = view.asks.find(({ wait }) => wait === step.wait);
   const { repository, failure } = view;
   const facts = [
     ...(startedAt ? [{ label: "Started", value: <When at={startedAt} /> }, { label: endedAt ? "Took" : "Going for", value: <Elapsed from={startedAt} to={endedAt} /> }] : []),
@@ -110,6 +155,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
           {commit && repository && outside(`https://github.com/${repository}/commit/${commit}`, <GitCommitHorizontal aria-hidden />, `Commit ${commit.slice(0, 7)}`)}
         </div>
       )}
+      {step.rounds?.length ? <Rounds rounds={step.rounds} waitsFor={step.waitsFor} /> : null}
       {checks.length > 0 && <Checks checks={checks} />}
       {pictures.length > 0 && (
         <Disclosure title={`${pictures.length} ${pictures.length === 1 ? "picture" : "pictures"}`} defaultOpen>

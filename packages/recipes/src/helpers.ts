@@ -3,7 +3,7 @@
 // of a recipe keeps the text it was saved with, so a later one never changes a run. It can therefore import nothing,
 // and has to stay plain JavaScript once its types are gone.
 import type { RecipeEvent, Result } from "./engine.js";
-import type { MachineCode, Outputs, Permissions, RecipeInput, ThreadOptions, WaitOptions } from "./shape.js";
+import type { GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 type Tools = { github: GitHub; now: number; random: number };
@@ -13,12 +13,28 @@ type Verbs = {
   step(name: string, code: StepCode): Promise<Result>;
   wait(name: string, options: WaitOptions): Promise<Result>;
 };
-type Context = Verbs & { input: Outputs; event: RecipeEvent | null; needs: Record<string, Outputs> };
+// What a gate said in a round.
+type Verdict = Omit<GateResult, "goto" | "stalled" | "escalated"> & { job: string };
+type Context = Verbs & {
+  input: Outputs;
+  event: RecipeEvent | null;
+  needs: Record<string, Outputs>;
+  // Counts from 1, and only goes on in a job that a gate sends back.
+  round: number;
+  // What the gate that sent the work back said, with the note of whoever was asked about it.
+  feedback: string | null;
+  findings: string[];
+  history: Verdict[];
+  // The last thread of this job in an earlier round.
+  previousThreadId: string | null;
+  // The last round found the same as an earlier one, so it takes another model, effort or approach.
+  escalate: boolean;
+};
 type Recipe = {
   title: string;
   asked?(input: Outputs): string;
   inputs?: Record<string, RecipeInput>;
-  jobs: Record<string, { needs?: string[]; permissions?: Permissions; run(context: Context): Promise<{ outputs: Outputs }> }>;
+  jobs: Record<string, { needs?: string[]; permissions?: Permissions; on_fail?: OnFail; run(context: Context): Promise<{ outputs: Outputs }> }>;
 };
 type Order =
   | { do: "describe" }
@@ -145,6 +161,22 @@ globalThis.receive = (replies) => {
   }
 };
 
+const written = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
+
+// The same findings give the same text, whatever their order, and whichever commit or line they name.
+function fingerprint(findings: string[]) {
+  const plain = findings.map((finding) =>
+    finding
+      .toLowerCase()
+      .replace(/\b[0-9a-f]{7,}\b/g, " ")
+      .replace(/\b(?:lines?|l)[\s#]*\d+(?:\s*[-–]\s*l?\d+)?\b/g, " ")
+      .replace(/(?<=\w):\d+(?::\d+)?\b|\(\d+(?:,\s*\d+)?\)/g, " ")
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim(),
+  );
+  return [...new Set(plain.filter(Boolean))].sort().join("\n");
+}
+
 async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null) {
   const failedAt = new Map<unknown, string>();
   // The last result each job got. What the script does with a result can fail too.
@@ -154,19 +186,46 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     return error;
   };
 
-  function verbsOf(job: string): Verbs {
+  // The names each job used, with the round that used them first.
+  const usedBy = new Map<string, Map<string, number>>();
+  // The threads of each job, in the order it asked for them.
+  const threadsOf = new Map<string, { name: string; round: number; id?: string }[]>();
+  const threadBefore = (job: string, round: number, name?: string) =>
+    threadsOf.get(job)?.findLast((thread) => thread.id && thread.round < round && (name === undefined || thread.name === name))?.id ?? null;
+  const origins = new Set(Object.values(recipe.jobs).map(({ on_fail }) => on_fail?.goto));
+
+  function verbsOf(job: string, round: number): Verbs {
+    const used = usedBy.get(job) ?? new Map<string, number>();
+    usedBy.set(job, used);
+    // A later round has its number in every name. A script may write it there itself.
+    const named = (given: string) => {
+      let name = String(given);
+      if (round > 1 && !name.endsWith(`-${round}`)) name += `-${round}`;
+      while ((used.get(name) ?? round) < round) name += `-${round}`;
+      used.set(name, round);
+      return name;
+    };
     const verb = async (kind: string, name: string, rest: Record<string, unknown>) => {
       const id = `${job}/${name}`;
-      const result = await ask({ kind, job, name: String(name), ...rest }).catch((error) => {
+      const result = await ask({ kind, job, name, ...rest }).catch((error) => {
         throw failsAt(error, id);
       });
       reached.set(job, id);
       return result as Result;
     };
     return {
-      thread: (name, options) => verb("thread", name, { options }),
-      wait: (name, options) => verb("wait", name, { options }),
-      async step(name, code) {
+      async thread(given, options) {
+        // Work that came back is fixed where it was made: in the thread of the same name, or else in the last one.
+        const before = origins.has(job) && options?.continue === undefined ? (threadBefore(job, round, given) ?? threadBefore(job, round)) : null;
+        const thread: { name: string; round: number; id?: string } = { name: given, round };
+        threadsOf.set(job, [...(threadsOf.get(job) ?? []), thread]);
+        const result = await verb("thread", named(given), { options: before ? { ...options, continue: before } : options });
+        thread.id = result.thread_id;
+        return result;
+      },
+      wait: (given, options) => verb("wait", named(given), { options }),
+      async step(given, code) {
+        const name = named(given);
         if (typeof code !== "function") return verb("machine", name, { options: code });
         const id = `${job}/${name}`;
         const at = { job, name };
@@ -188,27 +247,133 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     };
   }
 
-  const running = new Map<string, Promise<Outputs>>();
-  function outputsOf(name: string): Promise<Outputs> {
-    const known = running.get(name);
-    if (known) return known;
-    const job = recipe.jobs[name]!;
-    const started = (async () => {
-      const needs = Object.fromEntries(await Promise.all((job.needs ?? []).map(async (need) => [need, await outputsOf(need)] as const)));
-      try {
-        const made = await job.run({ input, event, needs, ...verbsOf(name) });
-        if (typeof made?.outputs !== "object") throw new Error(`The job ${name} has to return { outputs: { ... } }`);
-        return made.outputs;
-      } catch (error) {
-        throw failsAt(error, reached.get(name));
-      }
-    })();
-    running.set(name, started);
-    return started;
+  // What each gate found so far, and what it already escalated.
+  const foundBy = new Map<string, { seen: Set<string>; escalated: Set<string> }>();
+
+  // Reads what a gate returned, and stores it for whoever looks at the run. open says whether the run goes on after it.
+  async function judge(job: string, { goto, on_stall, for: who }: OnFail, outputs: Outputs, round: number, { step, wait }: Verbs) {
+    const passed = outputs.passed !== false;
+    const findings = Array.isArray(outputs.findings) ? outputs.findings.map((finding) => (typeof finding === "string" ? finding : JSON.stringify(finding))) : [];
+    const summary = written(outputs.summary);
+    const feedback = written(outputs.feedback) ?? (passed ? null : written(findings.join("\n")) ?? summary);
+    const verdict: Verdict = { round, job, passed, feedback, summary, findings };
+
+    const found = foundBy.get(job) ?? { seen: new Set<string>(), escalated: new Set<string>() };
+    foundBy.set(job, found);
+    const print = fingerprint(findings.length ? findings : (feedback ?? "").split("\n"));
+    const stalled = !passed && found.seen.has(print);
+    const escalate = stalled && on_stall !== "ask" && !found.escalated.has(print);
+    if (!passed) found.seen.add(print);
+    if (escalate) found.escalated.add(print);
+    const _loop: GateResult = { round, goto, passed, feedback, summary, findings, stalled, escalated: escalate };
+    await step("_gate", () => ({ outputs: { _loop } }));
+    if (!stalled || escalate) return { verdict, open: passed, escalate };
+
+    const stall = `${job} found the same in round ${round} as in an earlier round, so ${goto} does not get further:\n\n${feedback ?? "It gave no feedback."}`;
+    const { outputs: answer } = await wait(`stall-round-${round}`, {
+      ask: stall,
+      choices: ["retry-with-guidance", "accept-anyway", "abort"],
+      note_for: ["retry-with-guidance"],
+      ...(who ? { for: who } : {}),
+    });
+    if (answer.choice === "abort") throw new Error(stall);
+    if (answer.choice === "accept-anyway") return { verdict, open: true, escalate };
+    return { verdict: { ...verdict, feedback: [feedback, written(answer.note)].filter(Boolean).join("\n\n") }, open: false, escalate };
+  }
+
+  const names = Object.keys(recipe.jobs);
+  // A job and everything after it. With back, the way from a gate to where it sends the work counts too.
+  function after(from: string, back: boolean) {
+    const found = new Set([from]);
+    // A set also goes through what is added to it meanwhile.
+    for (const job of found) {
+      for (const name of names) if (recipe.jobs[name]!.needs?.includes(job)) found.add(name);
+      const goto = back && recipe.jobs[job]!.on_fail?.goto;
+      if (goto) found.add(goto);
+    }
+    return found;
+  }
+
+  // Runs jobs that can come after each other in a circle, round by round, until every gate among them is open. A round
+  // ends when all that can run in it did, so what the next one gets never depends on which job was faster.
+  async function runLoop(members: string[]) {
+    const done = new Map<string, Outputs>();
+    const history: Verdict[] = [];
+    let returned: { goto: string; verdict: Verdict; escalate: boolean }[] = [];
+    for (let round = 1; ; round++) {
+      const before = returned.map((entry) => ({ ...entry, reruns: after(entry.goto, false) }));
+      for (const { reruns } of before) for (const name of reruns) done.delete(name);
+      const judged = new Map<string, Awaited<ReturnType<typeof judge>>>();
+      const past = [...history];
+
+      const running = new Map<string, Promise<Outputs | null>>();
+      // Null if a gate before it is closed in this round.
+      const roundOf = (name: string): Promise<Outputs | null> => {
+        const started = running.get(name) ?? runJob(name);
+        running.set(name, started);
+        return started;
+      };
+      const runJob = async (name: string): Promise<Outputs | null> => {
+        const kept = done.get(name);
+        if (kept) return kept;
+        const job = recipe.jobs[name]!;
+        const needs: Record<string, Outputs> = {};
+        const given = await Promise.all((job.needs ?? []).map(async (need) => [need, await (members.includes(need) ? roundOf(need) : outputsOf(need))] as const));
+        for (const [need, outputs] of given) {
+          if (!outputs) return null;
+          needs[need] = outputs;
+        }
+        const mine = before.filter(({ reruns }) => reruns.has(name));
+        const said = mine.flatMap(({ verdict: { job: gate, feedback } }) => (feedback ? [mine.length > 1 ? `${gate}:\n${feedback}` : feedback] : []));
+        const verbs = verbsOf(name, round);
+        try {
+          const made = await job.run({
+            input,
+            event,
+            needs,
+            round,
+            feedback: said.join("\n\n") || null,
+            findings: mine.flatMap(({ verdict }) => verdict.findings),
+            history: past,
+            previousThreadId: threadBefore(name, round),
+            escalate: mine.some(({ escalate }) => escalate),
+            ...verbs,
+          });
+          if (typeof made?.outputs !== "object") throw new Error(`The job ${name} has to return { outputs: { ... } }`);
+          if (job.on_fail) {
+            const judgement = await judge(name, job.on_fail, made.outputs, round, verbs);
+            judged.set(name, judgement);
+            if (!judgement.open) return null;
+          }
+          done.set(name, made.outputs);
+          return made.outputs;
+        } catch (error) {
+          throw failsAt(error, reached.get(name));
+        }
+      };
+      await Promise.all(members.map(roundOf));
+
+      const verdicts = members.flatMap((name) => (judged.has(name) ? [{ goto: recipe.jobs[name]!.on_fail!.goto, ...judged.get(name)! }] : []));
+      history.push(...verdicts.map(({ verdict }) => verdict));
+      returned = verdicts.filter(({ open }) => !open);
+      if (!returned.length) return done;
+    }
+  }
+
+  // A job that is in no loop is one of its own, with a single round.
+  const loops = new Map<string, Promise<Map<string, Outputs>>>();
+  async function outputsOf(name: string): Promise<Outputs> {
+    if (!loops.has(name)) {
+      const members = [...after(name, true)].filter((other) => after(other, true).has(name));
+      const order = names.filter((other) => members.includes(other));
+      const started = runLoop(order);
+      for (const member of order) loops.set(member, started);
+    }
+    return (await loops.get(name)!).get(name)!;
   }
 
   try {
-    const outputs = Object.fromEntries(await Promise.all(Object.keys(recipe.jobs).map(async (name) => [name, await outputsOf(name)] as const)));
+    const outputs = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await outputsOf(name)] as const)));
     tell({ kind: "end", outputs, failure: null, step: null });
   } catch (error) {
     tell({ kind: "end", outputs: null, failure: describe(error), step: failedAt.get(error) ?? null });
