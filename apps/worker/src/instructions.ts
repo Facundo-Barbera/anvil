@@ -1,3 +1,5 @@
+import type { Setup, TurnGrant } from "@anvil/protocol";
+
 // What every agent is told about its machine, after the instructions of Claude Code.
 const MACHINE = `# Your machine
 
@@ -37,6 +39,30 @@ Somebody waits for your work. Most of the time of a thread goes to the steps bet
 const kept = (artifacts: string[]) => `
 - Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`;
 
-export const instructions = (artifacts: string[]) => `${MACHINE}${artifacts.length ? kept(artifacts) : ""}
+const SERVICES: Partial<Record<Setup, string>> = {
+  postgres: "PostgreSQL 17 runs at localhost:5432, user postgres, without a password. Its data goes with the machine.",
+  redis: "Redis 6 runs at localhost:6379. Its data goes with the machine, and its client is redis6-cli.",
+};
+
+// What the project declares in .anvil/environment.yml, and what of it did not work.
+function declared({ setup, environment }: Told, problems: string[]) {
+  const { install, secrets = [], dev } = environment ?? {};
+  const lines = [
+    ...setup.flatMap((name) => SERVICES[name] ?? []),
+    ...(install ? [`anvil already installed the dependencies with \`${install}\`. After you change them, run it again with start_process.`] : []),
+    ...(dev
+      ? [`The dev server of this project is \`${dev.run}\`, on port ${dev.port}${dev.ready ? `, and it is ready when ${dev.ready} answers` : ""}. When you need it, start it with start_process.`]
+      : []),
+    ...(secrets.length
+      ? [`This project needs these environment variables: ${secrets.join(", ")}. If the work needs one that your commands do not have, say which one is missing. Never print their values.`]
+      : []),
+    ...problems,
+  ];
+  return lines.length ? `\n\n# The environment of this project\n\n${lines.map((line) => `- ${line}`).join("\n")}` : "";
+}
+
+type Told = Pick<TurnGrant, "artifacts" | "setup" | "environment">;
+
+export const instructions = (told: Told, problems: string[]) => `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${declared(told, problems)}
 
 ${TIME}`;

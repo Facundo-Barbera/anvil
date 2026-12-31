@@ -11,6 +11,7 @@ import { e2e } from "@/lib/access";
 import { listAudit } from "@/lib/audit/log";
 import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
+import { environmentsOf } from "@/lib/environments";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
@@ -25,6 +26,7 @@ import { addBot, delegate } from "../actions";
 import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
 import { ClaudeAccounts } from "../claude-accounts";
+import { Environments } from "../environments";
 import { General } from "../general";
 import { NamedTokens } from "../named-tokens";
 import { SectionList } from "../section-list";
@@ -93,10 +95,15 @@ async function BotTokens({ ownerId }: { ownerId: string }) {
   );
 }
 
-async function Write() {
-  const [bots, projects, grants] = await Promise.all([directory.bots(), directory.projects(), listActiveWriteGrants()]);
+async function Write({ ownerId }: { ownerId: string }) {
+  const [bots, projects, grants, environments] = await Promise.all([
+    directory.bots(),
+    directory.projects(),
+    listActiveWriteGrants(),
+    environmentsOf(ownerId),
+  ]);
   const ready = bots.length > 0 && projects.length > 0;
-  return ready ? (
+  const access = ready ? (
     <>
       <div className={intro}>
         <p className="max-w-[72ch]">
@@ -116,6 +123,12 @@ async function Write() {
       {bots.length === 0 && <AddBot />}
       {projects.length === 0 && <AddProject />}
     </EmptyState>
+  );
+  return (
+    <>
+      {access}
+      <Environments projects={projects} environments={environments} />
+    </>
   );
 }
 
@@ -222,7 +235,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
         {current.id === "general" && <General id={id} email={email} />}
         {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
-        {current.id === "write" && <Write />}
+        {current.id === "write" && <Write ownerId={id} />}
         {current.id === "approving" && <Approving email={email} />}
         {current.id === "audit" && <Audit email={email} before={Number(before)} />}
       </div>

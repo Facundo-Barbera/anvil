@@ -1,4 +1,5 @@
 import type { Direct } from "./direct.js";
+import type { EnvironmentBuild, WantedTemplate } from "./environment.js";
 
 export const machineTags = {
   managed: "anvil:managed",
@@ -10,6 +11,11 @@ export const machineTags = {
   saveAttempts: "anvil:save-attempts",
   // The worker release that made those attempts.
   saveRelease: "anvil:save-release",
+  // On a base image: the hash of what it has installed.
+  base: "anvil:base",
+  // On the image of an environment and the machine that builds it: the key of its template and the base it began from.
+  environment: "anvil:environment",
+  repository: "anvil:repository",
 } as const;
 
 export const threadSessionTag = "thread_id";
@@ -57,7 +63,15 @@ export interface LossEvidence {
 }
 
 export type MachinesRequest =
-  | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot; rehearsedError: string | null }
+  | {
+      action: "start";
+      threadId: string;
+      runsOn: RunsOn;
+      alive: boolean;
+      boot: Boot;
+      rehearsedError: string | null;
+      template: WantedTemplate | null;
+    }
   | { action: "stop"; threadId: string; lost: boolean }
   | { action: "delete" | "desktop"; threadId: string }
   | { action: "clean" };
@@ -69,6 +83,8 @@ export type MachinesReply =
       machine: ObservedMachine | null;
       desktop?: { url: string; token: string };
       evidence?: LossEvidence;
+      // Set when this start also began an image of its environment.
+      build?: EnvironmentBuild;
       observedAt: string;
     }
   | { ok: false; message: string; noRoom: string | null };
@@ -96,7 +112,10 @@ export type MachineChange = { id: string; thread_id: string; action: "stop" | "d
 
 export type Tick =
   | { kind: "review"; observed_at: string; machines: ObservedMachine[]; ended: EndedMachine[]; direct?: boolean }
-  | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] };
+  | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] }
+  | { kind: "build"; build: EnvironmentBuild }
+  // Which of them have no use for their image any more. The answer is a list of the same names.
+  | { kind: "environments"; repositories: string[] };
 
 const TELLING = /out of memory|oom-kill|killed process|kernel panic|\bOops\b|BUG:|lockup|blocked for more than|I\/O error|read-only/i;
 const LAST_LINES = 8;

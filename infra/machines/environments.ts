@@ -1,0 +1,86 @@
+import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
+import { machineTags, templateResultKey, type EnvironmentBuild, type TemplateResult } from "@anvil/protocol";
+import { createImage, deleteImage, destroy, imageName, listBuilders, listImages, tagOf, type Machine } from "./fleet";
+import { tellWeb } from "./web";
+
+const s3 = new S3Client();
+const minute = 60_000;
+// Longer than everything in the script that applies a template may take together, except when it hangs.
+const buildLimit = 60 * minute;
+
+const keyOf = ({ tags }: Machine) => tags[machineTags.environment]!.split("-")[0]!;
+
+export const buildOf = (builder: Machine, state: EnvironmentBuild["state"], log: string | null = null): EnvironmentBuild => ({
+  id: builder.id,
+  key: keyOf(builder),
+  repository: builder.tags[machineTags.repository]!,
+  state,
+  log,
+  started_at: builder.started_at,
+});
+
+// Null when this machine left none. An earlier one with the same template can have.
+async function resultOf(builder: Machine) {
+  try {
+    const { Body, LastModified } = await s3.send(
+      new GetObjectCommand({ Bucket: process.env.BUCKET, Key: templateResultKey(keyOf(builder)) }),
+    );
+    if (!LastModified || LastModified.getTime() < Date.parse(builder.started_at)) return null;
+    return JSON.parse((await Body?.transformToString()) ?? "null") as TemplateResult | null;
+  } catch (error) {
+    if (error instanceof NoSuchKey) return null;
+    throw error;
+  }
+}
+
+// Web hears of the end before the machine goes, so that a message that did not arrive is sent again a minute later.
+async function tend(builder: Machine, now: number) {
+  const fail = async (log: string) => {
+    await tellWeb({ kind: "build", build: buildOf(builder, "failed", log) });
+    await destroy(builder.id);
+  };
+  if (builder.state !== "stopped") {
+    if (now - Date.parse(builder.started_at) > buildLimit) await fail("The machine was not ready after an hour.");
+    return;
+  }
+
+  const [image] = await listImages({ Name: "name", Values: [imageName(builder.id)] });
+  if (!image) {
+    const result = await resultOf(builder);
+    if (result?.ok) await createImage(builder);
+    else await fail(result?.log ?? "The machine went off before it could say how it went.");
+  } else if (image.State === "available") {
+    await tellWeb({ kind: "build", build: buildOf(builder, "ready") });
+    const others = await listImages({ Name: `tag:${machineTags.repository}`, Values: [builder.tags[machineTags.repository]!] });
+    await Promise.all(others.filter(({ CreationDate }) => CreationDate! < image.CreationDate!).map(deleteImage));
+    await destroy(builder.id);
+  } else if (image.State !== "pending") {
+    await deleteImage(image);
+    await fail(`AWS could not make the image: ${image.StateReason?.Message ?? image.State}`);
+  }
+}
+
+// Once an hour, the images that nobody needs any more go.
+async function deleteUnused() {
+  const images = await listImages({ Name: "tag-key", Values: [machineTags.environment] });
+  const repositoryOf = (image: (typeof images)[number]) => tagOf(image, machineTags.repository)!;
+  const repositories = [...new Set(images.map(repositoryOf))];
+  if (!repositories.length) return;
+  const unused = new Set((await tellWeb({ kind: "environments", repositories })) as string[]);
+  await Promise.all(images.filter((image) => unused.has(repositoryOf(image))).map(deleteImage));
+}
+
+// Says what went wrong. The next minute tries it again.
+export async function tendEnvironments(now: number) {
+  const problems: string[] = [];
+  const report = (what: string) => (error: unknown) => {
+    problems.push(`${what}: ${error instanceof Error ? error.message : "unknown"}`);
+  };
+  const builders = await listBuilders().catch((error: unknown) => {
+    report("builders")(error);
+    return [];
+  });
+  await Promise.all(builders.map((builder) => tend(builder, now).catch(report(builder.id))));
+  if (Math.floor(now / minute) % 60 === 0) await deleteUnused().catch(report("images of environments"));
+  return problems;
+}

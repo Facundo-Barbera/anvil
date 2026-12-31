@@ -44,6 +44,8 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 # What a project declares
 
+A repository may have `.anvil/environment.yml` on its default branch, which says what its machines have: `packages` of Amazon Linux, npm `tools` with exact versions, a `setup` script, `services` (docker, postgres, redis), an `install` command, the names of its `secrets` and its `dev` server. A mistake in it fails the thread with the line. If something in it cannot be installed, the thread goes on and says so.
+
 A repository may have `.anvil/workflow.yml` on its default branch. It is optional, every key is optional, and it only applies with `access` "read" or "write". Without it, a thread is one agent step on a small machine.
 
 ```yaml

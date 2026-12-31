@@ -23,9 +23,6 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return thread;
   }
 
-  const get = async (person: string, repository: string, path: string, accept: string) =>
-    ask((await writeAccess.workspaceToken(person, repository, "read")).token, repository, path, accept);
-
   function ask(token: string, repository: string, path: string, accept = "application/vnd.github+json") {
     return fetch(`https://api.github.com/repos/${repository}${path}`, {
       headers: {
@@ -43,7 +40,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     change: writeAccess.change,
 
     async read(person: string, repository: string, path: string): Promise<unknown> {
-      const response = await get(person, repository, path, "application/vnd.github+json");
+      const { token } = await writeAccess.workspaceToken(person, repository, "read");
+      const response = await ask(token, repository, path);
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
       return response.json();
     },
@@ -77,13 +75,24 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       );
     },
 
-    async readFile(threadId: string, path: string): Promise<string | null> {
+    // Of the default branch. Null for what is not there or is a folder.
+    async readFiles(threadId: string, paths: string[]): Promise<{ repository: string; files: (Buffer | null)[] }> {
       const { ownerId, repository } = await loadThread(threadId, ["queued"]);
-      if (!repository) return null;
-      const response = await get(ownerId, repository, `/contents/${path}`, "application/vnd.github.raw+json");
-      if (response.status === 404) return null;
-      if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
-      return response.text();
+      if (!repository) return { repository: "", files: paths.map(() => null) };
+      if (!paths.length) return { repository, files: [] };
+      const { token } = await writeAccess.workspaceToken(ownerId, repository, "read");
+      const files = await Promise.all(
+        paths.map(async (path) => {
+          const address = `/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
+          const response = await ask(token, repository, address, "application/vnd.github.raw+json");
+          if (response.status === 404) return null;
+          if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+          // A folder is a list in JSON.
+          if (response.headers.get("content-type")?.startsWith("application/json")) return null;
+          return Buffer.from(await response.arrayBuffer());
+        }),
+      );
+      return { repository, files };
     },
 
     async grant(threadId: string): Promise<RepositoryGrant> {

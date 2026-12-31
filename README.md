@@ -94,7 +94,7 @@ While the page is connected it sends `watch` every 20 seconds, and the machine d
 
 ## What runs on a machine
 
-Every machine has the worker, Git, Node.js and Claude. A project can declare the rest in `.anvil/workflow.yml`. See [docs/workflow.md](docs/workflow.md).
+Every machine has the worker, Git, Node.js and Claude. A project can declare what a thread runs in `.anvil/workflow.yml`, see [docs/workflow.md](docs/workflow.md), and what its machine has installed in `.anvil/environment.yml`, see [docs/environment.md](docs/environment.md).
 
 ## Plans and approval
 

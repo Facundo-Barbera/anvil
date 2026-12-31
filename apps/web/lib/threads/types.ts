@@ -1,4 +1,4 @@
-import type { Attachment, Failure as WorkerFailure, StoredChoice, WantedModel } from "@anvil/protocol";
+import type { Attachment, Environment, Failure as WorkerFailure, StoredChoice, WantedModel } from "@anvil/protocol";
 import type { Workflow } from "@/lib/workflow/declaration";
 
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
@@ -86,6 +86,8 @@ export type Thread = StoredChoice & {
   outputs: Outputs;
   failure: Failure | null;
   workflow: Workflow | null;
+  // Null until its first machine started.
+  environment: Environment | null;
   workflow_step: number;
   recipe_run_id: string | null;
   claude?: ClaudeOfThread;

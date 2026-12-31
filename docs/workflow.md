@@ -2,7 +2,9 @@
 
 This file says what one thread runs on its machine. To run several threads in order, see [recipes](recipes.md).
 
-Every machine has the worker, Git, Node.js and Claude. The rest comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
+What the machine has installed is in another file, [.anvil/environment.yml](environment.md).
+
+Every machine has the worker, Git, Node.js and Claude. What it runs comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
 
 ```yaml
 runs-on: ec2-large
@@ -21,7 +23,7 @@ artifacts: [screenshots/]
 | Key | Meaning |
 | --- | --- |
 | `runs-on` | `ec2-small` (2 vCPU, 8 GB) or `ec2-large` (4 vCPU, 16 GB) |
-| `setup` | What needs root to install. Only `docker` for now |
+| `setup` | What needs root to install. Only `docker`. The same as in `services` of [the environment](environment.md) |
 | `desktop` | Allows a remote screen. It stays off until the owner opens it |
 | `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
 | `artifacts` | Files or folders kept after each turn |
@@ -29,6 +31,8 @@ artifacts: [screenshots/]
 A new message runs the steps again from the first one. Only `approval` and `plan_first` make a thread wait for a person; without them everything runs on its own. An approval continues with the next step. A thread created with `plan_first`, or with "Plan first" on the website, asks for approval of a plan once before the first step, also without an `approval` step; if the file has one, only that step asks. A longer proposal has `details`: sections in Markdown, whose tables, code and `mermaid` blocks the page Plans shows. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.
 
 ## Dependencies
+
+A project can name its own command with `install` in [the environment](environment.md). Otherwise:
 
 If the root of the repository has a `package-lock.json`, the worker runs `npm ci --ignore-scripts` before the first step, unless `node_modules` is already up to date. If that fails, the thread goes on and the log of the worker says why. A dependency that needs its install script needs a step, such as `run: npm rebuild sharp`. Later, the agent installs with `start_process`: in its Bash tool the sandbox holds `node_modules/.bin`, and npm fails with `EBUSY`.
 

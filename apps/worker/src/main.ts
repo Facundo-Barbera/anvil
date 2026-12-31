@@ -11,7 +11,7 @@ import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { NoClaudeToken, readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
-import { installDependencies } from "./dependencies.js";
+import { installDeclared, installDependencies } from "./dependencies.js";
 import { desktopOf } from "./desktop.js";
 import {
   assertNothingOutranks,
@@ -26,19 +26,21 @@ import { land } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import { defaultChoice, readChoice, type Delivery, type FinishReport, type HeartbeatReply, type ModelCalls, type TurnGrant, type TurnMessage } from "@anvil/protocol";
+import { defaultChoice, readChoice, type Delivery, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
+import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
+import { applyTemplate } from "./template.js";
 import type { WorkerTool } from "./tools.js";
 import { shareTurboCache } from "./turbo.js";
 import { readVitals } from "./vitals.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
-const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
+const setupScript = (name: Setup) => fileURLToPath(new URL(`../setup/${name}.sh`, import.meta.url));
 // What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop. While the
 // agent has messages to read it asks as often as LOOK, because somebody can want one back.
 const HEARTBEAT = 5_000;
@@ -51,6 +53,9 @@ const RENEW = 60 * 60_000;
 
 // Set while the machine is on only to save.
 let saving = false;
+
+// A log can have a fence of its own.
+const fenced = (log: string) => `~~~~~~\n${log}\n~~~~~~`;
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -250,6 +255,23 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   let report: FinishReport;
   let outputs: Record<string, unknown> = {};
   let claudeToken = "";
+  // What of the environment of the project did not work. The agent hears of it, and works without.
+  const problems: string[] = [];
+  const { template, install } = grant.environment ?? {};
+  const prepareEnvironment = async () => {
+    const broken = template ? await applyTemplate(template, abort.signal) : null;
+    if (!broken) return;
+    const log = clean(broken.log);
+    problems.push(`Not everything in .anvil/environment.yml could be installed on this machine. Work with what there is, and tell the person if it matters. The end of the log:\n\n${log}`);
+    if (broken.fresh) shown.say(`The environment of this project was not installed completely, and the work goes on without it. The end of the log:\n\n${fenced(log)}`);
+  };
+  const prepareDependencies = async (again: boolean) => {
+    if (!install) return installDependencies(user, env, abort.signal);
+    const output = await installDeclared(user, install, env, abort.signal, again);
+    if (output === null) return;
+    problems.push(`\`${install}\` failed before you started. The end of its output:\n\n${clean(output)}`);
+    shown.say(`\`${install}\` failed, and the work goes on without it. The end of its output:\n\n${fenced(clean(output))}`);
+  };
   const askClaude = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>
     runAgent({
       user,
@@ -257,7 +279,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       desktop: grant.desktop,
       prompt,
       chosen,
-      artifacts: grant.artifacts,
+      instructions: instructions(grant, problems),
       signal: abort.signal,
       control: link.control,
       prepare: () => prepare(user),
@@ -294,9 +316,10 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
     await box.withdraw(wantedBack(grant.messages));
     taking = true;
+    await prepareEnvironment();
     await Promise.all([
-      installDependencies(user, env, abort.signal),
-      grant.setup.includes("docker") && promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal }),
+      prepareDependencies(false),
+      ...grant.setup.map((name) => promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal })),
     ]);
 
     report = await runSteps({
@@ -373,7 +396,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       conflict,
       session: opened,
       ask: (prompt) => askClaude(opened, prompt, false),
-      installDependencies: () => installDependencies(user, env, abort.signal),
+      installDependencies: () => prepareDependencies(true),
     }).catch((error) => ({ unresolved: describe(error) }));
     await shown.flush();
     if ("failed" in landed) report = landed.failed;

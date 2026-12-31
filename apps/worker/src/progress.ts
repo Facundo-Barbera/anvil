@@ -90,6 +90,8 @@ export function progress(send: (progress: Progress) => Promise<void>, clean: (te
 
   return {
     flush,
+    // Something the worker says itself.
+    say: (text: string) => write(text, true),
     got(messageId: string) {
       writing = null;
       changed(add({ type: "data-message", id: messageId }));

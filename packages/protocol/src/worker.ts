@@ -1,4 +1,5 @@
 import type { Direct } from "./direct.js";
+import type { Environment } from "./environment.js";
 import type { Effort, Model } from "./models.js";
 import type { WorkspaceToken } from "./publisher.js";
 
@@ -6,7 +7,7 @@ export interface RepositoryGrant extends WorkspaceToken {
   access: "read" | "write";
 }
 
-export type Setup = "docker";
+export type Setup = "docker" | "postgres" | "redis";
 
 export type Step = { run: string; background?: boolean } | { agent: string } | { approval: string };
 
@@ -64,6 +65,8 @@ export type TurnGrant = Grant & {
   purpose: "turn";
   steps: GrantedStep[];
   setup: Setup[];
+  // Missing from an earlier website.
+  environment?: Pick<Environment, "install" | "secrets" | "dev"> & { template: { key: string; url: string } | null };
   desktop: boolean;
   artifacts: string[];
   attachments: AttachedFile[];

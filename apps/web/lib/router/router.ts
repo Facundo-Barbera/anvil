@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
 import type { ArtifactStore } from "@/lib/artifacts";
+import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
 import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
@@ -13,7 +14,9 @@ import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
 import type { SentMessage } from "@/lib/threads/types";
-import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
+import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE } from "@/lib/workflow/declaration";
+import { ENVIRONMENT_FILE, NO_ENVIRONMENT, readEnvironment } from "@/lib/workflow/environment";
+import { WorkflowError } from "@/lib/workflow/read";
 import type {
   BootGrant,
   Delivery,
@@ -48,6 +51,7 @@ type RouterOptions = {
   claude: ClaudeSecretAccess;
   storage: ThreadStorageAccess;
   artifacts: ArtifactStore;
+  environments: EnvironmentStore;
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
 };
@@ -139,6 +143,7 @@ export function createRouter({
   claude,
   storage,
   artifacts,
+  environments,
   repositories,
   plans,
 }: RouterOptions) {
@@ -157,12 +162,22 @@ export function createRouter({
   const workerToken = ({ threadId, stateVersion }: Ticket) =>
     tickets.issue("worker", { threadId, stateVersion }, after(WORKER_TOKEN_LIFE));
 
-  async function workflowOf(thread: QueuedThread) {
-    if (thread.workflow) return thread.workflow;
-    const file = thread.access === "none" ? null : await repositories?.readFile(thread.id, WORKFLOW_FILE);
-    const workflow = file ? readWorkflow(file) : DEFAULT_WORKFLOW;
-    await queue.adopt(thread.id, workflow);
-    return workflow;
+  // What the files of the project say, read once. A step of a flow brings its own workflow.
+  async function declaredBy({ id, access, workflow, environment }: QueuedThread) {
+    if (workflow && environment) return { workflow, environment };
+    const read = (paths: string[]) => repositories!.readFiles(id, paths);
+    const [workflowFile, environmentFile] =
+      access === "none" ? [] : (await read([WORKFLOW_FILE, ENVIRONMENT_FILE])).files;
+    const declared = workflow ?? (workflowFile ? readWorkflow(workflowFile.toString()) : DEFAULT_WORKFLOW);
+    const found = environment
+      ? { environment, template: null }
+      : environmentFile
+        ? await readEnvironment(environmentFile, read)
+        : { environment: NO_ENVIRONMENT, template: null };
+    if (found.environment.template && found.template) await environments.keep(found.environment.template.key, found.template);
+    if (!environment) await queue.adoptEnvironment(id, found.environment);
+    if (!workflow) await queue.adopt(id, declared);
+    return { workflow: declared, environment: found.environment };
   }
 
   async function launch(thread: QueuedThread) {
@@ -175,13 +190,13 @@ export function createRouter({
       return;
     }
     try {
-      const { runsOn } = await workflowOf(thread);
-      const outcome = await machines.start(
-        id,
-        runsOn,
-        bootWith("boot", { threadId: id, stateVersion }),
-        thread.rehearsedAwsError,
-      );
+      const { workflow, environment } = await declaredBy(thread);
+      const outcome = await machines.start(id, {
+        runsOn: workflow.runsOn,
+        boot: bootWith("boot", { threadId: id, stateVersion }),
+        rehearsedError: thread.rehearsedAwsError,
+        template: environment.template && (await environments.wanted(environment.template)),
+      });
       if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
     } catch (error) {
       if (error instanceof WorkflowError) {
@@ -278,12 +293,19 @@ export function createRouter({
     }
     try {
       const { setup, desktop, artifacts: paths } = thread.workflow;
+      const { template, services, install, secrets, dev } = thread.environment ?? NO_ENVIRONMENT;
       return {
         purpose: "turn",
         threadId: thread.id,
         turnId: thread.turnId,
         steps: thread.steps,
-        setup,
+        setup: [...new Set([...setup, ...services])],
+        environment: {
+          template: template && { key: template.key, url: await environments.url(template.key) },
+          install,
+          secrets,
+          dev,
+        },
         desktop,
         artifacts: paths,
         attachments: await fileLinks(thread.attachments),
