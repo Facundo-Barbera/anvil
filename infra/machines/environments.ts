@@ -6,7 +6,7 @@ import { tellWeb } from "./web";
 const s3 = new S3Client();
 const minute = 60_000;
 // Longer than everything in the script that applies a template may take together, except when it hangs.
-const buildLimit = 60 * minute;
+export const buildLimit = 60 * minute;
 
 const keyOf = ({ tags }: Machine) => tags[machineTags.environment]!.split("-")[0]!;
 
@@ -20,12 +20,12 @@ export const buildOf = (builder: Machine, state: EnvironmentBuild["state"], log:
 });
 
 // Null when this machine left none. An earlier one with the same template can have.
-async function resultOf(builder: Machine) {
+export async function resultOf(key: string, startedAt: string) {
   try {
     const { Body, LastModified } = await s3.send(
-      new GetObjectCommand({ Bucket: process.env.BUCKET, Key: templateResultKey(keyOf(builder)) }),
+      new GetObjectCommand({ Bucket: process.env.BUCKET, Key: templateResultKey(key) }),
     );
-    if (!LastModified || LastModified.getTime() < Date.parse(builder.started_at)) return null;
+    if (!LastModified || LastModified.getTime() < Date.parse(startedAt)) return null;
     return JSON.parse((await Body?.transformToString()) ?? "null") as TemplateResult | null;
   } catch (error) {
     if (error instanceof NoSuchKey) return null;
@@ -46,7 +46,7 @@ async function tend(builder: Machine, now: number) {
 
   const [image] = await listImages({ Name: "name", Values: [imageName(builder.id)] });
   if (!image) {
-    const result = await resultOf(builder);
+    const result = await resultOf(keyOf(builder), builder.started_at);
     if (result?.ok) await createImage(builder);
     else await fail(result?.log ?? "The machine went off before it could say how it went.");
   } else if (image.State === "available") {
@@ -76,7 +76,7 @@ export async function tendEnvironments(now: number) {
   const report = (what: string) => (error: unknown) => {
     problems.push(`${what}: ${error instanceof Error ? error.message : "unknown"}`);
   };
-  const builders = await listBuilders().catch((error: unknown) => {
+  const builders = await listBuilders(machineTags.environment).catch((error: unknown) => {
     report("builders")(error);
     return [];
   });

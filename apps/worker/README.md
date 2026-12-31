@@ -134,6 +134,10 @@ The model, its effort and fast mode are not in it, because each thread has its o
 
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
 
+## Dev servers on Fargate
+
+The release has a second program, `dist/src/dev-server.js`, which runs in a container of [Fargate](../../infra/README.md#dev-servers-on-fargate) instead of the worker. It gets one run of one dev server from `/api/servers/boot`, gets the code, runs `install` and `dev.run` as `anvil-agent`, and tells web when it is ready, unused or broken. Its log goes through the same redactor as that of the worker. `server-gate.ts` is the only thing that listens to the outside.
+
 ## Release
 
 `npm run release --workspace worker`, at the root, writes `release/worker.tgz` for Linux ARM and prints its SHA-256. The `Release` workflow runs it and publishes both as a GitHub Release. `ANVIL_WORKER_RELEASE_URL` and `ANVIL_WORKER_RELEASE_SHA256` point there, and the router needs them to start a machine.

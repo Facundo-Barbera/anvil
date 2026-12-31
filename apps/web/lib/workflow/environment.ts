@@ -34,6 +34,7 @@ const declaration = z.strictObject({
       port: z.int().min(1024).max(65535),
       ready: z.string().startsWith("/").optional(),
       on: z.enum(["machine", "fargate"]).default("machine"),
+      cpu: z.literal([1, 2, 4]).default(1),
     })
     .optional(),
 });

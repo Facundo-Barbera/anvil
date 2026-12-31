@@ -39,7 +39,7 @@ const document = JSON.stringify({
 // What a base image has installed, without the worker. A change of it makes the image of every environment anew, because
 // their keys have it. Also the script that applies a template, because it decides what comes out.
 const installed = createHash("sha256");
-for (const name of ["packages.txt", "tools.sh", "browser.sh", "apply-environment.sh"]) {
+for (const name of ["packages.txt", "tools.sh", "browser.sh", "apply-environment.sh", "build-container.sh"]) {
   installed.update(readFileSync(new URL(`../../apps/worker/scripts/${name}`, import.meta.url)));
 }
 const base = installed.digest("hex").slice(0, 16);

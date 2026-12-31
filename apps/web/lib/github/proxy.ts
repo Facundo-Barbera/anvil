@@ -16,7 +16,8 @@ const READABLE: [ProxyPermission, RegExp][] = [
   ["contents", /^\/(contents(\/.+)?|commits(\/.+(?<!\/(pulls|comments|status|statuses)))?|branches(\/.+(?<!\/protection))?|tags|compare\/.+|(tar|zip)ball(\/.+)?|git\/(commits|trees|blobs|tags|ref|refs|matching-refs)(\/.+)?)$/],
 ];
 
-type Reader = { threadId: string; person: string; repository: string };
+// Who reads is only for the log.
+export type Reader = { reader: string; person: string; repository: string };
 type Mint = (person: string, repository: string, permission: ProxyPermission) => Promise<ProxyToken>;
 type Operation = { kind: string; permission: ProxyPermission; run(token: string): Promise<Response> };
 
@@ -180,7 +181,7 @@ export async function proxyGitHub(request: Request, load: () => Promise<Reader>,
   const { pathname, search } = new URL(request.url);
   const path = pathname.slice(gitHubProxy.length);
   try {
-    const { threadId, person, repository } = await load();
+    const { reader, person, repository } = await load();
     // gh auth status asks this, and only wants to know that somebody answers.
     if (request.method === "GET" && /^\/api\/?$/.test(path)) return answer({});
     const operation = await operationOf(request, path, search, repository);
@@ -190,7 +191,7 @@ export async function proxyGitHub(request: Request, load: () => Promise<Reader>,
 
     const { token, missing } = await mint(person, repository, operation.permission);
     const log = (status: number, size: string) =>
-      console.log(`GitHub proxy: thread ${threadId}, ${operation.kind}, ${status}, ${size}`);
+      console.log(`GitHub proxy: ${reader}, ${operation.kind}, ${status}, ${size}`);
     let response: Response;
     try {
       response = await operation.run(token);

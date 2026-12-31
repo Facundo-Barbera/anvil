@@ -35,8 +35,9 @@ import { bootScript, buildScript, userData } from "./boot-script";
 import { isOneZone, noRoomIn } from "./room";
 
 const ec2 = new EC2Client();
-// The launch templates of the machines of threads and of the one that builds the image of an environment.
-const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn | "builder", string>;
+// The launch templates of the machines of threads, of the one that builds the image of an environment and of the one that
+// makes a container for dev servers.
+const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn | "builder" | "container", string>;
 const subnets = (process.env.SUBNETS ?? "").split(",").filter(Boolean);
 
 const STATES = { pending: "starting", running: "running", stopping: "stopping", stopped: "stopped" } as const;
@@ -97,7 +98,7 @@ async function find(states: string[], ...filters: Filter[]) {
   return instances;
 }
 
-const isBuilder = (instance: Instance) => machineTags.environment in tagsOf(instance);
+const isBuilder = (instance: Instance) => machineTags.environment in tagsOf(instance) || machineTags.container in tagsOf(instance);
 
 // The machines of threads.
 export async function list(threadId?: string) {
@@ -106,7 +107,7 @@ export async function list(threadId?: string) {
   return machines.sort((a, b) => b.started_at.localeCompare(a.started_at));
 }
 
-export const listBuilders = async () => (await find(Object.keys(STATES), { Name: "tag-key", Values: [machineTags.environment] })).map(read);
+export const listBuilders = async (kind: string) => (await find(Object.keys(STATES), { Name: "tag-key", Values: [kind] })).map(read);
 
 // Also one that ended in the last hour, so that a template that fails is not tried again by every thread.
 const hadBuilder = async (environment: string) =>
@@ -267,6 +268,28 @@ export async function startBuilder(template: WantedTemplate, { environment, base
     if (error instanceof Error && error.name === "IdempotentParameterMismatch") return null;
     throw error;
   }
+}
+
+export async function baseOfContainers() {
+  const base = await baseImage("ec2-small");
+  const installed = base && tagOf(base, machineTags.base);
+  if (!installed) throw new Error("There is no machine image that could make the container yet");
+  return { image: base.ImageId!, installed };
+}
+
+// One at a time for each container.
+export async function startContainerBuilder(container: string, image: string, script: string) {
+  if ((await find(Object.keys(STATES), { Name: `tag:${machineTags.container}`, Values: [container] })).length) return;
+  await run({
+    templateId: templates.container,
+    image,
+    script: userData(script),
+    token: `${container}\n${Math.floor(Date.now() / 60_000)}`,
+    tags: { [machineTags.container]: container },
+  }).catch((error: unknown) => {
+    // Somebody else started it in the same minute, with other links.
+    if (!(error instanceof Error) || error.name !== "IdempotentParameterMismatch") throw error;
+  });
 }
 
 // The name belongs to the machine, so a second call for the same one is refused and makes no second image.

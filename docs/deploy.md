@@ -258,6 +258,10 @@ Three callers have no token of their own:
 
 A website from before its requests named a person still works with this publisher, for the four accounts that it used. Before going back with `infra_from` to a release that had the parameter `/anvil/github-accounts`, remove the client secret: that publisher does not check people.
 
+## Dev servers on Fargate
+
+Every release has them, switched off. The admin turns them on in Settings, "Dev servers", without a release. Turning them off there stops every one of them. What is left goes by itself: the disks within minutes, their snapshots after 4 hours, and the containers within the hour.
+
 ## Cost alert
 
 The stack creates one budget of $40 a month. It covers the whole AWS account, not only anvil, and it only sends email. It stops nothing.

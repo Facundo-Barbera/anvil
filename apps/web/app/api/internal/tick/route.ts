@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { EndedMachine, EnvironmentBuild, LossEvidence, Tick } from "@anvil/protocol";
+import type { BuiltContainer, EndedMachine, EnvironmentBuild, LossEvidence, ObservedServer, Tick } from "@anvil/protocol";
 import { checkAccess } from "@/lib/github/access-checks";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
@@ -31,6 +31,19 @@ const build: z.ZodType<EnvironmentBuild> = z.object({
   started_at: z.iso.datetime(),
 });
 
+const server: z.ZodType<ObservedServer> = z.object({
+  project: z.uuid(),
+  run: z.int(),
+  on: z.boolean(),
+  started_at: z.iso.datetime(),
+  stopped_at: z.iso.datetime().nullable(),
+  reason: found,
+  address: z.url().optional(),
+  address_ready: z.boolean().optional(),
+});
+
+const built: z.ZodType<BuiltContainer> = z.object({ container: z.string(), ok: z.boolean(), log: found, started_at: z.iso.datetime() });
+
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("review"),
@@ -61,6 +74,9 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("build"), build }),
   z.object({ kind: z.literal("environments"), repositories: z.array(z.string()) }),
+  z.object({ kind: z.literal("servers"), servers: z.array(server) }),
+  z.object({ kind: z.literal("container"), built }),
+  z.object({ kind: z.literal("containers"), containers: z.array(z.string()) }),
 ]);
 
 export async function POST(request: Request) {
