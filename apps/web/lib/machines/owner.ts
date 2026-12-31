@@ -1,7 +1,8 @@
 import "server-only";
 import { after } from "next/server";
-import { computeTypes, diskGiBHourlyUsd, type RunsOn, type Vitals } from "@anvil/protocol";
+import type { Vitals } from "@anvil/protocol";
 import { connection } from "@/lib/router/server";
+import { COST_COLUMNS, costOf, upMs, type CostRow } from "./cost";
 import { LOSS_COLUMNS, type Loss } from "./losses";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
@@ -9,21 +10,9 @@ import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { NewThread, Thread } from "@/lib/threads/types";
 
-const HOUR = 3_600_000;
 const CONTROL_LEASE = 90_000;
 
 export class OwnerError extends Error {}
-
-export type CostRow = {
-  runs_on: string;
-  state: "starting" | "running" | "stopping" | "stopped" | "destroyed";
-  created_at: string;
-  started_at: string;
-  destroyed_at: string | null;
-  ran_seconds: number;
-  // Set when it is not today's price of its type.
-  hourly_usd: number | null;
-};
 
 type Notice = {
   id: number;
@@ -50,7 +39,6 @@ type MachineRow = CostRow & {
   };
 };
 
-export const COST_COLUMNS = "runs_on, state, created_at, started_at, destroyed_at, ran_seconds, hourly_usd";
 const COLUMNS =
   `id, thread_id, runs_on, state, created_at, started_at, destroyed_at, stopped_at, ran_seconds, hourly_usd, seen_at, desktop_open, vitals, vitals_at, lost_machines(${LOSS_COLUMNS}), thread:threads!inner(title, state, state_version, waiting_for, client_id, workflow, workflow_step, client:clients(name), notices(id, kind, state_version, created_at))`;
 
@@ -58,18 +46,6 @@ function connected() {
   const current = connection();
   if (!current) throw new OwnerError("Machines are not connected yet.");
   return current;
-}
-
-function upMs({ state, started_at }: CostRow, now: number) {
-  return state === "starting" || state === "running" ? Math.max(0, now - Date.parse(started_at)) : 0;
-}
-
-function costOf(row: CostRow, now: number) {
-  const type = computeTypes[row.runs_on as RunsOn];
-  const onHours = (row.ran_seconds * 1000 + upMs(row, now)) / HOUR;
-  const end = row.destroyed_at ? Date.parse(row.destroyed_at) : now;
-  const diskHours = Math.max(0, end - Date.parse(row.created_at)) / HOUR;
-  return onHours * (row.hourly_usd ?? type.hourlyUsd) + diskHours * type.diskGiB * diskGiBHourlyUsd;
 }
 
 const usd = (amount: number) => Math.round(amount * 10_000) / 10_000;
@@ -137,19 +113,6 @@ export async function listMachines(ownerId: string) {
     spend: usd(spent.data.reduce((total, row) => total + costOf(row, now), 0)),
   };
 }
-
-export async function threadCosts(threadIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("machines")
-    .select(`thread_id, ${COST_COLUMNS}`)
-    .in("thread_id", threadIds)
-    .returns<(CostRow & { thread_id: string })[]>();
-  if (error) throw new Error(`The cost could not be loaded: ${error.code}`);
-  const now = Date.now();
-  return (threadId: string) => data.reduce((total, row) => total + (row.thread_id === threadId ? costOf(row, now) : 0), 0);
-}
-
-export const totalCost = (machines: CostRow[], now = Date.now()) => machines.reduce((total, row) => total + costOf(row, now), 0);
 
 type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
 

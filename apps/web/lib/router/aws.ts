@@ -1,11 +1,30 @@
-import { DescribeSecretCommand, ResourceNotFoundException, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { AssumeRoleCommand, STSClient, type Credentials, type STSClientConfig } from "@aws-sdk/client-sts";
+import type { Credentials, STSClientConfig } from "@aws-sdk/client-sts";
 import { threadSessionTag, type SecretCredentials, type StorageReply } from "@anvil/protocol";
+import { once } from "@/lib/once";
 
 const SHORTEST_SESSION = 900;
 const CHAINED_SESSION = 3600;
 
 export type AwsAccess = { region: string; credentials: STSClientConfig["credentials"] };
+
+const tokenService = (access: AwsAccess) =>
+  once(async () => {
+    const { AssumeRoleCommand, STSClient } = await import("@aws-sdk/client-sts");
+    return { AssumeRoleCommand, sts: new STSClient(access) };
+  });
+
+// Calls one function of AWS. Null when it did not answer.
+export function invoker(access: AwsAccess, name: string) {
+  const functions = once(async () => {
+    const { InvokeCommand, LambdaClient } = await import("@aws-sdk/client-lambda");
+    return { InvokeCommand, lambda: new LambdaClient(access) };
+  });
+  return async (request: unknown): Promise<unknown> => {
+    const { InvokeCommand, lambda } = await functions();
+    const { FunctionError, Payload } = await lambda.send(new InvokeCommand({ FunctionName: name, Payload: JSON.stringify(request) }));
+    return FunctionError || !Payload ? null : JSON.parse(Payload.transformToString());
+  };
+}
 
 const sessionName = (threadId: string) => `thread-${threadId.replace(/[^\w=,.@-]/g, "-")}`.slice(0, 64);
 
@@ -24,12 +43,13 @@ export function claudeSecretAccess(
   access: AwsAccess,
   { roleArn, secretArn }: { roleArn: string; secretArn: string },
 ) {
-  const sts = new STSClient(access);
+  const tokens = tokenService(access);
 
   return {
     secretId: secretArn,
     region: access.region,
     async issue(threadId: string): Promise<SecretCredentials> {
+      const { AssumeRoleCommand, sts } = await tokens();
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
@@ -48,9 +68,9 @@ export function claudeSecretAccess(
 
 // The hash is a tag of the secret, so the token never reaches anvil and deleting the secret ends the access.
 export function e2eTokenHash(access: AwsAccess) {
-  const secrets = new SecretsManagerClient(access);
-
   return async () => {
+    const { DescribeSecretCommand, ResourceNotFoundException, SecretsManagerClient } = await import("@aws-sdk/client-secrets-manager");
+    const secrets = new SecretsManagerClient(access);
     try {
       const { DeletedDate, Tags } = await secrets.send(new DescribeSecretCommand({ SecretId: "anvil/e2e-token" }));
       const hash = Tags?.find(({ Key }) => Key === "sha256")?.Value ?? "";
@@ -68,12 +88,13 @@ export function threadStorageAccess(
   access: AwsAccess,
   { roleArn, bucket }: { roleArn: string; bucket: string },
 ) {
-  const sts = new STSClient(access);
+  const tokens = tokenService(access);
 
   return {
     bucket,
     region: access.region,
     async issue(threadId: string): Promise<StorageReply> {
+      const { AssumeRoleCommand, sts } = await tokens();
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
           RoleArn: roleArn,
