@@ -6,8 +6,11 @@ import { decidePlan, type Decision } from "@/lib/delegation/decide";
 import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import type { PlanContent } from "@/lib/plans";
 import type { PlanComment } from "@/lib/plans/outline";
+import { HANDED_OVER, prepareFlow } from "@/lib/plans/run";
 import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
 import { readPlan, submitPlan } from "@/lib/plans/store";
+import { listDecisions } from "@/lib/plans/threads";
+import { RecipeError } from "@/lib/recipes/runs";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
@@ -17,7 +20,7 @@ import type { Actor, DeliveryRequest, Thread, ThreadAccess } from "@/lib/threads
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId, accountWork } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
-import { reviewUrl, WRITE_ACCESS_URL } from "./links";
+import { WRITE_ACCESS_URL } from "./links";
 import { needsEveryProject, reaches } from "./scope";
 
 type NewThread = {
@@ -41,21 +44,12 @@ const messages: Partial<Record<ToolErrorCode, string>> = {
   invalid_input: "The thread core refused these values.",
   invalid_state: "The thread's current state does not allow this.",
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
-  approval_pending: "The thread is waiting for approval, not for a reply. Use approve or request_changes.",
   owned_by_recipe: "A recipe run is using this thread, so only the run continues it. Answer the run or cancel it.",
   stale_plan: "The proposal changed. Read the latest one with plan.",
-  own_plan: "You submitted this proposal, so only the owner can decide it. Send them review_url.",
-  not_delegated: "Only the owner can decide this. Send them review_url.",
 };
 
 function refusal(code: ToolErrorCode, thread: Thread) {
-  return new ToolError(code, messages[code] ?? code, {
-    currentState: thread.state,
-    reviewUrl:
-      (code === "not_delegated" || code === "own_plan") && thread.latest_plan_version
-        ? reviewUrl(thread.id, thread.latest_plan_version)
-        : undefined,
-  });
+  return new ToolError(code, messages[code] ?? code, { currentState: thread.state });
 }
 
 async function translated<T>(work: Promise<T>): Promise<T> {
@@ -132,11 +126,12 @@ async function decide(
   thread: Thread,
   plan: { version: number; sha256: string },
   decision:
-    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted">
+    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted" | "handOver">
     | Pick<Extract<Decision, { decision: "changes_requested" }>, "decision" | "comments">,
 ) {
+  const name = await botName(bot);
   const decided = decidePlan({
-    actor: { kind: "bot", bot: { id: bot.id, name: await botName(bot) } },
+    actor: { kind: "bot", bot: { id: bot.id, name } },
     threadId: thread.id,
     planVersion: plan.version,
     planSha256: plan.sha256,
@@ -153,6 +148,7 @@ async function decide(
   }
   return {
     ...result,
+    decidedBy: name,
     thread: {
       ...present(thread),
       state: result.state,
@@ -162,17 +158,38 @@ async function decide(
   };
 }
 
+// The flow of a plan, started by the bot like any other run of its own. So it needs what such a run needs.
+async function flowOf(bot: BotIdentity, thread: Thread, version: number, { note, wanted, idempotencyKey }: { note?: string; wanted?: WantedModel; idempotencyKey?: string }) {
+  if (thread.recipe_run_id) throw new ToolError("owned_by_recipe", "This thread is a step of a recipe run, which needs its work. Approve it without as_flow.", { currentState: thread.state });
+  const plan = await readPlan(adminClient(), thread.id, version);
+  const writes = plan?.spec.steps.some(({ changes }) => changes !== null);
+  if (writes && thread.project_id && !(await hasWriteGrant(thread.project_id, bot.id))) {
+    throw new ToolError("write_not_granted", `The steps of this flow change files, and this bot has no write access to the project. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Nothing was done.`, { currentState: thread.state });
+  }
+  return flowWork(prepareFlow({ id: bot.ownerId }, { threadId: thread.id, version, note, wanted, clientId: bot.id, idempotencyKey }));
+}
+
+async function flowWork<T>(work: Promise<T>, prefix = ""): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof ModelChoiceError) throw new ToolError("invalid_input", prefix + error.message);
+    if (error instanceof RecipeError) throw new ToolError(error.code, prefix + error.message);
+    if (!prefix) throw error;
+    console.error("The flow of a plan failed", error instanceof Error ? error.message : "unknown");
+    throw new ToolError("internal", `${prefix}Try again.`, { retryable: true });
+  }
+}
+
+const NOT_STARTED = "The plan is approved, but its flow did not start. Call approve again with as_flow and the same values to start it. ";
+
+type ApprovalOfBot = { note?: string; wanted?: WantedModel; asFlow?: boolean; idempotencyKey?: string };
+
 export function botThreads() {
   const core = threadCore();
   async function load(bot: BotIdentity, threadId: string) {
     const thread = await translated(core.get(threadId, actor(bot)));
     if (!reaches(bot, thread.project_id)) throw new ToolError("not_found", messages.not_found!);
-    return thread;
-  }
-  // A token that a bot issued cannot decide a plan, or a bot could approve its own through another one.
-  async function loadToDecide(bot: BotIdentity, threadId: string) {
-    const thread = await load(bot, threadId);
-    if (bot.projectIds) throw refusal("not_delegated", thread);
     return thread;
   }
 
@@ -248,7 +265,15 @@ export function botThreads() {
           currentState: thread.state,
         });
       }
-      return { version: plan.version, sha256: plan.sha256, html: plan.html, summary: plan.summary };
+      const [decisions, name] = await Promise.all([listDecisions(thread.id), botName(bot)]);
+      return {
+        version: plan.version,
+        sha256: plan.sha256,
+        html: plan.html,
+        summary: plan.summary,
+        approvedVersion: thread.approved_plan_version,
+        decisions: decisions.map(({ actor_kind, ...decision }) => ({ ...decision, by: actor_kind === "bot" ? ("bot" as const) : ("owner" as const), name: actor_kind === "bot" ? name : null })),
+      };
     },
 
     async submitPlan(bot: BotIdentity, threadId: string, content: PlanContent, baseCommit?: string) {
@@ -265,20 +290,24 @@ export function botThreads() {
       return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
     },
 
-    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, note?: string, wanted?: WantedModel) {
-      const stored = await loadToDecide(bot, threadId);
-      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(
-        bot,
-        stored,
-        plan,
-        { decision: "approved", note, wanted },
-      );
-      if (!onBehalfOf || !delegationId) throw new Error("A bot approval has no delegation");
-      return { thread, approvedBy: decidedBy, onBehalfOf, delegationId };
+    // The same as the owner on the page of the plan. The flow is prepared before the decision, so that a plan that cannot
+    // be one is not approved as one. One that is approved already only starts, as "Run as a flow" does there.
+    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, { note, wanted, asFlow, idempotencyKey }: ApprovalOfBot) {
+      const stored = await load(bot, threadId);
+      const approved = stored.approved_plan_version === plan.version && stored.approved_plan_sha256 === plan.sha256;
+      if (asFlow && approved) {
+        const start = await flowOf(bot, stored, plan.version, { wanted, idempotencyKey });
+        const [decision] = (await listDecisions(threadId)).filter(({ action }) => action === "approve");
+        const approvedBy = decision?.actor_kind === "bot" ? await botName(bot) : "owner";
+        return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(start()) };
+      }
+      const start = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, idempotencyKey }) : null;
+      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, handOver: start ? HANDED_OVER : undefined });
+      return { thread, approvedBy: decidedBy, onBehalfOf, delegationId, runId: start && (await flowWork(start(), NOT_STARTED)) };
     },
 
     async requestChanges(bot: BotIdentity, threadId: string, version: number, comments: PlanComment[]) {
-      const stored = await loadToDecide(bot, threadId);
+      const stored = await load(bot, threadId);
       if (!stored.latest_plan_sha256) throw refusal("invalid_state", stored);
       if (version !== stored.latest_plan_version) throw refusal("stale_plan", stored);
       const { thread } = await decide(

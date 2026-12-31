@@ -51,6 +51,29 @@ export async function readApproval(threadId: string): Promise<Approval | null> {
   return data;
 }
 
+export type PlanDecision = {
+  version: number;
+  action: "approve" | "request_changes";
+  actor_kind: Actor["kind"];
+  created_at: string;
+  note: string | null;
+  comments: PlanComment[] | null;
+  handed_over: boolean | null;
+};
+
+// Every decision on the versions of a plan, the newest first. A bot that decided is the one that launched the thread.
+export async function listDecisions(threadId: string): Promise<PlanDecision[]> {
+  const { data, error } = await adminClient()
+    .from("thread_history")
+    .select("version:detail->plan_version, action, actor_kind, created_at, note:detail->>note, comments:detail->comments, handed_over:detail->handed_over")
+    .eq("thread_id", threadId)
+    .in("action", ["approve", "request_changes"])
+    .order("state_version", { ascending: false })
+    .returns<PlanDecision[]>();
+  if (error) throw new Error(`The decisions could not be loaded: ${error.code}`);
+  return data;
+}
+
 export type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
 
 export async function readChangeRequest(threadId: string, version: number): Promise<ChangeRequest | null> {

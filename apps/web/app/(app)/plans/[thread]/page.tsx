@@ -10,11 +10,12 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
 import { runsOfPlan } from "@/lib/plans/run";
 import { flowInWords } from "@/lib/plans/streams";
-import { listPlannedThreads, readApproval, readResponse } from "@/lib/plans/threads";
+import { listDecisions, listPlannedThreads, readApproval, readResponse } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
+import { PlanDecisions } from "../plan-decisions";
 import { PlanFlow } from "../plan-flow";
 import { PlanQuotes } from "../plan-quotes";
 import { PlanReview } from "../plan-review";
@@ -32,7 +33,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const owner = await requireAccess("passkey");
   const { thread: id } = await params;
   const { version: requested, from } = await searchParams;
-  const [planned, versions] = await Promise.all([listPlannedThreads(owner.id), threads.planVersions(id)]);
+  const [planned, versions, decisions] = await Promise.all([listPlannedThreads(owner.id), threads.planVersions(id), listDecisions(id)]);
   const thread = planned.find((item) => item.id === id);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
@@ -104,6 +105,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         )}{" "}
         sha256 <CopyText label="sha256" value={plan.sha256} />
       </p>
+      <PlanDecisions decisions={decisions} bot={thread.client?.name ?? null} shown={plan} />
       {approved && (
         <PlanFlow
           threadId={id}

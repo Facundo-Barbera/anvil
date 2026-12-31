@@ -28,9 +28,18 @@ const planOf = ({ latest }: StoredRecipe) => latest.definition.inputs.plan?.defa
 
 type PlanVersion = { threadId: string; version: number };
 
+// What the thread of a plan answers when a flow does the work.
+export const HANDED_OVER = "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run.";
+
+// The bot that starts it, whose write access then counts. Without one it is the owner.
+type Starter = { clientId?: string; idempotencyKey?: string };
+
 // The recipe of an approved plan, ready to be stored and started. One that was already made from this version is used as
 // it is now, so an edit of it is never written over. A newer version of the plan is a newer version of the recipe.
-export async function prepareFlow(owner: Owner, { threadId, version, note, wanted: asked = {} }: PlanVersion & { note?: string; wanted?: WantedModel }) {
+export async function prepareFlow(
+  owner: Pick<Owner, "id">,
+  { threadId, version, note, wanted: asked = {}, clientId, idempotencyKey }: PlanVersion & Starter & { note?: string; wanted?: WantedModel },
+) {
   const thread = (await listPlannedThreads(owner.id)).find(({ id }) => id === threadId);
   const plan = await readPlan(adminClient(), threadId, version);
   if (!thread || !plan) throw new RecipeError("not_found", "There is no such plan.");
@@ -42,7 +51,7 @@ export async function prepareFlow(owner: Owner, { threadId, version, note, wante
   const recipes = (await recipesOf(owner.id)).filter(({ project_id }) => project_id === project.id);
   const mine = recipes.find((recipe) => planOf(recipe)?.thread_id === threadId);
   const start = async (recipe: { id: string; name: string }, latest: number) => {
-    const run = await startRun({ clientId: null, projectId: project.id, recipe, version: latest, inputs: { plan: { thread_id: threadId, version } }, wanted: choice });
+    const run = await startRun({ clientId: clientId ?? null, idempotencyKey, projectId: project.id, recipe, version: latest, inputs: { plan: { thread_id: threadId, version } }, wanted: choice });
     recipesChanged();
     return run.id;
   };
@@ -58,7 +67,7 @@ export async function prepareFlow(owner: Owner, { threadId, version, note, wante
   // Another plan can have the same title.
   const name = mine?.name ?? (recipes.some((recipe) => recipe.name === wanted) ? `${wanted}-${threadId.slice(4, 12)}` : wanted);
   return async () => {
-    const saved = await saveRecipe({ ownerId: owner.id, projectId: project.id, name, baseVersion: mine?.latest_version ?? null, source, clientId: null });
+    const saved = await saveRecipe({ ownerId: owner.id, projectId: project.id, name, baseVersion: mine?.latest_version ?? null, source, clientId: clientId ?? null });
     return start({ id: saved.id, name }, saved.version);
   };
 }
