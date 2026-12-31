@@ -5,6 +5,7 @@ export type RepositoryErrorCode =
   | "access_not_allowed"
   | "write_not_granted"
   | "repository_not_installed"
+  | "account_not_allowed"
   | "branch_not_allowed"
   | "push_rejected"
   | "internal";

@@ -31,7 +31,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `list_available_repos` lists the repositories anvil can see on GitHub, registered or not. `project` is the name to pass to `create_thread`, or null when the repository is not registered.
 - Wherever a tool takes a `project`, its name and its `repository` both work. `project_not_found` means neither is registered.
 - `register_project` with `repository` ("owner/name") registers one. It needs no approval, and calling it again returns the same project.
-- If a repository is not listed, only Facundo can give the GitHub App access: https://github.com/apps/anvil-bixku/installations/new
+- If a repository is not listed, only Facundo can give the GitHub App access: https://github.com/apps/anvil-bixku/installations/new. anvil ignores accounts that Facundo has not allowed, even with the App installed
 
 # What a project declares
 

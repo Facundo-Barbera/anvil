@@ -47,7 +47,7 @@ export async function registerProject(ownerId: string, repository: string): Prom
   const known = projectOf(repository);
   if (known) return known;
   const found = repositories.find((item) => item.repository.toLowerCase() === repository.toLowerCase());
-  if (!found) throw new ProjectError(`The GitHub App cannot see ${repository}. Give it access at ${GITHUB_APP_URL}`);
+  if (!found) throw new ProjectError(`anvil cannot use ${repository}. Its account must be one the owner allows, and the GitHub App needs access to it: ${GITHUB_APP_URL}`);
 
   for (const name of [nameFor(found.repository.split("/")[1]), nameFor(found.repository)]) {
     const { data, error } = await adminClient()
