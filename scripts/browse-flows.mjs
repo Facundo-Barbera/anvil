@@ -61,7 +61,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   const send = (href, body) => fetch(`${site}/api${href}`, { method: "POST", headers, body: JSON.stringify(body) });
   const runOf = async (id) => {
     const run = await viewOf(`/recipes/${id}`);
-    if (!run) throw new Error(`${id} could not be read`);
+    if (!run) throw new Error(`${id} does not exist`);
     for (const { threadId } of run.steps) if (threadId) threads.add(threadId);
     return run;
   };
@@ -642,7 +642,13 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       .filter((name) => branches.has(name) || (name?.startsWith("anvil-staging/") && commits.some((commit) => commit.startsWith(name.split("/")[1]))));
     if (left.length) {
       const id = `run_${randomUUID().replaceAll("-", "")}`;
-      const { status } = await send("/recipes", { action: "start", id, projectId, recipe: "tidy", inputs: { branches: left } });
+      // With the same id it starts once, however often it is asked. Only 200 and 409 are final, as for the pages of anvil.
+      const { status } = await until(`Starting ${id}`, 60_000, async () => {
+        const answered = await send("/recipes", { action: "start", id, projectId, recipe: "tidy", inputs: { branches: left } });
+        if ([200, 409].includes(answered.status)) return answered;
+        console.log(`::warning::anvil did not start ${id}: ${answered.status} at ${new Date().toISOString()}`);
+        return null;
+      });
       const run = await until(`Deleting the branches with ${id}, started with ${status}`, 5 * 60_000, async () => {
         const now = await viewOf(`/recipes/${id}`);
         return now && FINAL.includes(now.state) && now;

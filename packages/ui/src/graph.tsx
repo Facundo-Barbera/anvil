@@ -4,7 +4,7 @@ import { Maximize, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-rea
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { LABEL, layout, type Box, type Line } from "./graph-layout";
+import { LABEL, layout, SLIM, type Box, type Item, type Line } from "./graph-layout";
 
 export type { Line };
 
@@ -31,9 +31,9 @@ type Size = { width: number; height: number };
 type View = { x: number; y: number; scale: number; keep?: string; live?: boolean };
 type Point = { x: number; y: number };
 
-// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size. Not in a
-// window as narrow as a phone, where that would show a cut off part of it.
+// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size.
 const READABLE = 13 / 14;
+// In a window as narrow as a phone the graph goes from top to bottom, so that it is whole there and its text can be read.
 const NARROW = 640;
 const CLOSEST = 2;
 const ZOOM = 1.25;
@@ -94,7 +94,7 @@ const nearer = (view: View, by: number, at: Point, graph: Size, room: Size): Vie
   return { scale, x: at.x - (at.x - view.x) * part, y: at.y - (at.y - view.y) * part };
 };
 
-// Nodes joined by lines, from left to right, on a canvas to move and zoom. It is one stop for the Tab key, and the arrows
+// Nodes joined by lines, from left to right or in a narrow window from top to bottom, on a canvas to move and zoom. It is one stop for the Tab key, and the arrows
 // move between the nodes. A finger moves it sideways and the page up and down, so it never holds the page back.
 export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const [room, setRoom] = useState<{ width: number; most: number | null }>();
@@ -121,17 +121,18 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
 
   // A graph is asked for every few seconds and is nearly always the same, so it is placed again only when it changed.
   const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: Number(isLater(node)) + Number(Boolean(node.feedback)) })), lines]);
-  const { boxes, heads, path, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as Parameters<typeof layout>)), [shape]);
+  const narrow = room && room.width < NARROW ? room.width : null;
+  const { boxes, heads, path, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), narrow), [shape, narrow]);
   const nameOf = (id: string) => nodes.find((node) => node.id === id)?.name;
   // With a finger the page is what moves up and down, so there the graph has all the height it opens with.
   const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
   const settle = (view: View) => settled(view, graph, size, boxes);
-  // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read in a wide window.
+  // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read.
   const whole = wholeOf(graph, size);
   const start = boxes.get(chosen ?? "") ?? [...boxes.values()][0];
-  const view = settle(moved ?? (size.width >= NARROW && whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
@@ -255,9 +256,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
           >
             <svg aria-hidden width={graph.width} height={graph.height} className="pointer-events-none absolute inset-0 text-(--line)">
               <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" />
-              {heads.map(({ x, y }) => (
-                <path key={`${x} ${y}`} d={`M${x} ${y}l-6 -4v8z`} fill="currentColor" />
-              ))}
+              <path d={heads} fill="currentColor" />
               {loops.map(({ from, to, d, head }) => (
                 <g key={`${from} ${to}`} className="text-foreground">
                   <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 4" />
@@ -265,7 +264,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                 </g>
               ))}
             </svg>
-            {loops.map(({ from, to, label: words, x, y, width }) => (
+            {narrow === null && loops.map(({ from, to, label: words, x, y, width }) => (
               // The list below the canvas says the same to a screen reader.
               <div key={`${from} ${to}`} aria-hidden className="absolute flex justify-center" style={{ left: x - width / 2, top: y - LABEL / 2, width, height: LABEL }}>
                 <span title={words} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--line) bg-card px-2.5 font-mono text-sm font-medium">
@@ -279,6 +278,8 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
               {nodes.map((node) => {
                 const { id, name, icon: Icon, busy, quiet, strong, state, time, round, feedback } = node;
                 const box = boxes.get(id)!;
+                // Its words get the whole width, below the icon.
+                const slim = box.width <= SLIM;
                 return (
                   <li key={id} className="absolute" style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                     <button
@@ -296,30 +297,31 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                       }}
                       onKeyDown={(event) => move(event, id)}
                       className={cn(
-                        "grid size-full scroll-mt-4 scroll-mb-[62cqh] grid-cols-[1rem_minmax(0,1fr)] content-center gap-x-2 rounded-lg border border-(--line) bg-card px-2.5 text-left hover:bg-(--card-hover) xl:scroll-mb-4",
+                        "grid size-full scroll-mt-4 scroll-mb-[62cqh] content-center gap-x-2 rounded-lg border border-(--line) bg-card px-2.5 text-left hover:bg-(--card-hover) xl:scroll-mb-4",
+                        slim ? "grid-cols-1" : "grid-cols-[1rem_minmax(0,1fr)]",
                         quiet && "border-dashed bg-background text-muted-foreground",
                         strong && "border-2 border-foreground",
                         id === chosen && "outline-3 -outline-offset-1 outline-foreground",
                       )}
                     >
                       <Icon aria-hidden className={cn("mt-0.5 size-4", busy && "motion-safe:animate-spin")} />
-                      <span className={cn("line-clamp-2 text-base wrap-anywhere", !quiet && "font-medium")}>{name}</span>
-                      <span className={cn("col-start-2 truncate text-base", !quiet && "font-medium")}>{state}</span>
+                      <span className={cn("text-base wrap-anywhere", slim ? "line-clamp-3" : "line-clamp-2", !quiet && "font-medium")}>{name}</span>
+                      <span className={cn("truncate text-base", !slim && "col-start-2", !quiet && "font-medium")}>{state}</span>
                       {time && (
-                        <span className="col-start-2 truncate text-base text-muted-foreground">
+                        <span className={cn("truncate text-base text-muted-foreground", !slim && "col-start-2")}>
                           <span className="sr-only">, </span>
                           {time}
                         </span>
                       )}
                       {isLater(node) && (
-                        <span className="col-start-2 flex items-center gap-1.5 text-base font-medium">
+                        <span className={cn("flex items-center gap-1.5 text-base font-medium", !slim && "col-start-2")}>
                           <span className="sr-only">, </span>
                           <RotateCw aria-hidden className="size-3.5 shrink-0" />
                           Round {round}
                         </span>
                       )}
                       {feedback && (
-                        <span title={feedback} className="col-start-2 truncate text-base text-muted-foreground">
+                        <span title={feedback} className={cn("truncate text-base text-muted-foreground", !slim && "col-start-2")}>
                           <span className="sr-only">, feedback: </span>
                           {feedback}
                         </span>
@@ -334,8 +336,8 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
         )}
       </div>
       {loops.length > 0 && (
-        // In a narrow window the graph is too small or cut off to read its labels, so there they are below it as well.
-        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", size.width >= NARROW && "sr-only")}>
+        // In a narrow window the graph has no room for its labels, so there they are below it.
+        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", narrow === null && "sr-only")}>
           {loops.map(({ from, to, label: words }) => (
             <li key={`${from} ${to}`} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
               <RotateCw aria-hidden className="mt-0.5 size-4" />
