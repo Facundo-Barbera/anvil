@@ -11,6 +11,8 @@ type FlowOfPlan = {
   // The file with the rules of the repository, if it has one.
   rules: string | null;
   toDefaultBranch: boolean;
+  // The jobs that release the default branch by themselves, as GitHub names them. Empty without a release that is known.
+  releases: string[];
 };
 
 const quoted = (value: unknown) => JSON.stringify(value);
@@ -61,6 +63,16 @@ function modelsOf(work: Stream[]): StepModels {
   };
 }
 
+// Who does a step: an agent, which has a model, code that always does the same, or a person who decides. Only the script
+// knows it when it does not say which steps have a model.
+export type StepKind = "agent" | "automation" | "decision";
+
+export function kindOf(id: string, models: StepModels | null): StepKind | null {
+  if (id.endsWith("/decide")) return "decision";
+  if (!models) return null;
+  return id in models ? "agent" : "automation";
+}
+
 const modelsCode = (models: StepModels) =>
   `default: {\n${Object.entries(models).map(([step, model]) => `        ${quoted(step)}: ${quoted(model)},`).join("\n")}\n      }`;
 
@@ -88,94 +100,196 @@ ${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (
 const joined = (work: Stream[]) =>
   work.filter(({ number, changes }) => changes !== null || !work.some(({ needs }) => needs.includes(number))).map(({ number }) => jobOf(number));
 
-// What both ways to deliver share: put together, check, and start again from the newest default branch if that is needed.
-const integration = (names: string[], title: string, toDefaultBranch: boolean) => `    integrate: {
+// Only this needs judgment: a merge, and what came back from the jobs after it. A later round goes on in the same thread.
+const integration = (names: string[], title: string) => `    integrate: {
       needs: ${quoted(names)},
-      permissions: { github: ["contents:write", "pull_requests:write"] },
-      async run({ input, needs, thread, step, wait }) {
-        const branches = Object.values(needs).flatMap(({ branch }) => branch ?? []);
-        let commits = carried(needs);
-        if (!commits.length) return { outputs: { commit: null } };
-        // Why the last round did not get through, and what its thread has to do about it.
-        let problem = "";
-        let task = "Then run the checks of the project, and fix only what the merge broke.";
-        for (let round = 1; ; round++) {
-          const merged = pushed(
-            await thread(\`merge-\${round}\`, {
-              title: ${quoted(`Put together: ${title}`)},
-              access: "write",
-              ...input.models["integrate/merge"],
-              prompt: [
-                "You put together the work of the steps of a plan, as one step of a flow.",
-                \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
-                task,
-                "Do not push and do not open a pull request. The flow does that.",
-                PLAN,
-              ].join("\\n\\n"),
-            }),
-          );
-          branches.push(merged.branch);
-          if (problem && merged.commit === commits[0]) throw new Error(\`This stopped the flow, and another round changed nothing:\\n\${problem}\`);
-          commits = [merged.commit];
-          const inRound = { step: (name, code) => step(\`\${name}-\${round}\`, code), wait: (name, options) => wait(\`\${name}-\${round}\`, options) };
-          try {
-            await checkCommit(inRound, { commit: merged.commit });
-          } catch (error) {
-            if (!String(error.message).startsWith("CI did not pass")) throw error;
-            problem = error.message;
-            task = \`Then fix this, and commit it:\\n\${problem}\`;
-            continue;
-          }
-${
-  toDefaultBranch
-    ? `          // pushMain, for a branch that others move too: if it moved, the next round starts from where it is.
-          const { outputs } = await step(\`push-main-\${round}\`, async ({ github }) => {
-            const branch = await github.defaultBranch();
-            const { refused } = await github.change({ kind: "forward-branch", branch, commit: merged.commit });
-            return { outputs: { branch, commit: merged.commit, refused } };
-          });
-          if (outputs.refused) {
-            problem = \`\${outputs.branch} did not take the commit: \${outputs.refused}\`;
-            task = "Then run the checks of the project, and fix only what the merge broke.";
-            continue;
-          }
-          await discard({ step }, { branches });
-          return { outputs: { commit: merged.commit, branch: outputs.branch } };`
-    : `          const { outputs } = await openPr({ step }, { branch: merged.branch, title: ${quoted(title)}, body: ABOUT });
-          await discard({ step }, { branches: branches.filter((branch) => branch !== merged.branch) });
-          return { outputs: { ...outputs, commit: merged.commit } };`
-}
-        }
+      async run({ input, needs, thread, feedback, escalate }) {
+        const commits = carried(needs);
+        if (!commits.length) return { outputs: { commit: null, branches: [] } };
+        const { branch, commit } = pushed(
+          await thread("merge", {
+            title: ${quoted(`Put together: ${title}`)},
+            access: "write",
+            ...input.models["integrate/merge"],
+            prompt: feedback
+              ? [
+                  \`Your work came back:\\n\${feedback}\`,
+                  "Fetch the newest default branch and merge it into your branch. Then fix what came back, run the checks of the project, and commit it.",
+                  ...(escalate ? ["An earlier round came back with the same, so look for another cause and go another way."] : []),
+                  "Do not push and do not open a pull request. The flow does that.",
+                ].join("\\n\\n")
+              : [
+                  "You put together the work of the steps of a plan, as one step of a flow.",
+                  \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
+                  "Then run the checks of the project, and fix only what the merge broke.",
+                  "Do not push and do not open a pull request. The flow does that.",
+                  PLAN,
+                ].join("\\n\\n"),
+          }),
+        );
+        return { outputs: { commit, branch, branches: [...Object.values(needs).flatMap((need) => need.branch ?? []), branch] } };
       },
     },`;
 
-const verification = (title: string, toDefaultBranch: boolean) => `    verify: {
+// From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
+// branch.
+const landing = (releases: string[]) => `    land: {
       needs: ["integrate"],
+      permissions: { github: ["contents:write"] },
+      on_fail: { goto: "integrate" },
+      async run({ needs, round, step }) {
+        const { commit } = needs.integrate;
+        if (!commit) return { outputs: { commit } };
+        const { outputs } = await step("push", async ({ github }) => {
+          const branch = await github.defaultBranch();
+          let moved = await github.change({ kind: "forward-branch", branch, commit });
+          if (moved.refused) {
+            // Another round would only be refused again.
+            if (!/not a fast forward/i.test(moved.refused)) throw new Error(\`\${branch} did not take the commit: \${moved.refused}\`);
+            moved = await github.change({ kind: "merge-into-branch", branch, commit });
+          }
+          return { outputs: { branch, commit: moved.commit, refused: moved.refused } };
+        });
+        if (!outputs.refused) return { outputs };
+        const summary = \`\${outputs.branch} moved and conflicts with this work\`;
+        // It has the round, because each time it is another commit that conflicts.
+        return { outputs: { passed: false, summary, feedback: \`\${summary}.\`, findings: [\`Round \${round}: \${summary}\`] } };
+      },
+    },
+    ci: {
+      needs: ["land"],
+      on_fail: { goto: "integrate" },
+      async run({ needs, step, wait }) {
+        const { branch } = needs.land;
+        let { commit } = needs.land;
+        if (!commit) return { outputs: { commit } };
+        const look = async (name) => (await wait(name, { event: "github.checks", match: { sha: commit } })).outputs.checks;
+        // The checks of a release are on the same commit, and the job after this one reads them.
+        const failedIn = (checks) => checks.filter(({ name, conclusion }) => !PASSED.includes(conclusion) && !isRelease(name));
+        let checks = await look("checks");
+        // A newer commit can cancel the run of this one. It contains this one, so its checks count.
+        for (let turn = 1; failedIn(checks).length && failedIn(checks).every(({ conclusion }) => conclusion === "cancelled"); turn++) {
+          const { outputs: newest } = await step(\`newer-\${turn}\`, async ({ github }) => ({ outputs: { commit: await headOf(github, branch) } }));
+          if (newest.commit === commit) throw new Error(\`CI was canceled for \${commit}, and \${branch} has nothing newer\`);
+          commit = newest.commit;
+          checks = await look(\`checks-newer-\${turn}\`);
+        }
+        const failed = failedIn(checks);
+        if (!failed.length) return { outputs: { passed: true, commit, checks } };
+        const findings = failed.map(({ name, conclusion }) => \`\${name}: \${conclusion}\`);
+        const feedback = \`CI did not pass for \${commit}, which is on \${branch}:\\n\${failed.map(({ name, conclusion, url }) => \`\${name}: \${conclusion} \${url ?? ""}\`).join("\\n")}\`;
+        return { outputs: { passed: false, commit, checks, findings, feedback, summary: \`CI did not pass: \${findings.join(", ")}\` } };
+      },
+    },${
+  releases.length
+    ? `
+    release: {
+      needs: ["land", "ci"],
+      async run({ needs, step, wait }) {
+        const { branch } = needs.land;
+        let { commit } = needs.ci;
+        if (!commit) return { outputs: { commit } };
+        // It starts after CI, and maybe for a newer commit, so each turn looks at every head of the branch seen so far.
+        const heads = [commit];
+        for (let turn = 1; ; turn++) {
+          await wait(\`wait-\${turn}\`, { event: "github.checks", match: { sha: commit } });
+          const { outputs } = await step(\`look-\${turn}\`, async ({ github }) => {
+            const head = await headOf(github, branch);
+            const found = [];
+            for (const sha of new Set([head, ...heads])) {
+              const { check_runs: runs } = await github.read(\`commits/\${sha}/check-runs?per_page=100\`);
+              found.push({ commit: sha, checks: runs.filter(({ name }) => isRelease(name)).map(({ name, status, conclusion, html_url: url }) => ({ name, status, conclusion, url })) });
+            }
+            return { outputs: { head, found } };
+          });
+          const { head, found } = outputs;
+          const isOver = ({ checks }) => checks.every(({ status }) => status === "completed") && RELEASE.every((job) => checks.some(({ name }) => isJob(job, name)));
+          const has = ({ checks }, ...conclusions) => checks.some(({ conclusion }) => conclusions.includes(conclusion));
+          // A job that was skipped can mean that it left the work to the release of a newer commit.
+          const released = found.find((one) => isOver(one) && has(one, "success") && one.checks.every(({ conclusion }) => PASSED.includes(conclusion)) && (one.commit === head || !has(one, "skipped")));
+          if (released) return { outputs: released };
+          const failed = found.find((one) => isOver(one) && one.checks.some(({ conclusion }) => ![...PASSED, "cancelled"].includes(conclusion)));
+          const open = found.find(({ checks }) => checks.some(({ status }) => status !== "completed"));
+          if (failed && !open) throw new Error(\`The release did not pass for \${failed.commit}:\\n\${failed.checks.map(({ name, conclusion, url }) => \`\${name}: \${conclusion} \${url ?? ""}\`).join("\\n")}\`);
+          if (!heads.includes(head)) heads.push(head);
+          commit = open?.commit ?? head;
+        }
+      },
+    },`
+    : ""
+}
+    clean: {
+      needs: ["integrate", "ci"],
+      permissions: { github: ["contents:write"] },
+      run: ({ needs, step }) => (needs.integrate.commit ? discard({ step }, { branches: needs.integrate.branches }) : { outputs: {} }),
+    },`;
+
+// From the integration to a pull request, which is opened once CI passed.
+const proposal = (title: string) => `    ci: {
+      needs: ["integrate"],
+      permissions: { github: ["contents:write", "pull_requests:write"] },
+      on_fail: { goto: "integrate" },
+      async run({ needs, step, wait }) {
+        const { commit } = needs.integrate;
+        if (!commit) return { outputs: { commit } };
+        try {
+          await checkCommit({ step, wait }, { commit });
+        } catch (error) {
+          if (!String(error.message).startsWith("CI did not pass")) throw error;
+          return { outputs: { passed: false, commit, feedback: error.message } };
+        }
+        return { outputs: { passed: true, commit } };
+      },
+    },
+    propose: {
+      needs: ["integrate", "ci"],
+      permissions: { github: ["pull_requests:write"] },
+      async run({ needs, step }) {
+        const { commit, branch } = needs.integrate;
+        if (!commit) return { outputs: { commit } };
+        const { outputs } = await openPr({ step }, { branch, title: ${quoted(title)}, body: ABOUT });
+        return { outputs: { ...outputs, commit } };
+      },
+    },
+    clean: {
+      needs: ["integrate", "propose"],
+      permissions: { github: ["contents:write"] },
+      run({ needs, step }) {
+        const { commit, branch, branches } = needs.integrate;
+        return commit ? discard({ step }, { branches: branches.filter((other) => other !== branch) }) : { outputs: {} };
+      },
+    },`;
+
+// Whether the product does what the plan says needs judgment. What GitHub says about it is known by now.
+function verification(title: string, toDefaultBranch: boolean, releases: string[]) {
+  const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
+  const landed = releases.length
+    ? "`Commit ${commit} is on the default branch. Its CI passed and its release ended.`"
+    : "`Commit ${commit} is on the default branch, and its CI passed. If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
+  return `    verify: {
+      needs: ${quoted(toDefaultBranch ? ["land", last] : [last])},
       async run({ input, needs, thread }) {
-        const { commit, url } = needs.integrate;
+        const { commit, url } = needs.${toDefaultBranch ? "land" : last};
         const { outputs, response } = await thread("verify", {
           title: ${quoted(`Check: ${title}`)},
           access: "read",
           ...input.models["verify/verify"],
           prompt: [
             "You check the result of a plan, as the last step of a flow. Change nothing in the repository.",
-            commit ? ${
-              toDefaultBranch
-                ? `\`Commit \${commit} is on the default branch. Wait until its CI ended, and the release after it if the project has one. A newer commit that contains it counts too. Both have to be green.\``
-                : `\`Commit \${commit} is in the pull request \${url}. Its CI has to be green.\``
-            } : "The steps changed nothing in the repository.",
+            commit ? ${toDefaultBranch ? landed : "`Commit ${commit} is in the pull request ${url}, and its CI passed.`"} : "The steps changed nothing in the repository.",
             ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
             CHECKS,
-            'Call set_outputs with "verdict", "pass" or "fail", with "runs", the address and conclusion of each CI and release run, and with "not_checked", a list of what you could not check and why. Then write what you did and what you saw.',
+            'Call set_outputs with "verdict", "pass" or "fail", and with "not_checked", a list of what you could not check and why. Then write what you did and what you saw.',
             PLAN,
           ].join("\\n\\n"),
         });
         if (outputs.verdict !== "pass") throw new Error(\`The check did not pass: \${response}\`);
-        return { outputs: { commit, url: url ?? null, runs: outputs.runs ?? null, not_checked: outputs.not_checked ?? [] } };
+        return { outputs: { commit, url: url ?? null, not_checked: outputs.not_checked ?? [] } };
       },
     },`;
+}
 
-function stepsCode(work: Stream[], toDefaultBranch: boolean) {
+function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[]) {
   const entry = (names: Record<string, string>, sometimes = false) => `    { names: ${quoted(names)}${sometimes ? ", sometimes: true" : ""} },`;
   const waves = wavesOf(work).flatMap((wave) => {
     const decided = wave.filter(({ owner_decides }) => owner_decides);
@@ -190,27 +304,47 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean) {
     ...(changes
       ? [
           entry({ "integrate/merge": "Put the steps together" }),
-          entry({ "integrate/stage-commit": "Send it to the checks" }),
-          entry({ "integrate/ci": "Checks on GitHub" }),
-          entry({ "integrate/unstage-commit": "Clean up the checks" }),
-          entry(toDefaultBranch ? { "integrate/push-main": "Push to the default branch" } : { "integrate/open-pr": "Open the pull request" }),
-          entry({ "integrate/discard": "Delete the work branches" }),
+          ...(toDefaultBranch
+            ? [
+                entry({ "land/push": "Push to the default branch" }),
+                entry({ "ci/checks": "Wait for CI" }),
+                entry({ "ci/newer": "Look for a newer commit" }, true),
+                entry({ "ci/checks-newer": "Wait for CI of a newer commit" }, true),
+                ...(releases.length ? [entry({ "release/wait": "Wait for the release" }), entry({ "release/look": "Read how the release ended" })] : []),
+              ]
+            : [
+                entry({ "ci/stage-commit": "Send it to the checks" }),
+                entry({ "ci/ci": "Wait for CI" }),
+                entry({ "ci/unstage-commit": "Clean up the checks" }),
+                entry({ "propose/open-pr": "Open the pull request" }),
+              ]),
+          entry({ "clean/discard": "Delete the work branches" }),
         ]
       : []),
     entry({ "verify/verify": toDefaultBranch ? "Check it in production" : "Check the result" }),
   ].join("\n");
 }
 
+// What the jobs after the integration read on GitHub.
+const landingCode = (releases: string[]) => `
+const PASSED = ["success", "neutral", "skipped"];
+// The jobs of the release. One of a matrix has its values after its name.
+const RELEASE = ${quoted(releases)};
+const isJob = (job, name) => \`\${name} \`.startsWith(\`\${job} \`);
+const isRelease = (name) => RELEASE.some((job) => isJob(job, name));
+const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
+`;
+
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
 // and whoever wants another flow edits it. The input plan says which plan it came from.
 export function flowSource(plan: FlowOfPlan) {
-  const { spec, threadId, version, toDefaultBranch } = plan;
+  const { spec, threadId, version, toDefaultBranch, releases } = plan;
   const { work, checks } = splitChecks(streamsOf(spec));
   const checked = [
     `# What has to work\n\n${bullets([...work, ...checks].map(({ title, check }) => `${title}: ${check}`))}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
-  return `import { ${["checkCommit", "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed"].join(", ")} } from "anvil";
+  return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed"].join(", ")} } from "anvil";
 
 // Made from version ${version} of the plan of thread ${threadId}.
 
@@ -229,7 +363,7 @@ const CHECKS = ${written(checked)};
 // The work of the jobs before this one. One that made no commit passes on what it got.
 const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }) => commits))];
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
-
+${toDefaultBranch ? landingCode(releases) : ""}
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
 async function work({ needs, thread, wait }, { title, access, uses, task, decision }) {
   const commits = carried(needs);
@@ -271,12 +405,13 @@ export default {
     },
   },
   steps: [
-${stepsCode(work, toDefaultBranch)}
+${stepsCode(work, toDefaultBranch, releases)}
   ],
   jobs: {
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
-${integration(joined(work), spec.title, toDefaultBranch)}
-${verification(spec.title, toDefaultBranch)}
+${integration(joined(work), spec.title)}
+${toDefaultBranch ? landing(releases) : proposal(spec.title)}
+${verification(spec.title, toDefaultBranch, releases)}
   },
 };
 `;

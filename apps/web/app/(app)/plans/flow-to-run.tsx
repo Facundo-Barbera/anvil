@@ -2,10 +2,19 @@ import { chooseModel, models as facts, type ModelChoice as Chosen } from "@anvil
 import { Facts } from "@anvil/ui/facts";
 import { Graph } from "@anvil/ui/graph";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { ArrowDown, Cog, GitBranch, Merge, MessageCircleQuestion, MessagesSquare, Pencil, Split } from "lucide-react";
+import { ArrowDown, Bot, Cog, GitBranch, Merge, MessageCircleQuestion, Pencil, Split } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FlowPreview } from "@/lib/plans/run";
 import { ModelChoice, usable } from "../model-choice";
+
+// Who does a step, always as an icon and words. A script that chooses its models itself does not say it.
+const kinds = {
+  agent: { icon: Bot, words: "Agent" },
+  automation: { icon: Cog, words: "Automation" },
+  decision: { icon: MessageCircleQuestion, words: "You decide" },
+};
+const unknown = { icon: Cog, words: "Set in its script" };
+const kindOf = ({ kind }: FlowPreview["steps"][number]) => (kind ? kinds[kind] : unknown);
 
 // Only the steps whose model is not what the recipe has.
 export type ChangedModels = Record<string, Chosen>;
@@ -17,17 +26,15 @@ export const versionToRun = ({ version, changedVersion }: FlowPreview, changed: 
 // What a step comes after. A loop goes back to it, so it does not wait for that one.
 const linesTo = ({ lines }: FlowPreview, id: string) => lines.filter(({ to, kind }) => to === id && kind !== "loop");
 
-// The steps that have a thread, in the order they can start. Those of one group can run at the same time, also when one of
-// them asks something first.
+// The steps in the order they can start. Those of one group can run at the same time.
 function groupsOf(flow: FlowPreview) {
-  const { steps, models } = flow;
   const known = new Map<string, number>();
   const placeOf = (id: string): number => {
-    const place = known.get(id) ?? Math.max(0, ...linesTo(flow, id).map(({ from }) => placeOf(from) + (models && from in models ? 1 : 0)));
+    const place = known.get(id) ?? Math.max(0, ...linesTo(flow, id).map(({ from }) => placeOf(from) + 1));
     known.set(id, place);
     return place;
   };
-  const groups = Map.groupBy(steps.filter(({ id }) => models && id in models), ({ id }) => placeOf(id));
+  const groups = Map.groupBy(flow.steps, ({ id }) => placeOf(id));
   return [...groups].sort(([a], [b]) => a - b).map(([, group]) => group);
 }
 
@@ -59,7 +66,6 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
 
   const planned = (id: string) => chooseModel(work, flow.models?.[id] ?? {});
   const modelOf = (id: string) => models[id] ?? planned(id);
-  const hasThread = (id: string) => flow.models !== null && id in flow.models;
 
   function change(id: string, next: Chosen) {
     const others = Object.fromEntries(Object.entries(models).filter(([step]) => step !== id));
@@ -68,17 +74,13 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
     onChange(same ? others : { ...others, [id]: next });
   }
 
-  function lookOf(id: string) {
-    if (hasThread(id)) {
-      const { model, effort, fast } = usable(modelOf(id), flow.noCredits);
-      return { icon: MessagesSquare, state: facts[model].name, time: `${effort}${fast ? ", fast" : ""}` };
-    }
-    if (id.endsWith("/decide")) return { icon: MessageCircleQuestion, state: "You decide" };
-    return { icon: Cog, state: flow.models ? "No model" : "Set in its script" };
+  function modelWords(id: string) {
+    const { model, effort, fast } = usable(modelOf(id), flow.noCredits);
+    return `${facts[model].name}, ${effort}${fast ? ", fast" : ""}`;
   }
 
   const version = versionToRun(flow, models);
-  const groups = groupsOf(flow);
+  const groups = flow.models ? groupsOf(flow) : [];
   const widest = Math.max(0, ...groups.map(({ length }) => length));
   return (
     <section ref={section} tabIndex={-1} aria-label="The flow that will run" className="grid scroll-mt-4 gap-4 border-t pt-4 outline-none *:min-w-0">
@@ -98,12 +100,16 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
         chosen={chosen}
         onChoose={(id) => {
           setChosen(id);
-          section.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(id)}"] button`)?.focus();
+          const step = section.current?.querySelector<HTMLElement>(`[data-step="${CSS.escape(id)}"]`);
+          (step?.querySelector("button") ?? step)?.focus();
         }}
-        nodes={flow.steps.map(({ id, label }) => ({ id, name: label, ...lookOf(id) }))}
+        nodes={flow.steps.map((step) => {
+          const { icon, words } = kindOf(step);
+          return { id: step.id, name: step.label, icon, state: words, time: step.kind === "agent" ? modelWords(step.id) : undefined };
+        })}
       />
-      {flow.models ? (
-        <ol aria-label="Model of each step" className="grid gap-4">
+      {groups.length > 0 && (
+        <ol aria-label="Who does each step" className="grid gap-4">
           {groups.map((group, index) => {
             const { icon: Icon, words } = headOf(flow, group);
             return (
@@ -113,34 +119,40 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
                   {index + 1}. {words}
                 </p>
                 <ul className="grid divide-y rounded-lg border">
-                  {group.map(({ id, label }, branch) => (
-                    <li key={id} data-step={id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2">
-                      <div className="grid min-w-0 grow basis-64 gap-0.5">
-                        {group.length > 1 && (
-                          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                            <GitBranch aria-hidden className="size-4 shrink-0" />
-                            Branch {branch + 1} of {group.length}
-                          </span>
-                        )}
-                        <span className="font-medium wrap-anywhere">{label}</span>
-                        <span className="text-sm text-muted-foreground wrap-anywhere">{afterWords(flow, id)}</span>
-                      </div>
-                      <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-                        {models[id] && <StatusBadge icon={Pencil}>Changed</StatusBadge>}
-                        {flow.changedVersion === null ? (
-                          <span className="text-sm">{lookOf(id).state}, {lookOf(id).time}</span>
-                        ) : (
-                          <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} className="max-w-full bg-tint text-foreground" />
-                        )}
-                      </div>
-                    </li>
-                  ))}
+                  {group.map((step, branch) => {
+                    const { id, label, kind } = step;
+                    const { icon, words } = kindOf(step);
+                    return (
+                      <li key={id} data-step={id} tabIndex={-1} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2">
+                        <div className="grid min-w-0 grow basis-64 gap-0.5">
+                          {group.length > 1 && (
+                            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                              <GitBranch aria-hidden className="size-4 shrink-0" />
+                              Branch {branch + 1} of {group.length}
+                            </span>
+                          )}
+                          <span className="font-medium wrap-anywhere">{label}</span>
+                          <span className="text-sm text-muted-foreground wrap-anywhere">{afterWords(flow, id)}</span>
+                        </div>
+                        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+                          {models[id] && <StatusBadge icon={Pencil}>Changed</StatusBadge>}
+                          <StatusBadge icon={icon}>{words}</StatusBadge>
+                          {kind === "agent" &&
+                            (flow.changedVersion === null ? (
+                              <span className="text-sm">{modelWords(id)}</span>
+                            ) : (
+                              <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} className="max-w-full bg-tint text-foreground" />
+                            ))}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </li>
             );
           })}
         </ol>
-      ) : null}
+      )}
       {flow.changedVersion === null && <p className="text-sm text-muted-foreground">Somebody edited this recipe, so its models are changed in its script, in Flows.</p>}
     </section>
   );
