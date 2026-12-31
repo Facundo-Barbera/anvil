@@ -27,6 +27,7 @@
         "machines/index.ts"
       ],
       "ignoreDependencies": [
+        "@aws-sdk/client-cost-explorer",
         "esbuild",
         "publisher"
       ]

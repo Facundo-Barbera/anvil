@@ -53,7 +53,8 @@ export type MachinesRequest =
   | { action: "start"; threadId: string; runsOn: RunsOn; alive: boolean; boot: Boot; rehearsedError: string | null }
   | { action: "stop"; threadId: string; lost: boolean }
   | { action: "delete" | "desktop"; threadId: string }
-  | { action: "clean" };
+  | { action: "clean" }
+  | { action: "bill" };
 
 export type MachinesReply =
   | {
@@ -79,9 +80,15 @@ export interface MachineFacts {
 
 export type MachineChange = { id: string; thread_id: string; action: "stop" | "destroy" | "save" | "give_up" };
 
+export type BillLine = { service: string; usage_type: string; usd: number; quantity: number };
+
+// What AWS says a month cost, before credits: the whole account, and what has the tag of anvil.
+export type Bill = { month: string; account: BillLine[]; anvil: BillLine[] };
+
 export type Tick =
   | { kind: "review"; observed_at: string; machines: ObservedMachine[]; ended: EndedMachine[] }
-  | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] };
+  | { kind: "report"; changes: MachineChange[]; losses: { id: string; evidence: LossEvidence }[] }
+  | { kind: "bill"; read_at: string; bills: Bill[]; error: string | null };
 
 const TELLING = /out of memory|oom-kill|killed process|kernel panic|\bOops\b|BUG:|lockup|blocked for more than|I\/O error|read-only/i;
 const LAST_LINES = 8;

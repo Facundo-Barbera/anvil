@@ -30,7 +30,7 @@ export function machineCleanup(
     if (action === "stop") await queue.recordStop(id, threadId);
   }
 
-  return async function tick(message: Tick) {
+  return async function tick(message: Exclude<Tick, { kind: "bill" }>) {
     if (message.kind === "review") return { machines: await review(message) };
     await Promise.all(message.losses.map(({ id, evidence }) => queue.recordEvidence(id, evidence)));
     await Promise.all(message.changes.map(record));

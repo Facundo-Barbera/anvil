@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
+import type { BillLine, EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
 import { answer } from "@/lib/http";
+import { storeBill } from "@/lib/machines/bill";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { connection } from "@/lib/router/server";
@@ -21,6 +22,10 @@ const evidence: z.ZodType<LossEvidence> = z.object({
   system_check: found,
   console: found,
 });
+
+const lines: z.ZodType<BillLine[]> = z.array(
+  z.object({ service: z.string(), usage_type: z.string(), usd: z.number(), quantity: z.number() }),
+);
 
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   z.object({
@@ -49,12 +54,23 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
     ),
     losses: z.array(z.object({ id: z.string(), evidence })).default([]),
   }),
+  z.object({
+    kind: z.literal("bill"),
+    read_at: z.iso.datetime(),
+    bills: z.array(z.object({ month: z.iso.date(), account: lines, anvil: lines })),
+    error: z.string().nullable(),
+  }),
 ]);
 
 export async function POST(request: Request) {
   if (!isMachines(request.headers)) return answer({ code: "unauthorized" }, 401);
   const message = tick.safeParse(await request.json().catch(() => null));
   if (!message.success) return answer({ code: "invalid_input" }, 400);
+
+  if (message.data.kind === "bill") {
+    await storeBill(message.data);
+    return answer({ ok: true });
+  }
 
   const connected = connection();
   if (message.data.kind === "review") {

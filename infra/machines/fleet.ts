@@ -182,6 +182,8 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehea
           TagSpecifications: [
             { ResourceType: "instance", Tags: tags },
             { ResourceType: "volume", Tags: tags },
+            // AWS charges the public address to it.
+            { ResourceType: "network-interface", Tags: tags },
           ],
         }),
       );

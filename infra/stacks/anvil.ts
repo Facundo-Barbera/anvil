@@ -1,8 +1,9 @@
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { CfnOutput, Duration, RemovalPolicy, Stack, Tags, type StackProps } from "aws-cdk-lib";
 import { CfnBudget } from "aws-cdk-lib/aws-budgets";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
+import { machineTags } from "@anvil/protocol";
 import { Access } from "../constructs/access";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
@@ -55,6 +56,8 @@ export class AnvilStack extends Stack {
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
     gitHub.action.grantInvoke(access.releaseRole);
     this.addBudget(props.alertEmail);
+    // The bill tells what anvil cost by the tag that its machines have.
+    Tags.of(this).add(machineTags.managed, "true");
 
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });

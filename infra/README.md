@@ -33,6 +33,19 @@ Each minute it sends what it sees to `/api/internal/tick`, and web answers with 
 
 Without a stored sweeper token no machine starts, because nothing could clean it up.
 
+### What it cost
+
+The page of the machines adds up a month from the hours in the database and the list prices in `packages/protocol/src/machines.ts`. That is an estimate. Every day at 09:00 UTC a second schedule makes `machines` ask Cost Explorer what AWS billed this month and the one before, and web keeps the answer in `aws_bills`. It asks twice, for the whole account and for what has the tag `anvil:managed`, and AWS charges $0.01 for each question. The role can only read (`ce:GetCostAndUsage`). The client of Cost Explorer comes with the runtime of the function.
+
+The tag is on the stack, the machines, their disks and their network interfaces, which carry the public address. AWS tells costs apart by it only once the owner activates it, in the console or in CloudShell. The second command does the same for the days before:
+
+```sh
+aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=anvil:managed,Status=Active
+aws ce start-cost-allocation-tag-backfill --backfill-from 2026-12-01T00:00:00Z
+```
+
+The stack `AnvilImages`, the machines that build images and the snapshots of the images do not have the tag: a builder with it would be taken for a machine of a thread. They are only in the figure of the whole account.
+
 ### No room in AWS
 
 anvil has no limit of its own on threads or machines. When AWS answers that it has no capacity or that a quota of the account is full (the codes in `machines/room.ts`), `machines` first tries the other subnets if the answer is about one zone. If none has room, the thread stays queued with the reason, tries again every minute and starts by itself. This never counts as a failed start. Any other error does, and the third one fails the thread.
