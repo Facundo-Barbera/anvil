@@ -471,10 +471,13 @@ Then answer with what the first one printed and the path of the report.`;
   }, { project: REPOSITORY });
 };
 
-const CHECK = `Do two things and change no file of the repository:
-1. Run the full check, npm run check, and leave its whole output in $HOME/check.log.
-2. While it runs, read packages/protocol/src/machines.ts and say which disk size each machine type has.
-Then answer with both results, and with the line of $HOME/check.log that says how many tasks turbo took from its cache.`;
+// Without the cache of turbo, because CI fills it from a clean copy and a thread would only replay that.
+const CHECK = `Do three things and change no file of the repository:
+1. Run with Bash: wc -c *lock*
+2. Run the full check with exactly this command: TURBO_FORCE=true npm run check > $HOME/check.log 2>&1; echo "The check ended with $?"
+3. While it runs, read packages/protocol/src/machines.ts and say which disk size each machine type has.
+Then answer with the three results, and with the line of $HOME/check.log that says how many tasks turbo took from its cache.
+If the check fails, repair nothing and answer with its error.`;
 
 // The first turn of a thread: how long it took, how long until the agent could begin, and what its calls to the model say.
 const paceOf = (id) =>
@@ -502,12 +505,14 @@ const pace = () =>
     expect(!slept.length, `${id}: it waited with sleep: ${JSON.stringify(slept)}`);
     expect(!/EBUSY/.test(printed), `${id}: npm met EBUSY: ${printed}`);
     expect(!used.some(({ input }) => /\bnpm (ci|install)\b/.test(input)), `${id}: it installed the dependencies again`);
-    expect(used.some(({ tool }) => tool === "mcp__anvil__start_process"), `${id}: the check did not run in the background: ${JSON.stringify(used)}`);
+    const checks = used.filter(({ tool, input }) => tool === "mcp__anvil__start_process" && input.includes("npm run check"));
+    expect(checks.length === 1 && checks[0].input.includes("TURBO_FORCE=true"), `${id}: the check did not run once in the background without the cache: ${JSON.stringify(used)}`);
+    expect(/^The check ended with 0$/m.test(printed), `${id}: the full check failed in its workspace: ${answer}`);
 
     const measured = paceOf(id);
     expect(measured.model?.calls > 0, `${id}: its calls to the model were not recorded`);
-    publish("A thread ran the full check in the background, without sleep, EBUSY or an install of its own", [
-      `Thread ${id}`, `Pace: ${JSON.stringify(measured)}`, `Tools: ${used.map(({ tool }) => tool).join(", ")}`, `Answer: ${answer}`,
+    publish("A thread passed the full check in the background, without the cache, sleep, EBUSY or an install of its own", [
+      `Thread ${id}`, `Lockfiles: ${printed.match(/^ *\d+ \S*lock\S*$/gm)?.map((line) => line.trim()).join(", ")}`, `Pace: ${JSON.stringify(measured)}`, `Tools: ${used.map(({ tool }) => tool).join(", ")}`, `Answer: ${answer}`,
     ].join("\n"));
   }, { project: REPOSITORY, model: "opus" });
 

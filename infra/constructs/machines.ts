@@ -38,6 +38,8 @@ export class Machines extends Construct {
     this.handler = new NodejsFunction(this, "Function", {
       description: "The only owner of anvil machines: starts, stops, cleans up and destroys them",
       entry: fileURLToPath(new URL("../machines/index.ts", import.meta.url)),
+      // On a thread machine Claude Code holds the place of the other lockfiles with empty ones, so CDK cannot guess.
+      depsLockFilePath: fileURLToPath(new URL("../../package-lock.json", import.meta.url)),
       runtime: Runtime.NODEJS_22_X,
       architecture: Architecture.ARM_64,
       timeout: Duration.minutes(3),
