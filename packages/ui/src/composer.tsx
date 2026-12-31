@@ -3,7 +3,7 @@
 import { ArrowUp, File as FileIcon, Paperclip, Plus, Square, X } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
-import { Choice, type Option } from "./choice";
+import { ChoicesMenu, type Choices } from "./choices-menu";
 import { cn } from "./cn";
 import { Notice } from "./notice";
 
@@ -17,7 +17,7 @@ type ComposerProps = {
   label: string;
   placeholder?: string;
   // Who reads the message.
-  model: { value: string; options: Option[]; onChange: (value: string) => void };
+  model: Choices;
   autoFocus?: boolean;
   disabled?: boolean;
   text: string;
@@ -125,7 +125,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
         <Button variant="ghost" aria-label="Attach files" disabled={disabled} onClick={pick} className="touch:min-w-11 phone:hidden">
           <Paperclip aria-hidden />
         </Button>
-        <Choice
+        <ChoicesMenu
           label="Files and model"
           {...model}
           trigger={<Plus aria-hidden />}
@@ -133,7 +133,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
           className="touch:min-w-11 phone:-order-1 desk:hidden"
         />
         {children}
-        <Choice label="Model" {...model} className="phone:hidden" />
+        <ChoicesMenu label="Model" {...model} className="phone:hidden" />
         <div className="ml-auto flex gap-2 phone:gap-1">
           {onStop && (
             <Button onClick={onStop} className="bg-tint-strong hover:bg-hairline touch:min-w-11">

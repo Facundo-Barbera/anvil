@@ -3,8 +3,6 @@ import { DataTable } from "@anvil/ui/data-table";
 import { usd } from "../threads/format";
 import type { Filter, Snapshot } from "./types";
 
-const tokens = (count: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
-
 // Machines cost money at AWS, and calls count against the limit of the account of Claude that made them.
 export function ByAccount({ snapshot: { claude, uses }, onShow }: { snapshot: Snapshot; onShow: (filter: Filter) => void }) {
   if (!claude.length) return null;
@@ -24,8 +22,7 @@ export function ByAccount({ snapshot: { claude, uses }, onShow }: { snapshot: Sn
           { header: "Hours", numeric: true, cell: ({ on_hours }) => on_hours.toFixed(2), total: total(({ on_hours }) => on_hours).toFixed(2) },
           { header: "Machine cost", numeric: true, cell: (row) => usd(row.usd), total: usd(total((row) => row.usd)) },
           { header: "Calls to Claude", numeric: true, cell: ({ calls }) => calls.toLocaleString("en-GB"), total: total(({ calls }) => calls).toLocaleString("en-GB") },
-          { header: "Tokens read", numeric: true, cell: (row) => tokens(row.input_tokens), total: tokens(total((row) => row.input_tokens)) },
-          { header: "Tokens written", numeric: true, cell: (row) => tokens(row.output_tokens), total: tokens(total((row) => row.output_tokens)) },
+          { header: "Claude cost", numeric: true, cell: (row) => usd(row.model_usd), total: usd(total((row) => row.model_usd)) },
           {
             header: "Table",
             cell: ({ id, name }) => (
@@ -37,8 +34,8 @@ export function ByAccount({ snapshot: { claude, uses }, onShow }: { snapshot: Sn
         ]}
       />
       <p className="max-w-[72ch] text-sm text-muted-foreground">
-        A machine counts for the account it used last, and each call for the account that made it. Estimated cost of AWS, without files
-        {by === "all" && ", with tests"}.
+        A machine counts for the account it used last, and each call for the account that made it. Machine cost is the estimate for AWS, without files
+        {by === "all" && ", with tests"}. Claude cost is an estimate at the prices of the API, not a bill.
       </p>
     </section>
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardHeader } from "@anvil/ui/card";
 import { Disclosure } from "@anvil/ui/disclosure";
@@ -10,6 +11,7 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { Check, Equal, Minus, Pencil, Plus, Send, Workflow } from "lucide-react";
 import { useActionState, useState, type ComponentProps } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
+import { ModelChoice } from "../model-choice";
 import { SectionBody } from "./section-body";
 import { review } from "./actions";
 
@@ -30,16 +32,19 @@ type Props = {
   threadId: string;
   plan: { version: number; sha256: string };
   sections: ComparedSection[];
+  // What wrote the plan, and does the work unless another one is chosen.
+  choice: Chosen;
   before: { version: number; askedBy: string; remarks: Remark[] } | null;
   // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
   flow: string | null;
 };
 
-export function ReviewForm({ threadId, plan, sections, before, flow }: Props) {
+export function ReviewForm({ threadId, plan, sections, choice, before, flow }: Props) {
   const [state, action, pending] = useActionState(review, {});
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
+  const [work, setWork] = useState(choice);
 
   const open = sections.filter(({ status }) => status !== "removed");
   const marked = open.filter(({ id }) => marks[id]).length;
@@ -129,6 +134,14 @@ export function ReviewForm({ threadId, plan, sections, before, flow }: Props) {
         <Field label={wanted > 0 ? "Comment on the whole plan" : "Note or comment on the whole plan"} note="optional">
           <Textarea name="note" value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
+        {wanted === 0 && (
+          <div className="grid justify-items-start gap-1.5 text-sm font-medium">
+            <span>Model for the work</span>
+            <ModelChoice label="Model for the work" value={work} onChange={setWork} className="max-w-full bg-tint text-foreground" />
+            <input type="hidden" name="model" value={JSON.stringify(work)} />
+            {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet.</p>}
+          </div>
+        )}
         {state.error && (
           <Notice kind="error" title="This did not go through">
             <p>{state.error}</p>

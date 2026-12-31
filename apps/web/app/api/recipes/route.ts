@@ -4,7 +4,7 @@ import { MARK, runsMark } from "@/lib/look";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { listRuns, startForPerson, turn } from "@/lib/recipes/view";
 import { requireAccess } from "@/lib/session";
-import { perform } from "@/lib/threads/requests";
+import { perform, wantedModel } from "@/lib/threads/requests";
 import { withTimes } from "@/lib/timing";
 
 // A start also moves the run on, and that can take as long as GitHub does.
@@ -18,7 +18,7 @@ export const GET = () => withTimes(async () => {
 
 const about = { projectId: z.uuid(), recipe: z.string() };
 const change = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()), claudeAccountId: z.uuid().optional() }),
+  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()), claudeAccountId: z.uuid().optional(), ...wantedModel }),
   z.object({ action: z.literal("turn"), ...about, on: z.boolean() }),
 ]);
 

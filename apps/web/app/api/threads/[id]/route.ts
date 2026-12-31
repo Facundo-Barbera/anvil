@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: Context) {
       return void (await threadCore().transition(id, { action: "cancel", reason: input.reason || undefined }, { kind: "owner", id: owner.id }));
     }
     if (input.action === "place") return void (await threadCore().place(id, input.place, { kind: "owner", id: owner.id }));
-    const { message, model, attachments, key } = input;
-    return continueThread(owner.id, id, { prompt: message, model, attachments, idempotency_key: key });
+    const { message, model, effort, fast, attachments, key } = input;
+    return continueThread(owner.id, id, { prompt: message, model, effort, fast, attachments, idempotency_key: key });
   });
 }

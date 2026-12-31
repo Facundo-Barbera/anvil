@@ -50,7 +50,7 @@ const settledUntil = (parts: ThreadPart[]) => {
 type ConversationProps = { view: ThreadView; error?: string; onStop: () => void; children?: ReactNode };
 
 export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
-  const { id: threadId, state_version: version, state, startSeconds, model } = view.thread;
+  const { id: threadId, state_version: version, state, startSeconds, choice } = view.thread;
   const { refused, load, act, moved } = useThreads();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
   const [leaving, setLeaving] = useState<(Written & { key: string })[]>([]);
@@ -98,6 +98,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
       // A message brings a thread back, wherever it was.
       ...changeOf(view.thread, { settled: false, snoozed_until: null }),
       lastAt: new Date().toISOString(),
+      choice: { model: written.model, effort: written.effort, fast: written.fast },
       ...(working ? {} : ({ state: "queued", stopped: false, failure: null, unread: false } as const)),
     };
     const { error } = await act(threadId, change, deliver(written, (draft) => errand(threadId, { action: "send", key, ...draft }, key)));
@@ -117,7 +118,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             {metadata?.at && <When at={metadata.at} show="clock" />}
             {metadata?.at && metadata.delivery && ", "}
             {metadata?.delivery && <DeliveryState state={metadata.delivery} />}
-            {metadata?.ms && `Worked for ${duration(metadata.ms)}`}
+            {[metadata?.ms && `Worked for ${duration(metadata.ms)}`, metadata?.used].filter(Boolean).join(", ")}
           </>
         )}
         status={answering ? "streaming" : (working || sending.length) && !refused[threadId] ? "submitted" : "ready"}
@@ -135,7 +136,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
             // Both fit beside the buttons of the narrowest phone.
             placeholder={working ? "Write more" : "Ask a follow-up"}
-            model={model}
+            choice={choice}
             onSend={send}
             onStop={working ? onStop : undefined}
           />

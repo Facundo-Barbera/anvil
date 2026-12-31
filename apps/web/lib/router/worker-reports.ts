@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LostJournal, ModelCalls, Vitals, WorkerEnd } from "@anvil/protocol";
+import { efforts, type LostJournal, type ModelCalls, type Vitals, type WorkerEnd } from "@anvil/protocol";
 
 const amount = z.number().nonnegative();
 const program = z.string().regex(/^[\w.:/+-]{1,32}$/);
@@ -31,6 +31,11 @@ const modelCalls: z.ZodType<ModelCalls> = z.object({
         model: z.string().regex(/^[\w.:<>[\]-]{1,80}$/).nullable(),
         inputTokens: count,
         cachedTokens: count,
+        cacheWriteTokens: count.optional(),
+        cacheWrite1hTokens: count.optional(),
+        effort: z.enum(efforts).nullable().optional(),
+        fast: z.boolean().optional(),
+        fastRefused: z.string().max(80).nullable().optional(),
         outputTokens: count,
         thinkingTokens: count,
         waitMs: count,

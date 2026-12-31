@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
 import type { ArtifactStore } from "@/lib/artifacts";
 import { directAccess } from "@/lib/direct";
-import { RepositoryError } from "@anvil/protocol";
+import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
@@ -62,6 +62,10 @@ type Delivered = {
 };
 
 const after = (ms: number) => new Date(Date.now() + ms);
+
+// A worker from before the choice knows opus and sonnet, in medium.
+const knowsChoices = (value: unknown) => isRecord(value) && value.choices === true;
+const isEarlier = ({ model, effort }: Pick<ModelChoice, "model" | "effort">) => model !== "fable" && effort === defaultChoice.effort;
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
@@ -245,15 +249,19 @@ export function createRouter({
   const fileLinks = (files: SentMessage["attachments"]) =>
     Promise.all(files.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })));
 
-  const messagesFor = (sent: SentMessage[]): Promise<TurnMessage[]> =>
+  const messagesFor = (sent: SentMessage[], anyChoice = true): Promise<TurnMessage[]> =>
     Promise.all(
-      sent.map(async ({ id, message, model, attachments, offered_at }) => ({
-        id,
-        text: withFiles(message, attachments),
-        model,
-        attachments: await fileLinks(attachments),
-        offered: offered_at !== null,
-      })),
+      sent.map(async ({ id, message, attachments, offered_at, ...stored }) => {
+        const choice = readChoice(stored);
+        const told = choice && (anyChoice || isEarlier(choice)) ? choice : { model: null };
+        return {
+          id,
+          text: withFiles(message, attachments),
+          ...told,
+          attachments: await fileLinks(attachments),
+          offered: offered_at !== null,
+        };
+      }),
     );
 
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
@@ -279,7 +287,7 @@ export function createRouter({
         artifacts: paths,
         attachments: await fileLinks(thread.attachments),
         messages: await messagesFor(thread.messages),
-        model: thread.model,
+        ...thread.choice,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
         workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
@@ -332,12 +340,14 @@ export function createRouter({
     // A turn that started while the worker did not hear the answer is still for it.
     const missed = where.state === "running" && where.stateVersion > ticket.stateVersion;
     const from = missed ? where.stateVersion - 1 : where.state === "queued" ? where.stateVersion : null;
-    const thread = from === null ? null : await queue.start(ticket.threadId, from, "waiting");
+    // It leaves such a turn to the worker that the machine starts with next.
+    const beyond = from !== null && !missed && !knowsChoices(value) && !isEarlier((await queue.current(ticket.threadId))?.choice ?? defaultChoice);
+    const thread = from === null || beyond ? null : await queue.start(ticket.threadId, from, "waiting");
     // An earlier worker cannot ask the database and would ask here again at once. Its work is saved, so it leaves.
     const waits = isRecord(value) && value.direct === true;
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
-      leave: where.state === "canceled" || (!waits && !thread),
+      leave: where.state === "canceled" || beyond || (!waits && !thread),
       desktop,
       controlled,
       workerToken: workerToken(ticket),
@@ -368,7 +378,7 @@ export function createRouter({
       desktop,
       controlled,
       crash,
-      messages: await messagesFor(messages),
+      messages: await messagesFor(messages, knowsChoices(value)),
       workerToken: workerToken(ticket),
     };
     return answer(reply);

@@ -54,7 +54,8 @@ function streamCode(spec: PlanSpec, stream: Stream) {
   const options = [
     `title: ${quoted(title)}`,
     `access: ${quoted(changes === null ? "read" : "write")}`,
-    `model: ${quoted(simple || changes === null ? "sonnet" : "opus")}`,
+    // The others use the model that was chosen for the work.
+    ...(simple || changes === null ? [`model: ${quoted("sonnet")}`] : []),
     ...(decision ? [`decision: ${quoted({ ask: decision.question, choices: decision.choices, for: "owner" })}`] : []),
   ];
   return `    ${quoted(jobOf(number))}: {
@@ -78,7 +79,6 @@ const integration = (names: string[], title: string, toDefaultBranch: boolean) =
             await thread(\`merge-\${round}\`, {
               title: ${quoted(`Put together: ${title}`)},
               access: "write",
-              model: "opus",
               prompt: [
                 "You put together the work of the steps of a plan, as one step of a flow.",
                 \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,

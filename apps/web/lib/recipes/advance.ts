@@ -9,22 +9,23 @@ import {
   type Permissions,
   type StoredArtifact,
 } from "@anvil/recipes";
-import { RepositoryError, type RepositoryChange } from "@anvil/protocol";
+import { chooseModel, defaultChoice, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
+import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
 
-type Project = { id: string; repository: string | null; deliver_to_default: boolean };
+type Project = StoredChoice & { id: string; repository: string | null; deliver_to_default: boolean };
 
 async function projectOf(run: Pick<RecipeRun, "project_id">) {
   const { data, error } = await adminClient()
     .from("projects")
-    .select("id, repository, deliver_to_default")
+    .select(`id, repository, deliver_to_default, ${CHOICE}`)
     .eq("id", run.project_id)
     .single<Project>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
@@ -85,17 +86,26 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
     call<void>("start_recipe_thread", { ...at(key), ...args }).catch((error) => {
       throw error instanceof RecipeError ? new RecipeError(error.code, error.message, stepId(key)) : error;
     });
+  const ofRun = readChoice(run) ?? readChoice(project) ?? defaultChoice;
+  // What the step names wins. A thread that goes on keeps what it has where the step names nothing.
+  async function choiceFor(wanted: WantedModel, continued?: string) {
+    if (!continued) return chooseModel(ofRun, wanted);
+    return wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), continued), wanted) : null;
+  }
   return {
     github: (permissions) => gitHubFor(run, project, repositories, permissions),
 
     async startThread(key, options) {
       const access = options.access ?? (project.repository ? "read" : "none");
+      const choice = await choiceFor(options, options.continue).catch((error) => {
+        throw error instanceof ModelChoiceError ? new RecipeError("invalid_input", error.message, stepId(key)) : error;
+      });
       return started(key, {
         p_kind: "thread",
         p_prompt: options.prompt,
         p_title: options.title ?? titled(key.name),
         p_access: access,
-        p_model: options.model ?? null,
+        ...choiceArgs(choice),
         // The branch of a thread is how the next threads get its commits.
         p_delivery: access === "write" ? {} : null,
         p_continue: options.continue ?? null,
@@ -107,6 +117,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
         p_kind: "step",
         p_prompt: commands.map((command) => (command.length > 500 ? `${command.slice(0, 500)}…` : command)).join("\n"),
         p_title: titled(key.name),
+        ...choiceArgs(ofRun),
         p_access: project.repository ? "read" : "none",
         p_workflow: { runsOn, setup, desktop: false, steps: commands.map((command) => ({ run: command })), artifacts },
       }),
@@ -131,6 +142,7 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
       inputs: {},
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
       claudeAccountId: run.claude_account_id,
+      wanted: readChoice(run) ?? undefined,
       idempotencyKey: `after:${run.id}:${name}`,
     }).catch((error) => {
       // What this run did is done, whether another recipe can follow it or not.

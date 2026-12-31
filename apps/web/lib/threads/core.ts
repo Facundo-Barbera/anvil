@@ -1,4 +1,6 @@
+import { chooseModel } from "@anvil/protocol";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import { changedChoice, choiceArgs, choiceOf, choiceOfProject } from "./choice";
 import type {
   Actor,
   Caller,
@@ -48,7 +50,7 @@ export function toThreadError(error: PostgrestError) {
 }
 
 // A thread with the messages that did not reach its agent yet.
-const THREAD = "*, machine_report, claude, undelivered:thread_messages(id, message, created_at)";
+const THREAD = "*, machine_report, claude, models_used, undelivered:thread_messages(id, message, created_at)";
 
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
@@ -68,18 +70,21 @@ export function createThreadCore(client: SupabaseClient) {
   }
 
   // While a recipe run is open, only the run continues its threads.
-  async function refuseOwned(threadId: string, viewer: Actor) {
-    const { recipe_run_id: runId, state } = await get(threadId, viewer);
-    if (!runId) return;
+  async function getFree(threadId: string, viewer: Actor) {
+    const thread = await get(threadId, viewer);
+    const { recipe_run_id: runId, state } = thread;
+    if (!runId) return thread;
     const { data, error } = await client.from("recipe_runs").select("state").eq("id", runId).single<{ state: ThreadState }>();
     if (error) throw toThreadError(error);
     if (!["done", "failed", "canceled"].includes(data.state)) throw new ThreadError("owned_by_recipe", state);
+    return thread;
   }
 
   return {
     get,
 
     async create(input: NewThread, caller: Caller): Promise<Thread> {
+      const choice = chooseModel(await choiceOfProject(client, input.project_id), input);
       const create = () => client.rpc("create_thread", {
         p_prompt: input.prompt,
         p_profile: "code",
@@ -89,7 +94,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_title: input.title,
         p_access: input.access,
         p_ask_first: input.ask_first,
-        p_model: input.model,
+        ...choiceArgs(choice),
         p_idempotency_key: input.idempotency_key,
         p_repository: input.repository,
         p_delivery: input.delivery,
@@ -104,13 +109,13 @@ export function createThreadCore(client: SupabaseClient) {
     },
 
     async send(threadId: string, input: NewMessage, sender: Caller): Promise<SentMessage> {
-      await refuseOwned(threadId, sender);
+      const thread = await getFree(threadId, sender);
       const { data, error } = await client.rpc("send_message", {
         p_thread_id: threadId,
         p_message: input.message,
         p_actor_kind: sender.kind,
         p_actor_id: sender.kind === "bot" ? sender.id : null,
-        p_model: input.model,
+        ...choiceArgs(changedChoice(choiceOf(thread), input)),
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,
       });

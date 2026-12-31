@@ -1,18 +1,18 @@
 "use client";
 
-import type { Attachment, Model } from "@anvil/protocol";
+import type { Attachment, ModelChoice } from "@anvil/protocol";
 import { Composer } from "@anvil/ui/composer";
 import { useState, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
 import { post } from "../ask";
 import { useDraft } from "../drafts";
+import { modelChoices } from "../model-choice";
 import type { ThreadMessage } from "./[id]/messages";
-import { models } from "./format";
 
-export type Draft = { message: string; model: Model; attachments: Attachment[] };
+export type Draft = ModelChoice & { message: string; attachments: Attachment[] };
 
 // What was written, before its files are stored.
-export type Written = { message: string; model: Model; files: File[] };
+export type Written = ModelChoice & { message: string; files: File[] };
 
 async function upload(files: File[]): Promise<Attachment[]> {
   const answer = await post<{ id: string; url: string }[]>("/api/uploads", { count: files.length });
@@ -58,30 +58,36 @@ type Props = {
   placeholder?: string;
   autoFocus?: boolean;
   disabled?: boolean;
-  model?: Model;
+  // What it uses until another one is chosen here.
+  choice: ModelChoice;
   onSend: (written: Written) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, model: first = "sonnet", onSend, onStop, children }: Props) {
-  const [model, setModel] = useState(first);
+export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, onSend, onStop, children }: Props) {
+  const [chosen, setChosen] = useState<ModelChoice>();
+  const value = chosen ?? choice;
   const [text, setText] = useDraft(place);
+
+  async function send(message: string, files: File[]) {
+    const result = await onSend({ ...value, message: message || "See the attached files.", files });
+    // From here on the thread says it.
+    if (!result.error) setChosen((now) => (now === chosen ? undefined : now));
+    return result;
+  }
+
   return (
     <Composer
       label={label}
       placeholder={placeholder}
-      model={{
-        value: model,
-        options: Object.entries(models).map(([id, { name, use }]) => ({ value: id, label: name, note: use })),
-        onChange: (next) => setModel(next as Model),
-      }}
+      model={modelChoices({ value, onChange: setChosen })}
       autoFocus={autoFocus}
       disabled={disabled}
       text={text}
       onText={setText}
       onStop={onStop}
-      onSend={(message, files) => onSend({ message: message || "See the attached files.", model, files })}
+      onSend={send}
     >
       {children}
     </Composer>

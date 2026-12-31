@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, type Vitals } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
 import { e2e } from "@/lib/access";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
@@ -71,6 +71,25 @@ type AccountUse = {
   input_tokens: number;
   cached_tokens: number;
   output_tokens: number;
+  // What its calls would cost at the API. This and the rest of the money for Claude is an estimate.
+  model_usd: number;
+};
+
+// The calls of one model for one account. Null dollars are for a model whose price anvil does not know.
+type ModelTotals = {
+  account: string;
+  account_name: string;
+  model: string;
+  fast: boolean;
+  calls: number;
+  // Calls from before anvil stored what goes to the cache, so their cost is too low.
+  less_exact: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  cache_write_tokens: number;
+  cache_write_1h_tokens: number;
+  usd: number | null;
 };
 
 type Report = {
@@ -80,6 +99,7 @@ type Report = {
   askers: { value: string; name: string }[];
   uses: Use[];
   claude: AccountUse[];
+  models: ModelTotals[];
   files: { bytes: number; usd: number };
   notices: {
     id: number;
@@ -95,6 +115,7 @@ const prices = {
   address: addressHourlyUsd,
   disk: diskGiBMonthUsd,
   files: fileGiBMonthUsd,
+  models: Object.fromEntries(Object.values(models).map(({ id, price, fast }) => [id, { standard: price, fast }])),
   types: Object.fromEntries(Object.entries(computeTypes).map(([name, { hourlyUsd, diskGiB }]) => [name, { hour: hourlyUsd, disk: diskGiB }])),
 };
 

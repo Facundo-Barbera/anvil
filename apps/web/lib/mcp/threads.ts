@@ -1,5 +1,5 @@
 import "server-only";
-import type { Model } from "@anvil/protocol";
+import { ModelChoiceError, type WantedModel } from "@anvil/protocol";
 import type { ArtifactPage } from "@/lib/artifacts";
 import { chooseClaudeAccount } from "@/lib/claude/accounts";
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
@@ -10,6 +10,7 @@ import { availableRepositories, ProjectError, registerProject } from "@/lib/proj
 import { readPlan, submitPlan } from "@/lib/plans/store";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
+import { choiceOf } from "@/lib/threads/choice";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, DeliveryRequest, Thread, ThreadAccess } from "@/lib/threads/types";
@@ -25,7 +26,7 @@ type NewThread = {
   project?: string;
   access?: ThreadAccess;
   planFirst?: boolean;
-  model?: Model;
+  wanted: WantedModel;
   claudeAccount?: string;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
@@ -61,6 +62,7 @@ async function translated<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
+    if (error instanceof ModelChoiceError) throw new ToolError("invalid_input", error.message);
     if (!(error instanceof ThreadError)) throw error;
     const code = (error.code === "version_conflict" ? "stale_plan" : error.code) as ToolErrorCode;
     const message = messages[code];
@@ -70,6 +72,7 @@ async function translated<T>(work: Promise<T>): Promise<T> {
 }
 
 function present(thread: Thread) {
+  const used = thread.models_used ?? [];
   return {
     id: thread.id,
     title: thread.title,
@@ -81,6 +84,8 @@ function present(thread: Thread) {
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
+    choice: choiceOf(thread),
+    used: used.filter(({ turn }) => turn === used.at(-1)?.turn),
     claude: thread.claude && { name: thread.claude.name, state: thread.claude.state, until: thread.claude.until },
     undelivered: (thread.undelivered ?? []).map(({ id, message, created_at }) => ({ id, message, sentAt: created_at })),
   };
@@ -127,16 +132,17 @@ async function decide(
   thread: Thread,
   plan: { version: number; sha256: string },
   decision:
-    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note">
+    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted">
     | Pick<Extract<Decision, { decision: "changes_requested" }>, "decision" | "comments">,
 ) {
-  const result = await decidePlan({
+  const decided = decidePlan({
     actor: { kind: "bot", bot: { id: bot.id, name: await botName(bot) } },
     threadId: thread.id,
     planVersion: plan.version,
     planSha256: plan.sha256,
     ...decision,
   });
+  const result = await translated(decided);
   if (!result.ok) {
     if (result.code === "unknown_section") {
       throw new ToolError("invalid_input", "A comment names a section_id this plan version does not have.", {
@@ -199,7 +205,7 @@ export function botThreads() {
             repository: project?.repository ?? undefined,
             access,
             ask_first: input.planFirst,
-            model: input.model,
+            ...input.wanted,
             claude_account_id: await accountId(bot, input.claudeAccount),
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
@@ -259,13 +265,13 @@ export function botThreads() {
       return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
     },
 
-    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, note?: string) {
+    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, note?: string, wanted?: WantedModel) {
       const stored = await loadToDecide(bot, threadId);
       const { thread, decidedBy, onBehalfOf, delegationId } = await decide(
         bot,
         stored,
         plan,
-        { decision: "approved", note },
+        { decision: "approved", note, wanted },
       );
       if (!onBehalfOf || !delegationId) throw new Error("A bot approval has no delegation");
       return { thread, approvedBy: decidedBy, onBehalfOf, delegationId };
@@ -284,12 +290,12 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string, idempotencyKey?: string, claudeAccount?: string) {
+    async reply(bot: BotIdentity, threadId: string, message: string, wanted: WantedModel, idempotencyKey?: string, claudeAccount?: string) {
       const account = await accountId(bot, claudeAccount);
       await load(bot, threadId);
       if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
       const sent = await translated(
-        core.send(threadId, { message, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
+        core.send(threadId, { message, ...wanted, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );
       let thread = await load(bot, threadId);
       const until = Date.now() + READ_WITHIN;

@@ -38,7 +38,7 @@ It costs machines and computing time of the website, so what can share a thread 
 
 ### Real threads
 
-The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token lasts for that run only. It starts 9 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
+The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
 
 | Thread | What it checks |
 | --- | --- |
@@ -50,7 +50,8 @@ The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token l
 | Full check | `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
 | No room, then messages | `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS. The thread waits through four tries, says why, and starts by itself. One message arrives while it is queued and one while it runs, and both are done in that same turn. Meanwhile it cannot be settled |
 | Late message | The turn ends before the message is read, and it starts the next one |
-| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the owner of the test bot, and then does the work without asking again |
+| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the owner of the test bot, with Sonnet in low for the work, and then does it without asking again |
+| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Fast mode on Fable is not tried, because it is paid with usage credits |
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 
@@ -70,6 +71,8 @@ The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It 
 - `scripts/browse-flows.mjs` uses [Flows](recipes.md#flows): it turns a recipe off and on, starts runs on the screen, follows them on a page that is never loaded again, answers them, cancels one, and reads the audit log. `one-pr` runs at 1440x900 and is sent back once before it is merged, `visual-evidence` runs at 393x852, `ten-one-two-one` runs with three parts, a plan is approved as a flow and has to link to its run, and one more `one-pr` is made to fail. They work on a scratch branch, and a version that passed is not run again. The screen is looked at every time, with the runs of earlier checks and with two answered questions shown as if they were open. What is sent there is held back. It then deletes the branches it made with `tidy`, which closes their pull requests.
 
 `scripts/browse-tokens.mjs` issues a token over MCP with a bot that administers the project, uses it, looks at it in Settings, revokes it over MCP and sees that it stops working. It does the same with a second one that is revoked in Settings. As the administrator of anvil, it also issues one for a project it does not administer: refused until the other bot has write access there.
+
+`scripts/browse-models.mjs` chooses the model of a project in Settings, and sends a thread from the composer without choosing one: it has to take that of its project. It starts no machine.
 
 Each size goes through its steps once. Every picture is taken light and dark on that same page, because the colors change nothing that is measured. This is Chromium that behaves like a phone, not Safari, and it has no real keyboard.
 
@@ -196,6 +199,12 @@ The account of a thread is its own, else that of its project, else the default. 
 Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the website creates, replaces and deletes but cannot read. The database has only the name of the secret. For each turn the website gives the machine credentials for 15 minutes that read the secret of that account and no other. Only the owner replaces the token of the default account. A bot can add accounts, but nothing gives a token back.
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
+
+## Models
+
+`packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet` and `fable` stay when a version changes, because recipes and bots use them.
+
+The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
 
 ## GitHub accounts
 

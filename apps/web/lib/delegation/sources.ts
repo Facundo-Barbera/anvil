@@ -1,4 +1,5 @@
 import "server-only";
+import type { StoredChoice } from "@anvil/protocol";
 import { cache } from "react";
 import { ARTIFACT_COLUMNS, type StoredArtifact } from "@/lib/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
@@ -7,9 +8,9 @@ import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
 import type { Pace } from "@/lib/threads/model-calls";
-import { modelOf } from "@/lib/threads/prompt";
+import { CHOICE, choiceOf } from "@/lib/threads/choice";
 import { shortTitle } from "@/lib/threads/title";
-import type { Actor, ClaudeOfThread, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
+import type { Actor, ClaudeOfThread, HistoryEntry, ModelUse, SentMessage, Thread } from "@/lib/threads/types";
 import { botLabel } from "@/lib/tokens/bot-name";
 
 export type DeliveryOutput = {
@@ -27,12 +28,12 @@ type Turn = { version: number; startedAt: string; ms: number | null };
 
 export type Named = { id: string; name: string };
 
-export type Project = Named & { repository: string | null; deliver_to_default: boolean };
+export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
-  `mark:view_mark, pace:thread_pace, claude, prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
+  `mark:view_mark, pace:thread_pace, claude, prompt, repository, access, delivery, ${CHOICE}, models_used, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 // What only a thread that is not over yet says about itself.
 const WORK = "machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
@@ -93,9 +94,11 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "access"
     | "delivery"
     | "model"
+    | "effort"
+    | "fast"
     | "latest_plan_sha256"
     | "failure"
-  > & { mark: string | null; pace: Pace | null; claude: ClaudeOfThread; runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { mark: string | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -242,7 +245,9 @@ export const threads = {
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
-      model: modelOf(data.thread_history, data.sent, data.model),
+      // For its next turn.
+      choice: choiceOf(data),
+      used: data.models_used,
       state_version: data.state_version,
       latest_plan_sha256: data.latest_plan_sha256,
       failure: data.failure,
@@ -276,6 +281,6 @@ async function named<Row>(table: "projects" | "clients", columns: string) {
 }
 
 export const directory = {
-  projects: cache(() => named<Project>("projects", "id, name, repository, deliver_to_default")),
+  projects: cache(() => named<Project>("projects", `id, name, repository, deliver_to_default, ${CHOICE}`)),
   bots: () => named<Named>("clients", "id, name"),
 };

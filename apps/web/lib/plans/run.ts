@@ -1,10 +1,12 @@
 import "server-only";
+import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { connection } from "@/lib/router/server";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { RecipeError } from "@/lib/recipes/runs";
 import { recipesOf, saveRecipe, startRun, type StoredRecipe } from "@/lib/recipes/stored";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
+import { choiceOf } from "@/lib/threads/choice";
 import { flowName, flowSource } from "./flow";
 import { readPlan } from "./store";
 import { listPlannedThreads, readApproval } from "./threads";
@@ -28,17 +30,19 @@ type PlanVersion = { threadId: string; version: number };
 
 // The recipe of an approved plan, ready to be stored and started. One that was already made from this version is used as
 // it is now, so an edit of it is never written over. A newer version of the plan is a newer version of the recipe.
-export async function prepareFlow(owner: Owner, { threadId, version, note }: PlanVersion & { note?: string }) {
+export async function prepareFlow(owner: Owner, { threadId, version, note, wanted: asked = {} }: PlanVersion & { note?: string; wanted?: WantedModel }) {
   const thread = (await listPlannedThreads(owner.id)).find(({ id }) => id === threadId);
   const plan = await readPlan(adminClient(), threadId, version);
   if (!thread || !plan) throw new RecipeError("not_found", "There is no such plan.");
   const { project } = thread;
   if (!project?.repository) throw new RecipeError("invalid_input", "The project of this plan has no repository, so a flow has nowhere to work.");
 
+  // Without another choice it works with the one of the thread, which is what was chosen when the plan was approved.
+  const choice = chooseModel(choiceOf(thread), asked);
   const recipes = (await recipesOf(owner.id)).filter(({ project_id }) => project_id === project.id);
   const mine = recipes.find((recipe) => planOf(recipe)?.thread_id === threadId);
   const start = async (recipe: { id: string; name: string }, latest: number) => {
-    const run = await startRun({ clientId: null, projectId: project.id, recipe, version: latest, inputs: { plan: { thread_id: threadId, version } } });
+    const run = await startRun({ clientId: null, projectId: project.id, recipe, version: latest, inputs: { plan: { thread_id: threadId, version } }, wanted: choice });
     recipesChanged();
     return run.id;
   };

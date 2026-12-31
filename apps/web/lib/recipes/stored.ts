@@ -1,6 +1,8 @@
 import "server-only";
+import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { beginRecipe, describeRecipe, HELPERS, ScriptError, type Definition, type Outputs, type RecipeEvent } from "@anvil/recipes";
 import { adminClient } from "@/lib/supabase/admin";
+import { choiceArgs, choiceOfProject, wantsModel } from "@/lib/threads/choice";
 import { call, RecipeError, type RecipeRun } from "./runs";
 
 type Author = { client_id: string | null; created_at: string; client: { name: string } | null };
@@ -126,6 +128,7 @@ type Starting = {
   event?: RecipeEvent;
   // For all its threads, instead of the account of the project.
   claudeAccountId?: string | null;
+  wanted?: WantedModel;
   idempotencyKey?: string;
 };
 
@@ -146,9 +149,10 @@ async function begin({ source, helpers }: StoredVersion, inputs: Outputs) {
   throw new RecipeError("invalid_input", begun.problems.map(({ input, message }) => `inputs.${input}: ${message}`).join("\n"), null, begun.problems);
 }
 
-export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, idempotencyKey }: Starting) {
+export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, idempotencyKey }: Starting) {
   const [stored, defaults] = await Promise.all([versionOf(recipe.id, version), defaultsOf(projectId, recipe.name)]);
   const begun = await begin(stored, { ...defaults, ...inputs });
+  const choice = wantsModel(wanted) ? chooseModel(await choiceOfProject(adminClient(), projectId), wanted) : null;
   return call<RecipeRun>("start_recipe_version", {
     p_client_id: clientId,
     p_project_id: projectId,
@@ -159,6 +163,7 @@ export async function startRun({ clientId, projectId, recipe, version, inputs, e
     p_event: event ?? null,
     p_idempotency_key: idempotencyKey ?? null,
     p_claude_account_id: claudeAccountId ?? null,
+    ...choiceArgs(choice),
   });
 }
 

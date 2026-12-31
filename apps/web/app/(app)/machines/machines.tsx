@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionResult } from "../action-dialog";
 import { About } from "./about";
 import { ByAccount } from "./by-account";
+import { ByModel } from "./by-model";
 import { Cost, monthSoFar } from "./cost";
 import { MachineNotices } from "./machine-notices";
 import { MachineTable } from "./machine-table";
@@ -94,6 +95,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
         <MachineTable snapshot={snapshot} view={view} onView={change} onAction={act} onRun={run} />
       </section>
       <ByAccount snapshot={snapshot} onShow={show} />
+      <ByModel snapshot={snapshot} />
       <Cost snapshot={snapshot} onShow={show} />
       <About />
     </>

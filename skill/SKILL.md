@@ -13,7 +13,7 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 - Call `status` with no id first. Do not duplicate an open thread.
 - Write the prompt as a normal message. Nothing else is required; the title comes from its first line.
-- `project`: the project to work on, by its name or its repository ("owner/name"), see below. `model`: `sonnet` for simple work (default), `opus` for medium or complex work.
+- `project`: the project to work on, by its name or its repository ("owner/name"), see below. `model`, `effort` and `fast`: see below.
 - `access`: "read" is the default with a project, "none" without one, "write" only when files must change. "write" needs write access, see below.
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/settings/write. If it is false, the delivery fails with `branch_not_allowed`.
@@ -24,6 +24,15 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `plan_first`: true makes the thread propose a plan and wait for its approval before it works, without changing the project's workflow. Use it when Facundo wants to see a plan first. It asks once, also if the project declares an `approval` step. For a long proposal, such as a research, ask in the prompt for sections with tables and Mermaid diagrams: the page Plans draws them.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.
+
+# Model, effort and fast mode
+
+- `create_thread`, `reply`, `approve` and `start_recipe` take the same three, and all are optional. Without them a thread uses what its flow or project has, else Opus in medium. A thread goes on with what it has.
+- `model`: `opus` for most work, `sonnet` for simple tasks. `fable` only when Facundo asked for it: never choose it yourself.
+- `effort`: `low`, `medium` (default), `high`, `xhigh` or `max`. Another model starts in medium again.
+- `fast`: only `fable` has it, and only when Facundo asked for it. It is paid with usage credits, also when the plan has usage left. With another model the call is refused, and anvil never changes the model for you.
+- With `approve` they are for the work, instead of the model that wrote the plan. With `reply` they count from the next step on.
+- `status` shows `model`, for the next turn, and `model_used`, what Claude really used in the last one. `fast_refused` there says why fast mode was not given.
 
 # Projects
 

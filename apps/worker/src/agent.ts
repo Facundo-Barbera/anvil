@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { setTimeout as after } from "node:timers/promises";
 import { query, type SDKAssistantMessageError, type SDKMessage, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
-import type { FinishReport, Model } from "@anvil/protocol";
+import { efforts, models, readChoice, type Effort, type FinishReport, type ModelChoice } from "@anvil/protocol";
 import type { Inbox } from "./inbox.js";
 import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
@@ -15,7 +16,8 @@ type AgentRun = {
   claudeToken: string;
   desktop: boolean;
   prompt: string;
-  model: Model;
+  // What the agent works with. A message can change it, and it stays for the rest of the turn.
+  chosen: { now: ModelChoice };
   artifacts: string[];
   taken: AbortSignal;
   signal: AbortSignal;
@@ -26,9 +28,11 @@ type AgentRun = {
   // Asks anvil for messages, right before the agent would end.
   checkInbox(): Promise<void>;
   observe(message: SDKMessage): void;
+  // The effort that Claude Code applied, or null when it does not say, and whether fast mode was asked for.
+  applied(effort: Effort | null, fast: boolean): void;
 };
 
-const MODELS: Record<Model, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
+const SETTINGS_LIMIT = 10_000;
 const INTERRUPT_LIMIT = 5_000;
 const ANSWER_LIMIT = 60_000;
 
@@ -111,7 +115,7 @@ async function runUntilTaken({
   claudeToken,
   desktop,
   prompt,
-  model,
+  chosen,
   artifacts,
   taken,
   signal,
@@ -121,6 +125,7 @@ async function runUntilTaken({
   inbox,
   checkInbox,
   observe,
+  applied,
 }: AgentRun): Promise<{ report: FinishReport | null; started: boolean }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
@@ -132,17 +137,42 @@ async function runUntilTaken({
 
   // Claude Code reads what comes during its work between two steps, and starts another answer for the rest.
   async function* input() {
+    await readApplied();
     if (prompt) yield userMessage(prompt);
-    for (let first = true; ; first = false) {
-      for (const { id, text, model: wanted } of inbox.unread()) {
+    for (;;) {
+      for (const message of inbox.unread()) {
+        const { id, text } = message;
         if (handed.has(id)) continue;
         handed.add(id);
-        if (wanted && !first) await messages.setModel(MODELS[wanted]).catch(() => {});
+        await change(readChoice(message));
         yield userMessage(text, id);
       }
       if (ended.signal.aborted) return;
       if (inbox.unread().every(({ id }) => handed.has(id))) await inbox.arrival(ended.signal);
     }
+  }
+
+  // All at once, so that Claude never answers with half of a choice. If it is refused, the calls say what was used.
+  async function change(wanted: ModelChoice | null) {
+    const { now } = chosen;
+    if (!wanted || (wanted.model === now.model && wanted.effort === now.effort && wanted.fast === now.fast)) return;
+    try {
+      await messages.applyFlagSettings({ model: models[wanted.model].id, effortLevel: wanted.effort, fastMode: wanted.fast });
+      chosen.now = wanted;
+    } catch (error) {
+      console.error(`The model could not be changed: ${error instanceof Error ? error.message : "unknown"}`);
+    }
+    await readApplied();
+  }
+
+  // The answer has it, but the types of the Agent SDK do not.
+  async function readApplied() {
+    const { getSettings } = messages as { getSettings?: () => Promise<{ applied?: { effort?: unknown } }> };
+    const answer = await Promise.race([
+      getSettings?.call(messages).catch(() => undefined),
+      after(SETTINGS_LIMIT, undefined, { signal: ended.signal, ref: false }).catch(() => undefined),
+    ]);
+    applied(efforts.find((level) => level === answer?.applied?.effort) ?? null, chosen.now.fast);
   }
 
   session.store.onStored = inbox.stored;
@@ -152,7 +182,9 @@ async function runUntilTaken({
       abortController: abort,
       cwd: user.workspace,
       env: agentEnvironment(user, desktop, claudeToken),
-      model: MODELS[model],
+      model: models[chosen.now.model].id,
+      effort: chosen.now.effort,
+      settings: { fastMode: chosen.now.fast },
       includePartialMessages: true,
       sessionStore: session.store,
       sessionStoreFlush: "eager",

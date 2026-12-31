@@ -26,7 +26,7 @@ import { land } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import type { Delivery, FinishReport, HeartbeatReply, ModelCalls, TurnGrant, TurnMessage } from "@anvil/protocol";
+import { defaultChoice, readChoice, type Delivery, type FinishReport, type HeartbeatReply, type ModelCalls, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
@@ -188,6 +188,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   const env = commandEnvironment(user, grant.desktop);
   let clean = redactor([]);
   const measured = modelCalls();
+  const chosen = { now: readChoice(grant) ?? defaultChoice };
   const shown = progress(
     async (update) => {
       if (!(await database.progress(turn, update))) await anvil.progress(link.token(), update);
@@ -246,7 +247,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       claudeToken,
       desktop: grant.desktop,
       prompt,
-      model: grant.model,
+      chosen,
       artifacts: grant.artifacts,
       signal: abort.signal,
       control: link.control,
@@ -259,6 +260,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
         shown.observe(message);
         measured.observe(message);
       },
+      applied: measured.applied,
       tools: [
         ...processes(env, box),
         artifactsTool(user.workspace, (paths) =>
@@ -279,7 +281,8 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     await downloadAttachments(grant.attachments, abort.signal);
     const offered = grant.messages.filter((message) => message.offered);
     if (offered.length) box.recall(await opened.conversation(), offered);
-    await box.offer(grant.messages);
+    // The choice of the turn already counts the messages that came before it.
+    await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
     taking = true;
     await Promise.all([
       installDependencies(user, env, abort.signal),

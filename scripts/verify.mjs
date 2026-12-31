@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
+import { checkModels, expectUsed } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
@@ -781,10 +782,11 @@ const memoryAndDevServer = () =>
 const PLANNED = `Write the file planned.txt with the word planned in your workspace, and print it with cat.
 Your proposal has one entry in details, with a Mermaid flowchart of the two steps.`;
 
-// The same decision as the button of the page Plans, for the owner, who can only sign in with a passkey.
+// The same decision as the button of the page Plans, for the owner, who can only sign in with a passkey. It chooses
+// another model for the work.
 const approve = (id) =>
   sql(
-    `select public.decide_plan(u.email, null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null)
+    `select public.decide_plan(u.email, null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
      from public.threads t join auth.users u on u.id = t.owner_id where t.id = :'id';`,
     { id },
   );
@@ -807,7 +809,8 @@ const planFirst = () =>
       const { actions, printed } = recordOf(id);
       expect(actions === "create start propose approve start finish", `${id}: it did not plan once and then work: ${actions}`);
       expect(printed.some((text) => text.trim() === "planned"), `${id}: it did not do the work: ${printed.join("\n")}`);
-      publish("A bot asked for a plan first, and the work started after its approval", [`Thread ${id}, plan version ${version}: ${actions}`, `Answer: ${answer}`].join("\n"));
+      const used = expectUsed(id, "1 claude-opus-5-6 medium, 2 claude-sonnet-5-6 low");
+      publish("A bot asked for a plan first, and the work started after its approval, with the model chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
     },
     { plan_first: true },
   );
@@ -833,6 +836,7 @@ try {
     noRoomThenMessages(),
     afterTurn(),
     planFirst(),
+    checkModels({ rehearse, finished, look: viaMcp }),
     checkRecipes(),
     saveEarlier(),
   ]);

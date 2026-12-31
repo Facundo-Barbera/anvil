@@ -1,6 +1,8 @@
 "use server";
 
+import { chooseModel, defaultChoice, ModelChoiceError, type ModelChoice } from "@anvil/protocol";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { e2e } from "@/lib/access";
 import {
   addClaudeAccount,
@@ -15,7 +17,10 @@ import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
 import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
+import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
+import { chooseForProject } from "@/lib/threads/choice";
+import { wantedModel } from "@/lib/threads/requests";
 import { setSettleAfterDays } from "@/lib/threads/settling";
 import { botHandle } from "@/lib/tokens/bot-name";
 import { createToken } from "@/lib/tokens/token";
@@ -47,7 +52,7 @@ async function change(name: string, work: (email: string, id: string) => Promise
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
-    if (error instanceof ClaudeAccountError) return { error: error.message };
+    if (error instanceof ClaudeAccountError || error instanceof ModelChoiceError) return { error: error.message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
   }
@@ -197,5 +202,12 @@ export async function revokeApproval(delegationId: string) {
   return change("Revoking a delegation", async (owner) => {
     await revokeDelegation(owner, delegationId);
     return {};
+  });
+}
+
+export async function chooseModelOf(project: string, wanted: ModelChoice) {
+  return change("Choosing the model of a project", async (_, id) => {
+    const choice = chooseModel(defaultChoice, z.object(wantedModel).parse(wanted));
+    return (await chooseForProject(adminClient(), id, project, choice)) ? {} : { error: "There is no such project." };
   });
 }
