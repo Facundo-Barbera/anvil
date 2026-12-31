@@ -2,9 +2,9 @@
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
 // a lane of its own in each column between, so it stays straight and never passes behind a node. A loop goes back, so it
 // has no say in any of that: it returns above all the rest.
-// In a narrow window the same graph is turned: its columns are rows from top to bottom, with as much side by side as can be
-// read and the rest in rows of their own, and loops return on the left. Only what this gives back is turned, so below
-// everything is said as from left to right.
+// In a narrow window the same graph is turned: its columns are rows from top to bottom. What can run at the same time stays
+// side by side, in as few rows as can be read, before anything that comes after it, and loops return on the left. Only what
+// this gives back is turned, so below everything is said as from left to right.
 
 export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string };
 // `rows` is how many lines of text a node has more than the others.
@@ -14,7 +14,7 @@ type Loop = { from: string; to: string; label?: string; d: string; head: string;
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
-const WIDTH = 208;
+const WIDTH = 240;
 const HEIGHT = 96;
 const ROW = 20;
 const SPACE = 20;
@@ -22,8 +22,10 @@ const SPACE = 20;
 // one is at least BESIDE wide, or its words would be cut.
 const WIDEST = 360;
 const SLIMMEST = 120;
-const BESIDE = 160;
+const BESIDE = 124;
 const MOST = 3;
+// How much wider a node is that has its row for itself, while others share theirs.
+const ALONE = 1.5;
 const LANE = 14;
 const GAP = 36;
 const STEP = 10;
@@ -48,17 +50,19 @@ const SWEEPS = 12;
 
 // The size of a node along the way of the lines and across it, and the room between two that are side by side.
 type Shape = { along: number; across: number; space: number; turned: boolean };
-type Spot = { id: string; column: number; lane: boolean; rows: number; before: Spot[]; after: Spot[] };
+// `carries` is which lines go on to each spot after it, because a lane can be shared.
+type Spot = { id: string; column: number; lane: boolean; alone?: boolean; rows: number; before: Spot[]; after: Spot[]; carries: Map<Spot, Line[]> };
+type Edge = { d: string; lines: Line[] };
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
 // More text makes a node higher, which in a turned graph is along the way.
-const acrossOf = ({ lane, rows }: Spot, { across, turned }: Shape) => (lane ? 0 : across + (turned ? 0 : rows * ROW));
+const acrossOf = ({ lane, alone, rows }: Spot, { across, turned }: Shape) => (lane ? 0 : turned ? Math.min(WIDEST, Math.round(across * (alone ? ALONE : 1))) : across + rows * ROW);
 const alongOf = (column: Spot[], { along, turned }: Shape) => along + (turned ? Math.max(...column.map(({ rows }) => rows)) * ROW : 0);
 const heightOf = (spot: Spot, shape: Shape) => (spot.lane ? LANE : acrossOf(spot, shape) + shape.space);
 
 // The column of each node: the first one after all that it comes after. With at most `most` in a column, what goes on with
 // the last column comes first, so that a branch stays together.
-function placesOf(items: Item[], lines: Line[], most: number) {
+function placesOf(items: Item[], lines: Line[], most = Infinity) {
   const places = new Map<string, number>();
   for (let column = 0; places.size < items.length; column += 1) {
     const waiting = items
@@ -71,10 +75,25 @@ function placesOf(items: Item[], lines: Line[], most: number) {
   return places;
 }
 
+const inOrder = (columns: Spot[][]) => withoutCrossings(columns) ?? nearlyBest(columns);
+
+// The same with whole levels: one that has more than `most` becomes several columns, as even as they can be, before the
+// next level begins. They follow the order that crosses the least.
+function levelsOf(items: Item[], lines: Line[], most: number) {
+  const places = placesOf(items, lines);
+  let first = 0;
+  for (const column of inOrder(columnsOf(items, lines, places, false))) {
+    const nodes = column.filter(({ lane }) => !lane);
+    const parts = Math.ceil(nodes.length / most);
+    for (const [index, { id }] of nodes.entries()) places.set(id, first + Math.floor((index * parts) / nodes.length));
+    first += parts;
+  }
+  return places;
+}
+
 // In a turned graph the lines that leave the same node, or that end at the same one, share their lanes.
-function columnsOf(items: Item[], lines: Line[], most: number, turned: boolean) {
-  const places = placesOf(items, lines, most);
-  const spots = new Map<string, Spot>(items.map(({ id, rows = 0 }) => [id, { id, column: places.get(id)!, lane: false, rows, before: [], after: [] }]));
+function columnsOf(items: Item[], lines: Line[], places: Map<string, number>, turned: boolean) {
+  const spots = new Map<string, Spot>(items.map(({ id, rows = 0 }) => [id, { id, column: places.get(id)!, lane: false, rows, before: [], after: [], carries: new Map() }]));
   const columns: Spot[][] = Array.from({ length: Math.max(...places.values()) + 1 }, () => []);
   for (const spot of spots.values()) columns[spot.column]!.push(spot);
   const long = lines.filter(({ from, to }) => places.get(to)! - places.get(from)! > 1);
@@ -91,7 +110,7 @@ function columnsOf(items: Item[], lines: Line[], most: number, turned: boolean) 
       const id = `${laneOf(line)} ${column}`;
       let next = column === goal.column ? goal : spots.get(id);
       if (!next) {
-        next = { id, column, lane: true, rows: 0, before: [], after: [] };
+        next = { id, column, lane: true, rows: 0, before: [], after: [], carries: new Map() };
         spots.set(id, next);
         columns[column]!.push(next);
       }
@@ -99,6 +118,7 @@ function columnsOf(items: Item[], lines: Line[], most: number, turned: boolean) 
         last.after.push(next);
         next.before.push(last);
       }
+      last.carries.set(next, [...(last.carries.get(next) ?? []), line]);
       last = next;
     }
   }
@@ -252,18 +272,21 @@ function heightsOf(columns: Spot[][], shape: Shape) {
   // Halfway between as high and as low as each one can be, then near the middle of what it is joined to.
   const { down, trackOf } = placed;
   const up = down.toReversed();
+  // A turned graph has little room across, so there nothing goes further than the widest row needs.
+  const half = (track: Track) => (shape.turned ? Math.max(...track.spots.map((spot) => heightOf(spot, shape))) / 2 : 0);
   const top = new Map<Track, number>();
-  for (const track of down) top.set(track, Math.max(0, ...[...track.above].map(([other, apart]) => top.get(other)! + apart)));
+  for (const track of down) top.set(track, Math.max(half(track), ...[...track.above].map(([other, apart]) => top.get(other)! + apart)));
   const bottom = new Map<Track, number>();
-  const last = Math.max(...top.values());
-  for (const track of up) bottom.set(track, Math.min(last, ...[...track.below].map(([other, apart]) => bottom.get(other)! - apart)));
+  const last = Math.max(...down.map((track) => top.get(track)! + half(track)));
+  for (const track of up) bottom.set(track, Math.min(last - half(track), ...[...track.below].map(([other, apart]) => bottom.get(other)! - apart)));
   for (const track of down) track.y = (top.get(track)! + bottom.get(track)!) / 2;
 
   const besideOf = new Map(
     down.map((track) => [track, track.spots.flatMap(({ before, after }) => [...before, ...after].map((spot) => trackOf.get(spot)!)).filter((other) => other !== track)]),
   );
+  const [lowest, highest] = shape.turned ? [top, bottom] : [new Map<Track, number>(), new Map<Track, number>()];
   const within = (track: Track, y: number) =>
-    Math.min(Math.max(y, ...[...track.above].map(([other, apart]) => other.y + apart)), ...[...track.below].map(([other, apart]) => other.y - apart));
+    Math.min(Math.max(y, lowest.get(track) ?? -Infinity, ...[...track.above].map(([other, apart]) => other.y + apart)), highest.get(track) ?? Infinity, ...[...track.below].map(([other, apart]) => other.y - apart));
   for (let round = 0; round < 24; round += 1) {
     for (const track of round % 2 ? up : down) {
       const beside = besideOf.get(track)!;
@@ -381,8 +404,8 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
   const at = (x: number, y: number): Point => (turned ? [y, x] : [x, y]);
 
   const labels = turned ? labelsOf(columns, returns, y, bottom) : new Map<Line, Label>();
-  const paths: string[] = [];
-  const line = (points: Point[]) => paths.push(draw(points.map(([x, y]) => at(x, y))));
+  const paths: Edge[] = [];
+  const line = (source: Spot, goal: Spot, points: Point[]) => paths.push({ d: draw(points.map(([x, y]) => at(x, y))), lines: source.carries.get(goal)! });
   let left = AROUND;
   let end = 0;
   for (const [index, column] of columns.entries()) {
@@ -399,13 +422,13 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
     const { straight, row } = uprightsOf(column, y);
     const gap = Math.max(GAP, 2 * HEAD + (row.length - 1) * STEP);
     const start = (spot: Spot) => (spot.lane ? left : left + along);
-    for (const { from, to } of straight) line([[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]);
+    for (const { from, to } of straight) line(from[0]!, to[0]!, [[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]);
     for (const [index, { from, to }] of row.entries()) {
       const x = right + (gap - (row.length - 1) * STEP) / 2 + index * STEP;
       for (const source of from) {
         for (const goal of to) {
           const [begin, end] = [y.get(source)!, y.get(goal)!];
-          line(begin === end ? [[start(source), begin], [right + gap, end]] : [[start(source), begin], [x, begin], [x, end], [right + gap, end]]);
+          line(source, goal, begin === end ? [[start(source), begin], [right + gap, end]] : [[start(source), begin], [x, begin], [x, end], [right + gap, end]]);
         }
       }
     }
@@ -416,37 +439,38 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
     .filter(({ before }) => before.length)
     .map(({ id }) => {
       const { x, y, width, height } = boxes.get(id)!;
-      return turned ? `M${x + width / 2} ${y}l-4 -6h8z` : `M${x} ${y + height / 2}l-6 -4v8z`;
-    })
-    .join("");
+      return { id, d: turned ? `M${x + width / 2} ${y}l-5 -8h10z` : `M${x} ${y + height / 2}l-8 -5v10z` };
+    });
   const [width, height] = at(end + AROUND, bottom + AROUND);
-  return { boxes, path: paths.join(""), heads, loops: loopsOf(returns, flat, top, turned, labels), width, height };
+  return { boxes, edges: paths, heads, loops: loopsOf(returns, flat, top, turned, labels), width, height };
 }
 
 // `narrow` is the width of a window that is too narrow to go from left to right.
 export function layout(items: Item[], all: Line[], narrow: number | null) {
-  if (!items.length) return { boxes: new Map<string, Box>(), path: "", heads: "", loops: [], width: 0, height: 0 };
+  if (!items.length) return { boxes: new Map<string, Box>(), edges: [], heads: [], loops: [], width: 0, height: 0 };
   const lines = all.filter(({ kind }) => kind !== "loop");
   const returns = all.filter(({ kind }) => kind === "loop");
-  const inOrder = (most: number, turned: boolean) => {
-    const found = columnsOf(items, lines, most, turned);
-    return withoutCrossings(found) ?? nearlyBest(found);
-  };
-  if (narrow === null) return place(inOrder(Infinity, false), returns, { along: WIDTH, across: HEIGHT, space: SPACE, turned: false });
-  // As many side by side as fit, and then as wide as they can be. If not even one fits, the window shows a part of the graph.
+  if (narrow === null) return place(inOrder(columnsOf(items, lines, placesOf(items, lines), false)), returns, { along: WIDTH, across: HEIGHT, space: SPACE, turned: false });
+  // As many side by side as fit, and then as wide as they can be. Whole levels come first, unless keeping each branch
+  // together crosses less. If not even one fits, the window shows a part of the graph.
   for (let most = MOST; ; most -= 1) {
-    const ordered = inOrder(most, true);
-    const columns = returns.length && isStacked(ordered) ? lanesLast(ordered) : ordered;
-    const fitted = (across: number) => place(columns, returns, { along: HEIGHT, across, space: SPACE, turned: true });
-    let [least, limit] = [most > 1 ? BESIDE : SLIMMEST, WIDEST + 1];
-    let best = fitted(least);
-    if (best.width > narrow && most > 1) continue;
-    while (limit - least > 1) {
-      const across = Math.floor((least + limit) / 2);
-      const next = fitted(across);
-      if (next.width <= narrow) [best, least] = [next, across];
-      else limit = across;
+    const ways = [levelsOf(items, lines, most), placesOf(items, lines, most)]
+      .map((places) => inOrder(columnsOf(items, lines, places, true)))
+      .map((ordered) => (returns.length && isStacked(ordered) ? lanesLast(ordered) : ordered))
+      .toSorted((a, b) => crossingsOf(a) - crossingsOf(b));
+    for (const columns of ways) {
+      if (!isStacked(columns)) for (const column of columns) if (column.length === 1) column[0]!.alone = true;
+      const fitted = (across: number) => place(columns, returns, { along: HEIGHT, across, space: SPACE, turned: true });
+      let [least, limit] = [most > 1 ? BESIDE : SLIMMEST, WIDEST + 1];
+      let best = fitted(least);
+      if (best.width > narrow && most > 1) continue;
+      while (limit - least > 1) {
+        const across = Math.floor((least + limit) / 2);
+        const next = fitted(across);
+        if (next.width <= narrow) [best, least] = [next, across];
+        else limit = across;
+      }
+      return best;
     }
-    return best;
   }
 }

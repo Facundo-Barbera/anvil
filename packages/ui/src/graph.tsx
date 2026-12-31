@@ -1,6 +1,6 @@
 "use client";
 
-import { Maximize, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Bot, CircleHelp, Cog, Maximize, MessageSquareText, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -12,6 +12,11 @@ type Node = {
   id: string;
   name: string;
   icon: LucideIcon;
+  // Null while nobody knows it, and left out where the graph is not about who does each step.
+  kind?: "agent" | "automation" | null;
+  model?: string | null;
+  // What came out of it, in one line.
+  summary?: string | null;
   busy?: boolean;
   // Not there yet, or never going to be.
   quiet?: boolean;
@@ -46,6 +51,8 @@ const WHOLE = "(pointer: coarse), (width < 40rem)";
 const ICON = 96;
 const EDGE = 12;
 const DRAG = 5;
+// What has nothing to do with the chosen node. It is still there to be read and pressed.
+const FADED = "opacity-55";
 const PAUSE_MS = 200;
 const MAP = { width: 160, height: 40 };
 
@@ -61,6 +68,32 @@ function nextTo(from: Box, boxes: Map<string, Box>, [wayX, wayY]: [number, numbe
     return ahead > 4 ? [{ id, far: ahead + 2 * Math.abs(wayX ? dy : dx) }] : [];
   });
   return found.sort((a, b) => a.far - b.far)[0]?.id;
+}
+
+// Each kind has a shape and a word.
+const kinds = { agent: { icon: Bot, word: "Agent" }, automation: { icon: Cog, word: "Automation" }, unknown: { icon: CircleHelp, word: "Type unknown" } };
+
+// In a narrow window two nodes share the width of a phone, so long words get another line there.
+const LONG = { name: 24, state: 12 };
+
+// How many lines of text a node has more than its name, its state and its time.
+function rowsOf(node: Node, narrow: boolean) {
+  const { kind, model, summary, feedback, name, state } = node;
+  const more = [kind !== undefined, summary, feedback, isLater(node), narrow && model, narrow && name.length > LONG.name, narrow && state.length > LONG.state];
+  return more.filter(Boolean).length;
+}
+
+// A node with everything it comes after and everything that comes after it. A loop goes back, so it is not followed.
+function relatedTo(id: string, lines: Line[]) {
+  const flow = lines.filter(({ kind }) => kind !== "loop");
+  const reach = (next: (at: string) => string[]) => {
+    const found = new Set([id]);
+    for (const at of found) for (const other of next(at)) found.add(other);
+    return found;
+  };
+  const before = reach((at) => flow.flatMap(({ from, to }) => (to === at ? from : [])));
+  const after = reach((at) => flow.flatMap(({ from, to }) => (from === at ? to : [])));
+  return new Set([...before, ...after]);
 }
 
 const isLater = ({ round = 1 }: Node) => round > 1;
@@ -124,9 +157,9 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   }, []);
 
   // A graph is asked for every few seconds and is nearly always the same, so it is placed again only when it changed.
-  const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: Number(isLater(node)) + Number(Boolean(node.feedback)) })), lines]);
   const narrow = room && room.width < NARROW ? room.width : null;
-  const { boxes, heads, path, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), narrow), [shape, narrow]);
+  const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: rowsOf(node, narrow !== null) })), lines]);
+  const { boxes, heads, edges, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), narrow), [shape, narrow]);
   const nameOf = (id: string) => nodes.find((node) => node.id === id)?.name;
   const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
@@ -233,7 +266,19 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
     change(({ scale }) => ({ scale, x: size.width / 2 - x * scale, y: size.height / 2 - y * scale, live: true }));
   }
 
+  // Without a chosen node nothing stands out and nothing steps back.
+  const related = chosen !== undefined && boxes.has(chosen) ? relatedTo(chosen, lines) : null;
+  const isLit = ({ from, to }: Pick<Line, "from" | "to">) => related !== null && related.has(from) && related.has(to);
+  const [lit, others] = [edges.filter((edge) => edge.lines.some(isLit)), edges.filter((edge) => !edge.lines.some(isLit))];
+  const reached = new Set(lit.flatMap((edge) => edge.lines.filter(isLit).map(({ to }) => to)));
+  const faded = related && FADED;
+
   const seen = { x: Math.max(0, -view.x / view.scale), y: Math.max(0, -view.y / view.scale) };
+  // The label of a long loop stays in the part of it that is in sight, as long as there is room for it.
+  const inSight = ({ x, width }: { x: number; width: number }) => {
+    const [first, last] = [Math.max(x - width / 2, seen.x), Math.min(x + width / 2, seen.x + size.width / view.scale)];
+    return narrow === null && last - first >= ICON ? { left: first, width: last - first } : { left: x - width / 2, width };
+  };
   const small = Math.min(MAP.width / graph.width, MAP.height / graph.height);
   return (
     <div role="group" aria-label={`${label}, as a graph`} onKeyDown={press} className="overflow-clip rounded-lg border">
@@ -258,18 +303,25 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
             style={{ width: graph.width, height: graph.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           >
             <svg aria-hidden width={graph.width} height={graph.height} className="pointer-events-none absolute inset-0 text-(--line)">
-              <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <path d={heads} fill="currentColor" />
+              {/* What stands out is heavier too, and comes last, so that it is whole where it shares a lane. */}
+              <g className={cn(faded)}>
+                <path d={others.map(({ d }) => d).join("")} fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <path d={heads.flatMap(({ id, d }) => (reached.has(id) ? [] : d)).join("")} fill="currentColor" />
+              </g>
+              <g className="text-foreground">
+                <path d={lit.map(({ d }) => d).join("")} fill="none" stroke="currentColor" strokeWidth="2.5" />
+                <path d={heads.flatMap(({ id, d }) => (reached.has(id) ? d : [])).join("")} fill="currentColor" />
+              </g>
               {loops.map(({ from, to, d, head }) => (
-                <g key={`${from} ${to}`} className="text-foreground">
-                  <path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="6 4" />
+                <g key={`${from} ${to}`} className={cn("text-foreground", !isLit({ from, to }) && faded)}>
+                  <path d={d} fill="none" stroke="currentColor" strokeWidth={isLit({ from, to }) ? 2.5 : 1.5} strokeDasharray="6 4" />
                   <path d={head} fill="currentColor" />
                 </g>
               ))}
             </svg>
             {loops.map(({ from, to, label: words, x, y, width }) => (
               // The list below the canvas says the same to a screen reader.
-              <div key={`${from} ${to}`} aria-hidden className={cn("absolute flex", narrow === null && "justify-center")} style={{ left: x - width / 2, top: y - LABEL / 2, width, height: LABEL }}>
+              <div key={`${from} ${to}`} aria-hidden className={cn("absolute flex", narrow === null && "justify-center", !isLit({ from, to }) && faded)} style={{ ...inSight({ x, width }), top: y - LABEL / 2, height: LABEL }}>
                 <span title={words} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--line) bg-card px-2 font-mono text-sm font-medium">
                   {width >= ICON && <RotateCw className="size-3.5 shrink-0" />}
                   <span className="truncate">{words}</span>
@@ -279,15 +331,17 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
             {/* Its steps are placed by hand, so without a size of its own the list would be an empty box for a screen reader. */}
             <ul ref={list} aria-label={label} className="size-full">
               {nodes.map((node) => {
-                const { id, name, icon: Icon, busy, quiet, strong, state, time, round, feedback } = node;
+                const { id, name, kind, model, summary, icon: Icon, busy, quiet, strong, state, time, round, feedback } = node;
+                const { icon: KindIcon, word } = kinds[kind ?? "unknown"];
+                const isChosen = id === chosen;
                 const box = boxes.get(id)!;
                 return (
-                  <li key={id} className="absolute" style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
+                  <li key={id} className={cn("absolute", related && !related.has(id) && cn(faded, "focus-within:opacity-100 hover:opacity-100"))} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                     <button
                       type="button"
                       data-node={id}
                       title={name}
-                      aria-pressed={id === chosen}
+                      aria-pressed={isChosen}
                       tabIndex={id === stop ? 0 : -1}
                       // Under a pointer nothing moves before the press is over.
                       onFocus={() => !pointers.current.size && show(id)}
@@ -301,16 +355,38 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         "grid size-full grid-cols-[1rem_minmax(0,1fr)] scroll-mt-4 scroll-mb-[62cqh] content-center gap-x-2 rounded-lg border border-(--line) bg-card px-2.5 text-left hover:bg-(--card-hover) xl:scroll-mb-4",
                         quiet && "border-dashed bg-background text-muted-foreground",
                         strong && "border-2 border-foreground",
-                        id === chosen && "outline-3 -outline-offset-1 outline-foreground",
+                        isChosen && "border-2 border-solid border-foreground outline-2 outline-foreground focus-visible:outline-offset-4 focus-visible:outline-ring",
                       )}
                     >
+                      <span className={cn("col-span-2 text-base wrap-break-word", narrow === null ? "line-clamp-2" : "line-clamp-3", !quiet && "font-medium", isChosen && "font-strong")}>{name}</span>
+                      {kind !== undefined && (
+                        <span className="col-span-2 flex flex-wrap items-center gap-x-2 text-sm/5">
+                          <span className="sr-only">, </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <KindIcon aria-hidden className="size-3.5 shrink-0" />
+                            {word}
+                          </span>
+                          {model && (
+                            <span className={cn("truncate font-mono text-muted-foreground", narrow !== null && "basis-full")}>
+                              <span className="sr-only">, </span>
+                              {model}
+                            </span>
+                          )}
+                          <span className="sr-only">, </span>
+                        </span>
+                      )}
                       <Icon aria-hidden className={cn("mt-0.5 size-4", busy && "motion-safe:animate-spin")} />
-                      <span className={cn("line-clamp-2 text-base wrap-anywhere", !quiet && "font-medium")}>{name}</span>
-                      <span className={cn("col-start-2 truncate text-base", !quiet && "font-medium")}>{state}</span>
+                      <span className={cn("text-base", narrow === null ? "truncate" : "line-clamp-2", !quiet && "font-medium")}>{state}</span>
                       {time && (
                         <span className="col-start-2 truncate text-base text-muted-foreground">
                           <span className="sr-only">, </span>
                           {time}
+                        </span>
+                      )}
+                      {summary && (
+                        <span title={summary} className="col-span-2 truncate text-sm/5">
+                          <span className="sr-only">, result: </span>
+                          {summary}
                         </span>
                       )}
                       {isLater(node) && (
@@ -321,13 +397,20 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         </span>
                       )}
                       {feedback && (
-                        <span title={feedback} className="col-start-2 truncate text-base text-muted-foreground">
+                        <span title={feedback} className="col-span-2 flex items-center gap-2 text-sm/5 text-muted-foreground">
                           <span className="sr-only">, feedback: </span>
-                          {feedback}
+                          <MessageSquareText aria-hidden className="size-4 shrink-0" />
+                          <span className="truncate">{feedback}</span>
                         </span>
                       )}
                       <span className="sr-only">{afterWords(id, nodes, lines)}</span>
                     </button>
+                    {isChosen && (
+                      // On the edge of the node, on the side where no line leaves. A screen reader knows it as pressed.
+                      <span aria-hidden className="pointer-events-none absolute -right-2 -bottom-2.5 rounded-full bg-foreground px-1 text-xs font-medium text-background">
+                        Selected
+                      </span>
+                    )}
                   </li>
                 );
               })}

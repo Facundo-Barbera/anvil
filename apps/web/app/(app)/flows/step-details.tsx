@@ -6,9 +6,9 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Check, CircleX, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
+import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import type { Step, StepRound } from "@/lib/recipes/steps";
+import { checksInWords, isBad, type Step, type StepRound } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { Elapsed } from "../elapsed";
 import { FileGroup } from "../file-group";
@@ -28,13 +28,12 @@ const outside = (href: string, icon: ReactNode, words: string) => (
 );
 
 const verdicts: Record<string, string> = { success: "passed", neutral: "passed", skipped: "skipped", cancelled: "canceled", timed_out: "took too long" };
-const isBad = ({ conclusion }: Step["checks"][number]) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion);
 
 function Checks({ checks }: { checks: Step["checks"] }) {
   const bad = checks.filter(isBad);
   return (
     <Disclosure
-      title={bad.length ? `${bad.length} of ${checks.length} checks failed` : `${checks.length} ${checks.length === 1 ? "check" : "checks"} passed or skipped`}
+      title={checksInWords(checks)}
       defaultOpen={bad.length > 0}
     >
       <ul className="grid gap-1">
@@ -97,6 +96,12 @@ function Rounds({ rounds, waitsFor }: { rounds: StepRound[]; waitsFor: string | 
   );
 }
 
+const kinds = {
+  agent: { icon: Bot, word: "Agent" },
+  automation: { icon: Cog, word: "Automation" },
+  unknown: { icon: CircleHelp, word: "Known when it starts" },
+};
+
 const unused: Partial<Record<Step["state"], string>> = {
   pending: "This step starts when the ones before it are done.",
   skipped: "The flow ended without this step.",
@@ -110,10 +115,16 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
   const { icon, word, busy } = stepLook(state, step.waitsFor);
   const ask = view.asks.find(({ wait }) => wait === step.wait);
   const { repository, failure } = view;
+  const { icon: KindIcon, word: type } = kinds[step.kind ?? "unknown"];
   const facts = [
+    { label: "Type", value: <span className="flex items-baseline gap-1.5"><KindIcon aria-hidden className="size-4 shrink-0 self-center" />{type}</span> },
+    ...(step.kind === "agent" ? [{ label: "Model", value: step.model ?? "The one of the project" }] : []),
     ...(startedAt ? [{ label: "Started", value: <When at={startedAt} /> }, { label: endedAt ? "Took" : "Going for", value: <Elapsed from={startedAt} to={endedAt} /> }] : []),
     ...(cost ? [{ label: "Cost", value: `${usd(cost)} estimated` }] : []),
     ...(answer ? [{ label: "Answer", value: `“${answer.choice}”, given by ${answer.by}` }] : []),
+    // The answer and the failure are already said in full.
+    ...(step.summary && !answer && !(state === "failed" && failure) ? [{ label: "Result", value: step.summary }] : []),
+    ...(commit ? [{ label: "Commit", value: commit }] : []),
     ...(answer?.note ? [{ label: "Note", value: <span className="whitespace-pre-wrap">{answer.note}</span> }] : []),
   ];
   return (
@@ -136,7 +147,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
           <Question run={view} ask={ask} onAnswer={onAnswer} />
         </div>
       )}
-      {facts.length > 0 && <Facts items={facts} />}
+      <Facts items={facts} />
       {(threadId || planOf || pullRequest || (commit && repository)) && (
         <div className="grid justify-items-start gap-2 touch:gap-0">
           {planOf && (
