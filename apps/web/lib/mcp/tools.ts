@@ -727,7 +727,7 @@ export const tools = [
   tool({
     name: "approve",
     description:
-      "Accept one exact proposal on the owner's behalf. You can approve the plan of any thread you launched, without a delegation or asking the owner, and it is recorded that you did. The thread then does the work. With as_flow it runs as a flow instead, as \"Approve, run as a flow\" does on the page Plans: each step has a thread of its own, this thread is done, and recipe_run_id is your run, to follow with status. Its waits for bot are yours to answer.",
+      "Accept one exact proposal on the owner's behalf. You can approve the plan of any thread you launched, without a delegation or asking the owner, and it is recorded that you did. The thread then does the work. With as_flow it runs as a flow instead, as \"Approve, run as a flow\" does on the page Plans: each step has a thread of its own, this thread is done, and recipe_run_id is your run, to follow with status. Its waits for bot are yours to answer. It is just as much yours when the owner approved a plan you launched or wrote with create_plan and ran it as a flow.",
     input: z.strictObject({
       thread_id: threadId,
       plan_version: planVersion,
@@ -886,7 +886,7 @@ export const tools = [
   tool({
     name: "register_webhook",
     description:
-      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
+      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
     input: z.strictObject({
       url: text.describe("https address that takes a POST with JSON and answers 2xx within 10 seconds"),
       auth_header: text

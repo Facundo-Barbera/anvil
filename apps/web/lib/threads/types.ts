@@ -66,6 +66,8 @@ export type Thread = StoredChoice & {
   id: string;
   owner_id: string;
   client_id: string | null;
+  // The bot that sees and operates it over MCP: client_id, or for a step of a flow from a plan the bot of that plan.
+  bot_id: string | null;
   project_id: string | null;
   title: string;
   prompt: string;

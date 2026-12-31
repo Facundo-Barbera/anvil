@@ -68,7 +68,7 @@ function present(run: Listed, records: RecipeRecord[]) {
 }
 
 function runsOf(bot: BotIdentity) {
-  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id);
+  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("bot_id", bot.id);
   return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
 }
 

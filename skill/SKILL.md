@@ -149,7 +149,7 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | `recipe.finished` | A recipe run is done. Report its `outputs` |
 | `recipe.failed` | A recipe run failed. Report its `failure`, and the thread it names |
 
-The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps.
+The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
 
 # Writing to a thread
 
@@ -239,6 +239,8 @@ A recipe runs several threads, code and waits in order, such as "change it, wait
 - `status` with `recipe_run_id` shows the run: `state`, `waits`, `records` (each thread, step and wait, with its thread and outputs), `outputs` and `failure`.
 - A run writes to GitHub only if you have write access to the project, and the bot that saved that version has it too. What Facundo saves needs nothing more.
 - Its threads send no events of their own unless they need someone. The run sends `input.needed`, `recipe.finished` and `recipe.failed`, with `recipe_run` instead of `thread`.
+- The flow of a plan you launched or wrote with `create_plan` is your run also when Facundo approved it: `status` shows it, its events come to you, and you can `reply` to its step threads and answer its waits for "bot". Its step threads also send `thread.finished`, `thread.failed` and `thread.canceled`. No other bot sees it.
+- A failed step is not started again. `reply` to its thread to have it go on; the run itself stays `failed`.
 
 ## Writing a recipe
 
@@ -285,7 +287,7 @@ Mistakes that cost a run:
 
 ## When a run asks something
 
-You started the run, so you answer what it asks. Each of its `waits`, in the event and in `status`, says who it is `for`:
+The run is yours, so you answer what it asks. Each of its `waits`, in the event and in `status`, says who it is `for`:
 
 - "bot": it is yours. Review and answer it yourself. Do not ask Facundo.
 - "owner": the recipe asks for Facundo's decision. Do not answer it: `reply` returns `owner_decides` with a `review_url`. Tell Facundo once what it asks, with the link `https://anvil.bixku.dev/flows/<recipe_run_id>`. The run goes on by itself after the answer.

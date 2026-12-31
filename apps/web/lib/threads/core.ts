@@ -60,7 +60,7 @@ export function createThreadCore(client: SupabaseClient) {
       .is("undelivered.delivered_at", null)
       .is("undelivered.removed_at", null)
       .order("created_at", { referencedTable: "undelivered" });
-    if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
+    if (viewer.kind === "bot") query = query.eq("bot_id", viewer.id);
     if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
     const { data, error } = await query.maybeSingle();
@@ -176,7 +176,7 @@ export function createThreadCore(client: SupabaseClient) {
         .is("undelivered.removed_at", null)
         .order("created_at", { referencedTable: "undelivered" })
         .order("created_at");
-      if (viewer.kind === "bot") query = query.eq("client_id", viewer.id);
+      if (viewer.kind === "bot") query = query.eq("bot_id", viewer.id);
       if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
       const { data, error } = await query;

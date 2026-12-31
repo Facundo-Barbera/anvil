@@ -189,7 +189,7 @@ type ApprovalOfBot = { note?: string; wanted?: WantedModel; asFlow?: boolean; id
 // A plan belongs to its project, so every bot that reaches the project can read and change it, whoever wrote it.
 export async function loadPlanned(bot: BotIdentity, threadId: string) {
   const thread = await translated(threadCore().get(threadId, { kind: "owner", id: bot.ownerId }));
-  if (!reaches(bot, thread.project_id) || (thread.client_id !== bot.id && !thread.latest_plan_version)) {
+  if (!reaches(bot, thread.project_id) || (thread.bot_id !== bot.id && !thread.latest_plan_version)) {
     throw new ToolError("not_found", messages.not_found!);
   }
   if (!thread.latest_plan_version) throw new ToolError("no_plan", "This thread has no proposal.", { currentState: thread.state });
@@ -282,7 +282,7 @@ export function botThreads() {
       const [decisions, versions, decider] = await Promise.all([
         listDecisions(thread.id),
         listPlanVersions(adminClient(), thread.id),
-        thread.client_id ? botName(thread.client_id) : null,
+        thread.bot_id ? botName(thread.bot_id) : null,
       ]);
       return {
         version: plan.version,
