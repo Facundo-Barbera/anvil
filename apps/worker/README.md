@@ -49,6 +49,10 @@ If the worker or its machine is lost in between, the next turn gets the same mes
 
 A part `data-message` in the progress marks where the agent read a message, and the website shows it there.
 
+## What the model took
+
+`src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written and thought, how long until the answer began and until it ended, and every compaction and retried call. Heartbeats bring them to `model_calls`, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
+
 ## Planning turns
 
 When the grant has a `plan`, the turn must end with a proposal. The agent loses the editing tools and gets `submit_plan`, which asks `/api/worker/plan` to check the draft so the agent can correct it. The accepted proposal is stored when the worker reports the turn, after the session is saved. A planning turn without a proposal fails.
@@ -57,7 +61,9 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 `src/steps.ts` runs the steps of the grant in order. Commands run as `anvil-agent` in their own process namespace (`src/isolated.ts`), so neither they nor anything they leave behind can read the environment of the Claude process. Everything a step started ends with the turn.
 
-What the agent starts with `start_process` (`src/processes.ts`) runs the same way, but belongs to the worker: it outlives the turn and ends when the worker leaves. Its output is in `~/.anvil/processes`, written and read as `anvil-agent`. It does not count as work, so an idle machine stops as before.
+What the agent starts with `start_process` (`src/processes.ts`) runs the same way, but belongs to the worker: it outlives the turn and ends when the worker leaves. Its output is in `~/.anvil/processes`, written and read as `anvil-agent`. It does not count as work, so an idle machine stops as before. `wait_process` waits for one of them without asking again and again.
+
+Before the steps, `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
 
 `scripts/browser.sh` installs Chromium and the command `browse` in `/opt/browser`. The worker never uses them, and starts without them if that install fails.
 
@@ -80,6 +86,8 @@ In every case the turn is queued again with the code `machine_lost`, at most twi
 ## Where model calls can go
 
 `src/managed-settings.ts` is written to `/etc/claude-code`. It allows only Anthropic's own API, pins the endpoint, proxy and certificate variables, and blanks every setting that runs a helper command. `allowedProviders` alone is not enough: a project `apiKeyHelper` runs with the token in its environment, and a proxy is not checked.
+
+The same file sets how the agent works: Opus at medium effort, 10 minutes for a Bash command and up to 60 if it asks, and at most 16,000 characters of its output in the conversation. Longer output goes to a file.
 
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
 

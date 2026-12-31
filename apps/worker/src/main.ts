@@ -11,6 +11,7 @@ import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
+import { installDependencies } from "./dependencies.js";
 import { desktopOf } from "./desktop.js";
 import {
   assertNothingOutranks,
@@ -21,14 +22,16 @@ import {
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.js";
+import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import type { Delivery, FinishReport, HeartbeatReply, TurnGrant, TurnMessage } from "@anvil/protocol";
+import type { Delivery, FinishReport, HeartbeatReply, ModelCalls, TurnGrant, TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { redactor } from "./redact.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
+import { shareTurboCache } from "./turbo.js";
 import { readVitals } from "./vitals.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
@@ -86,9 +89,9 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   return {
     control,
     token: () => token,
-    async beat(step: number, delivered: string[]): Promise<{ working: boolean; messages: TurnMessage[] | null }> {
+    async beat(step: number, delivered: string[], told: ModelCalls): Promise<{ working: boolean; messages: TurnMessage[] | null }> {
       try {
-        const reply = await anvil.heartbeat(token, step, delivered, await readVitals());
+        const reply = await anvil.heartbeat(token, step, delivered, told, await readVitals());
         renew(reply.workerToken);
         follow(reply);
         return { working: reply.continue, messages: reply.messages };
@@ -145,6 +148,7 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   let following: Promise<TurnMessage[] | null> | null = null;
   const env = commandEnvironment(user, grant.desktop);
   let clean = redactor([]);
+  const measured = modelCalls();
   const shown = progress(
     (update) => anvil.progress(link.token(), update),
     (text) => clean(text),
@@ -160,8 +164,12 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   let taking = false;
   const sendBeat = async () => {
     const read = box.unreported();
-    const { working, messages } = await link.beat(step, read);
-    if (messages) box.reported(read);
+    const told = measured.unsent();
+    const { working, messages } = await link.beat(step, read, told);
+    if (messages) {
+      box.reported(read);
+      measured.sent(told);
+    }
     failures = messages || !working ? 0 : failures + 1;
     if (!working) {
       canceled = true;
@@ -199,7 +207,10 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     if (offered.length) box.recall(await opened.conversation(), offered);
     await box.offer(grant.messages);
     taking = true;
-    if (grant.setup.includes("docker")) await promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal });
+    await Promise.all([
+      installDependencies(user, env, abort.signal),
+      grant.setup.includes("docker") && promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal }),
+    ]);
 
     report = await runSteps({
       steps: grant.steps,
@@ -226,9 +237,12 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
           planning,
           inbox: box,
           checkInbox: () => beat(),
-          observe: shown.observe,
+          observe(message) {
+            shown.observe(message);
+            measured.observe(message);
+          },
           tools: [
-            ...processes(env),
+            ...processes(env, box),
             artifactsTool(user.workspace, (paths) =>
               opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact)),
             ),
@@ -278,9 +292,10 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     ?.save(grant.turnId)
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
   // A message that was read must not start another turn.
-  while (box.unreported().length && !canceled) {
+  const untold = () => !canceled && (box.unreported().length > 0 || measured.unsent().calls.length > 0);
+  while (untold()) {
     await beat();
-    if (box.unreported().length && !canceled) await pause(pauseAfter(failures));
+    if (untold()) await pause(pauseAfter(failures));
   }
   const finished = !canceled;
   if (finished) await anvil.finish(link.token(), cleaned(report, clean));
@@ -310,13 +325,17 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
   const open = async (repository: TurnGrant["repository"]) => {
-    session ??= await openSession({
+    if (session) return session;
+    session = await openSession({
       threadId: first.threadId,
       cwd: user.workspace,
       user: { uid: user.uid, gid: user.gid },
       storage: { ...first.storage, credentials: () => anvil.storage(link.token()) },
       repository,
     });
+    if (repository) {
+      await shareTurboCache(user, repository).catch((error) => console.error(`No shared turbo cache: ${describe(error)}`));
+    }
     return session;
   };
 

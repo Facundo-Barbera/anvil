@@ -62,6 +62,10 @@ const managedSettings = {
   disableRemoteControl: true,
   disableAgentView: true,
   disableWorkflows: true,
+  // Sonnet runs at the default of Claude Code. This also holds when a message changes the model during a turn.
+  modelSettings: { "claude-opus-5-6": { effortLevel: "medium" } },
+  // Longer output goes to a file, and the agent gets its start and the path.
+  bashOutputMaxChars: 16_000,
   ...blank(HELPER_SETTINGS),
   env: {
     ...blank(OUTRANKING_VARIABLES),
@@ -72,6 +76,9 @@ const managedSettings = {
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_UPDATES: "1",
+    BASH_DEFAULT_TIMEOUT_MS: "600000",
+    BASH_MAX_TIMEOUT_MS: "3600000",
+    MAX_MCP_OUTPUT_TOKENS: "10000",
   },
 };
 

@@ -24,7 +24,7 @@ for pruned in "$work"/tree/packages/*/; do
   mkdir -p "$target"
   cp -R "$package/package.json" "$package/dist" "$target"
 done
-cp -R package.json dist scripts "$stage"
+cp -R package.json dist scripts ../../package-lock.json "$stage"
 mkdir -p release
 COPYFILE_DISABLE=1 tar -czf release/worker.tgz -C "$stage" .
 shasum -a 256 release/worker.tgz

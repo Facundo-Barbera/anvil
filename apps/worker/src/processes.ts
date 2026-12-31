@@ -2,6 +2,7 @@ import path from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { shell } from "../lifecycle/run-as.js";
 import type { AgentUser } from "./environment.js";
+import type { Inbox } from "./inbox.js";
 import { isolated, type Isolated } from "./isolated.js";
 import { answer, type WorkerTool } from "./tools.js";
 
@@ -38,11 +39,11 @@ export function agentProcesses(user: AgentUser) {
   }
   const show = async (name: string) => (await list()).find((item) => item.name === name)?.text ?? `${name}: no output`;
 
-  return (env: Record<string, string>): WorkerTool[] => [
+  return (env: Record<string, string>, inbox: Inbox): WorkerTool[] => [
     {
       name: "start_process",
       description:
-        "Start a command that has to keep running after this call, such as a dev server. It runs in the workspace, stays up between turns, and ends with stop_process or when the machine turns off or restarts. Its output goes to a file you can read. Do not put & or nohup in the command.",
+        "Start a command that has to keep running after this call: a dev server, or a long check while you work on something else. It runs in the workspace, stays up between turns, and ends with stop_process or when the machine turns off or restarts. Its output goes to a file you can read. Do not put & or nohup in the command.",
       inputSchema: {
         type: "object",
         properties: { name: nameSchema, command: { type: "string", minLength: 1, description: "Run by bash" } },
@@ -60,6 +61,27 @@ export function agentProcesses(user: AgentUser) {
         });
         const problem = await Promise.race([ended, pause(LOOK_MS, null)]);
         return answer([await show(name), problem].filter(Boolean).join("\n"), !running.has(name));
+      },
+    },
+    {
+      name: "wait_process",
+      description:
+        "Wait until something that start_process started ends, and get the end of its output with its exit code. It returns at that moment, or earlier if somebody writes to you. Use it instead of sleep or of asking list_processes again and again. Do not use it for what never ends, such as a dev server.",
+      inputSchema: {
+        type: "object",
+        properties: { name: nameSchema },
+        required: ["name"],
+        additionalProperties: false,
+      },
+      async run(input) {
+        const { name } = input as { name: string };
+        const started = running.get(name);
+        if (started && !inbox.unread().length) {
+          const over = new AbortController();
+          await Promise.race([started.ended, inbox.arrival(over.signal)]);
+          over.abort();
+        }
+        return answer(await show(name));
       },
     },
     {

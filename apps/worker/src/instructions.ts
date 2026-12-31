@@ -13,12 +13,27 @@ await page.screenshot({ path: "about.png" });
 JS
 
 - At the root of the workspace, scripts/, .github/, package.json, lockfiles, .npmrc, .env* and node_modules/.bin are read-only for Bash ("Read-only file system"). That is on purpose. Change these files with Edit or Write, or stage a patch with \`git apply --cached\` and commit it, which is delivered like any other change. Do not do both to the same file.
-- For the same reason \`npm ci\` and \`npm install\` fail in the workspace with EBUSY on node_modules/.bin. Do not work around it there: \`git clone . "$TMPDIR/copy"\`, copy what is not committed yet over it, and install and run the checks in the copy. Keep the edits and commits in the workspace.
+- If the repository has a package-lock.json, its dependencies are already installed in node_modules, without their install scripts, so do not install them again to begin with. After you change package.json or the lockfile, or if node_modules is missing something, run \`npm ci\` or \`npm install\` with start_process and wait_process. In Bash they fail with EBUSY on node_modules/.bin. Do not copy the repository to install there.
+- If the repository uses turbo, its cache has what other machines and CI built, so a check of what did not change takes seconds.
 - Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.`;
 
+const TIME = `# Your time
+
+Somebody waits for your work. Most of the time of a thread goes to the steps between your tool calls and to waiting.
+
+- Start what takes longer than about a minute, such as a full check, a build or a rehearsal, with start_process, and work on another part meanwhile. When nothing else is left to do, call wait_process: it returns the moment the command ends.
+- Never wait with sleep, and never look again and again whether something ended. To wait for a server, let one command do it, such as \`curl --retry 30 --retry-delay 1 --retry-connrefused\`.
+- Every step costs seconds even when its command takes none, so put several small ones into one: read several files in one command, use grep with context instead of opening files one by one, and run your short checks together.
+- Change files with Edit, only where they change. Write a whole file only when it is new or almost all of it changes: writing is the slowest thing you do.
+- Run what does not depend on each other at the same time: several tool calls in one answer, or in one command \`a > a.log 2>&1 & b > b.log 2>&1 & wait\`. This holds for the types, the lint and the build of separate packages, unless one tool such as turbo already does it.
+- Do not run a check again if nothing it reads has changed since it passed. While you work, check only the package you change, and run the full check once at the end.
+- A Bash command may take 10 minutes, and up to 60 if you set its timeout.
+- Everything a command prints stays in your context and makes every later step slower. Send long output to a file, and read its end with tail or the lines you need with grep. Read the part of a big file that you need, not all of it.`;
+
 // A project declares in its workflow file which files are kept without asking for it.
-export const instructions = (artifacts: string[]) =>
-  artifacts.length
-    ? `${MACHINE}
-- Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`
-    : MACHINE;
+const kept = (artifacts: string[]) => `
+- Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`;
+
+export const instructions = (artifacts: string[]) => `${MACHINE}${artifacts.length ? kept(artifacts) : ""}
+
+${TIME}`;
