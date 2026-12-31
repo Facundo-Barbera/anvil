@@ -1,19 +1,24 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
 import type { ArtifactStore } from "@/lib/artifacts";
+import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
 import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
-import { answer, bearer, isRecord } from "@/lib/http";
+import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
+import type { DevServers } from "@/lib/servers";
+import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
 import type { SentMessage } from "@/lib/threads/types";
-import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
+import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE } from "@/lib/workflow/declaration";
+import { ENVIRONMENT_FILE, NO_ENVIRONMENT, readEnvironment } from "@/lib/workflow/environment";
+import { WorkflowError } from "@/lib/workflow/read";
 import type {
   BootGrant,
   Delivery,
@@ -29,7 +34,7 @@ import type {
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
-import type { ClaudeSecretAccess, ThreadStorageAccess } from "./aws";
+import type { ClaudeSecretAccess, ThreadStorageAccess, TurnSecretAccess } from "./aws";
 import { CLAUDE_ACCOUNTS_URL } from "@/lib/mcp/links";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
@@ -46,10 +51,13 @@ type RouterOptions = {
   queue: ThreadQueue;
   machines: MachinesControl;
   claude: ClaudeSecretAccess;
+  secrets: TurnSecretAccess;
   storage: ThreadStorageAccess;
   artifacts: ArtifactStore;
+  environments: EnvironmentStore;
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
+  servers: Pick<DevServers, "readerOf">;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
@@ -137,10 +145,13 @@ export function createRouter({
   queue,
   machines,
   claude,
+  secrets,
   storage,
   artifacts,
+  environments,
   repositories,
   plans,
+  servers,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
@@ -157,12 +168,22 @@ export function createRouter({
   const workerToken = ({ threadId, stateVersion }: Ticket) =>
     tickets.issue("worker", { threadId, stateVersion }, after(WORKER_TOKEN_LIFE));
 
-  async function workflowOf(thread: QueuedThread) {
-    if (thread.workflow) return thread.workflow;
-    const file = thread.access === "none" ? null : await repositories?.readFile(thread.id, WORKFLOW_FILE);
-    const workflow = file ? readWorkflow(file) : DEFAULT_WORKFLOW;
-    await queue.adopt(thread.id, workflow);
-    return workflow;
+  // What the files of the project say, read once. A step of a flow brings its own workflow.
+  async function declaredBy({ id, access, workflow, environment }: QueuedThread) {
+    if (workflow && environment) return { workflow, environment };
+    const read = (paths: string[]) => repositories!.readFiles(id, paths);
+    const [workflowFile, environmentFile] =
+      access === "none" ? [] : (await read([WORKFLOW_FILE, ENVIRONMENT_FILE])).files;
+    const declared = workflow ?? (workflowFile ? readWorkflow(workflowFile.toString()) : DEFAULT_WORKFLOW);
+    const found = environment
+      ? { environment, template: null }
+      : environmentFile
+        ? await readEnvironment(environmentFile, read)
+        : { environment: NO_ENVIRONMENT, template: null };
+    if (found.environment.template && found.template) await environments.keep(found.environment.template.key, found.template);
+    if (!environment) await queue.adoptEnvironment(id, found.environment);
+    if (!workflow) await queue.adopt(id, declared);
+    return { workflow: declared, environment: found.environment };
   }
 
   async function launch(thread: QueuedThread) {
@@ -175,13 +196,14 @@ export function createRouter({
       return;
     }
     try {
-      const { runsOn } = await workflowOf(thread);
-      const outcome = await machines.start(
-        id,
-        runsOn,
-        bootWith("boot", { threadId: id, stateVersion }),
-        thread.rehearsedAwsError,
-      );
+      const { workflow, environment } = await declaredBy(thread);
+      const outcome = await machines.start(id, {
+        runsOn: workflow.runsOn,
+        boot: bootWith("boot", { threadId: id, stateVersion }),
+        rehearsedError: thread.rehearsedAwsError,
+        template: environment.template && (await environments.wanted(environment.template)),
+        ownerId: thread.ownerId,
+      });
       if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
     } catch (error) {
       if (error instanceof WorkflowError) {
@@ -211,10 +233,10 @@ export function createRouter({
 
   const files = { bucket: storage.bucket, region: storage.region };
 
-  async function repositoryFor(thread: RunningThread) {
+  async function repositoryFor(thread: RunningThread, ticket: string) {
     if (thread.access === "none") return null;
     if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
-    return repositories.grant(thread.id);
+    return repositories.grant(thread.id, ticket);
   }
 
   async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined): Promise<Delivered> {
@@ -227,7 +249,7 @@ export function createRouter({
       if (result.status === "kept") return { delivery: result };
       if (result.code === "rebase_conflict") {
         const { branch, commit, files = [], message } = result;
-        if (solvable) return { conflict: { branch, repository: await repositories.grant(threadId) } };
+        if (solvable) return { conflict: { branch, repository: await repositories.grant(threadId, workerToken({ threadId, stateVersion })) } };
         return { undelivered: { status: "conflict", commit, branch, files, message } };
       }
       const { pullRequestUrl, ...published } = result;
@@ -266,9 +288,10 @@ export function createRouter({
     );
 
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
+    const ticket = workerToken({ threadId: thread.id, stateVersion: thread.stateVersion });
     let repository: TurnGrant["repository"];
     try {
-      repository = await repositoryFor(thread);
+      repository = await repositoryFor(thread, ticket);
     } catch (error) {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "access_unavailable",
@@ -278,12 +301,19 @@ export function createRouter({
     }
     try {
       const { setup, desktop, artifacts: paths } = thread.workflow;
+      const { template, services, install, secrets: secretNames, dev } = thread.environment ?? NO_ENVIRONMENT;
       return {
         purpose: "turn",
         threadId: thread.id,
         turnId: thread.turnId,
         steps: thread.steps,
-        setup,
+        setup: [...new Set([...setup, ...services])],
+        environment: {
+          template: template && { key: template.key, url: await environments.url(template.key) },
+          install,
+          secrets: secretNames,
+          dev,
+        },
         desktop,
         artifacts: paths,
         attachments: await fileLinks(thread.attachments),
@@ -291,14 +321,16 @@ export function createRouter({
         ...thread.choice,
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
-        workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
+        ownerId: thread.ownerId,
+        workerToken: ticket,
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),
+        secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
       };
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
-        message: "The machine could not get access to the Claude token or the attached files",
+        message: "The machine could not get access to the Claude token, the secrets or the attached files",
       });
       return null;
     }
@@ -354,6 +386,13 @@ export function createRouter({
       workerToken: workerToken(ticket),
     };
     return answer(reply);
+  }
+
+  // What git and gh of the machine read from GitHub.
+  async function proxy(request: Request) {
+    if (!repositories) return answer({ message: "Repository access is not available yet" }, 503);
+    const token = password(request.headers);
+    return repositories.proxy(request, tickets.read("worker", token), servers.readerOf(token));
   }
 
   async function threadStorage(request: Request) {
@@ -526,6 +565,7 @@ export function createRouter({
     saveBoot,
     boot,
     next,
+    proxy,
     storage: threadStorage,
     heartbeat,
     artifact,

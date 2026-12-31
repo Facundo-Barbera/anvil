@@ -7,12 +7,12 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { e2e } from "@/lib/access";
 import { listAudit } from "@/lib/audit/log";
 import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
+import { environmentsOf } from "@/lib/environments";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";
-import { requireAccess } from "@/lib/session";
+import { requireAccess, type Owner } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { listBots } from "@/lib/tokens/bots";
 import { botLabel } from "@/lib/tokens/bot-name";
@@ -25,10 +25,13 @@ import { addBot, delegate } from "../actions";
 import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
 import { ClaudeAccounts } from "../claude-accounts";
+import { Environments } from "../environments";
 import { General } from "../general";
 import { NamedTokens } from "../named-tokens";
+import { Secrets } from "../secrets";
 import { SectionList } from "../section-list";
 import { sections } from "../sections";
+import { Servers } from "../servers";
 import { WriteAccess } from "../write-access";
 
 export const metadata: Metadata = { title: "Settings - anvil" };
@@ -93,10 +96,15 @@ async function BotTokens({ ownerId }: { ownerId: string }) {
   );
 }
 
-async function Write() {
-  const [bots, projects, grants] = await Promise.all([directory.bots(), directory.projects(), listActiveWriteGrants()]);
+async function Write({ ownerId }: { ownerId: string }) {
+  const [bots, projects, grants, environments] = await Promise.all([
+    directory.bots(),
+    directory.projects(),
+    listActiveWriteGrants(),
+    environmentsOf(ownerId),
+  ]);
   const ready = bots.length > 0 && projects.length > 0;
-  return ready ? (
+  const access = ready ? (
     <>
       <div className={intro}>
         <p className="max-w-[72ch]">
@@ -116,6 +124,12 @@ async function Write() {
       {bots.length === 0 && <AddBot />}
       {projects.length === 0 && <AddProject />}
     </EmptyState>
+  );
+  return (
+    <>
+      {access}
+      <Environments projects={projects} environments={environments} />
+    </>
   );
 }
 
@@ -158,8 +172,8 @@ async function Approving({ email }: { email: string }) {
   );
 }
 
-async function Audit({ email, before }: { email: string; before: number }) {
-  const audit = await listAudit(email, { before: Number.isSafeInteger(before) && before > 0 ? before : undefined });
+async function Audit({ owner, before }: { owner: Owner; before: number }) {
+  const audit = await listAudit(owner, { before: Number.isSafeInteger(before) && before > 0 ? before : undefined });
   return (
     <>
       {audit.entries.length > 0 ? (
@@ -188,7 +202,8 @@ async function Audit({ email, before }: { email: string; before: number }) {
 }
 
 export default async function SettingsPage({ params, searchParams }: PageProps<"/settings/[[...section]]">) {
-  const { id, email } = await requireAccess("passkey");
+  const owner = await requireAccess("passkey");
+  const { id, email } = owner;
   const [{ section = ["general"] }, { before }] = await Promise.all([params, searchParams]);
   const current = sections.find(({ id }) => id === section.join("/"));
   if (!current) notFound();
@@ -220,11 +235,13 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
-        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
+        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesShared={!owner.isTest} />}
+        {current.id === "secrets" && <Secrets ownerId={id} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
-        {current.id === "write" && <Write />}
+        {current.id === "write" && <Write ownerId={id} />}
+        {current.id === "servers" && <Servers personId={id} />}
         {current.id === "approving" && <Approving email={email} />}
-        {current.id === "audit" && <Audit email={email} before={Number(before)} />}
+        {current.id === "audit" && <Audit owner={owner} before={Number(before)} />}
       </div>
     </>
   );

@@ -3,13 +3,16 @@ import type { IGrantable, Role } from "aws-cdk-lib/aws-iam";
 import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { turboCache, type TurboWriter } from "@anvil/protocol";
+import { turboCache } from "@anvil/protocol";
 
 interface TurboCacheProps {
   readonly machineRole: Role;
   readonly ciRole: Role;
   readonly pullRequestRole: Role;
 }
+
+// The machines have one role, so the worker keeps each of them to the folder of its person.
+type Folder = "ci" | "threads";
 
 // What turbo built, for the machines of threads and CI. See packages/turbo-cache.
 export class TurboCache extends Construct {
@@ -37,7 +40,7 @@ export class TurboCache extends Construct {
       removalPolicy: RemovalPolicy.DESTROY,
     });
 
-    const allow = (role: IGrantable, readFrom: TurboWriter[], writeAs?: TurboWriter) => {
+    const allow = (role: IGrantable, readFrom: Folder[], writeAs?: Folder) => {
       key.grantRead(role);
       for (const writer of readFrom) this.bucket.grantRead(role, `${writer}/*`);
       if (writeAs) this.bucket.grantPut(role, `${writeAs}/*`);

@@ -4,6 +4,7 @@ import { invoker, type AwsAccess, type ThreadStorageAccess } from "@/lib/router/
 import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
 import { deliveryKey } from "@anvil/protocol";
+import { asPerson } from "./as-person";
 import { repositoryAccess, type ThreadRepositoryStore } from "./service";
 import { grantedWriteAccess, trustedActionWriteAccess, type BundleStore, type InvokeAction } from "./write-access";
 import { writeLog } from "./write-grants";
@@ -24,8 +25,10 @@ const threadRepositories: ThreadRepositoryStore = {
     return (
       data && {
         threadId: data.id,
+        ownerId: data.owner_id,
         title: data.title,
         state: data.state,
+        stateVersion: data.state_version,
         repository: data.repository,
         access: data.access,
         latestPlan: plan(data.latest_plan_version, data.latest_plan_sha256),
@@ -62,7 +65,7 @@ export function gitHubRepositories(
   { functionName, storage }: { functionName: string; storage: ThreadStorageAccess },
 ) {
   const action = trustedActionWriteAccess(
-    invokeLambda(access, functionName),
+    asPerson(invokeLambda(access, functionName)),
     signedBundles(storage),
   );
   return repositoryAccess(threadRepositories, grantedWriteAccess(action, writeLog));

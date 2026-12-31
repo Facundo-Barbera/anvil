@@ -17,6 +17,7 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `sessions/<thread>/` | The thread storage role, for the thread in its `thread_id` session tag |
 | `plans/` | The app role |
 | `artifacts/<thread>/` | The thread writes, the app reads |
+| `environments/` | The app role, which gives signed links to one template. `machines` reads the results |
 
 ## Turbo cache
 
@@ -25,11 +26,13 @@ The bucket `anvil-turbo-cache-800407728644` holds what turbo built, for the mach
 | Prefix | Writes | Reads |
 | --- | --- | --- |
 | `ci/<owner>/<name>/` | CI of `main` | CI, machines |
-| `threads/<owner>/<name>/` | Machines | Machines |
+| `threads/<user id>/<owner>/<name>/` | Machines of that person | Machines of that person |
 
-CI never reads what a thread wrote, because a thread could store a result that hides an error. `packages/turbo-cache` serves the Remote Cache API of turbo on localhost and signs every artifact with the secret `anvil/turbo-cache-key`, which the stack generates. One that does not match counts as missing. The signature of turbo itself is not used, because its key would have to be in the environment of the agent. The worker and `run.js` in CI keep the key and the AWS credentials to themselves.
+CI never reads what a thread wrote, and no thread what one of another person wrote, because a thread could store a result that hides an error. All machines have one role, so it is the worker that keeps to the folder of its person: the agent reaches neither the credentials of the machine nor the cache but through it. `packages/turbo-cache` serves the Remote Cache API of turbo on localhost and signs every artifact with the secret `anvil/turbo-cache-key`, which the stack generates. One that does not match counts as missing. The signature of turbo itself is not used, because its key would have to be in the environment of the agent. The worker and `run.js` in CI keep the key and the AWS credentials to themselves.
 
 ## Machines
+
+Each machine has the tags `anvil:thread` and `anvil:owner`, the thread and the user id of its person.
 
 `machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
 
@@ -48,7 +51,7 @@ Without a stored sweeper token no machine starts, because nothing could clean it
 
 The page of the machines adds up a month from the hours that anvil measured, which are in the database, and the prices that AWS publishes, which are in `packages/protocol/src/machines.ts`. **It is an estimate, and the page says so.** anvil never asks AWS for the bill: AWS tells costs apart by a tag only if the management account of the organization allows it, and it does not.
 
-The stack, the machines, their disks and their network interfaces have the tag `anvil:managed`. It costs nothing, and the permissions of `machines` and the search for images depend on it. The images have it too, but not the stack `AnvilImages`, the machines that build images and the snapshots: a builder with it would be taken for a machine of a thread.
+The stack, the machines, their disks and their network interfaces have the tag `anvil:managed`. It costs nothing, and the permissions of `machines` and the search for images depend on it. The images have it too, but not the stack `AnvilImages`, the machines of Image Builder and their snapshots: a builder with it would be taken for a machine of a thread.
 
 ### No room in AWS
 
@@ -64,7 +67,7 @@ The types that `runs-on` accepts, with their prices, are in `packages/protocol/s
 
 ### Images
 
-The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, gh, bun, pnpm, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
 
 | Newest image | A new machine |
 | --- | --- |
@@ -73,3 +76,39 @@ The stack `AnvilImages` holds one machine image for each type in `computeTypes`:
 | Does not exist, or cannot be looked up | Starts from Amazon Linux and installs everything |
 
 After a release, the [`Images` workflow](../docs/deploy.md) builds new images if the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.
+
+### Images of environments
+
+A project with [`.anvil/environment.yml`](../docs/environment.md) gets an image of its own. `machines` makes it, without Image Builder (`machines/environments.ts`):
+
+1. When a thread starts and no image has the key of its template, the thread starts from the base image and installs the template itself, and a second machine of type `ec2-small` starts to build the image. It has the tags `anvil:environment` and `anvil:repository`, by which the cleanup of threads leaves it alone.
+2. That machine has no role, no secrets and no GitHub token. It gets the template over a signed link, runs `scripts/apply-environment.sh` of the worker, as the thread does, writes its result over another signed link, removes its traces and turns off.
+3. The cleanup of each minute makes the image from its disk, deletes the earlier images of the repository with their snapshots once the new one is ready, and destroys the machine. It tells web how it ended. A machine that is not ready after an hour has failed.
+4. Once an hour, images go whose repository is nobody's project any more, or has no template any more.
+
+The key is the hash of the template with the tag `anvil:base` of the base image: a hash of the files in `apps/worker/scripts` that decide what is installed. So another worker does not change it, and a new package list does. A base image without that tag gets no images of environments. While EC2 still shows the machine of a build, about an hour, no other starts for the same key, so a template that fails is not tried by every thread.
+
+Only images with the tag `anvil:environment` can be deleted by `machines`. The templates in S3 are small and stay, because a thread can come back to an earlier one. The hours of these machines are in `environment_builds` and count for the person whose thread caused them. The storage of the images is not in the estimate.
+
+### Dev servers on Fargate
+
+`constructs/dev-servers.ts` has what they need before one runs: a registry, a cluster, roles, a security group, and a function of CloudFront with its store. None of it costs anything while it is empty. The switch is a row of the database (`dev_server_switch`), so turning it on needs no release. While it is off web asks for no server, and the hourly cleanup deletes the containers.
+
+1. Web sends `start-server` to `machines` with a code that starts one run of one project. If no container has the key of the template and of the base image, a second machine makes one: Amazon Linux 2023, the package list of the base image and `apply-environment.sh`. Its role can only write to the registry. The server starts by itself when the container is there.
+2. `machines` starts one task with a public address and a disk of its own. Only CloudFront reaches it. The program `dev-server.js` of the worker gets the code of the project through the GitHub proxy, with a ticket that works only while that run is on, and the secrets through a session for only the paths of that project. The task itself has no role.
+3. Each project has a distribution of CloudFront, found by its comment, and so an address that stays. The function looks up which task has the server now and sends the request there. Without one it sends the browser to Settings.
+4. The task lets in only who brings a ticket of web, which web gives only to the owner. It works once, for a minute, and becomes a cookie that ends with the run.
+
+**CloudFront reaches the task over plain HTTP**, because a task without a domain of its own has no certificate. The browser always uses HTTPS.
+
+The cleanup of each minute works for them too (`machines/servers.ts`), with the times of `machines/policy.ts`:
+
+| What | Action |
+| --- | --- |
+| A server without a request or an open connection for 10 minutes | It says so to web, which stops it |
+| One that does not answer its health check any more | Stop |
+| The disk of a server that is off | Make a snapshot, then delete the disk, because Fargate cannot attach a disk that exists |
+| A snapshot 4 hours old, or replaced by a newer one | Delete |
+| A container that no server used for a week, or any while Fargate is off | Delete, once an hour |
+
+The distribution of a project stays, and costs nothing. Tasks, disks, snapshots and distributions have the tag `anvil:owner`. The hours of servers and of the machines that make containers are in `dev_server_runs` and `dev_server_builds`, and count for that person on the page of the machines. The snapshots and the registry are not in the estimate.

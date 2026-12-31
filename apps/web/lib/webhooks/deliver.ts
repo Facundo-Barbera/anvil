@@ -186,18 +186,19 @@ export async function deliverDue() {
   };
 }
 
-async function listUndelivered() {
+async function listUndelivered(botIds: string[]) {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
     .select("id, bot_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error")
     .eq("delivery", "undelivered")
+    .in("bot_id", botIds)
     .order("occurred_at", { ascending: false });
   if (error) throw new Error(`Listing undelivered webhooks failed: ${error.code}`);
   return data;
 }
 
-export async function listWebhooks() {
-  const [endpoints, undelivered] = await Promise.all([listEndpoints(), listUndelivered()]);
+export async function listWebhooks(botIds: string[]) {
+  const [endpoints, undelivered] = await Promise.all([listEndpoints(botIds), listUndelivered(botIds)]);
   return endpoints.map((endpoint) => ({
     ...endpoint,
     undelivered: undelivered.filter(

@@ -59,7 +59,7 @@ export const botWebhooks = {
 
   async list(bot: BotIdentity) {
     await mayUse(bot);
-    return (await listWebhooks()).filter(({ bot_id }) => bot_id === bot.id);
+    return listWebhooks([bot.id]);
   },
 
   async remove(bot: BotIdentity) {

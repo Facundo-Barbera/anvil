@@ -6,22 +6,27 @@ import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, KeyRound, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { When } from "@/app/(app)/threads/when";
+import { PasskeyButton } from "@/app/passkey-button";
 import { SignOut } from "@/app/sign-out";
 import { requireAccess } from "@/lib/session";
+import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
 
 export default async function Passkey() {
-  const { access, email } = await requireAccess("code", "passkey");
+  const { access, email, id: userId } = await requireAccess("code", "passkey");
   const supabase = await serverClient();
-  const { data: passkeys, error } = await supabase.auth.passkey.list();
+  const [{ data: passkeys, error }, { data: person }] = await Promise.all([
+    supabase.auth.passkey.list(),
+    adminClient().from("people").select("github_login").eq("user_id", userId).maybeSingle<{ github_login: string | null }>(),
+  ]);
 
   return (
     <>
       <PageHeader title="Your passkeys" />
       <Card>
-        <p>{email}</p>
+        <p>{person?.github_login ? `@${person.github_login}` : email}</p>
         {error && <Notice kind="error" title="Your passkeys could not be loaded" />}
         {passkeys?.length === 0 && <p className="text-sm text-muted-foreground">You have no passkeys yet.</p>}
         {passkeys && passkeys.length > 0 && (
@@ -53,6 +58,7 @@ export default async function Passkey() {
             ))}
           </ItemList>
         )}
+        {access === "code" && passkeys && passkeys.length > 0 && <PasskeyButton />}
         <EnrollPasskey />
         {access === "passkey" ? (
           <Button asChild>

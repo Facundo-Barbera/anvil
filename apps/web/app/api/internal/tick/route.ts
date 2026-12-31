@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { EndedMachine, LossEvidence, Tick } from "@anvil/protocol";
+import type { BuiltContainer, EndedMachine, EnvironmentBuild, LossEvidence, ObservedServer, Tick } from "@anvil/protocol";
+import { checkAccess } from "@/lib/github/access-checks";
 import { answer } from "@/lib/http";
 import { emailNotices } from "@/lib/machines/notice-email";
 import { recipesChanged } from "@/lib/recipes/advance";
@@ -20,6 +21,28 @@ const evidence: z.ZodType<LossEvidence> = z.object({
   system_check: found,
   console: found,
 });
+
+const build: z.ZodType<EnvironmentBuild> = z.object({
+  id: z.string(),
+  key: z.string(),
+  repository: z.string(),
+  state: z.enum(["building", "ready", "failed"]),
+  log: found,
+  started_at: z.iso.datetime(),
+});
+
+const server: z.ZodType<ObservedServer> = z.object({
+  project: z.uuid(),
+  run: z.int(),
+  on: z.boolean(),
+  started_at: z.iso.datetime(),
+  stopped_at: z.iso.datetime().nullable(),
+  reason: found,
+  address: z.url().optional(),
+  address_ready: z.boolean().optional(),
+});
+
+const built: z.ZodType<BuiltContainer> = z.object({ container: z.string(), ok: z.boolean(), log: found, started_at: z.iso.datetime() });
 
 const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
   z.object({
@@ -49,6 +72,11 @@ const tick: z.ZodType<Tick> = z.discriminatedUnion("kind", [
     ),
     losses: z.array(z.object({ id: z.string(), evidence })).default([]),
   }),
+  z.object({ kind: z.literal("build"), build }),
+  z.object({ kind: z.literal("environments"), repositories: z.array(z.string()) }),
+  z.object({ kind: z.literal("servers"), servers: z.array(server) }),
+  z.object({ kind: z.literal("container"), built }),
+  z.object({ kind: z.literal("containers"), containers: z.array(z.string()) }),
 ]);
 
 export async function POST(request: Request) {
@@ -57,7 +85,7 @@ export async function POST(request: Request) {
   if (!message.success) return answer({ code: "invalid_input" }, 400);
 
   const connected = connection();
-  if (message.data.kind === "review") {
+  if (message.data.kind !== "report") {
     return connected ? answer(await connected.cleanup(message.data)) : answer({ code: "not_connected" }, 503);
   }
 
@@ -67,6 +95,7 @@ export async function POST(request: Request) {
     connected?.cleanup(message.data),
     emailNotices(),
     settleThreads(connected?.repositories ?? null),
+    checkAccess(connected?.repositories ?? null),
   ]);
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
   failures.forEach((reason) => console.error("Tick failed", reason));

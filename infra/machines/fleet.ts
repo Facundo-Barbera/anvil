@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  CreateImageCommand,
   CreateTagsCommand,
   DeleteTagsCommand,
+  DeregisterImageCommand,
   EC2Client,
   DescribeImagesCommand,
   DescribeInstancesCommand,
@@ -15,6 +17,8 @@ import {
   TerminateInstancesCommand,
   waitUntilInstanceRunning,
   waitUntilInstanceStopped,
+  type Filter,
+  type Image,
   type Instance,
 } from "@aws-sdk/client-ec2";
 import {
@@ -25,12 +29,15 @@ import {
   type LossEvidence,
   type ObservedMachine,
   type RunsOn,
+  type WantedTemplate,
 } from "@anvil/protocol";
-import { userData } from "./boot-script";
+import { bootScript, buildScript, userData } from "./boot-script";
 import { isOneZone, noRoomIn } from "./room";
 
 const ec2 = new EC2Client();
-const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn, string>;
+// The launch templates of the machines of threads, of the one that builds the image of an environment and of the one that
+// makes a container for dev servers.
+const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn | "builder" | "container", string>;
 const subnets = (process.env.SUBNETS ?? "").split(",").filter(Boolean);
 
 const STATES = { pending: "starting", running: "running", stopping: "stopping", stopped: "stopped" } as const;
@@ -73,7 +80,7 @@ function read(instance: Instance): Machine {
   };
 }
 
-async function find(states: string[], threadId?: string) {
+async function find(states: string[], ...filters: Filter[]) {
   const instances: Instance[] = [];
   const pages = paginateDescribeInstances(
     { client: ec2 },
@@ -81,7 +88,7 @@ async function find(states: string[], threadId?: string) {
       Filters: [
         { Name: `tag:${machineTags.managed}`, Values: ["true"] },
         { Name: "instance-state-name", Values: states },
-        ...(threadId ? [{ Name: `tag:${machineTags.thread}`, Values: [threadId] }] : []),
+        ...filters,
       ],
     },
   );
@@ -91,14 +98,24 @@ async function find(states: string[], threadId?: string) {
   return instances;
 }
 
+const isBuilder = (instance: Instance) => machineTags.environment in tagsOf(instance) || machineTags.container in tagsOf(instance);
+
+// The machines of threads.
 export async function list(threadId?: string) {
-  const machines = (await find(Object.keys(STATES), threadId)).map(read);
+  const ofThread = threadId ? [{ Name: `tag:${machineTags.thread}`, Values: [threadId] }] : [];
+  const machines = (await find(Object.keys(STATES), ...ofThread)).filter((instance) => !isBuilder(instance)).map(read);
   return machines.sort((a, b) => b.started_at.localeCompare(a.started_at));
 }
 
+export const listBuilders = async (kind: string) => (await find(Object.keys(STATES), { Name: "tag-key", Values: [kind] })).map(read);
+
+// Also one that ended in the last hour, so that a template that fails is not tried again by every thread.
+const hadBuilder = async (environment: string) =>
+  (await find([...Object.keys(STATES), ...ENDED], { Name: `tag:${machineTags.environment}`, Values: [environment] })).length > 0;
+
 // EC2 shows a machine for about an hour after its end.
 export const listEnded = async () =>
-  (await find(ENDED)).map((instance): EndedMachine => ({
+  (await find(ENDED)).filter((instance) => !isBuilder(instance)).map((instance): EndedMachine => ({
     id: instance.InstanceId!,
     thread_id: tagsOf(instance)[machineTags.thread] ?? null,
     ...endOf(instance),
@@ -134,24 +151,38 @@ export async function examine(id: string): Promise<LossEvidence> {
   };
 }
 
+// Newest first.
+export async function listImages(...filters: Filter[]) {
+  const { Images = [] } = await ec2.send(
+    new DescribeImagesCommand({
+      Owners: ["self"],
+      Filters: [{ Name: `tag:${machineTags.managed}`, Values: ["true"] }, ...filters],
+    }),
+  );
+  return Images.sort((a, b) => b.CreationDate!.localeCompare(a.CreationDate!));
+}
+
+export const tagOf = ({ Tags = [] }: Image, name: string) => Tags.find(({ Key }) => Key === name)?.Value;
+
 // Without an image the machine starts from the one in the template and installs everything itself.
-async function latestImage(runsOn: RunsOn) {
+async function baseImage(runsOn: RunsOn) {
   try {
-    const { Images = [] } = await ec2.send(
-      new DescribeImagesCommand({
-        Owners: ["self"],
-        Filters: [
-          { Name: `tag:${machineTags.managed}`, Values: ["true"] },
-          { Name: `tag:${machineTags.runsOn}`, Values: [runsOn] },
-          { Name: "state", Values: ["available"] },
-        ],
-      }),
+    const [newest] = await listImages(
+      { Name: `tag:${machineTags.runsOn}`, Values: [runsOn] },
+      { Name: "state", Values: ["available"] },
     );
-    return Images.sort((a, b) => b.CreationDate!.localeCompare(a.CreationDate!))[0]?.ImageId;
+    return newest;
   } catch (error) {
     console.error("The images could not be listed", error instanceof Error ? error.name : "unknown");
     return undefined;
   }
+}
+
+// What the image of an environment is found by. A base image that has something else installed changes it, and one that
+// only has another worker does not. Null for a base image from before it said what it has.
+function environmentOf({ key }: WantedTemplate, base: Image | undefined) {
+  const installed = base && tagOf(base, machineTags.base);
+  return installed ? `${key}-${installed}` : null;
 }
 
 // A rehearsal fails right where AWS would refuse, with the name AWS would give the error.
@@ -159,31 +190,28 @@ function rehearse(name: string | null) {
   if (name) throw Object.assign(new Error("Rehearsed"), { name });
 }
 
-export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehearsedError: string | null) {
-  const script = userData(boot);
-  const image = await latestImage(runsOn);
-  const tags = toTags({
-    [machineTags.managed]: "true",
-    [machineTags.thread]: threadId,
-    [machineTags.runsOn]: runsOn,
-  });
+type Run = { templateId: string; image: string | undefined; script: string; tags: Tags; token: string };
+
+// In the first subnet whose zone has room.
+async function run({ templateId, image, script, tags, token }: Run, rehearsedError: string | null = null) {
+  const Tags = toTags({ [machineTags.managed]: "true", ...tags });
   for (const [index, subnet] of subnets.entries()) {
     try {
       rehearse(rehearsedError);
       const { Instances } = await ec2.send(
         new RunInstancesCommand({
-          LaunchTemplate: { LaunchTemplateId: templates[runsOn], Version: "$Latest" },
+          LaunchTemplate: { LaunchTemplateId: templateId, Version: "$Latest" },
           ImageId: image,
           SubnetId: subnet,
           MinCount: 1,
           MaxCount: 1,
-          ClientToken: createHash("sha256").update(`${subnet}\n${script}`).digest("hex"),
+          ClientToken: createHash("sha256").update(`${subnet}\n${token}`).digest("hex"),
           UserData: Buffer.from(script).toString("base64"),
           TagSpecifications: [
-            { ResourceType: "instance", Tags: tags },
-            { ResourceType: "volume", Tags: tags },
+            { ResourceType: "instance", Tags },
+            { ResourceType: "volume", Tags },
             // AWS charges the public address to it.
-            { ResourceType: "network-interface", Tags: tags },
+            { ResourceType: "network-interface", Tags },
           ],
         }),
       );
@@ -195,10 +223,103 @@ export async function launch(threadId: string, runsOn: RunsOn, boot: Boot, rehea
   throw new Error("No subnets are configured for machines");
 }
 
+// Starts from the image of its environment if there is one. If not, the worker applies the template itself, and the
+// answer says which image is missing.
+export async function launch(
+  threadId: string,
+  runsOn: RunsOn,
+  boot: Boot,
+  rehearsedError: string | null,
+  template: WantedTemplate | null,
+  ownerId: string | undefined,
+) {
+  const script = userData(bootScript(boot));
+  const base = await baseImage(runsOn);
+  const environment = template && environmentOf(template, base);
+  const images = environment
+    ? await listImages({ Name: `tag:${machineTags.environment}`, Values: [environment] }).catch(() => null)
+    : null;
+  const ready = images?.find(({ State }) => State === "available");
+  const machine = await run(
+    {
+      templateId: templates[runsOn],
+      image: (ready ?? base)?.ImageId,
+      script,
+      token: script,
+      tags: { [machineTags.thread]: threadId, [machineTags.runsOn]: runsOn, ...(ownerId ? { [machineTags.owner]: ownerId } : {}) },
+    },
+    rehearsedError,
+  );
+  return { machine, missing: base && environment && images?.length === 0 ? { environment, base: base.ImageId! } : null };
+}
+
+// Null when another thread already started one. For an hour, EC2 refuses the same token with other links.
+export async function startBuilder(template: WantedTemplate, { environment, base }: { environment: string; base: string }) {
+  if (await hadBuilder(environment)) return null;
+  try {
+    return await run({
+      templateId: templates.builder,
+      image: base,
+      script: userData(buildScript(template)),
+      token: `${environment}\n${Math.floor(Date.now() / 3_600_000)}`,
+      tags: { [machineTags.environment]: environment, [machineTags.repository]: template.repository },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "IdempotentParameterMismatch") return null;
+    throw error;
+  }
+}
+
+export async function baseOfContainers() {
+  const base = await baseImage("ec2-small");
+  const installed = base && tagOf(base, machineTags.base);
+  if (!installed) throw new Error("There is no machine image that could make the container yet");
+  return { image: base.ImageId!, installed };
+}
+
+// One at a time for each container.
+export async function startContainerBuilder(container: string, image: string, script: string) {
+  if ((await find(Object.keys(STATES), { Name: `tag:${machineTags.container}`, Values: [container] })).length) return;
+  await run({
+    templateId: templates.container,
+    image,
+    script: userData(script),
+    token: `${container}\n${Math.floor(Date.now() / 60_000)}`,
+    tags: { [machineTags.container]: container },
+  }).catch((error: unknown) => {
+    // Somebody else started it in the same minute, with other links.
+    if (!(error instanceof Error) || error.name !== "IdempotentParameterMismatch") throw error;
+  });
+}
+
+// The name belongs to the machine, so a second call for the same one is refused and makes no second image.
+export const imageName = (builder: string) => `anvil-environment-${builder}`;
+
+export async function createImage({ id, tags }: Machine) {
+  const Tags = toTags({
+    [machineTags.managed]: "true",
+    [machineTags.environment]: tags[machineTags.environment],
+    [machineTags.repository]: tags[machineTags.repository],
+  });
+  await ec2.send(
+    new CreateImageCommand({
+      InstanceId: id,
+      Name: imageName(id),
+      TagSpecifications: [
+        { ResourceType: "image", Tags },
+        { ResourceType: "snapshot", Tags },
+      ],
+    }),
+  );
+}
+
+export const deleteImage = ({ ImageId }: Image) =>
+  ec2.send(new DeregisterImageCommand({ ImageId, DeleteAssociatedSnapshots: true }));
+
 export async function start(id: string, boot: Boot, rehearsedError: string | null = null) {
   rehearse(rehearsedError);
   await ec2.send(
-    new ModifyInstanceAttributeCommand({ InstanceId: id, UserData: { Value: Buffer.from(userData(boot)) } }),
+    new ModifyInstanceAttributeCommand({ InstanceId: id, UserData: { Value: Buffer.from(userData(bootScript(boot))) } }),
   );
   await ec2.send(new StartInstancesCommand({ InstanceIds: [id] }));
 }

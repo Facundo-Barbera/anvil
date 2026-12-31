@@ -45,7 +45,7 @@ export async function GET(incoming: Request) {
   const owner = await requireAccess("passkey");
   const view = machineView.safeParse(Object.fromEntries(new URL(incoming.url).searchParams));
   if (!view.success) return answer({ code: "invalid_input", message: z.prettifyError(view.error) }, 400);
-  return answer(await machineReport(owner, view.data));
+  return answer(await machineReport(owner.id, view.data));
 }
 
 export async function POST(incoming: Request) {

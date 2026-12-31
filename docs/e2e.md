@@ -1,10 +1,12 @@
 # Signing in as a bot
 
-A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`, without a passkey. It is a user of its own, with the same list, counters and filters as the owner: it sees only its own threads, plans, machines and bots, and never the owner's. Its threads are marked as tests, so no notice about them is emailed. They are real: they start machines, cost money and push branches to `Facundo-Barbera/anvil`, the only repository it can use.
+A bot can use https://anvil.bixku.dev in a real browser as `e2e@anvil.bixku.dev`, without a passkey. It is a user of its own, with the same list, counters and filters as the owner: it sees only its own threads, plans, machines and bots, and never those of another person. Its threads are marked as tests, so no notice about them is emailed. They are real: they start machines, cost money and push branches to `Facundo-Barbera/anvil`, the only repository it can use.
+
+There is a second test person, `e2e-2@anvil.bixku.dev`, to check that nobody sees what is of somebody else: open an address with an id of the first one as the second, and it has to say that there is no such thing. It has no Claude account, so its threads stop before a machine starts. Sign in as it with `?person=2`. Both only exist in the table `people` because a migration put them there.
 
 ## Get a session
 
-`POST /api/e2e/session` with the token as a bearer. The token is the secret `anvil/e2e-token` in AWS Secrets Manager. The answer sets the normal session cookies, which work for 24 hours. Any number of sign-ins at the same time work: a user has one sign-in link at a time, so one that was replaced by a newer one asks again.
+`POST /api/e2e/session` with the token as a bearer. The token is the secret `anvil/e2e-token` in AWS Secrets Manager. The answer sets the normal session cookies, which work for 24 hours. `?person=2` signs in the second person with the same token. Any number of sign-ins at the same time work: a user has one sign-in link at a time, so one that was replaced by a newer one asks again.
 
 Never print the token or the cookies, and do not pass the token as an argument of a command. With curl:
 
@@ -38,6 +40,17 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 | 404 | The secret does not exist or is deleted, so this access is off |
 
 It can revoke a token that a bot issued. It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
+
+## Rehearse a loss of access
+
+Only the owner of the database can do it, in the SQL editor of Supabase. The publisher then answers as if GitHub had refused the test user:
+
+```sql
+update public.projects set rehearses_access_loss = true, access_checked_at = null
+where repository = 'Facundo-Barbera/anvil' and owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev');
+```
+
+Within about a minute its running turns stop and the project disappears for the test user. The same with `false` brings it back.
 
 ## Create, change and revoke the token
 

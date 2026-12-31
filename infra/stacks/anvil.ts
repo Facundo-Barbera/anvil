@@ -5,6 +5,7 @@ import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
 import { machineTags } from "@anvil/protocol";
 import { Access } from "../constructs/access";
+import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
 import { TurboCache } from "../constructs/turbo-cache";
@@ -48,12 +49,14 @@ export class AnvilStack extends Stack {
       claudeToken,
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
+    const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       appUrl: props.appUrl,
       vpc,
       securityGroup: workerSecurityGroup,
       machineRole: access.machineRole,
       bucket,
+      servers,
     });
     machines.handler.grantInvoke(access.appRole);
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
@@ -67,6 +70,7 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });
     new CfnOutput(this, "AppRoleArn", { value: access.appRole.roleArn });
     new CfnOutput(this, "ClaudeTokenRoleArn", { value: access.claudeTokenRole.roleArn });
+    new CfnOutput(this, "SecretsRoleArn", { value: access.secretsRole.roleArn });
     new CfnOutput(this, "ThreadStorageRoleArn", { value: access.threadStorageRole.roleArn });
     new CfnOutput(this, "MachinesName", { value: machines.handler.functionName });
     new CfnOutput(this, "MachinesSubnet", { value: vpc.publicSubnets[0]!.subnetId });

@@ -8,8 +8,10 @@ import type { ClaudeState } from "@/lib/threads/types";
 export type ClaudeAccount = ClaudeState & {
   id: string;
   name: string;
-  // Its token is the secret anvil/claude-token, and it cannot be removed.
+  // What work uses when nobody chose.
   is_default: boolean;
+  // Its token is the secret anvil/claude-token, which the first person and a test person have. It cannot be removed.
+  is_shared: boolean;
   last_used_at: string | null;
   // The names of the projects that use it.
   projects: string[];
@@ -61,7 +63,8 @@ export async function findClaudeAccount(ownerId: string, name: string) {
   const accounts = await listClaudeAccounts(ownerId);
   const found = accounts.find((account) => account.name.toLowerCase() === name.trim().toLowerCase());
   if (found) return found;
-  throw new ClaudeAccountError(`There is no Claude account named ${name}. There is ${accounts.map((account) => account.name).join(", ")}.`);
+  const known = accounts.length ? `There is ${accounts.map((account) => account.name).join(", ")}` : "Nobody added one yet, in Settings, Claude accounts";
+  throw new ClaudeAccountError(`There is no Claude account named ${name}. ${known}.`);
 }
 
 export async function addClaudeAccount(ownerId: string, name: string, text: string) {
@@ -93,12 +96,12 @@ export async function renameClaudeAccount(ownerId: string, id: string, name: str
   if (!data?.length) throw new ClaudeAccountError(GONE);
 }
 
-// The default account is also that of the test user, so only its owner replaces its token, on the page.
-export async function replaceClaudeToken(ownerId: string, id: string, text: string, mayBeDefault: boolean) {
+// The shared account is also that of a test person, so only the first person replaces its token, on the page.
+export async function replaceClaudeToken(ownerId: string, id: string, text: string, mayBeShared: boolean) {
   const token = readToken(text);
   const arn = await secretOf(ownerId, id);
-  if (arn === null && !mayBeDefault) {
-    throw new ClaudeAccountError("Only the owner replaces the token of the default account, in Settings, Claude accounts.");
+  if (arn === null && !mayBeShared) {
+    throw new ClaudeAccountError("Only the owner replaces the token of this account, in Settings, Claude accounts.");
   }
   await tokens().replace(arn, token);
   const stored = adminClient()
@@ -112,9 +115,9 @@ export async function replaceClaudeToken(ownerId: string, id: string, text: stri
 // repeated.
 export async function removeClaudeAccount(ownerId: string, id: string) {
   const arn = await secretOf(ownerId, id);
-  if (arn === null) throw new ClaudeAccountError("The default account cannot be removed.");
+  if (arn === null) throw new ClaudeAccountError("This account cannot be removed.");
   await tokens().remove(arn);
-  const { error } = await adminClient().from("claude_accounts").update({ removed_at: new Date().toISOString() }).eq("id", id);
+  const { error } = await adminClient().from("claude_accounts").update({ removed_at: new Date().toISOString() }).eq("id", id).eq("owner_id", ownerId);
   if (error) throw new Error(`Removing the Claude account failed: ${error.code}`);
 }
 

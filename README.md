@@ -64,7 +64,7 @@ Changing screens does not wait for the server. The browser keeps the list of thr
 
 The browser names a new thread, so its address and its composer are there from the moment it is sent. What is written or stopped before anvil has the thread waits in the browser and follows in order. It stays there until anvil confirms it, also when the page closes, and nothing that is sent twice happens twice (`app/(app)/ask.ts`). Files are the exception: they are safe once they are uploaded.
 
-In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, bots, write access, approvals and the audit log. The old `/bots` links redirect there.
+In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, Claude accounts, [secrets](docs/deploy.md#secrets), bots, write access, approvals and the audit log. The old `/bots` links redirect there.
 
 ## Machines
 
@@ -75,6 +75,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 | `ANVIL_AWS_APP_ROLE_ARN` | `AppRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN` | `ClaudeTokenRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
+| `ANVIL_AWS_SECRETS_ROLE_ARN` | `SecretsRoleArn` |
 | `ANVIL_AWS_THREAD_STORAGE_ROLE_ARN` | `ThreadStorageRoleArn` |
 | `ANVIL_AWS_FILES_BUCKET` | `FilesBucket` |
 | `ANVIL_AWS_MACHINES_NAME` | `MachinesName` |
@@ -82,7 +83,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 
 Only the `machines` Lambda starts, stops and destroys machines; web and the worker ask it. There is no maximum of machines, no budget block and no time limit; the only ceiling is the EC2 vCPU quota of the AWS account. A start that fails is tried 3 times and never holds back other threads. A thread that works for 4 hours leaves one notice, and so does a machine whose work could not be saved.
 
-Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email to `ANVIL_OWNER_EMAIL`, through Resend. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or the [e2e user](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
+Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email, through Resend, to the address that the owner of the thread wrote in Settings, or to nobody without one. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or a [test person](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
 
 `GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
 
@@ -94,7 +95,7 @@ While the page is connected it sends `watch` every 20 seconds, and the machine d
 
 ## What runs on a machine
 
-Every machine has the worker, Git, Node.js and Claude. A project can declare the rest in `.anvil/workflow.yml`. See [docs/workflow.md](docs/workflow.md).
+Every machine has the worker, Git, Node.js and Claude. A project can declare what a thread runs in `.anvil/workflow.yml`, see [docs/workflow.md](docs/workflow.md), and what its machine has installed in `.anvil/environment.yml`, see [docs/environment.md](docs/environment.md).
 
 ## Plans and approval
 
@@ -102,6 +103,8 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
+- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread until they add one.
+- Only the rule about pushing straight to the main branch is shared. It belongs to the repository (`repository_rules`), so a change applies to everybody who works on it, and is in the audit log of each of them.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.
 - The page of a plan and the MCP tool `plan` say who wrote and who decided each version, a bot or the owner, and the audit log keeps it. A delegation, under "Approving for you" in Settings, is not needed for this. If there is one, it is recorded with the decision.
@@ -131,12 +134,12 @@ anvil tells a bot about its own threads with a webhook, such as a Grok Bot routi
 
 ## Repository access
 
-A GitHub App gives threads access to chosen repositories. "Add project" in the composer lists what the App can see and registers one; the MCP tools `list_available_repos` and `register_project` do the same, and `list_projects` lists the projects. Threads the owner starts on a project can write: their commits go to the branch `anvil/<thread id>`. The machine only ever gets a one-hour, read-only token for one repository. When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It pushes to the default branch only in projects where the owner allows it under "Projects and write access" in Settings, on top of its latest commit; if that conflicts, the commits go to `anvil/<thread id>` instead. It never overwrites history.
+A GitHub App gives threads access to chosen repositories. "Add project" in the composer lists what both the person and the App reach and registers one; the MCP tools `list_available_repos` and `register_project` do the same, and `list_projects` lists the projects. Threads the owner starts on a project can write: their commits go to the branch `anvil/<thread id>`. The machine never gets a token of GitHub: its git and gh read the one repository of the thread through [a proxy](apps/worker/README.md#git-and-gh). When a thread has write access, a trusted Lambda (`apps/publisher`) pushes the commits the machine saved, and opens a pull request only if whoever requested the thread asked for one. It pushes to the default branch only in projects where the owner allows it under "Projects and write access" in Settings, on top of its latest commit; if that conflicts, the commits go to `anvil/<thread id>` instead. It never overwrites history.
 
 Write access is off by default and belongs to one bot on one project. The owner turns it on and off under "Projects and write access" in Settings, with a fresh passkey check to turn it on. anvil checks it when a thread is created and again right before each push, and records every grant, revoke and push in the audit log, along with every token issued or revoked.
 
-1. Create a GitHub App with repository permissions Contents (read and write), Pull requests (read and write) and Workflows (read and write), and no webhook. With the last one, delivered commits can change `.github/workflows`; every installation has to accept it, or GitHub refuses the token `apps/publisher` asks for and nothing is delivered.
-2. Install it on the chosen repositories only. It can be public: anvil ignores installations on accounts that are not in [its list](docs/deploy.md#github-accounts).
+1. Create a GitHub App with repository permissions Contents (read and write), Pull requests (read and write), Workflows (read and write), Actions (read) and Checks (read), and no webhook. With Workflows, delivered commits can change `.github/workflows`; every installation has to accept it, or GitHub refuses the token `apps/publisher` asks for and nothing is delivered.
+2. Install it on the chosen repositories only. It can be public: each person reaches only the repositories that [GitHub gives them](docs/deploy.md#access-to-a-repository).
 3. After the infrastructure is deployed, store `{"appId": "...", "privateKey": "..."}` in the secret named by the `GitHubAppSecret` output, as [docs/deploy.md](docs/deploy.md) shows. Until then, threads that ask for repository access fail. Afterwards it works without another release.
 
 ## Credits

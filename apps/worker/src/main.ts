@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { chown, mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { format, promisify } from "node:util";
 import { runAgent } from "./agent.js";
 import { artifactsTool } from "./artifacts.js";
 import { downloadAttachments } from "./attachments.js";
@@ -11,7 +11,8 @@ import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { NoClaudeToken, readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
-import { installDependencies } from "./dependencies.js";
+import { installDeclared, installDependencies } from "./dependencies.js";
+import type { Commands } from "./isolated.js";
 import { desktopOf } from "./desktop.js";
 import {
   assertNothingOutranks,
@@ -22,23 +23,27 @@ import {
 } from "./environment.js";
 import { assertManagedSettings, installManagedSettings } from "./managed-settings.js";
 import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.js";
-import { land } from "./landing.js";
+import { gitHubRelayOf, repositoryOf } from "./github.js";
+import { land, removeSecrets } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import { defaultChoice, readChoice, type Delivery, type FinishReport, type HeartbeatReply, type ModelCalls, type TurnGrant, type TurnMessage } from "@anvil/protocol";
+import { defaultChoice, readChoice, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
-import { redactor } from "./redact.js";
+import { finder, redactor } from "./redact.js";
+import { readSecrets, removeSecretsFile, writeSecretsFile } from "./secrets.js";
+import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
+import { applyTemplate } from "./template.js";
 import type { WorkerTool } from "./tools.js";
 import { shareTurboCache } from "./turbo.js";
 import { readVitals } from "./vitals.js";
 
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
-const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
+const setupScript = (name: Setup) => fileURLToPath(new URL(`../setup/${name}.sh`, import.meta.url));
 // What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop. While the
 // agent has messages to read it asks as often as LOOK, because somebody can want one back.
 const HEARTBEAT = 5_000;
@@ -51,6 +56,16 @@ const RENEW = 60 * 60_000;
 
 // Set while the machine is on only to save.
 let saving = false;
+
+// A log can have a fence of its own.
+const fenced = (log: string) => `~~~~~~\n${log}\n~~~~~~`;
+// Of the turn that runs, or of the last one.
+let redact = redactor([]);
+const clean = (text: string) => redact.clean(text);
+for (const method of ["log", "error"] as const) {
+  const write = console[method].bind(console);
+  console[method] = (...said) => write(clean(format(...said)));
+}
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
 
@@ -156,6 +171,8 @@ function connect(anvil: Anvil, database: Database, firstToken: string, { show, c
   };
 }
 
+type OfTurn = Pick<TurnGrant, "repository" | "ownerId">;
+
 type Turn = {
   user: AgentUser;
   grant: TurnGrant;
@@ -163,10 +180,11 @@ type Turn = {
   database: Database;
   link: ReturnType<typeof connect>;
   processes: ReturnType<typeof agentProcesses>;
-  open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
+  github: ReturnType<typeof gitHubRelayOf>;
+  open: (grant: OfTurn) => Promise<ThreadSession>;
 };
 
-function cleaned(report: FinishReport, clean: (text: string) => string): FinishReport {
+function cleaned(report: FinishReport): FinishReport {
   switch (report.outcome) {
     case "done":
       return { ...report, response: clean(report.response) };
@@ -177,7 +195,7 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
   }
 }
 
-async function runTurn({ user, grant, anvil, database, link, processes, open }: Turn) {
+async function runTurn({ user, grant, anvil, database, link, processes, github, open }: Turn) {
   const turn = Number(grant.turnId);
   await turnStarted(turn);
   const abort = new AbortController();
@@ -189,15 +207,17 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   type News = { messages: TurnMessage[]; removing: string[] } | null;
   let beating: Promise<News> | null = null;
   let following: Promise<News> | null = null;
-  const env = commandEnvironment(user, grant.desktop);
-  let clean = redactor([]);
+  const repository = grant.repository && repositoryOf(grant.repository);
+  const commands: Commands = { env: commandEnvironment(user, grant.desktop, repository), clean };
+  let holdsSecret: ReturnType<typeof finder> = null;
+  let secrets: { names: string[]; file: string | null } = { names: [], file: null };
   const measured = modelCalls();
   const chosen = { now: readChoice(grant) ?? defaultChoice };
   const shown = progress(
     async (update) => {
       if (!(await database.progress(turn, update))) await anvil.progress(link.token(), update);
     },
-    (text) => clean(text),
+    () => redact,
   );
   const box = inbox({
     fetchFiles: ({ attachments }) => downloadAttachments(attachments, abort.signal),
@@ -250,14 +270,33 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   let report: FinishReport;
   let outputs: Record<string, unknown> = {};
   let claudeToken = "";
+  // What of the environment of the project did not work. The agent hears of it, and works without.
+  const problems: string[] = [];
+  const { template, install } = grant.environment ?? {};
+  const prepareEnvironment = async () => {
+    const broken = template ? await applyTemplate(template, abort.signal) : null;
+    if (!broken) return;
+    const log = clean(broken.log);
+    problems.push(`Not everything in .anvil/environment.yml could be installed on this machine. Work with what there is, and tell the person if it matters. The end of the log:\n\n${log}`);
+    if (broken.fresh) shown.say(`The environment of this project was not installed completely, and the work goes on without it. The end of the log:\n\n${fenced(log)}`);
+  };
+  const prepareDependencies = async (again: boolean) => {
+    if (!install) return installDependencies(user, commands, abort.signal);
+    const output = await installDeclared(user, install, commands, abort.signal, again);
+    if (output === null) return;
+    problems.push(`\`${install}\` failed before you started. The end of its output:\n\n${output}`);
+    shown.say(`\`${install}\` failed, and the work goes on without it. The end of its output:\n\n${fenced(output)}`);
+  };
   const askClaude = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>
     runAgent({
       user,
       claudeToken,
       desktop: grant.desktop,
+      repository,
+      secrets,
       prompt,
       chosen,
-      artifacts: grant.artifacts,
+      instructions: instructions(grant, secrets.names, problems),
       signal: abort.signal,
       control: link.control,
       prepare: () => prepare(user),
@@ -271,11 +310,11 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       },
       applied: measured.applied,
       tools: [
-        ...processes(env, box),
+        ...processes(commands, box),
         artifactsTool(user.workspace, (paths) =>
-          opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact)),
+          opened.saveArtifacts(paths, (artifact) => anvil.artifact(link.token(), artifact), clean),
         ),
-        outputsTool(clean, (given) => {
+        outputsTool((given) => redact.cleanAll(given), (given) => {
           outputs = { ...outputs, ...given };
         }),
         ...tools,
@@ -283,10 +322,15 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     });
   try {
     await prepare(user);
-    const opened = await open(grant.repository);
+    const opened = await open(grant);
     session = opened;
     claudeToken = await readClaudeToken(grant.claude);
-    clean = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : [])]);
+    const values = await readSecrets(grant.secrets);
+    redact = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
+    holdsSecret = finder(Object.values(values));
+    // The names that break the machine cannot be stored, so nothing of the environment of a command is lost here.
+    commands.env = { ...commands.env, ...values };
+    secrets = { names: Object.keys(values).sort(), file: await writeSecretsFile(values, user) };
     await downloadAttachments(grant.attachments, abort.signal);
     const offered = grant.messages.filter((message) => message.offered);
     if (offered.length) box.recall(await opened.conversation(), offered);
@@ -294,15 +338,16 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
     await box.withdraw(wantedBack(grant.messages));
     taking = true;
+    await prepareEnvironment();
     await Promise.all([
-      installDependencies(user, env, abort.signal),
-      grant.setup.includes("docker") && promisify(execFile)("bash", [DOCKER_SETUP], { signal: abort.signal }),
+      prepareDependencies(false),
+      ...grant.setup.map((name) => promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal })),
     ]);
 
     report = await runSteps({
       steps: grant.steps,
       user,
-      env,
+      commands,
       signal: abort.signal,
       begin(index) {
         step = index;
@@ -314,7 +359,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
           ? [
               planTool({
                 schema: grant.plan.schema,
-                redact: clean,
+                clean: (plan) => redact.cleanAll(plan),
                 check: (plan) => anvil.checkPlan(link.token(), plan),
                 accept: (plan) => {
                   proposal = plan;
@@ -335,7 +380,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   await shown.flush();
   if (session && grant.artifacts.length) {
     const artifacts = await session
-      .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact))
+      .saveArtifacts(grant.artifacts, (artifact) => anvil.artifact(link.token(), artifact), clean)
       .catch((error) => ({ saved: 0, problems: [clean(describe(error))] }));
     if (report.outcome === "done") report = { ...report, artifacts };
   }
@@ -344,15 +389,34 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   const untold = () => !canceled && (box.unreported().read.length > 0 || box.unreported().removed.length > 0 || measured.unsent().calls.length > 0);
   let finished = false;
   let unresolved: string | null = null;
+  let refusedCommit: string | null = null;
   // Again each time the default branch moved and conflicts with the commits, until they land or the agent gives up.
   for (let again = false; ; again = true) {
     if (report.outcome === "done") report = { ...report, outputs };
     if (session && report.outcome === "done" && grant.repository?.access === "write") {
-      const delivery = await session.saveCommits().then(
-        (commit): Delivery | null => commit === null ? null : { commit, unresolved },
-        (error): Delivery => ({ error: clean(describe(error)) }),
-      );
-      if (delivery) report = { ...report, delivery };
+      const opened = session;
+      const found = await opened.saveCommits(holdsSecret).catch((error) => ({ error: clean(describe(error)) }));
+      if (found && "error" in found) report = { ...report, delivery: found };
+      else if (found?.secretsIn.length) {
+        const { commit, secretsIn } = found;
+        const places = secretsIn.map(clean);
+        console.log(`The commits have the value of a secret in ${places.join(", ")}`);
+        // The same commits again mean that the agent changed nothing.
+        const answered = commit === refusedCommit
+          ? { unresolved: "The agent did not take it out" }
+          : await removeSecrets(places, (prompt) => askClaude(opened, prompt, false)).catch((error) => ({ unresolved: describe(error) }));
+        refusedCommit = commit;
+        await shown.flush();
+        if ("said" in answered) {
+          report = { ...report, response: `${report.response}\n\n${answered.said}` };
+          continue;
+        }
+        if ("failed" in answered) report = answered.failed;
+        else {
+          const why = clean(answered.unresolved) || "The agent gave no reason";
+          report = { ...report, delivery: { error: `Not delivered: the commits have the value of a secret in ${places.join(", ")}. ${why}` } };
+        }
+      } else if (found) report = { ...report, delivery: { commit: found.commit, unresolved } };
     }
     await session
       ?.save(grant.turnId, again)
@@ -364,16 +428,17 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     }
     finished = !canceled;
     if (!finished) break;
-    const { conflict } = await anvil.finish(link.token(), cleaned(report, clean));
+    const { conflict } = await anvil.finish(link.token(), cleaned(report));
     if (!conflict || !session || report.outcome !== "done") break;
 
     ends = false;
     const opened = session;
+    await github.use(conflict.repository);
     const landed = await land({
       conflict,
       session: opened,
       ask: (prompt) => askClaude(opened, prompt, false),
-      installDependencies: () => installDependencies(user, env, abort.signal),
+      installDependencies: () => prepareDependencies(true),
     }).catch((error) => ({ unresolved: describe(error) }));
     await shown.flush();
     if ("failed" in landed) report = landed.failed;
@@ -385,6 +450,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   await following;
   await beating;
   clearTimeout(nextBeat);
+  await removeSecretsFile();
   await turnEnded();
   return finished;
 }
@@ -406,7 +472,10 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
 
   const processes = agentProcesses(user);
   let session: ThreadSession | null = null;
-  const open = async (repository: TurnGrant["repository"]) => {
+  const github = gitHubRelayOf(user, link.token);
+  const open = async ({ repository: grant, ownerId }: OfTurn) => {
+    if (grant) await github.use(grant);
+    const repository = grant && repositoryOf(grant);
     if (session) return session;
     session = await openSession({
       threadId: first.threadId,
@@ -416,20 +485,20 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
       repository,
     });
     if (repository) {
-      await shareTurboCache(user, repository).catch((error) => console.error(`No shared turbo cache: ${describe(error)}`));
+      await shareTurboCache(user, repository, ownerId).catch((error) => console.error(`No shared turbo cache: ${describe(error)}`));
     }
     return session;
   };
 
   if (first.purpose === "save") {
     saving = true;
-    await (await open(null)).save(first.turnId);
+    await (await open({ repository: null })).save(first.turnId);
     return;
   }
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, database, link, processes, open });
+    const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
     grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
   }
@@ -446,7 +515,7 @@ try {
     token = current;
   });
 } catch (error) {
-  problem = redactor([])(describe(error));
+  problem = clean(describe(error));
   refused = error instanceof Refused;
   console.error(problem);
 }

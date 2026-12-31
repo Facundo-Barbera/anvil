@@ -6,8 +6,8 @@ import { Machines } from "./machines";
 export const metadata: Metadata = { title: "Machines - anvil" };
 
 export default async function MachinesPage() {
-  const owner = await requireAccess("passkey");
+  const { id } = await requireAccess("passkey");
   const view = machineView.parse({ size: 25 });
-  const initial = await machineReport(owner, view);
+  const initial = await machineReport(id, view);
   return <Machines initial={initial} first={{ ...view, month: initial.month }} />;
 }

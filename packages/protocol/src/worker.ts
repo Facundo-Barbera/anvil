@@ -1,12 +1,16 @@
 import type { Direct } from "./direct.js";
+import type { Environment } from "./environment.js";
 import type { Effort, Model } from "./models.js";
-import type { WorkspaceToken } from "./publisher.js";
 
-export interface RepositoryGrant extends WorkspaceToken {
+// The address of the GitHub proxy of anvil, and the ticket of the worker as its token. An earlier website sends the address
+// at GitHub and a token that reads there.
+export interface RepositoryGrant {
   access: "read" | "write";
+  cloneUrl: string;
+  token: string;
 }
 
-export type Setup = "docker";
+export type Setup = "docker" | "postgres" | "redis";
 
 export type Step = { run: string; background?: boolean } | { agent: string } | { approval: string };
 
@@ -64,6 +68,8 @@ export type TurnGrant = Grant & {
   purpose: "turn";
   steps: GrantedStep[];
   setup: Setup[];
+  // Missing from an earlier website.
+  environment?: Pick<Environment, "install" | "secrets" | "dev"> & { template: { key: string; url: string } | null };
   desktop: boolean;
   artifacts: string[];
   attachments: AttachedFile[];
@@ -73,7 +79,11 @@ export type TurnGrant = Grant & {
   fast?: boolean;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
+  // Whose thread it is, for the folder of the turbo cache. An earlier website does not say.
+  ownerId?: string;
   claude: { secretId: string; region: string; credentials: SecretCredentials };
+  // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
+  secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
 };
 
 export type SaveGrant = Grant & { purpose: "save" };
@@ -147,6 +157,8 @@ export type FailureCode =
   | "stopped_by_owner"
   | "rate_limited"
   | "session_failed"
+  // Its person has none, so no machine started.
+  | "no_claude_account"
   | "workflow_invalid"
   | "access_unavailable"
   | "delivery_conflict";
@@ -167,7 +179,7 @@ export type Failure = {
 // conflict comes back to the worker instead. An earlier worker sends neither and cannot take one back.
 export type Delivery = { commit: string; unresolved?: string | null } | { error: string };
 
-// The turn is still open: the agent solves this, and the worker reports again. The token reads the repository.
+// The turn is still open: the agent solves this, and the worker reports again.
 export type DeliveryConflict = { branch: string; repository: RepositoryGrant };
 
 export type FinishReply = { conflict?: DeliveryConflict };

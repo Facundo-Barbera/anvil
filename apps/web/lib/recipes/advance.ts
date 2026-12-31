@@ -11,6 +11,8 @@ import {
 } from "@anvil/recipes";
 import { chooseModel, defaultChoice, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
+import { signed } from "@/lib/github/signature";
+import { runUrl } from "@/lib/mcp/links";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
@@ -60,7 +62,7 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
     if (origin !== "https://api.github.com" || (pathname !== root && !pathname.startsWith(`${root}/`))) {
       throw new RepositoryError("invalid_input", `${path} is outside of the repository of the project`);
     }
-    return repositories.read(repository, path && `/${path}`);
+    return repositories.read(run.owner_id, repository, path && `/${path}`);
   };
   return {
     read,
@@ -71,7 +73,8 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
       if (missing.length) throw new Error(`The job does not declare ${missing.join(", ")}, which ${change.kind} needs`);
       // It refuses what the run may not write.
       await call("record_recipe_write", { p_run_id: run.id, p_change: describeChange(change) });
-      return repositories.change(repository, project.deliver_to_default, change);
+      const wanted = change.kind === "open-pull-request" ? { ...change, body: await signed(change.body, run.owner_id, runUrl(run.id)) } : change;
+      return repositories.change(run.owner_id, repository, project.deliver_to_default, wanted);
     },
   };
 }

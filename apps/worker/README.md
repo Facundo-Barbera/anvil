@@ -17,6 +17,19 @@ The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the
 
 The checks in step 2 run again before every agent step, because the agent could have changed files in between.
 
+## Git and gh
+
+No token of GitHub is on the machine. `src/github.ts` is a relay on `127.0.0.1:9418` for git and on the socket `/run/anvil-gh.sock` for gh, and neither needs a login. It passes each request to `/api/proxy` of web and adds the token of the worker, which stays in the worker's process. That token also opens the rest of `/api/worker` for the thread, so the relay refuses every address that would leave the proxy.
+
+- The Git settings of the system replace `https://github.com/<owner>/<name>` with the relay, only for the repository of the thread. The worker's own clone and fetch name the relay themselves.
+- gh talks to the socket through its setting `http_unix_socket`. `GH_REPO` names the repository, because gh does not recognize the address of the relay. `GH_HOST` would not work: gh then insists on HTTPS.
+
+In web, `lib/github/proxy.ts` has the list of what can be read: clone, fetch and LFS downloads, the contents and history, Actions with logs and artifacts, and checks. It takes the repository from the thread, and only while its turn runs. Everything else is refused, also pushes, pull requests and GraphQL. For each operation the publisher mints a token for that repository with one permission (`proxy-token`), and web revokes it when the answer ends. Web follows redirects itself, without the token, so signed addresses do not reach the machine either. If an account has not accepted a permission, the refusal says where to accept it. An answer can take 300 seconds, also a clone.
+
+The log of web has the thread, the kind of operation, the status and the bytes.
+
+An earlier website sends an address at GitHub and a token for it. The relay then uses those for git, and gh has no API.
+
 ## Saved sessions
 
 `lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
@@ -65,7 +78,9 @@ When the grant has a `plan`, the turn must end with a proposal. The agent loses 
 
 What the agent starts with `start_process` (`src/processes.ts`) runs the same way, but belongs to the worker: it outlives the turn and ends when the worker leaves. Its output is in `~/.anvil/processes`, written and read as `anvil-agent`. It does not count as work, so an idle machine stops as before. `wait_process` waits for one of them without asking again and again.
 
-Before the steps, `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
+Before the steps, `src/template.ts` runs `scripts/apply-environment.sh` if the project has an [environment](../../docs/environment.md) and the machine did not start from its image, and `setup/` starts its services. A template that fails does not stop the thread: the agent and the page get the end of the log. Then `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
+
+`scripts/packages.txt` lists the system packages that every machine has, and `scripts/tools.sh` installs gh, bun and pnpm, pinned by version and SHA-256, in `/opt/tools`. A machine starts without the three if a download fails, and the build of an image fails.
 
 `scripts/browser.sh` installs Chromium and the command `browse` in `/opt/browser`. The worker never uses them, and starts without them if that install fails.
 
@@ -74,6 +89,22 @@ Before the steps, `src/dependencies.ts` installs the dependencies of a repositor
 The token of the worker lasts 12 hours and is renewed with every answer of web, which the worker asks at least once an hour, so a turn has no time limit.
 
 When anvil or its database does not answer, the worker keeps the turn and goes on asking, also to report it, until it gets an answer or is refused. The pauses grow to 30 seconds and are never the same for two workers, so they do not all come back in the same moment. Only one heartbeat is on its way at a time.
+
+## Secrets
+
+`src/secrets.ts` reads the [secrets](../../docs/deploy.md#secrets) of the person and the project once per turn. Commands get them, and the environment of the Claude process does not. `start_process`, the steps and the install of dependencies get them directly. What `start_process` started keeps the values it began with.
+
+For Bash they are in `/run/anvil/secrets.sh`, in memory and readable only by `anvil-agent`, until the turn ends. `CLAUDE_ENV_FILE` points at a second file that only sources it. This was tried with Claude Code 0.3.358 of the Agent SDK and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on:
+
+| Tried | Result |
+| --- | --- |
+| `BASH_ENV`, in the environment or in the settings | The command itself does not have the variables. Only a shell that it starts does |
+| `CLAUDE_ENV_FILE` with the values in it | Works. But its text goes in front of every command, and with more than 128 KB no command runs |
+| `CLAUDE_ENV_FILE` with a line that sources the values | Works, also with 160 KB |
+
+`src/redact.ts` replaces a value with `[redacted]`: plain, in base64, as in a URL or in JSON, and each line of a value with several. It covers the live conversation, answers, outputs, plans, failures, the output of processes, the log of the worker, and text files kept as artifacts. Text is cleaned before it is cut, and the live text holds back an end that could be the start of a value. It does not cover what the agent itself reads: its conversation and its files are saved in S3 as they are, where only its thread reads them.
+
+Before a delivery, `findInCommits` in `repo/workspace.ts` looks for the values in what the new commits add, one by one, also in their messages. If one is there, nothing is uploaded and the same agent gets the names of the files and rewrites the commits. The worker then looks again. If the agent changes nothing or says that it cannot, the delivery fails and says where the value is.
 
 ## Delivery
 
@@ -102,6 +133,10 @@ The same file sets how the agent works: 10 minutes for a Bash command and up to 
 The model, its effort and fast mode are not in it, because each thread has its own. The grant of a turn names them, a message can change them in the middle of one, and `src/agent.ts` gives them to Claude Code. A worker says `choices` when it asks for work. One that does not is from before them: anvil leaves it only the turns it can do, Opus or Sonnet in medium.
 
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
+
+## Dev servers on Fargate
+
+The release has a second program, `dist/src/dev-server.js`, which runs in a container of [Fargate](../../infra/README.md#dev-servers-on-fargate) instead of the worker. It gets one run of one dev server from `/api/servers/boot`, gets the code, runs `install` and `dev.run` as `anvil-agent`, and tells web when it is ready, unused or broken. Its log goes through the same redactor as that of the worker. `server-gate.ts` is the only thing that listens to the outside.
 
 ## Release
 

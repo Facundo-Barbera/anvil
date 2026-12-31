@@ -40,6 +40,20 @@ function issued(credentials: Credentials | undefined) {
   };
 }
 
+// Credentials for one turn that can do nothing but this.
+async function sessionFor(tokens: ReturnType<typeof tokenService>, threadId: string, roleArn: string, statements: object[]) {
+  const { AssumeRoleCommand, sts } = await tokens();
+  const { Credentials } = await sts.send(
+    new AssumeRoleCommand({
+      RoleArn: roleArn,
+      RoleSessionName: sessionName(threadId),
+      DurationSeconds: SHORTEST_SESSION,
+      Policy: JSON.stringify({ Version: "2012-10-17", Statement: statements }),
+    }),
+  );
+  return issued(Credentials);
+}
+
 export function claudeSecretAccess(
   access: AwsAccess,
   { roleArn, secretArn: defaultArn }: { roleArn: string; secretArn: string },
@@ -50,19 +64,55 @@ export function claudeSecretAccess(
     // The access to the token of one account, and to no other. Without a secret of its own it is the default one.
     async grant(threadId: string, ownArn: string | null): Promise<TurnGrant["claude"]> {
       const secretArn = ownArn ?? defaultArn;
-      const { AssumeRoleCommand, sts } = await tokens();
-      const { Credentials } = await sts.send(
-        new AssumeRoleCommand({
-          RoleArn: roleArn,
-          RoleSessionName: sessionName(threadId),
-          DurationSeconds: SHORTEST_SESSION,
-          Policy: JSON.stringify({
-            Version: "2012-10-17",
-            Statement: [{ Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secretArn }],
-          }),
-        }),
-      );
-      return { secretId: secretArn, region: access.region, credentials: issued(Credentials) };
+      const credentials = await sessionFor(tokens, threadId, roleArn, [
+        { Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secretArn },
+      ]);
+      return { secretId: secretArn, region: access.region, credentials };
+    },
+  };
+}
+
+// The access to the secrets under these paths of Parameter Store, and to no others.
+export function turnSecretAccess(access: AwsAccess, roleArn: string) {
+  const tokens = tokenService(access);
+  return async (threadId: string, paths: string[]): Promise<TurnGrant["secrets"]> => {
+    if (!paths.length) return null;
+    const credentials = await sessionFor(tokens, threadId, roleArn, [
+      { Effect: "Allow", Action: "ssm:GetParametersByPath", Resource: paths.map((path) => `arn:aws:ssm:${access.region}:*:parameter${path}*`) },
+      {
+        Effect: "Allow",
+        Action: "kms:Decrypt",
+        Resource: "*",
+        Condition: { StringEquals: { "kms:ViaService": `ssm.${access.region}.amazonaws.com` } },
+      },
+    ]);
+    return { paths, region: access.region, credentials };
+  };
+}
+
+export type TurnSecretAccess = ReturnType<typeof turnSecretAccess>;
+
+// Stores and removes the secrets of people. Nothing here can read one.
+export function secretStore(access: AwsAccess) {
+  const parameters = once(async () => {
+    const { SSMClient, ...commands } = await import("@aws-sdk/client-ssm");
+    return { ...commands, client: new SSMClient(access) };
+  });
+
+  return {
+    async put(name: string, value: string) {
+      const { client, PutParameterCommand } = await parameters();
+      // AWS charges only for a value over 4 KB, and picks that type by itself.
+      await client.send(new PutParameterCommand({ Name: name, Value: value, Type: "SecureString", Tier: "Intelligent-Tiering", Overwrite: true }));
+    },
+    // One that is already gone is no error.
+    async remove(name: string) {
+      const { client, DeleteParameterCommand, ParameterNotFound } = await parameters();
+      try {
+        await client.send(new DeleteParameterCommand({ Name: name }));
+      } catch (error) {
+        if (!(error instanceof ParameterNotFound)) throw error;
+      }
     },
   };
 }

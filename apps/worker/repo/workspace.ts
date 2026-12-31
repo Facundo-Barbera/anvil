@@ -1,9 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { COMMITTER } from "@anvil/git";
-import type { RepositoryGrant } from "@anvil/protocol";
 import { git as gitIn, gitLine, gitToFile, shell, tryGit, type Repo } from "../lifecycle/run-as.js";
-import { git, type Identity } from "./git.js";
+import { git, gitHubAddress, relayAddress, type Identity } from "./git.js";
 
 const DELIVERY_SUBJECT = "anvil thread ";
 const SANDBOX_NAME =
@@ -12,8 +11,9 @@ const SANDBOX_LOCKS = [".git/config.lock", ".git/config.worktree.lock"];
 const LIST_EMPTY =
   'for path; do find "./$path" -maxdepth 0 -type f -empty -printf "%m %p\\0" 2> /dev/null || true; done';
 
-export async function checkout(grant: RepositoryGrant, directory: string, user: Identity, base?: string) {
-  await git(dirname(directory), ["clone", "--quiet", "--", grant.cloneUrl, directory], user, grant.token);
+export async function checkout(repository: string, directory: string, user: Identity, base?: string) {
+  await git(dirname(directory), ["clone", "--quiet", "--", `${relayAddress(repository)}.git`, directory], user);
+  await git(directory, ["remote", "set-url", "origin", `${gitHubAddress(repository)}.git`], user);
   await git(directory, ["remote", "set-url", "--push", "origin", "anvil-delivers-the-commits"], user);
   if (!base) return git(directory, ["rev-parse", "HEAD"], user);
 
@@ -21,7 +21,7 @@ export async function checkout(grant: RepositoryGrant, directory: string, user: 
     () => true,
     () => false,
   );
-  if (!present) await git(directory, ["fetch", "--quiet", "origin", base], user, grant.token);
+  if (!present) await git(directory, ["fetch", "--quiet", `${relayAddress(repository)}.git`, base], user);
   return base;
 }
 
@@ -121,11 +121,33 @@ async function writeIndexedChanges(repo: Repo, base: string) {
   if (written.length || removed.length) console.log(`Changed only in the index, so written to the disk: ${[...written, ...removed].join(", ")}`);
 }
 
+// Where the new commits have what `finds` looks for: files by name, and messages by commit. What the clone brought and
+// `known`, which came from the default branch later, is not new.
+export async function findInCommits(directory: string, known: string[], user: Identity, finds: (text: string) => boolean) {
+  const repo = { dir: directory, user };
+  const commits = await gitLine(repo, ["rev-list", "HEAD", "--not", ...known, "--remotes=origin"]);
+  const places = new Set<string>();
+  for (const commit of commits.split("\n").filter(Boolean)) {
+    if (finds(await gitIn(repo, ["log", "-1", "--format=%B", commit]))) places.add(`the message of commit ${commit.slice(0, 12)}`);
+    // Of a merge, only what neither side had.
+    const patch = await gitIn(repo, [
+      "-c", "core.quotePath=false", "log", "-1", "--format=", "--patch", "--remerge-diff", "--text", "--unified=0", "--no-renames",
+      "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", commit,
+    ]);
+    for (const file of patch.split(/^diff --git /m).slice(1)) {
+      const path = /^\+\+\+ "?b\/(.*?)"?\t?$/m.exec(file)?.[1];
+      if (!path) continue;
+      const added = file.slice(file.search(/^@@/m)).split("\n").filter((line) => line.startsWith("+")).map((line) => line.slice(1));
+      if (finds(path) || finds(added.join("\n"))) places.add(path);
+    }
+  }
+  return [...places];
+}
+
 export async function saveCommits(
   directory: string,
   base: string,
   threadId: string,
-  bundle: string,
   user: Identity,
 ) {
   await removeSandboxLeftovers(directory, user);
@@ -135,12 +157,13 @@ export async function saveCommits(
     await git(directory, [...COMMITTER, "commit", "--quiet", "--no-verify", "-m", `${DELIVERY_SUBJECT}${threadId}`], user);
   }
   const commit = await git(directory, ["rev-parse", "HEAD"], user);
-  if (commit === base) return null;
+  return commit === base ? null : commit;
+}
 
+export async function bundleCommits(directory: string, base: string, bundle: string, user: Identity) {
   await gitToFile(
     { dir: directory, user },
     ["bundle", "create", "--quiet", "--version=2", "-", "HEAD", `^${base}`],
     bundle,
   );
-  return commit;
 }

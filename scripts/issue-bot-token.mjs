@@ -7,8 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-const E2E = "e2e@anvil.bixku.dev";
-
 const { values, positionals } = parseArgs({ options: { write: { type: "string" } }, allowPositionals: true });
 const [written, secretId] = positionals;
 // The same handle as botHandle of the website.
@@ -53,8 +51,7 @@ store(token);
 // The same functions the Bots page calls, with the claims of an owner who just used their passkey.
 sql(
   `begin;
-select distinct u.id as owner, u.email from public.projects p join auth.users u on u.id = p.owner_id
-where u.email <> :'e2e' \\gset
+select u.id as owner, u.email from public.people p join auth.users u on u.id = p.user_id where p.is_admin \\gset
 select set_config('request.jwt.claims', json_build_object('sub', :'owner', 'email', :'email',
   'amr', json_build_array(json_build_object('method', 'passkey', 'timestamp', extract(epoch from clock_timestamp()))))::text, true);
 insert into public.clients (owner_id, name) values (:'owner', :'bot') on conflict (owner_id, name) do nothing;
@@ -68,7 +65,6 @@ select public.grant_repository_write(:'project', :'client') where public.active_
 }
 commit;`,
   {
-    e2e: E2E,
     bot,
     hash: createHash("sha256").update(token).digest("hex"),
     hint: token.slice(-4),

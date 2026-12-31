@@ -1,5 +1,4 @@
-import type { ThreadAccess } from "@/lib/threads/types";
-import type { ActionRequest, ActionResponse, AvailableRepository, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
+import type { ActionRequest, ActionResponse, AvailableRepository, GitHubUser, ProxyPermission, ProxyToken, Published, PublishRequest, RepositoryChange, RepositoryChanged, WorkspaceToken } from "@anvil/protocol";
 import { RepositoryError } from "@anvil/protocol";
 
 export type BundleStore = { downloadUrl(threadId: string, commit: string): Promise<string> };
@@ -11,15 +10,24 @@ export type WriteLog = {
   finish(writeId: number, published: Published): Promise<void>;
 };
 
-type PublishInput = Omit<PublishRequest, "action" | "bundleUrl"> & { threadId: string };
+type PublishInput = Omit<PublishRequest, "action" | "caller" | "bundleUrl"> & { person: string; threadId: string };
 
+// person is the user whose work it is.
 export interface WriteAccess {
-  available(): Promise<AvailableRepository[]>;
-  workspaceToken(repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
-  // Also reads pull requests. No machine gets it.
-  reviewToken(repository: string): Promise<WorkspaceToken>;
+  available(person: string): Promise<AvailableRepository[]>;
+  // No machine gets one of these. The second also reads pull requests.
+  readToken(person: string, repository: string): Promise<WorkspaceToken>;
+  // Fails with access_lost when GitHub says no.
+  check(person: string, repository: string): Promise<void>;
+  signInClient(): Promise<{ clientId: string | null }>;
+  // sealed holds the tokens of this user, which only the publisher can open.
+  exchangeCode(input: { code: string; verifier: string; redirectUri: string }): Promise<GitHubUser & { sealed: string }>;
+  keepTokens(person: string, sealed: string): Promise<void>;
+  reviewToken(person: string, repository: string): Promise<WorkspaceToken>;
+  // For one operation of the GitHub proxy.
+  proxyToken(person: string, repository: string, permission: ProxyPermission): Promise<ProxyToken>;
   publish(input: PublishInput): Promise<Published>;
-  change(repository: string, toDefault: boolean, change: RepositoryChange): Promise<RepositoryChanged>;
+  change(person: string, repository: string, toDefault: boolean, change: RepositoryChange): Promise<RepositoryChanged>;
 }
 
 export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleStore): WriteAccess {
@@ -30,23 +38,25 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
   }
 
   return {
-    available: () => call({ action: "list-repositories" }),
-    workspaceToken: (repository) => call({ action: "read-token", repository }),
-    reviewToken: (repository) => call({ action: "read-token", repository, pullRequests: true }),
-    async publish({ threadId, ...input }) {
+    available: (person) => call({ action: "list-repositories", caller: { person } }),
+    readToken: (person, repository) => call({ action: "read-token", caller: { person }, repository }),
+    check: async (person, repository) => void (await call({ action: "check-access", caller: { person }, repository })),
+    signInClient: () => call({ action: "sign-in-client" }),
+    exchangeCode: (input) => call({ action: "exchange-code", ...input }),
+    keepTokens: async (person, sealed) => void (await call({ action: "keep-tokens", caller: { person }, sealed })),
+    reviewToken: (person, repository) => call({ action: "read-token", caller: { person }, repository, pullRequests: true }),
+    proxyToken: (person, repository, permission) => call({ action: "proxy-token", caller: { person }, repository, permission }),
+    async publish({ person, threadId, ...input }) {
       const bundleUrl = await bundles.downloadUrl(threadId, input.commit);
-      return call({ action: "publish", ...input, bundleUrl });
+      return call({ action: "publish", caller: { person }, ...input, bundleUrl });
     },
-    change: (repository, toDefault, change) => call({ action: "change", repository, toDefault, change }),
+    change: (person, repository, toDefault, change) => call({ action: "change", caller: { person }, repository, toDefault, change }),
   };
 }
 
 export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAccess {
   return {
-    available: access.available,
-    workspaceToken: access.workspaceToken,
-    reviewToken: access.reviewToken,
-    change: access.change,
+    ...access,
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);
       const published = await access.publish(input);

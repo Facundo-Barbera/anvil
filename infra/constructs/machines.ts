@@ -9,7 +9,8 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { computeTypes, machineTags, tickPath, type RunsOn } from "@anvil/protocol";
+import { computeTypes, machineTags, templateResultKey, tickPath } from "@anvil/protocol";
+import type { DevServers } from "./dev-servers";
 import { createWorkerTemplate } from "./worker-template";
 
 const tokenParameter = "/anvil/sweeper-token";
@@ -21,6 +22,7 @@ interface MachinesProps {
   readonly securityGroup: SecurityGroup;
   readonly machineRole: Role;
   readonly bucket: IBucket;
+  readonly servers: DevServers;
 }
 
 export class Machines extends Construct {
@@ -29,11 +31,24 @@ export class Machines extends Construct {
   constructor(scope: Construct, id: string, props: MachinesProps) {
     super(scope, id);
 
-    const templates = Object.entries(computeTypes).map(([runsOn, options]) => ({
-      runsOn: runsOn as RunsOn,
-      instanceType: options.instanceType,
-      template: createWorkerTemplate(this, runsOn, props, options),
-    }));
+    const { securityGroup } = props;
+    const smallest = computeTypes["ec2-small"];
+    const templates = [
+      ...Object.entries(computeTypes).map(([name, options]) => ({
+        name,
+        instanceType: options.instanceType,
+        template: createWorkerTemplate(this, name, props, options),
+      })),
+      // Builds the image of an environment. It has no role, and its disk is the smallest, because a machine cannot
+      // start from an image that is larger than its own.
+      { name: "builder", instanceType: smallest.instanceType, template: createWorkerTemplate(this, "builder", { securityGroup }, smallest) },
+      // Makes the container of a dev server, and can only send it to the registry.
+      {
+        name: "container",
+        instanceType: smallest.instanceType,
+        template: createWorkerTemplate(this, "container", { securityGroup, machineRole: props.servers.builderRole }, smallest),
+      },
+    ];
 
     this.handler = new NodejsFunction(this, "Function", {
       description: "The only owner of anvil machines: starts, stops, cleans up and destroys them",
@@ -45,15 +60,17 @@ export class Machines extends Construct {
       timeout: Duration.minutes(3),
       memorySize: 256,
       retryAttempts: 0,
-      bundling: { format: OutputFormat.ESM, minify: true },
+      // With the SDK, because the one of Lambda does not have everything that the addresses of dev servers need.
+      bundling: { format: OutputFormat.ESM, minify: true, bundleAwsSDK: true, banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
       environment: {
         TICK_URL: new URL(tickPath, props.appUrl).toString(),
         TOKEN_PARAMETER: tokenParameter,
         DESKTOP_DOCUMENT: desktopDocument,
         BUCKET: props.bucket.bucketName,
+        SERVERS: Stack.of(this).toJsonString(props.servers.settings),
         SUBNETS: props.vpc.publicSubnets.map(({ subnetId }) => subnetId).join(","),
         TEMPLATES: Stack.of(this).toJsonString(
-          Object.fromEntries(templates.map(({ runsOn, template }) => [runsOn, template.launchTemplateId])),
+          Object.fromEntries(templates.map(({ name, template }) => [name, template.launchTemplateId])),
         ),
       },
       logGroup: new LogGroup(this, "Logs", {
@@ -63,6 +80,7 @@ export class Machines extends Construct {
     });
 
     this.allowMachines(props);
+    props.servers.allow(this.handler);
     for (const { template, instanceType } of templates) this.allowLaunch(template, instanceType);
 
     new Schedule(this, "Schedule", {
@@ -79,8 +97,12 @@ export class Machines extends Construct {
     return Stack.of(this).formatArn({ service, resource, resourceName, account });
   }
 
-  private allowMachines({ vpc, securityGroup, machineRole, bucket }: MachinesProps) {
+  private allowMachines({ vpc, securityGroup, machineRole, bucket, servers }: MachinesProps) {
     const managed = { StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" } };
+    const ofEnvironment = {
+      ...managed,
+      Null: { [`aws:ResourceTag/${machineTags.environment}`]: "false" },
+    };
     const { idleSince, savedTurn, stoppedAt, saveAttempts, saveRelease } = machineTags;
 
     const statements = [
@@ -106,6 +128,26 @@ export class Machines extends Construct {
         actions: ["ec2:CreateTags"],
         resources: [this.arn("ec2", "instance"), this.arn("ec2", "volume"), this.arn("ec2", "network-interface")],
         conditions: { StringEquals: { "ec2:CreateAction": "RunInstances" } },
+      }),
+      // The images of environments. The base images do not have their tag, so it cannot delete those.
+      new PolicyStatement({
+        actions: ["ec2:CreateImage"],
+        resources: [this.arn("ec2", "instance")],
+        conditions: ofEnvironment,
+      }),
+      new PolicyStatement({
+        actions: ["ec2:CreateImage"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+      }),
+      new PolicyStatement({
+        actions: ["ec2:CreateTags"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+        conditions: { StringEquals: { "ec2:CreateAction": "CreateImage" } },
+      }),
+      new PolicyStatement({
+        actions: ["ec2:DeregisterImage", "ec2:DeleteSnapshot"],
+        resources: [this.arn("ec2", "image", "*", ""), this.arn("ec2", "snapshot", "*", "")],
+        conditions: ofEnvironment,
       }),
       new PolicyStatement({
         actions: ["ec2:CreateTags", "ec2:DeleteTags"],
@@ -146,12 +188,12 @@ export class Machines extends Construct {
       }),
       new PolicyStatement({
         actions: ["iam:PassRole"],
-        resources: [machineRole.roleArn],
+        resources: [machineRole.roleArn, servers.builderRole.roleArn],
         conditions: { StringEquals: { "iam:PassedToService": "ec2.amazonaws.com" } },
       }),
       new PolicyStatement({
         actions: ["s3:GetObject"],
-        resources: [bucket.arnForObjects("sessions/*/snapshot.json")],
+        resources: [bucket.arnForObjects("sessions/*/snapshot.json"), bucket.arnForObjects(templateResultKey("*"))],
       }),
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
       new PolicyStatement({

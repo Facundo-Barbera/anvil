@@ -1,5 +1,5 @@
 import "server-only";
-import type { Attachment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
+import type { Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
@@ -10,9 +10,11 @@ import type { SentMessage, Thread, ThreadAccess } from "./types";
 
 export type QueuedThread = {
   id: string;
+  ownerId: string;
   stateVersion: number;
   access: ThreadAccess;
   workflow: Workflow | null;
+  environment: Environment | null;
   rehearsedAwsError: string | null;
 };
 
@@ -21,6 +23,8 @@ export type ClaudeOfTurn = { name: string; secret_arn: string | null };
 
 export type RunningThread = QueuedThread & {
   workflow: Workflow;
+  ownerId: string;
+  projectId: string | null;
   turnId: string;
   steps: GrantedStep[];
   choice: ModelChoice;
@@ -43,9 +47,11 @@ const needsApproval = ({ ask_first, latest_plan_version: latest, approved_plan_v
 
 const queued = (thread: Thread): QueuedThread => ({
   id: thread.id,
+  ownerId: thread.owner_id,
   stateVersion: thread.state_version,
   access: thread.access,
   workflow: thread.workflow,
+  environment: thread.environment,
   rehearsedAwsError: thread.rehearsed_aws_error,
 });
 
@@ -168,6 +174,9 @@ export function threadQueue(changed: () => void) {
 
     adopt: (threadId: string, workflow: Workflow) => call<void>("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
 
+    adoptEnvironment: (threadId: string, environment: Environment) =>
+      call<void>("set_environment", { p_thread_id: threadId, p_environment: environment }),
+
     claudeOf,
 
     // What the turn found out about its account. One that is out of limit holds back the threads that use it, and no others.
@@ -195,6 +204,8 @@ export function threadQueue(changed: () => void) {
       return {
         ...queued(thread),
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
+        ownerId: thread.owner_id,
+        projectId: thread.project_id,
         turnId: String(thread.state_version),
         steps,
         choice: choiceOf(thread),

@@ -1,3 +1,5 @@
+import type { ProxyPermission } from "./github-proxy.js";
+
 export type RepositoryErrorCode =
   | "not_found"
   | "invalid_input"
@@ -5,7 +7,11 @@ export type RepositoryErrorCode =
   | "access_not_allowed"
   | "write_not_granted"
   | "repository_not_installed"
-  | "account_not_allowed"
+  // GitHub says that the person cannot reach the repository any more.
+  | "access_lost"
+  | "sign_in_again"
+  // Only between the publisher and the website, which renews the token and asks again.
+  | "token_expired"
   | "branch_not_allowed"
   | "push_rejected"
   | "internal";
@@ -36,10 +42,27 @@ export interface Published {
   files?: string[];
 }
 
-export type AvailableRepository = { repository: string; private: boolean };
+export type AvailableRepository = { id: number; repository: string; private: boolean };
+
+export type GitHubUser = { id: number; login: string };
+
+// What anvil knows about a person and decides nothing by itself. The website adds it to every request.
+export type Standing = {
+  // The GitHub accounts they may use until they sign in with GitHub. Empty from then on.
+  legacyAccounts: string[];
+  // Has no GitHub account, and reaches only the repository of anvil.
+  isTest: boolean;
+  // Of the repository that the request is about, once anvil has looked it up.
+  repositoryId: number | null;
+  rehearsesLoss: boolean;
+};
+
+// For whom the publisher acts: the person whose work it is, or the release of anvil, which only tags anvil itself.
+export type Caller = { person: string; standing?: Standing } | { system: "release" };
 
 export interface PublishRequest {
   action: "publish";
+  caller: Caller;
   repository: string;
   commit: string;
   branch: string;
@@ -63,10 +86,17 @@ export type RepositoryChange =
 export type RepositoryChanged = { commit: string | null; pullRequestUrl: string | null; refused: string | null };
 
 export type ActionRequest =
-  | { action: "change"; repository: string; toDefault: boolean; change: RepositoryChange }
-  | { action: "create-tag"; repository: string; tag: string; commit: string }
-  | { action: "list-repositories" }
-  | { action: "read-token"; repository: string; pullRequests?: boolean }
+  | { action: "change"; caller: Caller; repository: string; toDefault: boolean; change: RepositoryChange }
+  | { action: "create-tag"; caller: Caller; repository: string; tag: string; commit: string }
+  | { action: "list-repositories"; caller: Caller }
+  | { action: "check-access"; caller: Caller; repository: string }
+  // Null while the client secret of the App is not in AWS.
+  | { action: "sign-in-client" }
+  | { action: "exchange-code"; code: string; verifier: string; redirectUri: string }
+  | { action: "keep-tokens"; caller: Caller; sealed: string }
+  | { action: "renew-tokens"; caller: Caller }
+  | { action: "read-token"; caller: Caller; repository: string; pullRequests?: boolean }
+  | { action: "proxy-token"; caller: Caller; repository: string; permission: ProxyPermission }
   | PublishRequest;
 
 export type ActionResponse<T> =

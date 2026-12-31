@@ -1,3 +1,5 @@
+import type { Setup, TurnGrant } from "@anvil/protocol";
+
 // What every agent is told about its machine, after the instructions of Claude Code.
 const MACHINE = `# Your machine
 
@@ -5,7 +7,8 @@ You work in an anvil thread, on a machine of its own. It stays on for a while be
 
 - A Bash command ends with everything it started, also with &, nohup or setsid. To leave something running, such as a dev server, use start_process. It keeps running between turns, but not after the machine turns off: if a server you started before does not answer, look at list_processes and start it again.
 - Bash can reach what you started at http://localhost:<port>. Nothing outside the machine can, so do not give that address to anyone as a link.
-- If \`command -v browse\` finds it, this machine has Chromium. browse opens an address and runs the Playwright code it gets, with \`page\` ready. Each call is a new browser:
+- gh, psql (only the client), bun and pnpm are installed, next to jq, make and the usual system tools.
+- If \`command -v browse\` finds it, this machine has Chromium, so do not install Playwright or a browser to look at a page. browse opens an address and runs the Playwright code it gets, with \`page\` ready. Each call is a new browser:
 
 browse http://localhost:3000 <<'JS'
 await page.getByRole("link", { name: "About" }).click();
@@ -15,6 +18,7 @@ JS
 - At the root of the workspace, scripts/, .github/, package.json, lockfiles, .npmrc, .env* and node_modules/.bin are read-only for Bash ("Read-only file system"). That is on purpose. Change these files with Edit or Write, or stage a patch with \`git apply --cached\` and commit it, which is delivered like any other change. Do not do both to the same file.
 - If the repository has a package-lock.json, its dependencies are already installed in node_modules, without their install scripts, so do not install them again to begin with. After you change package.json or the lockfile, or if node_modules is missing something, run \`npm ci\` or \`npm install\` with start_process and wait_process. In Bash they fail with EBUSY on node_modules/.bin. Do not copy the repository to install there.
 - If the repository uses turbo, its cache has what other machines and CI built, so a check of what did not change takes seconds.
+- git and gh read the repository of the thread on GitHub without a login: fetch, clone, and with gh its runs, logs, artifacts and checks, such as \`gh run list\` and \`gh run view --log\`. They cannot push or change anything there, and pull requests and GraphQL are not open. anvil delivers your commits.
 - Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.`;
 
 const TIME = `# Your time
@@ -36,6 +40,35 @@ Somebody waits for your work. Most of the time of a thread goes to the steps bet
 const kept = (artifacts: string[]) => `
 - Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`;
 
-export const instructions = (artifacts: string[]) => `${MACHINE}${artifacts.length ? kept(artifacts) : ""}
+const SERVICES: Partial<Record<Setup, string>> = {
+  postgres: "PostgreSQL 17 runs at localhost:5432, user postgres, without a password. Its data goes with the machine.",
+  redis: "Redis 6 runs at localhost:6379. Its data goes with the machine, and its client is redis6-cli.",
+};
+
+const stored = (secrets: string[]) => `
+- Every command has these secrets as environment variables: ${secrets.join(", ")}. Use them by name. anvil hides their values in what it shows and keeps, so [redacted] in an output is one of them. Never write a value into a file of the repository: commits that have one are not delivered.`;
+
+// What the project declares in .anvil/environment.yml, and what of it did not work.
+function declared({ setup, environment }: Told, secrets: string[], problems: string[]) {
+  const { install, secrets: needed = [], dev } = environment ?? {};
+  const missing = needed.filter((name) => !secrets.includes(name));
+  const lines = [
+    ...setup.flatMap((name) => SERVICES[name] ?? []),
+    ...(install ? [`anvil already installed the dependencies with \`${install}\`. After you change them, run it again with start_process.`] : []),
+    ...(dev
+      ? [`The dev server of this project is \`${dev.run}\`, on port ${dev.port}${dev.ready ? `, and it is ready when ${dev.ready} answers` : ""}. When you need it, start it with start_process.`]
+      : []),
+    ...(missing.length
+      ? [`This project needs these environment variables, and nobody stored them in anvil: ${missing.join(", ")}. If the work needs one, say which one is missing.`]
+      : []),
+    ...problems,
+  ];
+  return lines.length ? `\n\n# The environment of this project\n\n${lines.map((line) => `- ${line}`).join("\n")}` : "";
+}
+
+type Told = Pick<TurnGrant, "artifacts" | "setup" | "environment">;
+
+export const instructions = (told: Told, secrets: string[], problems: string[]) =>
+  `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${secrets.length ? stored(secrets) : ""}${declared(told, secrets, problems)}
 
 ${TIME}`;

@@ -1,7 +1,8 @@
 const minute = 60_000;
-const idleLimit = 10 * minute;
+// Dev servers on Fargate stop and lose their disks after the same times.
+export const idleLimit = 10 * minute;
 const silentLimit = 10 * minute;
-const offLimit = 4 * 60 * minute;
+export const offLimit = 4 * 60 * minute;
 export const saveLimit = 3;
 const saveSpacing = 10 * minute;
 

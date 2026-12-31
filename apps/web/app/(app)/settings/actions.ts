@@ -3,7 +3,6 @@
 import { chooseModel, defaultChoice, ModelChoiceError, type ModelChoice } from "@anvil/protocol";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { e2e } from "@/lib/access";
 import {
   addClaudeAccount,
   chooseClaudeAccount,
@@ -13,10 +12,16 @@ import {
   replaceClaudeToken,
 } from "@/lib/claude/accounts";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
+import { PersonError, setNoticeEmail } from "@/lib/people";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
-import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
-import { requireAccess } from "@/lib/session";
+import { grantWrite, revokeWrite, type GrantWriteError } from "@/lib/github/write-grants";
+import { ProjectError } from "@/lib/projects";
+import { changeRepositoryRule } from "@/lib/repository-rules";
+import { addSecret, removeSecret, replaceSecret, SecretError } from "@/lib/secrets";
+import { connection } from "@/lib/router/server";
+import { ServerError, type DevServers } from "@/lib/servers";
+import { requireAccess, type Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { chooseForProject } from "@/lib/threads/choice";
@@ -35,6 +40,7 @@ const delegationErrors: Record<CreateDelegationError, string> = {
   passkey_not_fresh: OLD_PASSKEY,
   already_delegated: "This bot can already approve for that project. Revoke it first to change the last day.",
   invalid_input: PAST_DATE,
+  not_found: "That bot or project no longer exists.",
 };
 
 const writeErrors: Record<GrantWriteError, string> = {
@@ -45,14 +51,15 @@ const writeErrors: Record<GrantWriteError, string> = {
   not_found: "That bot or project no longer exists.",
 };
 
-async function change(name: string, work: (email: string, id: string) => Promise<ActionResult>): Promise<ActionResult> {
-  const { email, id } = await requireAccess("passkey");
+async function change(name: string, work: (owner: Owner) => Promise<ActionResult>): Promise<ActionResult> {
+  const owner = await requireAccess("passkey");
   try {
-    const result = await work(email, id);
+    const result = await work(owner);
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
-    if (error instanceof ClaudeAccountError || error instanceof ModelChoiceError) return { error: error.message };
+    const known = [ClaudeAccountError, SecretError, ModelChoiceError, ProjectError, PersonError, ServerError].some((kind) => error instanceof kind);
+    if (known) return { error: (error as Error).message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
   }
@@ -71,8 +78,15 @@ function lastDay(form: FormData) {
 }
 
 export async function settleAfter(days: number | null) {
-  return change("Changing when threads settle", async (_, id) => {
+  return change("Changing when threads settle", async ({ id }) => {
     await setSettleAfterDays(id, days);
+    return {};
+  });
+}
+
+export async function saveNoticeEmail(form: FormData) {
+  return change("Changing the address of the notices", async ({ id }) => {
+    await setNoticeEmail(id, written(form, "email"));
     return {};
   });
 }
@@ -80,38 +94,80 @@ export async function settleAfter(days: number | null) {
 const written = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 
 export async function addClaude(form: FormData) {
-  return change("Adding a Claude account", async (_, id) => {
+  return change("Adding a Claude account", async ({ id }) => {
     await addClaudeAccount(id, written(form, "name"), written(form, "token"));
     return {};
   });
 }
 
 export async function renameClaude(accountId: string, form: FormData) {
-  return change("Renaming a Claude account", async (_, id) => {
+  return change("Renaming a Claude account", async ({ id }) => {
     await renameClaudeAccount(id, accountId, written(form, "name"));
     return {};
   });
 }
 
 export async function replaceClaude(accountId: string, form: FormData) {
-  return change("Replacing the token of a Claude account", async (email, id) => {
-    await replaceClaudeToken(id, accountId, written(form, "token"), email !== e2e.email);
+  return change("Replacing the token of a Claude account", async ({ id, isTest }) => {
+    await replaceClaudeToken(id, accountId, written(form, "token"), !isTest);
     return {};
   });
 }
 
 export async function removeClaude(accountId: string) {
-  return change("Removing a Claude account", async (_, id) => {
+  return change("Removing a Claude account", async ({ id }) => {
     await removeClaudeAccount(id, accountId);
     return {};
   });
 }
 
 export async function chooseClaude(projectId: string, accountId: string | null) {
-  return change("Choosing the Claude account of a project", async (_, id) => {
+  return change("Choosing the Claude account of a project", async ({ id }) => {
     await chooseClaudeAccount(id, { project: projectId }, accountId);
     return {};
   });
+}
+
+// A place that the page already knows is not asked for in the form.
+export async function addSecretTo(place: { name: string; project_id: string } | undefined, form: FormData) {
+  return change("Adding a secret", async ({ id }) => {
+    await addSecret(id, place ?? { name: written(form, "name"), project_id: written(form, "project") || null }, written(form, "value"));
+    return {};
+  });
+}
+
+export async function replaceSecretOf(secretId: string, form: FormData) {
+  return change("Replacing a secret", async ({ id }) => {
+    await replaceSecret(id, secretId, written(form, "value"));
+    return {};
+  });
+}
+
+export async function removeSecretOf(secretId: string) {
+  return change("Removing a secret", async ({ id }) => {
+    await removeSecret(id, secretId);
+    return {};
+  });
+}
+
+const withServers = (name: string, work: (servers: DevServers, id: string) => Promise<void>) =>
+  change(name, async ({ id }) => {
+    const connected = connection();
+    if (!connected) return { error: "AWS is not connected yet." };
+    await work(connected.servers, id);
+    return {};
+  });
+
+export async function switchServers(on: boolean) {
+  return withServers("Switching dev servers", (servers, id) => servers.switch(id, on));
+}
+
+export async function startServer(projectId: string, form: FormData) {
+  return withServers("Starting a dev server", (servers, id) => servers.start(id, projectId, written(form, "branch")));
+}
+
+export async function stopServer(projectId: string) {
+  return withServers("Stopping a dev server", (servers, id) => servers.stop(id, projectId));
 }
 
 export async function addBot(form: FormData) {
@@ -177,14 +233,14 @@ export async function revokeWriteAccess(grantId: string) {
 }
 
 export async function deliverToDefault(projectId: string, allowed: boolean) {
-  return change("Changing pushes to the default branch", async () => {
-    const failure = await setDeliverToDefault(projectId, allowed);
+  return change("Changing pushes to the default branch", async ({ id }) => {
+    const failure = await changeRepositoryRule(id, projectId, allowed, await passkeyTime());
     return failure ? { error: writeErrors[failure] } : {};
   });
 }
 
 export async function delegate(form: FormData) {
-  return change("Delegating", async (owner) => {
+  return change("Delegating", async ({ email: owner }) => {
     const [bots, projects, passkeyAt] = await Promise.all([
       directory.bots(),
       directory.projects(),
@@ -199,14 +255,14 @@ export async function delegate(form: FormData) {
 }
 
 export async function revokeApproval(delegationId: string) {
-  return change("Revoking a delegation", async (owner) => {
+  return change("Revoking a delegation", async ({ email: owner }) => {
     await revokeDelegation(owner, delegationId);
     return {};
   });
 }
 
 export async function chooseModelOf(project: string, wanted: ModelChoice) {
-  return change("Choosing the model of a project", async (_, id) => {
+  return change("Choosing the model of a project", async ({ id }) => {
     const choice = chooseModel(defaultChoice, z.object(wantedModel).parse(wanted));
     return (await chooseForProject(adminClient(), id, project, choice)) ? {} : { error: "There is no such project." };
   });

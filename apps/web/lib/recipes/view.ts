@@ -3,7 +3,6 @@ import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { defaultChoice, readChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
-import { e2e } from "@/lib/access";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
 import { threadCosts } from "@/lib/machines/cost";
@@ -22,7 +21,8 @@ const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
     .select(`*, project:projects(name, repository), client:clients(name)${more}`)
-    .eq("owner_id", id);
+    .eq("owner_id", id)
+    .is("hidden", false);
 
 async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
@@ -103,7 +103,7 @@ export type Ask = RunSummary["asks"][number];
 
 export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   // Runs of checks are only in the list of the user of the checks. A link to one still opens it.
-  const { data, error } = await runsOf(owner).eq("is_test", owner.email === e2e.email).order("created_at", { ascending: false }).returns<Row[]>();
+  const { data, error } = await runsOf(owner).eq("is_test", owner.isTest).order("created_at", { ascending: false }).returns<Row[]>();
   if (error) throw new Error(`Loading the runs failed: ${error.code}`);
   // What ended says enough by itself, except a run from before anvil stored where it failed.
   const looked = data.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
@@ -169,9 +169,9 @@ export async function changesOf(owner: Owner, id: string) {
   const commit = headOf(run, records);
   if (!commit) return null;
   const opened = records.map(({ result }) => result?.outputs.base).findLast((base) => typeof base === "string");
-  const base = opened ?? run.inputs.base ?? ((await repositories.read(repository, "")) as { default_branch: string }).default_branch;
+  const base = opened ?? run.inputs.base ?? ((await repositories.read(owner.id, repository, "")) as { default_branch: string }).default_branch;
   const { html_url: url, files } = compared.parse(
-    await repositories.read(repository, `/compare/${encodeURIComponent(String(base))}...${encodeURIComponent(commit)}`),
+    await repositories.read(owner.id, repository, `/compare/${encodeURIComponent(String(base))}...${encodeURIComponent(commit)}`),
   );
   return { url, files };
 }
@@ -225,7 +225,7 @@ export type InputField = Offered["fields"][number];
 
 // Everything a person needs to start a run: the projects, what each one can use and has on, and the threads that pushed
 // something a recipe can work with.
-export async function startOptions({ id, email }: Owner) {
+export async function startOptions({ id, isTest }: Owner) {
   const [projects, recipes, accounts, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
@@ -234,7 +234,8 @@ export async function startOptions({ id, email }: Owner) {
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
       .eq("owner_id", id)
-      .eq("is_test", email === e2e.email)
+      .is("hidden", false)
+      .eq("is_test", isTest)
       .eq("outputs->delivery->>status", "published")
       .order("updated_at", { ascending: false })
       .returns<{ id: string; title: string; project_id: string | null; delivery: { branch: string; commit: string } }[]>(),
@@ -263,7 +264,7 @@ export async function startOptions({ id, email }: Owner) {
 export type StartOptions = Awaited<ReturnType<typeof startOptions>>;
 
 async function ownProject({ id }: Owner, projectId: string) {
-  const { data, error } = await adminClient().from("projects").select("id").eq("id", projectId).eq("owner_id", id).maybeSingle();
+  const { data, error } = await adminClient().from("projects").select("id").eq("id", projectId).eq("owner_id", id).is("access_lost_at", null).maybeSingle();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new RecipeError("not_found", "There is no such project.");
 }
@@ -295,6 +296,7 @@ export async function getRecipe({ id: ownerId }: Owner, id: string, version?: nu
     .select("name, project_id, latest_version, deleted_at")
     .eq("id", id)
     .eq("owner_id", ownerId)
+    .is("hidden", false)
     .maybeSingle<Pick<StoredRecipe, "name" | "project_id" | "latest_version"> & { deleted_at: string | null }>();
   if (error) throw new Error(`Loading the recipe failed: ${error.code}`);
   if (!data) return null;

@@ -1,5 +1,5 @@
 import "server-only";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, type RunsOn } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, serverDiskGiB, serverMemoryGiB, type RunsOn } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 
 export type CostRow = {
@@ -18,6 +18,17 @@ function costOf({ runs_on, hourly_usd, hours }: CostRow) {
   const type = computeTypes[runs_on as RunsOn];
   return hours.on * (hourly_usd ?? type.hourlyUsd + addressHourlyUsd) + (hours.disk * type.diskGiB * diskGiBMonthUsd) / MONTH_HOURS;
 }
+
+// Of the machines that build the images of environments, which are all of the smallest type.
+export const environmentCost = (hours: number) => costOf({ runs_on: "ec2-small", hourly_usd: null, hours: { on: hours, disk: hours } });
+
+export type ServerHours = { starts: number; hours: number; cpu_hours: number; builds: number; build_hours: number };
+
+// Of the dev servers on Fargate, with the machines that make their containers. Memory comes in the same share for each CPU.
+export const serverCost = ({ hours, cpu_hours, build_hours }: ServerHours) =>
+  cpu_hours * (fargateHourlyUsd.cpu + serverMemoryGiB(1) * fargateHourlyUsd.memoryGiB) +
+  hours * (addressHourlyUsd + (serverDiskGiB * diskGiBMonthUsd) / MONTH_HOURS) +
+  environmentCost(build_hours);
 
 export async function threadCosts(threadIds: string[]) {
   const { data, error } = await adminClient()

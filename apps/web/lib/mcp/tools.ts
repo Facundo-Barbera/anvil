@@ -10,6 +10,7 @@ import { botClaudeAccounts } from "./claude-accounts";
 import { reviewUrl, runUrl, threadUrl } from "./links";
 import { botPlans } from "./plans";
 import { botRecipes } from "./recipes";
+import { botSecrets } from "./secrets";
 import type { BotThread, BotThreads } from "./threads";
 import { botWebhooks } from "./webhooks";
 
@@ -374,6 +375,20 @@ export const tools = [
     },
   }),
   tool({
+    name: "list_secrets",
+    description:
+      "List the names of the secrets that commands of threads get as environment variables, and the ones that the workflow file of a project asks for and nobody stored. No tool shows, takes or changes a value: the owner stores them at anvil, in Settings, Secrets. Never ask for a value in a conversation.",
+    input: z.strictObject({}),
+    output: z.object({
+      secrets: z.array(z.object({ name: z.string(), project: z.string().nullable().describe("null for every project"), stored_at: z.string() })),
+      missing: z.array(z.object({ name: z.string(), project: z.string() })),
+    }),
+    annotations: reads,
+    async run(_input, { bot }) {
+      return botSecrets(bot);
+    },
+  }),
+  tool({
     name: "list_claude_accounts",
     description:
       "List the Claude accounts that threads can work with: which one is the default, the projects that use each one, when it was last used, and whether it is connected, its session failed, or it is out of limit and until when. No tool shows a token.",
@@ -397,7 +412,7 @@ export const tools = [
   }),
   tool({
     name: "update_claude_account",
-    description: "Rename a Claude account, or store a new token for it when its session failed. Only the owner replaces the token of the default one.",
+    description: "Rename a Claude account, or store a new token for it when its session failed. The one that comes with anvil only gets its token from the owner.",
     input: z
       .strictObject({ claude_account: accountName, name: text.max(60).optional().describe("Its new name"), token: setupToken.optional() })
       .refine(({ name, token }) => name ?? token, { error: "Give name, token or both." }),
@@ -410,7 +425,7 @@ export const tools = [
   tool({
     name: "remove_claude_account",
     description:
-      "Remove a Claude account and delete its token from anvil. Its projects and threads use the default account from their next turn on. The default one cannot be removed.",
+      "Remove a Claude account and delete its token from anvil. Its projects and threads use the default account from their next turn on. The one that comes with anvil cannot be removed.",
     input: z.strictObject({ claude_account: accountName }),
     output: claudeAccounts,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },

@@ -53,6 +53,7 @@ export async function projectOf(ownerId: string, projectId: string) {
     .select("id, repository")
     .eq("id", projectId)
     .eq("owner_id", ownerId)
+    .is("access_lost_at", null)
     .maybeSingle<{ id: string; repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new OwnerError("There is no such project.");
@@ -100,6 +101,7 @@ export async function findDesktop(ownerId: string, id: string) {
     .select("thread_id, thread:threads!inner(title)")
     .eq("id", id)
     .eq("thread.owner_id", ownerId)
+    .is("thread.hidden", false)
     .eq("thread.workflow->desktop", true)
     .neq("state", "destroyed")
     .maybeSingle<{ thread_id: string; thread: { title: string } }>();

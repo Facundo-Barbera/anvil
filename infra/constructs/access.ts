@@ -11,7 +11,7 @@ import {
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { claudeAccountSecrets, threadSessionTag } from "@anvil/protocol";
+import { claudeAccountSecrets, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
   readonly vercelTeam: string;
@@ -25,6 +25,7 @@ export class Access extends Construct {
   readonly machineRole: Role;
   readonly threadStorageRole: Role;
   readonly claudeTokenRole: Role;
+  readonly secretsRole: Role;
   readonly releaseRole: Role;
   readonly ciRole: Role;
   readonly pullRequestRole: Role;
@@ -35,6 +36,7 @@ export class Access extends Construct {
     this.machineRole = this.createMachineRole();
     this.appRole = this.createAppRole(props);
     this.claudeTokenRole = this.createClaudeTokenRole(props.claudeToken);
+    this.secretsRole = this.createSecretsRole();
     this.threadStorageRole = this.createThreadStorageRole(props.bucket);
     this.createBrowserCheckRole();
     this.releaseRole = this.createReleaseRole();
@@ -153,7 +155,7 @@ export class Access extends Construct {
     role.addToPrincipalPolicy(
       new PolicyStatement({
         actions: ["s3:GetObject", "s3:PutObject"],
-        resources: [bucket.arnForObjects("plans/*"), bucket.arnForObjects("attachments/*")],
+        resources: ["plans/*", "attachments/*", "environments/*"].map((files) => bucket.arnForObjects(files)),
       }),
     );
     role.addToPrincipalPolicy(
@@ -175,6 +177,36 @@ export class Access extends Construct {
     role.addToPrincipalPolicy(
       new PolicyStatement({ actions: ["secretsmanager:PutSecretValue"], resources: [claudeToken.ref] }),
     );
+    // It stores and removes the secrets of people, and cannot read them.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({ actions: ["ssm:PutParameter", "ssm:DeleteParameter"], resources: this.secretParameters() }),
+    );
+    return role;
+  }
+
+  // The secrets of every person and project.
+  private secretParameters() {
+    return [personSecrets("*"), projectSecrets("*", "*")].map((path) =>
+      Stack.of(this).formatArn({ service: "ssm", resource: "parameter", resourceName: `${path.slice(1)}*` }),
+    );
+  }
+
+  // anvil takes it for one turn with a policy that names only the paths of the person and the project of that turn.
+  private createSecretsRole() {
+    const role = new Role(this, "SecretsRole", {
+      description: "Reads the secrets of one person and project, once per turn",
+      maxSessionDuration: Duration.hours(1),
+      assumedBy: new ArnPrincipal(this.appRole.roleArn),
+    });
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParametersByPath"], resources: this.secretParameters() }));
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["kms:Decrypt"],
+        resources: ["*"],
+        conditions: { StringEquals: { "kms:ViaService": `ssm.${Stack.of(this).region}.amazonaws.com` } },
+      }),
+    );
+    role.grantAssumeRole(this.appRole);
     return role;
   }
 

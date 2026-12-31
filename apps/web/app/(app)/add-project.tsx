@@ -23,7 +23,8 @@ function RepositoryChoice() {
 
   if (!found) return <p role="status">Looking for your repositories</p>;
   if ("error" in found && found.error) return <Notice kind="error" title={found.error} />;
-  const free = ("repositories" in found && found.repositories ? found.repositories : []).filter(({ project }) => !project);
+  const reached = "repositories" in found && found.repositories ? found.repositories : [];
+  const free = reached.filter(({ project }) => !project);
   return (
     <>
       {free.length > 0 ? (
@@ -35,7 +36,7 @@ function RepositoryChoice() {
           />
         </Field>
       ) : (
-        <p>Every repository anvil can see is already a project.</p>
+        <p>{reached.length ? "Every repository anvil can see is already a project." : "anvil sees none of your repositories yet."}</p>
       )}
       <p className="text-sm text-muted-foreground">
         Is one missing?{" "}

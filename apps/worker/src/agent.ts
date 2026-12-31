@@ -8,17 +8,21 @@ import { efforts, models, readChoice, type Effort, type FinishReport, type Model
 import type { Inbox } from "./inbox.js";
 import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
-import { instructions } from "./instructions.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
 type AgentRun = {
   user: AgentUser;
   claudeToken: string;
   desktop: boolean;
+  // As in owner/name.
+  repository: string | null;
+  // The names go into the instructions, and Bash runs the file before every command.
+  secrets: { names: string[]; file: string | null };
   prompt: string;
   // What the agent works with. A message can change it, and it stays for the rest of the turn.
   chosen: { now: ModelChoice };
-  artifacts: string[];
+  // What it is told about its machine.
+  instructions: string;
   taken: AbortSignal;
   signal: AbortSignal;
   session: ThreadSession;
@@ -118,9 +122,11 @@ async function runUntilTaken({
   user,
   claudeToken,
   desktop,
+  repository,
+  secrets,
   prompt,
   chosen,
-  artifacts,
+  instructions,
   taken,
   signal,
   session,
@@ -223,7 +229,7 @@ async function runUntilTaken({
     options: {
       abortController: abort,
       cwd: user.workspace,
-      env: agentEnvironment(user, desktop, claudeToken),
+      env: agentEnvironment(user, desktop, repository, claudeToken, secrets.file),
       model: models[chosen.now.model].id,
       effort: chosen.now.effort,
       settings: { fastMode: chosen.now.fast },
@@ -233,7 +239,7 @@ async function runUntilTaken({
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: instructions(artifacts) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
       permissionMode: "default",
       mcpServers: toolServers(tools),
       allowedTools: [

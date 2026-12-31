@@ -189,6 +189,7 @@ export const threads = {
         .from("threads")
         .select(SUMMARY)
         .eq("owner_id", ownerId)
+        .is("hidden", false)
         .in("is_rehearsal", rehearsals ? [true, false] : [false])
         .order("settled_at", { ascending: false, nullsFirst: true })
         .order("updated_at", { ascending: false })
@@ -197,6 +198,7 @@ export const threads = {
         .from("threads")
         .select(`id, ${WORK}, thread_history(${STEP})`)
         .eq("owner_id", ownerId)
+        .is("hidden", false)
         .in("state", ["queued", "running", "waiting"])
         // The last step says how long it has been running. A thread has all of them.
         .order("state_version", { referencedTable: "thread_history", ascending: false })
@@ -217,6 +219,7 @@ export const threads = {
       .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
       .eq("id", threadId)
       .eq("owner_id", ownerId)
+      .is("hidden", false)
       .order("state_version", { referencedTable: "thread_history" })
       .order("created_at", { referencedTable: "sent" })
       .order("seq", { referencedTable: "artifacts" })

@@ -18,6 +18,7 @@
       "entry": [
         "src/main.ts",
         "src/last-words.ts",
+        "src/dev-server.ts",
         "scripts/browse.mjs"
       ],
       "ignoreBinaries": [
