@@ -6,7 +6,8 @@ import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
-import { readJournal, readVitals, readWorkerEnd } from "./worker-reports";
+import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
+import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
@@ -346,7 +347,11 @@ export function createRouter({
     const step = isRecord(value) && Number.isInteger(value.step) ? Number(value.step) : undefined;
     const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
     const delivered = isRecord(value) && Array.isArray(value.delivered) ? value.delivered.map(String) : [];
-    const { working, messages, desktop, controlled, crash } = await queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered });
+    const told = isRecord(value) ? readModelCalls(value.modelCalls) : undefined;
+    const [{ working, messages, desktop, controlled, crash }] = await Promise.all([
+      queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered }),
+      told && saveModelCalls(ticket.threadId, ticket.stateVersion, told),
+    ]);
     const reply: HeartbeatReply = {
       continue: working,
       desktop,

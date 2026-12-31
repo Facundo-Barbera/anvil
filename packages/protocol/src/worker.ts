@@ -84,6 +84,24 @@ export interface Vitals {
   lastOomKill: string | null;
 }
 
+// One answer of the model, a compaction of the conversation, or a try that the API refused. Numbers only.
+export interface ModelCall {
+  kind: "call" | "compaction" | "retry";
+  model: string | null;
+  // Everything it read, with what came from the cache.
+  inputTokens: number;
+  cachedTokens: number;
+  // Everything it wrote, with its thinking.
+  outputTokens: number;
+  thinkingTokens: number;
+  // Until the answer began, and until it ended.
+  waitMs: number;
+  totalMs: number;
+  endedAt: string;
+}
+
+export type ModelCalls = { from: number; calls: ModelCall[] };
+
 export type LostJournal = { turn: number; endedAt: string | null; lines: string };
 
 export type WorkerEnd = "out_of_memory" | "crashed" | "killed";

@@ -215,7 +215,7 @@ export function ThreadScreen({ id }: { id: string }) {
       details={
         view ? (
           <>
-            <Details thread={view.thread} cost={view.cost} />
+            <Details thread={view.thread} cost={view.cost} pace={view.pace} />
             <Losses losses={view.thread.losses} />
             <Files files={view.files} />
             <History thread={view.thread} pushes={view.pushes} />

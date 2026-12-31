@@ -14,6 +14,7 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
   const now = new Date().toISOString();
   return {
     mark: null,
+    pace: null,
     thread: {
       id,
       title: shortTitle(opening),

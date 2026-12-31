@@ -5,6 +5,7 @@ import { Check, CircleX, File, Package } from "lucide-react";
 import Link from "next/link";
 import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
+import type { Pace } from "@/lib/threads/model-calls";
 import { LossCard } from "../losses";
 import { settledBecause, until } from "../place";
 import { When } from "../when";
@@ -45,7 +46,29 @@ function whereItIs({ settledAt, settledBecause: because, snoozedUntil, pinned }:
   return pinned ? [{ label: "List", value: "Pinned" }] : [];
 }
 
-export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }) {
+const seconds = (ms: number | null) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
+
+const tokens = (count: number) =>
+  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(count);
+
+// How much of the time was the model, and whether it wrote for long or only took long to begin.
+function paceFacts(pace: Pace) {
+  const cached = pace.input_tokens ? Math.round((100 * pace.cached_tokens) / pace.input_tokens) : 0;
+  return [
+    ...(pace.calls
+      ? [
+          { label: "Model time", value: `${duration(pace.total_ms)} in ${pace.calls} calls, ${duration(pace.wait_ms)} of it until they began to answer` },
+          { label: "One call", value: `${seconds(pace.median_ms)} median, ${seconds(pace.p90_ms)} at the 90th percentile` },
+          { label: "Tokens read", value: `${tokens(pace.input_tokens)}, ${cached}% from the cache, at most ${tokens(pace.context_tokens)} at once` },
+          { label: "Tokens written", value: `${tokens(pace.output_tokens)}, ${tokens(pace.thinking_tokens)} of them thinking` },
+        ]
+      : []),
+    { label: "Compactions", value: pace.compactions },
+    { label: "Retried calls", value: pace.retries },
+  ];
+}
+
+export function Details({ thread, cost, pace }: { thread: ThreadDetail; cost: number; pace: Pace | null }) {
   const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
   return (
     <div className="grid gap-3 text-sm">
@@ -73,6 +96,7 @@ export function Details({ thread, cost }: { thread: ThreadDetail; cost: number }
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
           { label: "Last model", value: models[thread.model].name },
+          ...(pace ? paceFacts(pace) : []),
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
           { label: "Created by", value: thread.createdByName },
           { label: "Thread", value: <CopyText label="thread" value={id} /> },

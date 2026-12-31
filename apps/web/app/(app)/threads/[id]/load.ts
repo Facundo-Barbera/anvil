@@ -9,7 +9,7 @@ import { messagesOf, sentOf } from "./messages";
 export async function loadView(owner: Owner, id: string) {
   const found = await threads.get(owner.id, id);
   if (!found) return null;
-  const { mark, thread, parts, artifacts, cost } = found;
+  const { mark, pace, thread, parts, artifacts, cost } = found;
   const store = connection()?.artifacts;
   const [files, pushes, messages, sent] = await Promise.all([
     store ? store.withLinks(id, artifacts).catch(() => null) : null,
@@ -20,6 +20,7 @@ export async function loadView(owner: Owner, id: string) {
   ]);
   return {
     mark,
+    pace,
     thread,
     cost,
     files,
