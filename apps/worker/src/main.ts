@@ -34,7 +34,8 @@ import { readVitals } from "./vitals.js";
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
-const HEARTBEAT = 3_000;
+// What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop.
+const HEARTBEAT = 5_000;
 
 // Set while the machine is on only to save.
 let saving = false;
