@@ -1,3 +1,4 @@
+import { models, readChoice } from "@anvil/protocol";
 import type { Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
@@ -15,6 +16,12 @@ export type StepRound = Verdict & { round: number; state: StepState; threadId: s
 export type Step = {
   id: string;
   label: string;
+  // Who does it: a thread with a model, or code, a machine or a wait. Null while only the script knows, before it starts.
+  kind: "agent" | "automation" | null;
+  // The name of the model of a thread, null when it is not known.
+  model: string | null;
+  // What came out of it, in one line.
+  summary: string | null;
   state: StepState;
   startedAt: string | null;
   endedAt: string | null;
@@ -45,7 +52,7 @@ export type JoinedRecord = RecipeRecord & { thread: { state: ThreadState; waitin
 
 type Named = Pick<Definition, "steps">;
 // What a recipe declares about its order.
-type Shape = Named & Pick<Definition, "jobs"> & { version: number };
+type Shape = Named & Pick<Definition, "jobs"> & Partial<Pick<Definition, "inputs">> & { version: number };
 
 const OPEN = ["queued", "running", "waiting"];
 export const isOpen = ({ state }: { state: ThreadState }) => OPEN.includes(state);
@@ -67,6 +74,13 @@ export function pullRequestOf(outputs: Outputs = {}): PullRequest | null {
 }
 
 export const commitOf = (outputs: Outputs = {}) => text(part(outputs.delivery).commit) ?? text(outputs.commit);
+
+export const isBad = ({ conclusion }: Step["checks"][number]) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion);
+
+export function checksInWords(checks: Step["checks"]) {
+  const bad = checks.filter(isBad).length;
+  return bad ? `${bad} of ${checks.length} checks failed` : `${checks.length} ${checks.length === 1 ? "check" : "checks"} passed or skipped`;
+}
 
 type ToView = (file: StoredArtifact) => ViewerFile;
 
@@ -170,8 +184,37 @@ function stateOf(record: JoinedRecord, open: boolean, failed: boolean, by: strin
   return record.thread?.state === "queued" ? "starting" : "running";
 }
 
+// The first line that says something, without the marks of Markdown. A heading only counts when there is nothing else.
+function plainLine(value: string | null) {
+  const lines = (value ?? "").split("\n").filter((line) => /[\p{L}\p{N}]/u.test(line));
+  const line = lines.find((line) => !/^\s*(#|```)/.test(line)) ?? lines[0];
+  return line?.replace(/^\s*(#+|>|[-*+]|\d+\.)\s+/, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").trim() || null;
+}
+
+const LANDED: Record<string, string> = { landed: "Landed", moved: "The branch moved before it could land", rejected: "Rejected", split: "Did not pass together, so it is tried in parts" };
+
+// What a record came to, in one line. What it says itself wins over what can be told from its outputs.
+function summaryOf({ result, error, options }: JoinedRecord, checks: Step["checks"], answer: Step["answer"]) {
+  if (error) return plainLine(plainFailure(error));
+  if (!result) return null;
+  if (answer) return `“${answer.choice}”${answer.note ? `: ${plainLine(answer.note)}` : `, by ${answer.by}`}`;
+  if (checks.length) return checksInWords(checks);
+  const { outputs, response } = result;
+  const said = plainLine(text(response) ?? text(outputs.summary));
+  if (said) return said;
+  if ("event" in options) return text(outputs.conclusion);
+  const [commit, branch] = [commitOf(outputs)?.slice(0, 7), text(part(outputs.delivery).branch) ?? text(outputs.branch)];
+  const landed = LANDED[String(outputs.result)] ?? (outputs.merged === true ? "Merged" : null);
+  if (landed) return commit ? `${landed}: ${commit}` : landed;
+  const pullRequest = pullRequestOf(outputs);
+  if (pullRequest) return `Pull request #${pullRequest.number}`;
+  if (Array.isArray(outputs.deleted)) return `${outputs.deleted.length} ${outputs.deleted.length === 1 ? "branch" : "branches"} deleted`;
+  return branch && commit ? `${branch} at ${commit}` : commit ? `Commit ${commit}` : branch;
+}
+
 const planned = (id: string, label: string, state: StepState): Step => ({
   id, label, state,
+  kind: null, model: null, summary: null,
   startedAt: null, endedAt: null, threadId: null, planOf: null, waitsFor: null, wait: null, pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
 });
 
@@ -250,6 +293,17 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
   const roundOf = (id: string) => (nodeOf(id) === id ? 1 : Number(ROUND.exec(id)![1]));
   const failedNode = failedStep && nodeOf(failedStep);
 
+  // A flow made from a plan names every step that has a thread in its input `models`. Others can have one input `model` for
+  // all of them. A thread for which neither names one has the model of the run.
+  const inputs = run?.inputs ?? Object.fromEntries(Object.entries(recipe?.inputs ?? {}).map(([name, input]) => [name, input.default]));
+  const named = typeof inputs.models === "object" && inputs.models !== null ? part(inputs.models) : null;
+  const madeBy = (id: string, record?: JoinedRecord): Pick<Step, "kind" | "model"> => {
+    const own = named && (named[id] ?? named[id.replace(ROUND, "")]);
+    const kind = record ? (record.kind === "thread" ? "agent" : "automation") : named ? (own ? "agent" : "automation") : null;
+    const choice = readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
+    return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
+  };
+
   // A step of code is stored when it ends, so how long it took is not known.
   const timesOf = (record: JoinedRecord) => ({
     startedAt: record.kind === "step" && !record.thread_id ? null : record.created_at,
@@ -279,8 +333,17 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     const id = nodeOf(idOf(record));
     const outputs = record.result?.outputs ?? {};
     const asks = "ask" in record.options;
+    const checks = Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]) : [];
+    const answer =
+      asks && record.result
+        ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }
+        : null;
+    const inRounds = roundsOf(own);
     return {
       id,
+      ...madeBy(id, record),
+      // What the last review said is only the result of a step that ended.
+      summary: summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
       label: titleOf(recipe, id, among),
       state: stateOf(record, open, id === failedNode, by),
       ...timesOf(record),
@@ -291,13 +354,10 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
       pictures: picturesOf(record.result?.artifacts, toView),
       commit: asks ? null : commitOf(outputs),
       pullRequest: pullRequestOf(outputs),
-      checks: Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]) : [],
-      answer:
-        asks && record.result
-          ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }
-          : null,
+      checks,
+      answer,
       cost: null,
-      ...roundsOf(own),
+      ...inRounds,
     };
   };
 
@@ -311,7 +371,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     const groups = together(firsts, recipe).map((group) => group.map((record) => happened(rounds.get(nodeOf(idOf(record)))!, group.length)));
     // Code that fails is not stored as a step.
     if (failedNode && (!shape || failedNode.startsWith(`${job}/`)) && !groups.flat().some(({ id }) => id === failedNode)) {
-      groups.push([planned(failedNode, labelOf(recipe, failedNode).label, "failed")]);
+      groups.push([{ ...planned(failedNode, labelOf(recipe, failedNode).label, "failed"), ...madeBy(failedNode), summary: firstLine(run?.failure ? plainFailure(run.failure) : null) }]);
     }
     chains.set(job, groups);
     if (!shape) return groups;
@@ -330,7 +390,10 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     });
     const working = rest.find(({ place }) => place > reached);
     for (const { place, own } of rest) {
-      const steps = own.map(([id, label]) => planned(id, label, !open ? "skipped" : ready && place === working?.place ? "running" : "pending"));
+      const steps = own.map(([id, label]) => ({
+        ...planned(id, label, !open ? "skipped" : ready && place === working?.place ? "running" : "pending"),
+        ...madeBy(id),
+      }));
       if (place === reached) last.push(...steps);
       else groups.push(steps);
     }
