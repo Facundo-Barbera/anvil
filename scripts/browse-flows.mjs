@@ -195,12 +195,12 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       return Math.round(performance.now() - from);
     }, wanted));
 
-  // Turns the recipe on if it is off, fills in its form and starts it.
+  // Fills in the form of the recipe and starts it.
   async function start(page, { title, recipe }, fill) {
     await page.goto(`${site}/flows`);
     await tab(page, "Start");
     const card = main(page).getByRole("region", { name: title, exact: true });
-    await card.getByRole("button", { name: new RegExp(`^(Turn on|Set up and start): ${title}$`) }).click();
+    await card.getByRole("button", { name: `Set up and start: ${title}`, exact: true }).click();
     await fill(card);
     const ms = await press(card.getByRole("button", { name: "Start", exact: true }), { address: "^/flows/run_", text: "Steps" });
     const id = new URL(page.url()).pathname.split("/").at(-1);
@@ -500,7 +500,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   }
 
   async function turnOffAndOn() {
-    const title = "Delete old branches";
+    // The one that starts by itself after another. Every other flow has nothing to turn on.
+    const title = "Land the queue";
     const page = await openOn(false, "/flows");
     await tab(page, "Start");
     const card = main(page).getByRole("region", { name: title, exact: true });
@@ -551,7 +552,6 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       .filter((name) => branches.has(name) || (name?.startsWith("anvil-staging/") && commits.some((commit) => commit.startsWith(name.split("/")[1]))));
     if (left.length) {
       const id = `run_${randomUUID().replaceAll("-", "")}`;
-      await send("/recipes", { action: "turn", projectId, recipe: "tidy", on: true });
       const { status } = await send("/recipes", { action: "start", id, projectId, recipe: "tidy", inputs: { branches: left } });
       const run = await until(`Deleting the branches with ${id}, started with ${status}`, 5 * 60_000, async () => {
         const now = await viewOf(`/recipes/${id}`);
@@ -574,7 +574,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   const projectId = options?.projects[0]?.id;
   if (!projectId) return ["Flows: there is no project to start a run in"];
   try {
-    const versions = Object.fromEntries(options.recipes.map(({ name, version }) => [name, version]));
+    const versions = Object.fromEntries(options.recipes.filter(({ id }) => options.projects[0].recipes.includes(id)).map(({ name, version }) => [name, version]));
     const passed = (known, { recipe, ends, asked }) => known.find((run) => run.recipe === recipe && run.version === versions[recipe] && run.state === ends && run.asked.includes(asked));
     const known = await viewOf("/recipes");
     const wanted = Object.keys(RUNS).filter((name) => !passed(known, RUNS[name]));
@@ -620,9 +620,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     await attempt("the pictures of Start", () =>
       shoot("start", "/flows", async (page) => {
         await tab(page, "Start");
-        await main(page).getByRole("button", { name: /: One pull request$/ }).first().waitFor();
-        const form = main(page).getByRole("button", { name: "Set up and start: One pull request" });
-        if (await form.count()) await form.click();
+        await main(page).getByRole("button", { name: "Set up and start: One pull request" }).waitFor();
+        await main(page).getByRole("button", { name: "Set up and start: One pull request" }).click();
       }));
   } catch (error) {
     problems.push(`Flows: ${error.message}`);

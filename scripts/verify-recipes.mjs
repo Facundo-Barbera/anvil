@@ -1,23 +1,19 @@
-// Runs every recipe once for real, as the bot that starts it and answers its waits. A version of a recipe that passed is
+// Runs the first stored recipes once for real, as the bot that starts it and answers its waits. A version of a recipe that passed is
 // not run again, so this costs nothing until a recipe changes. Everything happens on a scratch branch, never on main.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, viaMcp } from "./production.mjs";
 
 const PATIENCE_MS = 40 * 60_000;
-const SOURCES = new URL("../packages/recipes/src/recipes/", import.meta.url);
 // Verify uploads this folder.
 export const PICTURES = "recipe-evidence";
 const SCRATCH = `anvil-check/${Date.now()}`;
 
-const versions = Object.fromEntries(
-  readdirSync(SOURCES).flatMap((file) =>
-    [...readFileSync(new URL(file, SOURCES), "utf8").matchAll(/name: "([a-z-]+)",\n {2}version: (\d+)/g)].map(([, name, version]) => [name, version]),
-  ),
-);
-const passedKey = (recipe) => `passed:${recipe}:v${versions[recipe]}`;
+// The version that the project uses of each recipe. One that Facundo deleted is not here, and is not checked.
+let versions = {};
+const passedKey = (recipe) => `passed:${recipe}:stored-v${versions[recipe]}`;
 const hasPassed = (recipe) =>
   sql(
     `select 1 from public.recipe_runs r join public.clients c on c.id = r.client_id
@@ -95,7 +91,6 @@ async function follow(id, answer) {
 }
 
 async function start(recipe, inputs, answer = (wait) => { throw new Error(`Unexpected question: ${wait.ask}`); }) {
-  await call("activate_recipe", { project: "anvil", recipe });
   const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs });
   runs.push(id);
   return follow(id, answer);
@@ -206,6 +201,36 @@ async function tenOneTwoOne() {
   passed("Recipe ten-one-two-one, with three parts: merged, tested twice, integrated", run);
 }
 
+// What a bot does that never saw this repository: save a recipe, start it, edit it while it runs, and delete it. It has no
+// thread and changes nothing, so it runs every time.
+async function savedByABot() {
+  const recipe = `anvil check ${Date.now()}`;
+  const source = (word) => `export default {
+  title: "Check of anvil",
+  description: "Says one word before and after a wait.",
+  jobs: {
+    say: {
+      async run({ step, wait }) {
+        const before = await step("before", () => ({ outputs: { word: "${word}" } }));
+        await wait("go-on", { ask: "Go on?", choices: ["yes"] });
+        const after = await step("after", () => ({ outputs: { word: "${word}" } }));
+        return { outputs: { said: before.outputs.word + " " + after.outputs.word } };
+      },
+    },
+  },
+};`;
+  const { version } = await call("save_recipe", { recipe, project: "anvil", source: source("one") });
+  const run = await start(recipe, {}, async () => {
+    await call("save_recipe", { recipe, project: "anvil", source: source("two"), base_version: version });
+    const refusal = await call("save_recipe", { recipe, project: "anvil", source: source("three"), base_version: version }).then(() => "no error", (error) => error.message);
+    expect(refusal.includes("latest version is"), `A save over a newer version got ${refusal}`);
+    await call("delete_recipe", { recipe, project: "anvil" });
+    return { choice: "yes" };
+  });
+  expect(run.outputs.say.said === "one one", `An edit changed an open run: ${JSON.stringify(run.outputs)}`);
+  console.log("A recipe was saved, started, edited and deleted while it ran, and its run kept its version");
+}
+
 const CHECKS = { "one-pr": onePr, "blind-build": blindBuild, "visual-evidence": visualEvidence, "ten-one-two-one": tenOneTwoOne };
 
 async function cleanUp() {
@@ -225,16 +250,19 @@ async function cleanUp() {
 }
 
 export async function checkRecipes() {
-  const waiting = Object.keys(CHECKS).filter((recipe) => !hasPassed(recipe));
+  const { recipes } = await call("list_recipes", { project: "anvil" });
+  versions = Object.fromEntries(recipes.map(({ recipe, version }) => [recipe, version]));
+  const saved = await savedByABot().then(() => [], (error) => [`A recipe saved by a bot: ${error.message}`]);
+  const waiting = Object.keys(CHECKS).filter((recipe) => versions[recipe] && !hasPassed(recipe));
   console.log(waiting.length ? `Recipes to check: ${waiting.join(", ")}` : "Every recipe passed with its current version");
-  if (!waiting.length) return [];
+  if (!waiting.length) return saved;
   grant();
   const { webhooks } = await call("list_webhooks", {});
   const listens = webhooks.length === 0 && (await call("register_webhook", { url: "https://anvil.bixku.dev/sign-in" }).then(() => true, (error) => console.log(error.message)));
   try {
     await thread("Recipe check: a scratch branch", "Create the file recipe-check.md with this one line: A branch to check recipes on. Commit it.", SCRATCH);
     const results = await Promise.allSettled(waiting.map((recipe) => CHECKS[recipe]()));
-    return results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []));
+    return [...saved, ...results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []))];
   } finally {
     await cleanUp().catch((error) => console.log(`::warning::The scratch branches were not all deleted: ${error.message}`));
     if (listens) await call("remove_webhook", {});
