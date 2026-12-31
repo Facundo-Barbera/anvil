@@ -29,8 +29,10 @@ export interface Published {
   branch: string;
   commit: string;
   pullRequestUrl: string | null;
+  // The default branch moved and the commits conflict with it, in these files.
   code?: "rebase_conflict";
   message?: string;
+  files?: string[];
 }
 
 export type AvailableRepository = { repository: string; private: boolean };
@@ -42,8 +44,9 @@ export interface PublishRequest {
   branch: string;
   bundleUrl: string;
   pullRequest: { title: string; body: string; base?: string; draft: boolean } | null;
-  // Set only when the owner lets the project's threads push to its default branch.
-  toDefault: { fallbackBranch: string } | null;
+  // Set only when the owner lets the project's threads push to its default branch. After a conflict the commits go to
+  // the fallback branch, or nowhere without one.
+  toDefault: { fallbackBranch: string | null } | null;
 }
 
 // One change to a repository that is not a push of saved commits. Every kind can be repeated safely.

@@ -31,7 +31,7 @@ type ClaimedEvent = {
 type Attempt = { accepted: boolean; status: number | null; failure: string | null };
 
 type Change = {
-  detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string }; outputs?: { delivery?: DeliveryOutput } };
+  detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string; delivery?: DeliveryOutput }; outputs?: { delivery?: DeliveryOutput } };
   thread: { project: { name: string } | null };
 };
 
@@ -56,7 +56,7 @@ async function describe({ thread_id, state_version }: AboutThread) {
   const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
   const text = response ?? failure?.message ?? reason ?? plan?.summary;
   const summary = text ? shorten(text) : null;
-  return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? null };
+  return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? failure?.delivery ?? null };
 }
 
 const heading = ({ type, id, occurred_at }: ClaimedEvent) => ({

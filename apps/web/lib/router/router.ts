@@ -17,8 +17,10 @@ import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/
 import type {
   BootGrant,
   Delivery,
+  DeliveryConflict,
   Failure,
   FailureCode,
+  FinishReply,
   FinishReport,
   HeartbeatReply,
   NextReply,
@@ -51,14 +53,24 @@ type RouterOptions = {
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited"]);
 
+// What became of the commits: delivered or not, back to the worker with a conflict, or given up because of one.
+type Delivered = {
+  delivery?: Record<string, unknown>;
+  conflict?: DeliveryConflict;
+  undelivered?: NonNullable<Failure["delivery"]>;
+};
+
 const after = (ms: number) => new Date(Date.now() + ms);
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
 function readDelivery(value: unknown): Delivery | undefined {
   if (!isRecord(value)) return undefined;
-  const { commit, error } = value;
-  if (typeof commit === "string") return { commit };
+  const { commit, error, unresolved } = value;
+  if (typeof commit === "string") {
+    if (unresolved === null) return { commit, unresolved };
+    return typeof unresolved === "string" ? { commit, unresolved: unresolved.slice(0, 1000) } : { commit };
+  }
   return typeof error === "string" ? { error: error.slice(0, 2000) } : undefined;
 }
 
@@ -200,13 +212,19 @@ export function createRouter({
     return repositories.grant(thread.id);
   }
 
-  async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined) {
+  async function deliver(threadId: string, stateVersion: number, delivery: Delivery | undefined): Promise<Delivered> {
     if (!delivery || !(await queue.heartbeat(threadId, stateVersion)).working) return {};
     if ("error" in delivery) return { delivery: { status: "failed", message: delivery.error } };
     try {
       if (!repositories) throw new RepositoryError("access_not_allowed", "Repository access is not available yet");
-      const result = await repositories.deliver(threadId, delivery.commit);
+      const solvable = delivery.unresolved === null;
+      const result = await repositories.deliver(threadId, delivery.commit, !solvable);
       if (result.status === "kept") return { delivery: result };
+      if (result.code === "rebase_conflict") {
+        const { branch, commit, files = [], message } = result;
+        if (solvable) return { conflict: { branch, repository: await repositories.grant(threadId) } };
+        return { undelivered: { status: "conflict", commit, branch, files, message } };
+      }
       const { pullRequestUrl, ...published } = result;
       return { delivery: { ...published, pull_request_url: pullRequestUrl } };
     } catch (error) {
@@ -442,12 +460,26 @@ export function createRouter({
           message: "The agent ended without a proposal, and this thread needs one approved first",
         });
       } else {
-        const outputs = await deliver(threadId, stateVersion, report.delivery);
-        await queue.finish(threadId, stateVersion, report.response, {
-          ...report.outputs,
-          ...outputs,
-          ...(report.artifacts ? { artifacts: report.artifacts } : {}),
-        });
+        const { delivery, conflict, undelivered } = await deliver(threadId, stateVersion, report.delivery);
+        if (conflict) return answer({ conflict } satisfies FinishReply);
+        if (undelivered) {
+          const why = report.delivery && "commit" in report.delivery ? report.delivery.unresolved : null;
+          await queue.fail(threadId, stateVersion, {
+            code: "delivery_conflict",
+            message: [
+              `Not delivered: conflict${undelivered.files.length ? ` in ${undelivered.files.join(", ")}` : ""}.`,
+              `The commits are on ${undelivered.branch} instead.`,
+              why,
+            ].filter(Boolean).join(" "),
+            delivery: undelivered,
+          });
+        } else {
+          await queue.finish(threadId, stateVersion, report.response, {
+            ...report.outputs,
+            ...(delivery ? { delivery } : {}),
+            ...(report.artifacts ? { artifacts: report.artifacts } : {}),
+          });
+        }
       }
     } else {
       if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));

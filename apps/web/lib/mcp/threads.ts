@@ -72,7 +72,7 @@ function present(thread: Thread) {
     stateVersion: thread.state_version,
     waitingFor: thread.waiting_for,
     response: thread.response,
-    outputs: thread.outputs,
+    outputs: thread.failure?.delivery ? { delivery: thread.failure.delivery } : thread.outputs,
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,

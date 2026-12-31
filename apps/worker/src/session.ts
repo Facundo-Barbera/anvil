@@ -4,8 +4,9 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { S3Client } from "@aws-sdk/client-s3";
 import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
 import { checkout, removeSandboxLeftovers, repairGit, saveCommits } from "../repo/workspace.js";
+import { abandon, catchUp, fetchLatest, restore } from "../repo/catch-up.js";
 import { saveArtifacts } from "./artifacts.js";
-import { deliveryKey, type NewArtifact, type RepositoryGrant } from "@anvil/protocol";
+import { deliveryKey, type DeliveryConflict, type NewArtifact, type RepositoryGrant } from "@anvil/protocol";
 
 const STATE_DIRECTORY = "/var/lib/anvil";
 const BASE_FILE = path.join(STATE_DIRECTORY, "base");
@@ -64,6 +65,8 @@ export async function openSession({ threadId, cwd, user, storage, repository: gr
     for (const name of await readdir(cwd)) await rm(path.join(cwd, name), { recursive: true, force: true });
     await repository.clone(cwd);
   }
+  // A machine that was lost can have left the workspace between two commits.
+  if (repository.base) await abandon(cwd, user);
   const removeLeftovers = () => (repository.base ? removeSandboxLeftovers(cwd, user) : repairGit(cwd, user));
   await removeLeftovers();
 
@@ -78,9 +81,24 @@ export async function openSession({ threadId, cwd, user, storage, repository: gr
       if ("session_id" in message && message.session_id) sessionId = message.session_id;
       await workspace.observe(message);
     },
-    async save(turnId: string) {
+    async save(turnId: string, again = false) {
       await removeLeftovers();
-      return workspace.save(turnId);
+      return workspace.save(turnId, again);
+    },
+    // Puts the commits on top of the latest default branch. Each call goes on until the next conflict, and returns null
+    // once there is none left.
+    async startCatchUp({ branch, repository: from }: DeliveryConflict) {
+      const commit = await fetchLatest(cwd, branch, from, user, STATE_DIRECTORY);
+      let files: string[] = [];
+      return {
+        async next() {
+          const stop = await catchUp(cwd, user, files);
+          files = stop?.files ?? [];
+          return stop;
+        },
+        end: () => abandon(cwd, user),
+        restore: () => restore(cwd, commit, user),
+      };
     },
     saveArtifacts: (paths: string[], record: (artifact: NewArtifact) => Promise<void>) =>
       saveArtifacts({ paths, record, threadId, objects, repo: { dir: cwd, user }, stateDir: STATE_DIRECTORY }),

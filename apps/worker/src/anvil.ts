@@ -4,6 +4,7 @@ import { askDatabase } from "@anvil/protocol";
 import type {
   BootGrant,
   Direct,
+  FinishReply,
   FinishReport,
   HeartbeatReply,
   Leaving,
@@ -104,7 +105,7 @@ export function anvilClient(address: string) {
       await rm(TOKEN_FILE, { force: true });
     },
     async finish(workerToken: string, report: FinishReport) {
-      await surely(() => post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT));
+      return surely(async () => (await (await post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT)).json()) as FinishReply);
     },
   };
 }

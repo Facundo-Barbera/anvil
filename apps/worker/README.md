@@ -73,6 +73,14 @@ The token of the worker lasts 12 hours and is renewed with every answer of web, 
 
 When anvil or its database does not answer, the worker keeps the turn and goes on asking, also to report it, until it gets an answer or is refused. The pauses grow to 30 seconds and are never the same for two workers, so they do not all come back in the same moment. Only one heartbeat is on its way at a time.
 
+## Delivery
+
+The worker saves the commits, and web has the publisher put them on top of the latest default branch and push them. If others push in the meantime, the publisher starts over until it is first. If the commits conflict, nothing is pushed and the answer to `finish` is the conflict: the turn stays open.
+
+`src/landing.ts` then replays the commits in the workspace (`repo/catch-up.ts`) and asks the same agent, in the same conversation, to solve each stop: it gets the files, both sides and the commits of the default branch that changed them. The worker runs the Git commands, because the sandbox does not let the agent's own write every file. Once all commits are in place the agent runs the checks again, and the worker reports again. This repeats as often as the default branch moves. Commits that include a merge are merged and not rebased, so that nothing solved there is lost.
+
+If the agent answers `CANNOT RESOLVE`, the workspace goes back to the commits as they were, they are pushed to `anvil/<thread id>`, and the thread fails with `delivery_conflict` and the files. A machine that is lost in between undoes the unfinished replay when it starts again.
+
 ## When the worker or its machine is lost
 
 If memory runs out, the kernel ends a command of the agent before the worker (`choom`), and `OOMPolicy=continue` keeps systemd from stopping the worker because of it. The agent sees that its command was killed and goes on.

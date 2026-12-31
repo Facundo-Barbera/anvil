@@ -95,7 +95,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       return { ...(await writeAccess.workspaceToken(thread.repository, access)), access };
     },
 
-    async deliver(threadId: string, commit: string): Promise<DeliveryResult> {
+    // A conflict with the default branch pushes the commits to the branch of the thread only if it ends the delivery.
+    async deliver(threadId: string, commit: string, conflictEnds: boolean): Promise<DeliveryResult> {
       if (!/^[0-9a-f]{40}$/.test(commit)) {
         throw new RepositoryError("invalid_input", "A full commit id is required");
       }
@@ -120,7 +121,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
               draft: pullRequest.draft ?? false,
             }
           : null,
-        toDefault: thread.deliverToDefault ? { fallbackBranch: ownBranch } : null,
+        toDefault: thread.deliverToDefault ? { fallbackBranch: conflictEnds ? ownBranch : null } : null,
       });
       return { status: "published", ...published };
     },

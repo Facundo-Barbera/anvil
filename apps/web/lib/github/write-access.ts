@@ -50,6 +50,8 @@ export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAcc
     async publish(input) {
       const writeId = await log.start(input.threadId, input.branch);
       const published = await access.publish(input);
+      // Nothing was pushed. The agent solves the conflict and it is tried again.
+      if (published.code === "rebase_conflict" && input.toDefault?.fallbackBranch === null) return published;
       await log
         .finish(writeId, published)
         .catch((error) =>

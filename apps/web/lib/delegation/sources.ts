@@ -12,11 +12,12 @@ import { shortTitle } from "@/lib/threads/title";
 import type { Actor, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
 
 export type DeliveryOutput = {
-  status: "kept" | "published" | "failed";
+  status: "kept" | "published" | "failed" | "conflict";
   commit?: string;
   branch?: string;
   code?: string;
   message?: string;
+  files?: string[];
   pull_request_url?: string | null;
 };
 
@@ -28,7 +29,7 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, failure_code:failure->>code, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
   `mark:view_mark, pace:thread_pace, prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
@@ -67,6 +68,7 @@ type SummaryRow = Pick<
   machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
   failure_code: string | null;
+  undelivered: DeliveryOutput | null;
   recipe_run_id: string | null;
   place: Place;
   unread: boolean;
@@ -155,6 +157,8 @@ function summary(row: SummaryRow, newMachine: number) {
     latestPlan: row.latest_plan_version,
     planApproved: row.latest_plan_version !== null && row.approved_plan_version === row.latest_plan_version,
     notPushed: row.delivered?.status === "failed",
+    // The files that kept the commits from the default branch.
+    conflict: row.undelivered?.files ?? null,
     turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
     startSeconds: row.waits_for_room ? null : startSeconds(row, now, newMachine),
@@ -235,7 +239,7 @@ export const threads = {
       latest_plan_sha256: data.latest_plan_sha256,
       failure: data.failure,
       losses: data.lost_machines.toSorted((a, b) => b.lost_at.localeCompare(a.lost_at)),
-      pushed: data.delivered,
+      pushed: data.delivered ?? data.undelivered,
       history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
       sent: data.sent.map((item) => ({ ...item, by: nameOf(item) })),
     };

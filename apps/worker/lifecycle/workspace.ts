@@ -106,7 +106,8 @@ export class ThreadWorkspace {
     }
   }
 
-  async save(turnId: string): Promise<Snapshot> {
+  // A turn is saved once, unless it went on after that.
+  async save(turnId: string, again = false): Promise<Snapshot> {
     if (this.#state.incomplete) {
       throw new Error("the session mirror lost entries; keep this disk");
     }
@@ -115,7 +116,7 @@ export class ThreadWorkspace {
       throw new Error("the session was never mirrored; set CLAUDE_CONFIG_DIR for the agent");
     }
     const saved = await readSnapshot(this.#objects, this.#threadId);
-    if (saved?.turnId === turnId) return saved;
+    if (saved?.turnId === turnId && !again) return saved;
 
     const slot = saved?.slot === "a" ? "b" : "a";
     const bundles = join(this.#stateDir, "bundles");

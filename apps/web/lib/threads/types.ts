@@ -1,10 +1,10 @@
-import type { Attachment, Model } from "@anvil/protocol";
+import type { Attachment, Failure as WorkerFailure, Model } from "@anvil/protocol";
 import type { Workflow } from "@/lib/workflow/declaration";
 
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
 export type ThreadAccess = "none" | "read" | "write";
 type Outputs = Record<string, unknown>;
-type Failure = { code: string; message: string };
+type Failure = { code: string; message: string } & Pick<WorkerFailure, "delivery">;
 
 export type Actor = { kind: "owner"; id: string } | { kind: "bot"; id: string } | { kind: "system" };
 export type Caller = Exclude<Actor, { kind: "system" }>;
