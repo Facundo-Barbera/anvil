@@ -61,6 +61,7 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
   const waiting = threads.filter(filters["Needs you"]);
+  const plans = threads.filter(({ place, waitingFor }) => place === "plan" && waitingFor === "approval").length;
   const owedWords = owed === 1 ? "1 needs your answer" : `${owed} need your answer`;
 
   useEffect(() => {
@@ -136,6 +137,7 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
                   {...page}
                   active={!inSettings && path.startsWith(page.href)}
                   {...(page.href === "/flows" && owed > 0 && { strong: true, count: owed, status: owedWords })}
+                  {...(page.href === "/plans" && plans > 0 && { strong: true, count: plans, status: plans === 1 ? "1 waits for your decision" : `${plans} wait for your decision` })}
                 />
               ))}
             </nav>

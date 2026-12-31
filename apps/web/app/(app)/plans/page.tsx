@@ -1,7 +1,7 @@
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
-import { MessagesSquare } from "lucide-react";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { listPlans, planView } from "@/lib/plans/list";
 import { requireAccess } from "@/lib/session";
@@ -14,23 +14,27 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
   const view = planView.parse(await searchParams);
   const list = await listPlans(id, view);
 
+  const newPlan = (
+    <Button asChild variant="primary">
+      <Link href="/plans/new">
+        <Plus aria-hidden />
+        New plan
+      </Link>
+    </Button>
+  );
+
   return (
     <>
-      <PageHeader title="Plans" />
+      <PageHeader title="Plans" actions={list.every > 0 && newPlan} />
       {/* Every view of the list is kept by itself in the browser, so each one is looked at. */}
       <Revalidate key={list.at} at={list.at} />
       <WatchPlans />
       {list.every === 0 ? (
         <EmptyState
           title="No plans yet"
-          description="A thread writes a plan when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
+          description="Write one yourself, or let a bot do it. A thread also writes one when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
         >
-          <Button asChild>
-            <Link href="/threads">
-              <MessagesSquare aria-hidden />
-              See threads
-            </Link>
-          </Button>
+          {newPlan}
         </EmptyState>
       ) : (
         <PlanTable list={list} view={{ ...view, page: list.page }} />
