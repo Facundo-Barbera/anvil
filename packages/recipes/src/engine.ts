@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { land } from "./land.js";
 import { openScript, ScriptError, type Code } from "./sandbox.js";
-import { NAME, request, verbs, type Definition, type MachineCode, type Outputs, type Permissions, type Request, type StoredArtifact, type ThreadOptions, type WaitOptions } from "./shape.js";
+import { NAME, request, verbs, type Definition, type MachineCode, type Outputs, type Permissions, type Request, type StoredArtifact, type ThreadOptions, type ToolCall, type WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 export type Result = {
@@ -28,6 +28,8 @@ export interface Host {
   startMachine(key: Key, code: MachineCode): Promise<void>;
   saveStep(key: Key, result: Result): Promise<void>;
   addWait(key: Key, options: WaitOptions): Promise<void>;
+  // Calls a tool of the MCP server of anvil. refused is an answer too: the tool said no, and would say it again.
+  callTool(key: Key, call: ToolCall): Promise<{ outputs: Outputs } | { refused: string }>;
 }
 
 const ending = z.object({ kind: z.literal("end"), outputs: z.record(z.string(), verbs.outputs).nullable(), failure: z.string().nullable(), step: z.string().nullable() });
@@ -51,7 +53,7 @@ function checked<Shape extends z.ZodType>(shape: Shape, given: unknown, id: stri
 
 // An error of anvil itself, which is not a result of the recipe.
 class Broken extends Error {}
-const keep = (work: Promise<void>) =>
+const keep = <T>(work: Promise<T>) =>
   work.catch((error) => {
     throw new Broken("anvil could not go on", { cause: error });
   });
@@ -85,12 +87,15 @@ export async function advance(
     if (asked.kind === "github") {
       if (!stepping.has(id)) throw new Error("github is only there while the step that got it runs");
       const { jobs } = definition;
-      const github = host.github((Object.hasOwn(jobs, asked.job) && jobs[asked.job]?.permissions) || {});
+      const job = Object.hasOwn(jobs, asked.job) ? jobs[asked.job] : undefined;
+      const github = host.github(job?.permissions ?? {});
       if (asked.method === "defaultBranch") return github.defaultBranch();
       if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
       const change = checked(verbs.change, asked.argument, `github.change in ${id}`);
-      if (change.kind !== "forward-branch" || asked.name !== "push-main") return github.change(change);
+      const lands = job?.uses === "anvil/land" || job?.uses === "anvil/merge" || (change.kind === "forward-branch" && asked.name === "push-main");
+      if (!lands || (change.kind !== "forward-branch" && change.kind !== "merge-into-branch")) return github.change(change);
       const landed = await land(github, change, {
+        step: asked.name,
         exists: (name) => stored.has(`${asked.job}/${name}`),
         async run(name, options) {
           const thread = { job: asked.job, name };
@@ -114,6 +119,12 @@ export async function advance(
       return known ? { result: known } : { now: Date.now(), random: Math.random() };
     }
     if (known) return known;
+    if (asked.kind === "tool") {
+      const said = await keep(host.callTool(key, checked(verbs.tool, asked.options, id)));
+      const result: Result = { outputs: "refused" in said ? { passed: false, feedback: said.refused } : said.outputs, artifacts: [] };
+      await keep(host.saveStep(key, result));
+      return result;
+    }
     if (asked.kind === "thread") await keep(host.startThread(key, checked(verbs.thread, asked.options, id)));
     else if (asked.kind === "machine") await keep(host.startMachine(key, checked(verbs.machine, asked.options, id)));
     else await keep(host.addWait(key, checked(verbs.wait, asked.options, id)));
