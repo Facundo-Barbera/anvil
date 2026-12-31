@@ -5,3 +5,4 @@ tools:
 dev:
   run: npm run dev
   port: 3000
+  on: fargate
