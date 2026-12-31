@@ -25,6 +25,7 @@ const document = JSON.stringify({
           inputs: {
             commands: [
               `set -euo pipefail\nmkdir -p /run/anvil\n${installRelease({ url: "{{ url }}", sha256: "{{ sha256 }}" })}
+/opt/anvil/scripts/tools.sh
 /opt/anvil/scripts/npm-cache.sh || echo "The npm cache was not filled. Machines work without it." >&2`,
             ],
           },

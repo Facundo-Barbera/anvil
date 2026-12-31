@@ -7,6 +7,7 @@ rpm -q "${packages[@]}" > /dev/null ||
 id anvil-agent > /dev/null 2>&1 || useradd --create-home anvil-agent
 chown -R root:root /opt/anvil
 chmod -R u=rwX,go=rX /opt/anvil
+bash "$(dirname "$0")/tools.sh" || echo "gh, bun or pnpm were not installed. The worker does not need them." >&2
 bash "$(dirname "$0")/browser.sh" || echo "Chromium was not installed. The worker does not need it." >&2
 
 cat > /etc/systemd/system/anvil-worker.service <<'UNIT'
