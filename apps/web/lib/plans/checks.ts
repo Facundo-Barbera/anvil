@@ -107,7 +107,7 @@ export const checkSpec = (spec: PlanSpec): PlanError[] => {
 };
 
 const allowedTags = new Set(
-  "html head meta title style body main header section h1 h2 h3 p b ol ul li dl div dt dd figure figcaption details summary code svg defs symbol g rect circle ellipse path text use marker pattern".split(" "),
+  "html head meta title style body main header section h1 h2 h3 p b ol ul li dl div dt dd pre figure figcaption details summary code svg defs symbol g rect circle ellipse path text use marker pattern".split(" "),
 );
 
 const allowedAttributes = new Set(

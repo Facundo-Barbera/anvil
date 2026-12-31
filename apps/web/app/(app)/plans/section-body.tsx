@@ -1,5 +1,6 @@
 import { DiffView } from "@anvil/ui/diff-view";
 import { Facts } from "@anvil/ui/facts";
+import { Markdown } from "@anvil/ui/markdown";
 import type { ComparedSection } from "@/lib/plans/compare";
 import { Figure } from "./figure";
 
@@ -15,6 +16,11 @@ export function SectionBody({ section }: { section: ComparedSection }) {
   return (
     <>
       {section.figure && <Figure key={section.figure} html={section.figure} />}
+      {section.markdown && (
+        <div className="[&_:is(p,li,h3,h4,blockquote)]:max-w-[76ch]">
+          <Markdown document>{section.markdown}</Markdown>
+        </div>
+      )}
       {section.rows.length > 0 && (
         <Facts
           items={section.rows.map((row) => ({

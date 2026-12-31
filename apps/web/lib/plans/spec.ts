@@ -15,6 +15,7 @@ export type LayoutName = keyof typeof layoutNames;
 
 export const layoutByPlanType = {
   feature: "dependency-graph",
+  research: "dependency-graph",
   refactor: "dependency-graph",
   migration: "timeline",
   rollout: "timeline",
@@ -42,6 +43,14 @@ const text = (max: number) =>
 
 const sentence = (max: number) =>
   text(max).refine((value) => !/[.!?]\s+\p{Lu}/u.test(value), "Write exactly one sentence");
+
+const markdown = z
+  .string()
+  .trim()
+  .min(1)
+  .max(12_000)
+  .refine((value) => !/[^\P{C}\n\t]/u.test(value), "Use plain text without control characters")
+  .refine((value) => !findEmoji(value), "Emojis are not allowed");
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,16}$/, "Use 1 to 16 letters, digits, hyphens or underscores");
 
@@ -125,6 +134,13 @@ export const planSpec = z.strictObject({
     .optional()
     .describe("Required when the diagram is not the usual layout for the plan type"),
   second_diagram: diagram.optional().describe("Only with a different layout, so it answers a different question"),
+  details: z
+    .array(z.strictObject({ title: text(120), text: markdown }))
+    .max(12)
+    .optional()
+    .describe(
+      "Sections in Markdown, in order, for what does not fit in the other fields, such as the findings of a research. Use ### headings, tables, code blocks with their language, and ```mermaid blocks for diagrams: flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram or gantt. Keep the labels short and give them no colors. Pictures and raw HTML are not shown",
+    ),
   steps: z
     .array(
       z.strictObject({

@@ -3,7 +3,7 @@ import type { Diagram, PlanSpec } from "./spec";
 
 type Row = { label: string; text: string; onlyChanges?: boolean; before?: string };
 
-type Block = { id: string; name: string; number?: number; title: string; figure?: string; rows: Row[] };
+type Block = { id: string; name: string; number?: number; title: string; figure?: string; markdown?: string; rows: Row[] };
 
 export type ComparedSection = Omit<Block, "name" | "number"> & {
   status: "same" | "changed" | "new" | "removed";
@@ -40,6 +40,13 @@ const blocks = (spec: PlanSpec): Block[] => [
   },
   diagramBlock("diagram", spec.diagram, layoutReason(spec)),
   ...(spec.second_diagram ? [diagramBlock("diagram-2", spec.second_diagram)] : []),
+  ...(spec.details ?? []).map(({ title, text }, index) => ({
+    id: `details-${index + 1}`,
+    name: `details ${title}`,
+    title,
+    markdown: text,
+    rows: [{ label: "Text", text, onlyChanges: true }],
+  })),
   ...spec.steps.map(({ title, changes, check }, index) => {
     const step = numbered("Step", index);
     return {
@@ -83,7 +90,7 @@ const identity = (spec: PlanSpec): Block => ({
 });
 
 function compareBlock(block: Block, old?: Block): ComparedSection {
-  const { id, title, figure } = block;
+  const { id, title, figure, markdown } = block;
   const rows = block.rows.map((row, index) => ({ ...row, before: old?.rows[index].text }));
   const changed = old !== undefined && rows.some(({ text, before }) => text !== before);
   return {
@@ -92,6 +99,7 @@ function compareBlock(block: Block, old?: Block): ComparedSection {
     title: old && old.number !== block.number ? `${title} (was ${old.number})` : title,
     status: changed ? "changed" : "same",
     figure,
+    markdown,
     rows: rows.filter(({ text, before, onlyChanges }) =>
       onlyChanges ? before !== undefined && before !== text : text || before,
     ),

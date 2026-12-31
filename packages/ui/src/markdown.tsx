@@ -2,6 +2,7 @@ import { memo, type ComponentProps, type ReactElement } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CopyButton } from "./copy-text";
+import { Diagram } from "./diagram";
 import { highlight } from "./highlight";
 import { SideScroll } from "./side-scroll";
 
@@ -40,6 +41,16 @@ const components: ComponentProps<typeof ReactMarkdown>["components"] = {
   ),
 };
 
+// A document that somebody approves shows its Mermaid as drawings, and no picture that can change after that.
+const documentComponents: typeof components = {
+  ...components,
+  pre: (props) => {
+    const { className, children } = (props.children as ReactElement<ComponentProps<"code">>).props;
+    return className === "language-mermaid" ? <Diagram source={String(children)} /> : <CodeBlock {...props} />;
+  },
+};
+const PICTURES = ["img"];
+
 const styles = [
   "text-prose wrap-anywhere *:min-w-0 [&>*+*]:mt-3",
   "[&_:is(h1,h2,h3,h4)]:mt-6 [&_:is(h1,h2,h3,h4)]:mb-2 [&>:first-child]:mt-0 [&_:is(h1,h2)]:text-heading [&_:is(h3,h4)]:text-prose",
@@ -49,10 +60,10 @@ const styles = [
   "[&_hr]:my-6 [&_:is(td,th)]:border-b [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-6 [&_:is(td,th)]:align-top [&_:is(td,th)]:wrap-normal [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td:first-child]:font-medium",
 ].join(" ");
 
-export const Markdown = memo(function Markdown({ children }: { children: string }) {
+export const Markdown = memo(function Markdown({ children, document }: { children: string; document?: boolean }) {
   return (
     <div className={styles}>
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} components={document ? documentComponents : components} disallowedElements={document ? PICTURES : undefined}>
         {children}
       </ReactMarkdown>
     </div>

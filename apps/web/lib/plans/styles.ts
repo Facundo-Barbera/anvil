@@ -86,6 +86,7 @@ export const styles = [
   "ol>li{padding:var(--space-1) 0 var(--space-1) var(--space-0_5)}",
   "ol>li::marker{font-weight:var(--font-weight-medium)}",
   "code{font:inherit}",
+  "pre{margin:0 0 var(--space-2);font:inherit;white-space:pre-wrap}",
   "figure{margin:0;background:var(--color-surface);border:var(--border-width) solid var(--color-border);border-radius:var(--radius-surface);padding:var(--space-2)}",
   ":focus-visible{outline:var(--border-focus) solid var(--color-accent);outline-offset:var(--border-focus)}",
   diagramStyles,
