@@ -50,6 +50,8 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
       return arriving;
     },
 
+    knows: (ids: string[]) => ids.every((id) => known.has(id)),
+
     // Leaves out the messages that an earlier turn already read.
     recall(entries: SessionStoreEntry[], messages: TurnMessage[]) {
       for (const id of idsIn(entries, messages.map((message) => message.id))) {

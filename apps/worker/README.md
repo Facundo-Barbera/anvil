@@ -2,7 +2,7 @@
 
 Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
-Between turns it keeps a request open at `/api/worker/next`, so it takes a follow-up as soon as it arrives. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
+Between turns it asks the database every 2 seconds whether there is something for it (`worker_beat`), and takes a follow-up from `/api/worker/next` as soon as it arrives. Heartbeats and what the agent writes also go to the database (`worker_progress`), with a key that opens only those functions and only for this thread, and that ends when another machine starts for it. Web, whose computing time is limited, is asked only for what it alone can do, and whenever the database has no good answer. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
 
 Run `npm run check` at the root of the repository. The messages it exchanges with web are in `packages/protocol`.
 
@@ -40,7 +40,7 @@ A machine that was started only to save says how it ended. A failure is in `mach
 
 People and bots can write to a thread at any time. Web keeps every message in `thread_messages`, and it stays undelivered until the worker reports that the agent read it.
 
-1. The grant of a turn has the messages that wait, and every heartbeat, one every 5 seconds, brings the new ones.
+1. The grant of a turn has the messages that wait, and every heartbeat, one every 5 seconds, says when there are new ones.
 2. `src/agent.ts` gives them to Claude Code with streaming input, the way the Agent SDK supports for a session that is running. Claude Code reads them between two steps. Nothing is interrupted.
 3. Each message has its own id in the conversation. `src/inbox.ts` counts it as read when that id is in the stored conversation, and the next heartbeat reports it. The conversation is stored after every entry for this (`sessionStoreFlush: "eager"`).
 4. Before the agent ends, the worker asks for messages once more. One that arrives later starts the next turn, in the database transaction that ends this one (`continue_after_turn`).
@@ -51,7 +51,7 @@ A part `data-message` in the progress marks where the agent read a message, and 
 
 ## What the model took
 
-`src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written and thought, how long until the answer began and until it ended, and every compaction and retried call. Heartbeats bring them to `model_calls`, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
+`src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written and thought, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
 
 ## Planning turns
 
@@ -69,7 +69,7 @@ Before the steps, `src/dependencies.ts` installs the dependencies of a repositor
 
 `setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker learns it from the heartbeat, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
 
-The token of the worker lasts 12 hours and is renewed with every answer, so a turn has no time limit.
+The token of the worker lasts 12 hours and is renewed with every answer of web, which the worker asks at least once an hour, so a turn has no time limit.
 
 When anvil or its database does not answer, the worker keeps the turn and goes on asking, also to report it, until it gets an answer or is refused. The pauses grow to 30 seconds and are never the same for two workers, so they do not all come back in the same moment. Only one heartbeat is on its way at a time.
 

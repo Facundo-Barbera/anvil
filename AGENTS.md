@@ -12,7 +12,9 @@
 - Screens use packages/ui. No Radix, shadcn or own copies in web.
 
 ## Where code goes
-- apps/web: pages, MCP tools, webhooks, anything that reads Supabase
+- apps/web: pages, MCP tools, webhooks, anything that reads Supabase.
+  Only what asks all the time skips it, to spare the CPU of Vercel, and
+  asks a database function with askDatabase of packages/protocol
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
 import type { ArtifactStore } from "@/lib/artifacts";
+import { directAccess } from "@/lib/direct";
 import { RepositoryError } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord } from "@/lib/http";
@@ -14,6 +15,7 @@ import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/que
 import type { SentMessage } from "@/lib/threads/types";
 import { DEFAULT_WORKFLOW, readWorkflow, WORKFLOW_FILE, WorkflowError } from "@/lib/workflow/declaration";
 import type {
+  BootGrant,
   Delivery,
   Failure,
   FailureCode,
@@ -22,7 +24,6 @@ import type {
   NextReply,
   Progress,
   SavedArtifacts,
-  SaveGrant,
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
@@ -34,7 +35,6 @@ const BOOT_WINDOW = 10 * MINUTE;
 // Every answer renews it, so this is how long anvil can be away before a worker cannot come back.
 const WORKER_TOKEN_LIFE = 12 * 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
-const LISTEN = 10_000;
 
 type RouterOptions = {
   ticketKey: string;
@@ -283,12 +283,13 @@ export function createRouter({
     const codeHash = createHash("sha256").update(bearer(request.headers)).digest("hex");
     const saving = await queue.startSave(ticket.threadId, ticket.stateVersion, codeHash);
     if (!saving) return unauthorized();
-    const grant: SaveGrant = {
+    const grant: BootGrant = {
       purpose: "save",
       threadId: ticket.threadId,
       turnId: saving.turnId,
       workerToken: workerToken(ticket),
       storage: files,
+      direct: await directAccess(ticket.threadId),
     };
     return answer(grant);
   }
@@ -299,34 +300,26 @@ export function createRouter({
     const thread = await queue.start(ticket.threadId, ticket.stateVersion, "boot");
     if (!thread) return unauthorized();
     const grant = await grantTurn(thread);
-    return grant ? answer(grant) : answer({ code: "internal" }, 409);
+    return grant ? answer({ ...grant, direct: await directAccess(thread.id) } satisfies BootGrant) : answer({ code: "internal" }, 409);
   }
 
+  // Asked when the database says that there is something for the worker, and by the way to renew its token.
   async function next(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
     const value = await readBody(request);
     const vitals = isRecord(value) ? readVitals(value.vitals) : undefined;
     const { where, desktop, controlled } = await queue.exchange(ticket.threadId, ticket.stateVersion, { vitals });
-    const until = Date.now() + LISTEN;
-    // A worker from before messages were sent on their own would run the turn without them. It leaves, and the
-    // machine starts again with the current one.
-    const outdated = !(isRecord(value) && value.messages === true);
-    let leave = false;
+    if (!where) return unauthorized();
     // A turn that started while the worker did not hear the answer is still for it.
-    const missed = where?.state === "running" && where.stateVersion > ticket.stateVersion;
-    let thread = missed ? await queue.start(ticket.threadId, where.stateVersion - 1, "waiting") : null;
-    for (let current = where; !thread; current = await queue.whereNext(ticket.threadId)) {
-      if (!current) return unauthorized();
-      leave =
-        current.state === "canceled" ||
-        (outdated && current.state === "queued" && (await queue.hasUndelivered(ticket.threadId)));
-      if (current.state === "queued" && !leave) thread = await queue.start(ticket.threadId, current.stateVersion, "waiting");
-      if (thread || leave || Date.now() >= until) break;
-    }
+    const missed = where.state === "running" && where.stateVersion > ticket.stateVersion;
+    const from = missed ? where.stateVersion - 1 : where.state === "queued" ? where.stateVersion : null;
+    const thread = from === null ? null : await queue.start(ticket.threadId, from, "waiting");
+    // An earlier worker cannot ask the database and would ask here again at once. Its work is saved, so it leaves.
+    const waits = isRecord(value) && value.direct === true;
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
-      leave,
+      leave: where.state === "canceled" || (!waits && !thread),
       desktop,
       controlled,
       workerToken: workerToken(ticket),

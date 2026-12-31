@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { runAgent } from "./agent.js";
 import { artifactsTool } from "./artifacts.js";
 import { downloadAttachments } from "./attachments.js";
-import { anvilClient, pause, pauseAfter, Refused } from "./anvil.js";
+import { anvilClient, databaseClient, pause, pauseAfter, Refused } from "./anvil.js";
 import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
 import { readClaudeToken } from "./claude-token.js";
@@ -39,6 +39,12 @@ const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
 // What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop.
 const HEARTBEAT = 5_000;
+const LOOK = 2_000;
+const FIGURES = 10_000;
+// The database hears every heartbeat. The website, whose computing time is limited, only gets what it has to act on at
+// once, the calls to the model once a minute, and the token of the worker once an hour to renew it.
+const TELL = 60_000;
+const RENEW = 60 * 60_000;
 
 // Set while the machine is on only to save.
 let saving = false;
@@ -71,12 +77,25 @@ async function prepare(user: AgentUser) {
 
 type Anvil = ReturnType<typeof anvilClient>;
 
+type Database = ReturnType<typeof databaseClient>;
+
+type Beat = {
+  turn: number;
+  step: number;
+  delivered: string[];
+  told: ModelCalls;
+  knows: (messages: string[]) => boolean;
+  ends: boolean;
+};
+
 type Desktop = { show: ReturnType<typeof desktopOf>; control: OwnerControl };
 
-function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
+function connect(anvil: Anvil, database: Database, firstToken: string, { show, control }: Desktop) {
   let token = firstToken;
+  let heardAt = 0;
   const renew = (next: string) => {
     token = next;
+    heardAt = Date.now();
     anvil.keep(token);
   };
   renew(firstToken);
@@ -89,28 +108,44 @@ function connect(anvil: Anvil, firstToken: string, { show, control }: Desktop) {
   return {
     control,
     token: () => token,
-    async beat(step: number, delivered: string[], told: ModelCalls): Promise<{ working: boolean; messages: TurnMessage[] | null }> {
+    async beat({ turn, step, delivered, told, knows, ends }: Beat): Promise<{ working: boolean; messages: TurnMessage[] | null; reported: boolean }> {
+      const vitals = await readVitals();
+      const since = Date.now() - heardAt;
+      if (!delivered.length && since < RENEW && !(told.calls.length && (ends || since >= TELL))) {
+        const seen = await database.beat(turn, step, vitals);
+        if (seen) follow(seen);
+        if (seen?.working && knows(seen.messages)) return { working: true, messages: [], reported: false };
+      }
       try {
-        const reply = await anvil.heartbeat(token, step, delivered, told, await readVitals());
+        const reply = await anvil.heartbeat(token, step, delivered, told, vitals);
         renew(reply.workerToken);
         follow(reply);
-        return { working: reply.continue, messages: reply.messages };
+        return { working: reply.continue, messages: reply.messages, reported: true };
       } catch (error) {
-        return { working: !(error instanceof Refused), messages: null };
+        return { working: !(error instanceof Refused), messages: null, reported: false };
       }
     },
-    async nextTurn(): Promise<TurnGrant | null> {
+    async nextTurn(turn: number): Promise<TurnGrant | null> {
+      let figuresAt = 0;
       for (let failures = 0; ; ) {
+        const vitals = Date.now() - figuresAt >= FIGURES ? await readVitals() : null;
+        if (vitals) figuresAt = Date.now();
+        const seen = await database.wait(turn, vitals);
+        if (seen) follow(seen);
+        if (seen && !seen.ready && Date.now() - heardAt < RENEW) {
+          failures = 0;
+          await pause(LOOK);
+          continue;
+        }
         try {
-          const reply = await anvil.next(token, await readVitals());
+          const reply = await anvil.next(token, vitals);
           renew(reply.turn?.workerToken ?? reply.workerToken);
           follow(reply);
           if (reply.turn || reply.leave) return reply.turn;
-          failures = 0;
         } catch (error) {
           if (error instanceof Refused) throw error;
-          await pause(pauseAfter(failures++));
         }
+        await pause(pauseAfter(failures++));
       }
     },
   };
@@ -120,6 +155,7 @@ type Turn = {
   user: AgentUser;
   grant: TurnGrant;
   anvil: Anvil;
+  database: Database;
   link: ReturnType<typeof connect>;
   processes: ReturnType<typeof agentProcesses>;
   open: (repository: TurnGrant["repository"]) => Promise<ThreadSession>;
@@ -136,8 +172,9 @@ function cleaned(report: FinishReport, clean: (text: string) => string): FinishR
   }
 }
 
-async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
-  await turnStarted(Number(grant.turnId));
+async function runTurn({ user, grant, anvil, database, link, processes, open }: Turn) {
+  const turn = Number(grant.turnId);
+  await turnStarted(turn);
   const abort = new AbortController();
   let step = grant.steps[0]?.index ?? 0;
   let canceled = false;
@@ -150,7 +187,9 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   let clean = redactor([]);
   const measured = modelCalls();
   const shown = progress(
-    (update) => anvil.progress(link.token(), update),
+    async (update) => {
+      if (!(await database.progress(turn, update))) await anvil.progress(link.token(), update);
+    },
     (text) => clean(text),
   );
   const box = inbox({
@@ -162,11 +201,13 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
   });
   // Until the conversation was read, nobody knows which messages it already holds.
   let taking = false;
+  let ends = false;
   const sendBeat = async () => {
     const read = box.unreported();
     const told = measured.unsent();
-    const { working, messages } = await link.beat(step, read, told);
-    if (messages) {
+    const knows = (ids: string[]) => !taking || box.knows(ids);
+    const { working, messages, reported } = await link.beat({ turn, step, delivered: read, told, knows, ends });
+    if (reported) {
       box.reported(read);
       measured.sent(told);
     }
@@ -201,7 +242,7 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     const opened = await open(grant.repository);
     session = opened;
     const claudeToken = await readClaudeToken(grant.claude);
-    clean = redactor([claudeToken, grant.workerToken, ...(grant.repository ? [grant.repository.token] : [])]);
+    clean = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : [])]);
     await downloadAttachments(grant.attachments, abort.signal);
     const offered = grant.messages.filter((message) => message.offered);
     if (offered.length) box.recall(await opened.conversation(), offered);
@@ -293,6 +334,7 @@ async function runTurn({ user, grant, anvil, link, processes, open }: Turn) {
     .catch((error) => console.error(`The session was not saved: ${clean(describe(error))}`));
   // A message that was read must not start another turn.
   const untold = () => !canceled && (box.unreported().length > 0 || measured.unsent().calls.length > 0);
+  ends = true;
   while (untold()) {
     await beat();
     if (untold()) await pause(pauseAfter(failures));
@@ -312,7 +354,8 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   await installIdentity();
   await prepare(user);
   const first = await anvil.boot(code);
-  const link = connect(anvil, first.workerToken, { show: desktopOf(user), control: ownerControl() });
+  const database = databaseClient(first.direct);
+  const link = connect(anvil, database, first.workerToken, { show: desktopOf(user), control: ownerControl() });
   holdToken(link.token);
 
   const interrupted = await interruptedTurn();
@@ -347,9 +390,9 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, link, processes, open });
+    const finished = await runTurn({ user, grant, anvil, database, link, processes, open });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
-    grant = finished ? await link.nextTurn() : null;
+    grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
   }
 }
 

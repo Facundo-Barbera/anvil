@@ -1,3 +1,4 @@
+import type { Direct } from "./direct.js";
 import type { WorkspaceToken } from "./publisher.js";
 
 export interface RepositoryGrant extends WorkspaceToken {
@@ -71,7 +72,7 @@ export type TurnGrant = Grant & {
 
 export type SaveGrant = Grant & { purpose: "save" };
 
-export type BootGrant = TurnGrant | SaveGrant;
+export type BootGrant = (TurnGrant | SaveGrant) & { direct: Direct };
 
 // How the machine is doing. Processes go by name only, because their arguments can hold secrets.
 export interface Vitals {
@@ -110,6 +111,12 @@ export type WorkerEnd = "out_of_memory" | "crashed" | "killed";
 export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number; saving?: boolean };
 
 type MachineState = { crash?: "worker" | "machine" | null; desktop: boolean; controlled: boolean };
+
+// What the database answers to the heartbeat of a turn, with the messages the agent did not read yet, by id.
+export type TurnBeat = MachineState & { working: boolean; messages: string[] };
+
+// And while the worker waits: whether the website has a turn for it, or wants it to leave.
+export type WaitingBeat = MachineState & { ready: boolean };
 
 export type NextReply = MachineState & { turn: TurnGrant | null; leave: boolean; workerToken: string };
 

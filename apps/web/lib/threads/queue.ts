@@ -30,9 +30,6 @@ type Exchange = Beat & { messages: SentMessage[]; state?: Thread["state"]; state
 
 type Where = Pick<Thread, "state"> & { stateVersion: number };
 
-// How often the machines that wait are looked after.
-const LOOK_AGAIN = 2_000;
-
 type Approvable = Pick<Thread, "latest_plan_version" | "approved_plan_version">;
 
 const needsApproval = (thread: Approvable) => thread.approved_plan_version !== thread.latest_plan_version;
@@ -68,18 +65,6 @@ export function threadQueue(changed: () => void) {
       p_vitals: vitals ?? null,
     });
     return reply ?? { working: false, desktop: false, controlled: false };
-  }
-
-  // All the machines that wait on this server are looked after with one question.
-  let next: { ids: Set<string>; answer: Promise<Map<string, Where>> } | null = null;
-
-  async function look() {
-    await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN));
-    const ids = [...(next?.ids ?? [])];
-    next = null;
-    const { data, error } = await admin.from("threads").select("id, state, state_version").in("id", ids).returns<Pick<Thread, "id" | "state" | "state_version">[]>();
-    if (error) throw new Error(`Looking after the waiting threads failed: ${error.code}`);
-    return new Map(data.map(({ id, state, state_version: stateVersion }) => [id, { state, stateVersion }]));
   }
 
   async function historyOf(thread: Thread) {
@@ -210,17 +195,6 @@ export function threadQueue(changed: () => void) {
       });
       const where: Where | null = state && version ? { state, stateVersion: version } : null;
       return { ...answer, where };
-    },
-
-    // Where a thread is at the next look, or null when there is no such thread.
-    async whereNext(threadId: string) {
-      next ??= { ids: new Set(), answer: look() };
-      next.ids.add(threadId);
-      return (await next.answer).get(threadId) ?? null;
-    },
-
-    async hasUndelivered(threadId: string) {
-      return (await messagesOf(threadId)).some(({ delivered_at }) => delivered_at === null);
     },
 
     finish: (threadId: string, stateVersion: number, response: string, outputs: Record<string, unknown>) =>

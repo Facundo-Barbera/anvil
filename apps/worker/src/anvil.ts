@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { askDatabase } from "@anvil/protocol";
 import type {
   BootGrant,
+  Direct,
   FinishReport,
   HeartbeatReply,
   Leaving,
@@ -12,7 +14,9 @@ import type {
   PlanCheck,
   Progress,
   StorageReply,
+  TurnBeat,
   Vitals,
+  WaitingBeat,
 } from "@anvil/protocol";
 
 const TIMEOUT = 20_000;
@@ -77,7 +81,7 @@ export function anvilClient(address: string) {
       return (await (await post(endpoint("heartbeat"), workerToken, { step, delivered, modelCalls, vitals })).json()) as HeartbeatReply;
     },
     async next(workerToken: string, vitals: Vitals | null) {
-      return (await (await post(endpoint("next"), workerToken, { messages: true, vitals }, TURN_TIMEOUT)).json()) as NextReply;
+      return (await (await post(endpoint("next"), workerToken, { direct: true, vitals }, TURN_TIMEOUT)).json()) as NextReply;
     },
     async storage(workerToken: string) {
       const reply = await surely(async () => (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply);
@@ -102,5 +106,28 @@ export function anvilClient(address: string) {
     async finish(workerToken: string, report: FinishReport) {
       await surely(() => post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT));
     },
+  };
+}
+
+// What a worker asks all the time, without the website. Null or false when it got no answer, or not the one it needs: then
+// the website is asked, which decides.
+export function databaseClient(direct: Direct) {
+  async function ask<T>(name: string, args: Record<string, unknown>) {
+    try {
+      const response = await askDatabase(direct, name, { p_key: direct.key, ...args }, TIMEOUT);
+      if (response.ok) return (await response.json()) as T | null;
+      console.error(`The database answered ${response.status} to ${name}`);
+    } catch (error) {
+      console.error(`The database did not answer ${name}: ${error instanceof Error ? error.message : "unknown"}`);
+    }
+    return null;
+  }
+  return {
+    key: direct.key,
+    beat: (turn: number, step: number, vitals: Vitals | null) =>
+      ask<TurnBeat>("worker_beat", { p_state_version: turn, p_step: step, p_vitals: vitals }),
+    wait: (turn: number, vitals: Vitals | null) => ask<WaitingBeat>("worker_beat", { p_state_version: turn, p_vitals: vitals }),
+    progress: async (turn: number, { from, parts }: Progress) =>
+      (await ask<boolean>("worker_progress", { p_state_version: turn, p_from: from, p_parts: parts })) === true,
   };
 }
