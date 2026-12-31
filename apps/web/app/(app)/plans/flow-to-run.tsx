@@ -14,12 +14,16 @@ export type ChangedModels = Record<string, Chosen>;
 export const versionToRun = ({ version, changedVersion }: FlowPreview, changed: ChangedModels) =>
   Object.keys(changed).length ? (changedVersion ?? version) : version;
 
+// What a step comes after. A loop goes back to it, so it does not wait for that one.
+const linesTo = ({ lines }: FlowPreview, id: string) => lines.filter(({ to, kind }) => to === id && kind !== "loop");
+
 // The steps that have a thread, in the order they can start. Those of one group can run at the same time, also when one of
 // them asks something first.
-function groupsOf({ steps, lines, models }: FlowPreview) {
+function groupsOf(flow: FlowPreview) {
+  const { steps, models } = flow;
   const known = new Map<string, number>();
   const placeOf = (id: string): number => {
-    const place = known.get(id) ?? Math.max(0, ...lines.filter(({ to }) => to === id).map(({ from }) => placeOf(from) + (models && from in models ? 1 : 0)));
+    const place = known.get(id) ?? Math.max(0, ...linesTo(flow, id).map(({ from }) => placeOf(from) + (models && from in models ? 1 : 0)));
     known.set(id, place);
     return place;
   };
@@ -29,8 +33,8 @@ function groupsOf({ steps, lines, models }: FlowPreview) {
 
 const listed = new Intl.ListFormat("en");
 
-const beforeOf = ({ steps, lines }: FlowPreview, id: string) =>
-  lines.flatMap(({ from, to }) => (to === id ? (steps.find((step) => step.id === from)?.label ?? []) : []));
+const beforeOf = (flow: FlowPreview, id: string) =>
+  linesTo(flow, id).flatMap(({ from }) => flow.steps.find((step) => step.id === from)?.label ?? []);
 
 function afterWords(flow: FlowPreview, id: string) {
   const before = beforeOf(flow, id);

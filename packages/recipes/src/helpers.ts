@@ -3,7 +3,7 @@
 // of a recipe keeps the text it was saved with, so a later one never changes a run. It can therefore import nothing,
 // and has to stay plain JavaScript once its types are gone.
 import type { RecipeEvent, Result } from "./engine.js";
-import type { MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, WaitOptions } from "./shape.js";
+import type { GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 type Tools = { github: GitHub; now: number; random: number };
@@ -14,7 +14,7 @@ type Verbs = {
   wait(name: string, options: WaitOptions): Promise<Result>;
 };
 // What a gate said in a round.
-type Verdict = { round: number; job: string; passed: boolean; feedback: string | null; summary: string | null; findings: string[] };
+type Verdict = Omit<GateResult, "goto" | "stalled" | "escalated"> & { job: string };
 type Context = Verbs & {
   input: Outputs;
   event: RecipeEvent | null;
@@ -265,7 +265,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     const escalate = stalled && on_stall !== "ask" && !found.escalated.has(print);
     if (!passed) found.seen.add(print);
     if (escalate) found.escalated.add(print);
-    await step("_gate", () => ({ outputs: { _loop: { round, goto, passed, feedback, summary, findings, stalled, escalated: escalate } } }));
+    const _loop: GateResult = { round, goto, passed, feedback, summary, findings, stalled, escalated: escalate };
+    await step("_gate", () => ({ outputs: { _loop } }));
     if (!stalled || escalate) return { verdict, open: passed, escalate };
 
     const stall = `${job} found the same in round ${round} as in an earlier round, so ${goto} does not get further:\n\n${feedback ?? "It gave no feedback."}`;

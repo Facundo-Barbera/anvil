@@ -48,6 +48,19 @@ const onFail = z.strictObject({
 });
 export type OnFail = z.output<typeof onFail>;
 
+// What a gate decided in a round, as _loop in the outputs of its step _gate. escalated says that the next round has to go
+// another way, because this one found the same as an earlier one.
+export type GateResult = {
+  round: number;
+  goto: string;
+  passed: boolean;
+  feedback: string | null;
+  summary: string | null;
+  findings: string[];
+  stalled: boolean;
+  escalated: boolean;
+};
+
 const job = z.strictObject({ needs: z.array(z.string()).optional(), permissions: permissions.optional(), on_fail: onFail.optional(), run: code });
 
 export const definition = z

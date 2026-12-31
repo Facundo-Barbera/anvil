@@ -6,6 +6,8 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { LABEL, layout, type Box, type Line } from "./graph-layout";
 
+export type { Line };
+
 type Node = {
   id: string;
   name: string;

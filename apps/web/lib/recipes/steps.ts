@@ -1,4 +1,5 @@
-import type { Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
+import type { Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
+import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
@@ -8,7 +9,7 @@ export type StepState = "pending" | "starting" | "running" | "waiting" | "yours"
 type PullRequest = { url: string; number: number };
 
 // What the review of a round said about it. Nothing is known until its gate decided.
-type Verdict = { feedback: string | null; summary: string | null; passed: boolean | null; stalled: boolean; escalated: boolean };
+type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null };
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 export type Step = {
@@ -37,14 +38,14 @@ export type Step = {
 };
 
 // The second step comes after the first one. A loop goes back instead, from a review to where its next round starts.
-export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string; round?: number; feedback?: string };
+export type Line = GraphLine & { round?: number; feedback?: string };
 
 // A record with the thread it runs, as the database joins them.
 export type JoinedRecord = RecipeRecord & { thread: { state: ThreadState; waiting_for: string | null } | null };
 
-type Named = { steps: { names: Record<string, string>; sometimes?: true }[] };
+type Named = Pick<Definition, "steps">;
 // What a recipe declares about its order.
-type Shape = Named & { version: number; jobs: Record<string, { needs?: string[]; on_fail?: { goto: string } }> };
+type Shape = Named & Pick<Definition, "jobs"> & { version: number };
 
 const OPEN = ["queued", "running", "waiting"];
 export const isOpen = ({ state }: { state: ThreadState }) => OPEN.includes(state);
@@ -78,6 +79,8 @@ const idOf = ({ job, name }: RecipeRecord) => `${job}/${name}`;
 // The engine keeps what a review decided in a step of its own, which is not one to show.
 const GATE = /^_gate(-\d+)?$/;
 const isGate = ({ name }: RecipeRecord) => GATE.test(name);
+// What it asks when a round found the same as an earlier one. See judge in helpers.ts of packages/recipes.
+const STALL = /^stall-round-(\d+)$/;
 
 const noVerdict: Verdict = { feedback: null, summary: null, passed: null, stalled: false, escalated: false };
 const firstLine = (value: string | null) => value?.split("\n").find((line) => line.trim())?.trim() ?? null;
@@ -85,12 +88,10 @@ const firstLine = (value: string | null) => value?.split("\n").find((line) => li
 function verdictsOf(records: RecipeRecord[], job: string) {
   return new Map(
     records.flatMap((record): [number, Verdict][] => {
-      const loop = part(record.result?.outputs._loop);
-      if (record.job !== job || !isGate(record) || typeof loop.passed !== "boolean") return [];
-      const findings = Array.isArray(loop.findings) ? loop.findings.filter((finding) => text(finding)).map((finding) => `- ${finding}`).join("\n") : null;
-      const feedback = text(loop.feedback) ?? text(findings);
-      const round = typeof loop.round === "number" ? loop.round : Number(ROUND.exec(record.name)?.[1] ?? 1);
-      return [[round, { feedback, summary: text(loop.summary) ?? firstLine(feedback), passed: loop.passed, stalled: loop.stalled === true, escalated: loop.escalated === true }]];
+      if (record.job !== job || !isGate(record) || !record.result) return [];
+      const { round, passed, findings, stalled, escalated, ...said } = record.result.outputs._loop as GateResult;
+      const feedback = said.feedback ?? text(findings.map((finding) => `- ${finding}`).join("\n"));
+      return [[round, { feedback, summary: said.summary ?? firstLine(feedback), passed, stalled, escalated }]];
     }),
   );
 }
@@ -228,6 +229,13 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     return [{ review, goto, jobs: new Set([goto, ...between, review]), verdicts: verdictsOf(stored, review) }];
   });
   const loopOf = (review: string) => loops.find((loop) => loop.review === review);
+  // If the last round of a review let the run go on: it passed, or whoever was asked accepted the work as it is.
+  const isOpened = (review: string) => {
+    const verdicts = loopOf(review)?.verdicts;
+    if (!verdicts?.size || latest(verdicts)!.passed) return true;
+    const last = Math.max(...verdicts.keys());
+    return records.some(({ job, name, result }) => job === review && Number(STALL.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
+  };
   const verdictsFor = (job: string) => loopOf(job)?.verdicts ?? joined(loops.filter(({ goto }) => goto === job).map(({ verdicts }) => verdicts));
 
   // The step that a record is a round of. One that the recipe names is its own, and so is one of several that are
@@ -250,10 +258,9 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
 
   function roundsOf(own: JoinedRecord[]) {
     const { job } = own[0]!;
-    // What a review asks after its gate decided, such as whether to go on, is no round of it.
-    const gate = loopOf(job) ? stored.findIndex((record) => record.job === job && isGate(record)) : -1;
-    const isAfter = gate >= 0 && roundOf(idOf(own[0]!)) === 1 && stored.indexOf(own[0]!) > gate;
-    if (isAfter || !loops.some(({ jobs }) => jobs.has(job))) return {};
+    // What a review asks when it stalls is no round of it.
+    const isStall = loopOf(job) && STALL.test(own[0]!.name);
+    if (isStall || !loops.some(({ jobs }) => jobs.has(job))) return {};
     const verdicts = verdictsFor(job);
     const rounds = own.map((record): StepRound => {
       const [id, round] = [idOf(record), roundOf(idOf(record))];
@@ -314,8 +321,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     const last = groups.findLast((group) => placeOf(group) >= 0) ?? [];
     const reached = last.length ? placeOf(last) : -1;
     // After a review that did not pass comes another round, and not what follows it.
-    const passed = (need: string) => latest(loopOf(need)?.verdicts ?? new Map<number, Verdict>())?.passed !== false;
-    const ready = between && needsOf(job).every((need) => passed(need) && chainOf(need).flat().every(({ state }) => state === "done"));
+    const ready = between && needsOf(job).every((need) => isOpened(need) && chainOf(need).flat().every(({ state }) => state === "done"));
     const came = new Set(last.flatMap(({ id }) => [id, id.replace(ROUND, "")]));
     // A step that a run may not need is not promised.
     const rest = shape.steps.flatMap(({ names, sometimes }, place) => {
