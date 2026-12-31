@@ -11,15 +11,16 @@ export type WriteLog = {
   finish(writeId: number, published: Published): Promise<void>;
 };
 
-type PublishInput = Omit<PublishRequest, "action" | "bundleUrl"> & { threadId: string };
+type PublishInput = Omit<PublishRequest, "action" | "caller" | "bundleUrl"> & { person: string; threadId: string };
 
+// person is the user whose work it is.
 export interface WriteAccess {
-  available(): Promise<AvailableRepository[]>;
-  workspaceToken(repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
+  available(person: string): Promise<AvailableRepository[]>;
+  workspaceToken(person: string, repository: string, access: Exclude<ThreadAccess, "none">): Promise<WorkspaceToken>;
   // Also reads pull requests. No machine gets it.
-  reviewToken(repository: string): Promise<WorkspaceToken>;
+  reviewToken(person: string, repository: string): Promise<WorkspaceToken>;
   publish(input: PublishInput): Promise<Published>;
-  change(repository: string, toDefault: boolean, change: RepositoryChange): Promise<RepositoryChanged>;
+  change(person: string, repository: string, toDefault: boolean, change: RepositoryChange): Promise<RepositoryChanged>;
 }
 
 export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleStore): WriteAccess {
@@ -30,14 +31,14 @@ export function trustedActionWriteAccess(invoke: InvokeAction, bundles: BundleSt
   }
 
   return {
-    available: () => call({ action: "list-repositories" }),
-    workspaceToken: (repository) => call({ action: "read-token", repository }),
-    reviewToken: (repository) => call({ action: "read-token", repository, pullRequests: true }),
-    async publish({ threadId, ...input }) {
+    available: (person) => call({ action: "list-repositories", caller: { person } }),
+    workspaceToken: (person, repository) => call({ action: "read-token", caller: { person }, repository }),
+    reviewToken: (person, repository) => call({ action: "read-token", caller: { person }, repository, pullRequests: true }),
+    async publish({ person, threadId, ...input }) {
       const bundleUrl = await bundles.downloadUrl(threadId, input.commit);
-      return call({ action: "publish", ...input, bundleUrl });
+      return call({ action: "publish", caller: { person }, ...input, bundleUrl });
     },
-    change: (repository, toDefault, change) => call({ action: "change", repository, toDefault, change }),
+    change: (person, repository, toDefault, change) => call({ action: "change", caller: { person }, repository, toDefault, change }),
   };
 }
 
