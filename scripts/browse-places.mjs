@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import path from "node:path";
 import { lookAtFiles, storeFiles } from "./browse-files.mjs";
-import { E2E, pause, REPOSITORY, sql } from "./production.mjs";
+import { E2E, pause, query, REPOSITORY } from "./production.mjs";
 
 const SIZES = [{ width: 1440, height: 900 }, { width: 393, height: 852 }];
 const THEMES = ["light", "dark"];
@@ -37,7 +37,7 @@ const WAITS = proposing({ goal: "A check" });
 
 // What happens to a thread after it began, in one transaction.
 const makeWith = (attachments, title, ...then) =>
-  sql(
+  query(
     `begin;
 select id from public.create_thread(p_prompt => :'title', p_profile => 'code', p_attachments => :'attachments',
   p_owner_id => (select id from auth.users where email = :'e2e'),
@@ -50,12 +50,12 @@ commit;`,
   );
 export const make = (title, ...then) => makeWith([], title, ...then);
 
-const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
-const placeOf = (id) => sql("select public.place(t) || coalesce(' ' || settled_because, '') from public.threads t where id = :'id';", { id });
+const stateOf = (id) => query("select state from public.threads where id = :'id';", { id });
+const placeOf = (id) => query("select public.place(t) || coalesce(' ' || settled_because, '') from public.threads t where id = :'id';", { id });
 
 async function become(id, wanted, patience = 15_000) {
   for (const from = Date.now(); ; await pause(500)) {
-    const place = placeOf(id);
+    const place = await placeOf(id);
     if (place === wanted || Date.now() - from > patience) return place;
   }
 }
@@ -85,14 +85,14 @@ const press = (page, words, inside, text) =>
 
 // Tells a slow database from a slow website, at the moment of a failure. Only names of tables and functions and counts,
 // because the log is public.
-function whatTheDatabaseDoes() {
+async function whatTheDatabaseDoes() {
   try {
-    return sql(
+    return await query(
       `with asked as (
          select coalesce(substring(query from '"public"\\."(\\w+)"'), 'other') as what, wait_event_type as waits, clock_timestamp() - query_start as since
          from pg_stat_activity where usename = 'authenticator' and state = 'active'
        ) select 'The database works on ' || count(*) || ' requests of the website' || coalesce(': ' || string_agg(what || ' for ' || round(extract(epoch from since)::numeric, 1) || ' s' || coalesce(', waits for ' || waits, ''), '; '), '') from asked;`,
-    ).trim();
+    );
   } catch (error) {
     return `The database did not answer the check: ${error.message.split("\n")[0]}`;
   }
@@ -112,8 +112,8 @@ async function endedPullRequests() {
 export async function usePlaces({ open, launch, check, site, headers, folder, nonce, atOnce, works }) {
   const made = [];
   const name = (what) => `Browser check ${nonce} ${what}`;
-  const create = (what, ...then) => {
-    const id = make(name(what), ...then);
+  const create = async (what, ...then) => {
+    const id = await make(name(what), ...then);
     made.push(id);
     return id;
   };
@@ -137,8 +137,9 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     const touch = viewport.width < 1000;
     const size = `${viewport.width}x${viewport.height}`;
     const on = `at ${size}`;
-    const [settled, pinned, snoozed] = ["settled", "pinned", "snoozed"].map((what) => create(`${what} ${size}`, ending(done()), NO_MACHINE));
-    const rehearsal = create(`rehearsal ${size}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
+    const ended = (what) => create(`${what} ${size}`, ending(done()), NO_MACHINE);
+    const [settled, pinned, snoozed] = [await ended("settled"), await ended("pinned"), await ended("snoozed")];
+    const rehearsal = await create(`rehearsal ${size}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
     const page = await view(viewport, hrefOf(settled), touch ? phone : {});
     const keep = picturesOf(page, size);
     const header = page.locator("[data-fill] header");
@@ -167,7 +168,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     };
     const settleMs = await settle("1-actions");
     await page.getByRole("button", { name: "Undo" }).locator("visible=true").first().waitFor();
-    const before = placeOf(settled);
+    const before = await placeOf(settled);
     await keep("2-settled");
     const from = Date.now();
     await page.getByRole("button", { name: "Undo" }).locator("visible=true").first().click();
@@ -218,10 +219,10 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     check(`Pin and snooze show at once ${on}`, Math.max(pinMs, snoozeMs) <= atOnce, `${pinMs} and ${snoozeMs} ms`);
     const slept = await become(snoozed, "snoozed");
     const told = (await page.locator("[role=status]:visible").allInnerTexts()).join(" ").replaceAll("\n", " ").trim();
-    sql("update public.threads set snoozed_until = now() - interval '1 second' where id = :'id';", { id: snoozed });
+    await query("update public.threads set snoozed_until = now() - interval '1 second' where id = :'id';", { id: snoozed });
     await inSection(page, "anvil", snoozed).waitFor({ timeout: LIST_MS });
     await keep("8-awake");
-    check(`A snoozed thread comes back when its time is over ${on}`, slept === "snoozed" && placeOf(snoozed) === "current", `${slept}, and the page said: ${told || "nothing"}`);
+    check(`A snoozed thread comes back when its time is over ${on}`, slept === "snoozed" && (await placeOf(snoozed)) === "current", `${slept}, and the page said: ${told || "nothing"}`);
 
     const hidden = (await rowOf(page, rehearsal).count()) === 0;
     await page.getByRole("button", { name: /^Show:/ }).locator("visible=true").click();
@@ -238,39 +239,39 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     // The thread that has a machine.
     const sent = await post(works, { action: "send", key: randomUUID(), message: 'Run "sleep 280" with Bash, then say done.', model: "sonnet", attachments: [] });
     if (!sent.ok) throw new Error(`The thread that works did not take a message: ${sent.status}`);
-    for (const from = Date.now(); stateOf(works) !== "running"; await pause(2000)) {
+    for (const from = Date.now(); (await stateOf(works)) !== "running"; await pause(2000)) {
       if (Date.now() - from > START_MS) throw new Error("The thread that works did not start");
     }
 
     const inRepository = `update public.threads set repository = '${REPOSITORY}' where id = :'id';`;
     const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     const stays = {
-      "it waits for an answer": create("waits", WAITS, DAYS_AGO),
-      "it failed and nobody saw it": create("failed", ending(failed), DAYS_AGO),
-      "its commits were not pushed and nobody saw it": create("not pushed", ending(done({ status: "failed", message: "Not pushed, for this check." })), DAYS_AGO),
-      "it is pinned": create("kept", ending(done()), placing({ pinned: true }), DAYS_AGO),
-      "it is snoozed": create("asleep", ending(done()), LATER, DAYS_AGO),
-      "it was used today": create("fresh", ending(done())),
-      "its change is in main and its result was not read": create("landed", ending(done({ status: "published", branch: "main", commit })), inRepository),
+      "it waits for an answer": await create("waits", WAITS, DAYS_AGO),
+      "it failed and nobody saw it": await create("failed", ending(failed), DAYS_AGO),
+      "its commits were not pushed and nobody saw it": await create("not pushed", ending(done({ status: "failed", message: "Not pushed, for this check." })), DAYS_AGO),
+      "it is pinned": await create("kept", ending(done()), placing({ pinned: true }), DAYS_AGO),
+      "it is snoozed": await create("asleep", ending(done()), LATER, DAYS_AGO),
+      "it was used today": await create("fresh", ending(done())),
+      "its change is in main and its result was not read": await create("landed", ending(done({ status: "published", branch: "main", commit })), inRepository),
       "it works": works,
     };
-    sql("update public.threads set updated_at = now() - interval '3 days' where id = :'id';", { id: works });
+    await query("update public.threads set updated_at = now() - interval '3 days' where id = :'id';", { id: works });
     const goes = {
-      "it was read and is old": [create("old", ending(done()), READ, DAYS_AGO), "settled inactive"],
-      "it was not read and is old": [create("old unread", ending(done()), DAYS_AGO), "settled inactive"],
-      "it failed, was seen and is old": [create("failed seen", ending(failed), READ, DAYS_AGO), "settled inactive"],
+      "it was read and is old": [await create("old", ending(done()), READ, DAYS_AGO), "settled inactive"],
+      "it was not read and is old": [await create("old unread", ending(done()), DAYS_AGO), "settled inactive"],
+      "it failed, was seen and is old": [await create("failed seen", ending(failed), READ, DAYS_AGO), "settled inactive"],
     };
     // These ended before their real pull request did, and were used just now, so that only GitHub can settle them.
     for (const [how, pull] of Object.entries(await endedPullRequests())) {
       if (!pull) throw new Error(`There is no pull request that was ${how}`);
       const { closed_at, head } = pull;
       const ended = `update public.threads set updated_at = '${closed_at}'::timestamptz - interval '1 hour', used_at = now() where id = :'id';`;
-      goes[`its pull request was ${how}`] = [create(how, ending(done({ status: "published", branch: head.ref, commit: head.sha })), inRepository, ended), "settled landed"];
+      goes[`its pull request was ${how}`] = [await create(how, ending(done({ status: "published", branch: head.ref, commit: head.sha })), inRepository, ended), "settled landed"];
     }
     const ends = await Promise.all(Object.entries(goes).map(async ([why, [id, wanted]]) => ({ why, wanted, place: await become(id, wanted, JOB_MS) })));
     for (const { why, wanted, place } of ends) check(`The job settles a thread by itself when ${why}`, place === wanted, place);
     for (const [why, id] of Object.entries(stays)) {
-      const place = placeOf(id);
+      const place = await placeOf(id);
       check(`The job does not settle a thread when ${why}`, place === (why === "it is snoozed" ? "snoozed" : "current"), place);
     }
 
@@ -295,21 +296,24 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     check("The job settles a thread whose change is in main once its result was read", after === "settled landed", after);
 
     const wakes = {
-      "comes back early when it fails": [create("snoozed fails", LATER, ending(failed)), "current"],
-      "comes back early when it needs an answer": [create("snoozed waits", LATER, WAITS), "current"],
-      "stays snoozed when it is done": [create("snoozed done", LATER, ending(done())), "snoozed"],
+      "comes back early when it fails": [await create("snoozed fails", LATER, ending(failed)), "current"],
+      "comes back early when it needs an answer": [await create("snoozed waits", LATER, WAITS), "current"],
+      "stays snoozed when it is done": [await create("snoozed done", LATER, ending(done())), "snoozed"],
     };
-    for (const [what, [id, wanted]] of Object.entries(wakes)) check(`A snoozed thread that works ${what}`, placeOf(id) === wanted, placeOf(id));
-    const written = create("snoozed gets a message", ending(done()), LATER, NO_MACHINE);
+    for (const [what, [id, wanted]] of Object.entries(wakes)) {
+      const place = await placeOf(id);
+      check(`A snoozed thread that works ${what}`, place === wanted, place);
+    }
+    const written = await create("snoozed gets a message", ending(done()), LATER, NO_MACHINE);
     const key = randomUUID();
     const woke = await post(written, { action: "send", key, message: "Reply only with the word awake. Use no tools.", model: "sonnet", attachments: [] });
-    const awake = placeOf(written);
+    const awake = await placeOf(written);
     await post(written, { action: "stop" });
     check("A message wakes a snoozed thread", woke.ok && awake === "current", `${woke.status}, ${awake}`);
   }
 
   async function inSettings(view, viewport) {
-    const saved = () => sql("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
+    const saved = () => query("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
     const size = `${viewport.width}x${viewport.height}`;
     const page = await view(viewport, "/settings", viewport.width < 1000 ? phone : {});
     const days = page.getByRole("button", { name: /^Settle without activity:/ });
@@ -317,8 +321,8 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     for (const [label, wanted] of [["Never", "never"], ["After 2 days", "2"]]) {
       await days.click();
       await page.getByRole("menuitemradio", { name: label }).click();
-      for (const from = Date.now(); saved() !== wanted && Date.now() - from < 15_000; ) await pause(500);
-      found.push(saved());
+      for (const from = Date.now(); (await saved()) !== wanted && Date.now() - from < 15_000; ) await pause(500);
+      found.push(await saved());
       await page.reload();
       await page.getByRole("button", { name: `Settle without activity: ${label}` }).waitFor();
     }
@@ -329,7 +333,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
 
   // Chromium says what a screen reader would miss only when it has one to serve.
   async function withAScreenReader(view) {
-    const id = create("menus", ending(done()));
+    const id = await create("menus", ending(done()));
     const browser = await launch({ args: ["--force-renderer-accessibility"] });
     try {
       for (const viewport of SIZES) {
@@ -383,7 +387,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
 
   async function inTheViewer(view) {
     const maker = await view(SIZES[0], "/threads");
-    const id = makeWith(await storeFiles({ page: maker, site, headers }), name("files"), ending(done()));
+    const id = await makeWith(await storeFiles({ page: maker, site, headers }), name("files"), ending(done()));
     made.push(id);
     await maker.context().close();
     for (const viewport of SIZES) await lookAtFiles({ page: await view(viewport, hrefOf(id), viewport.width < 1000 ? phone : {}), check, folder });
@@ -391,12 +395,12 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
 
   // Nothing is deleted. The list of the e2e user stays as short as it was.
   async function putAway() {
-    if (works && ["queued", "running"].includes(stateOf(works))) await post(works, { action: "stop" });
+    if (works && ["queued", "running"].includes(await stateOf(works))) await post(works, { action: "stop" });
     for (const id of made) {
-      const state = stateOf(id);
+      const state = await stateOf(id);
       if (state === "waiting") await post(id, { action: "cancel" });
       else if (state === "queued" || state === "running") await post(id, { action: "stop" });
-      sql(placing({ settled: true }), { id });
+      await query(placing({ settled: true }), { id });
     }
   }
 
@@ -415,7 +419,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     try {
       await work(view);
     } catch (error) {
-      problems.push(`${what}: ${error.message}\n${whatTheDatabaseDoes()}`);
+      problems.push(`${what}: ${error.message}\n${await whatTheDatabaseDoes()}`);
     } finally {
       await Promise.all(pages.map((page) => page.context().close().catch(() => {})));
     }

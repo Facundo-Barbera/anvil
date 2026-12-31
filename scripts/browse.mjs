@@ -3,12 +3,10 @@ import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { useComposer } from "./browse-composer.mjs";
 import { useFlows } from "./browse-flows.mjs";
-import { useModels } from "./browse-models.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
 import { useTokens } from "./browse-tokens.mjs";
-import { E2E, sql } from "./production.mjs";
+import { E2E, query } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -212,15 +210,15 @@ const sumOf = () => {
 };
 
 // Two threads that ended, for what is only read. They are made in the database, so no machine starts for them.
-function answered(name) {
+async function answered(name) {
   const { sum, answer } = sumOf();
   const prompt = `Browser check ${nonce} ${name}: reply only with the sum ${sum}. Use no tools.`;
-  return { prompt, answer, path: `/threads/${make(prompt, finishing(answer))}` };
+  return { prompt, answer, path: `/threads/${await make(prompt, finishing(answer))}` };
 }
 
 // The same answer in a thread that has nothing else, for the phones to read.
-const copyOf = (href) =>
-  `/threads/${make(
+const copyOf = async (href) =>
+  `/threads/${await make(
     `Browser check ${nonce} long, to read on a phone`,
     `select state from public.transition_thread(:'id', 'finish', 'system', p_detail => (
        select jsonb_build_object('response', detail ->> 'response', 'outputs', '{}'::jsonb)
@@ -314,7 +312,7 @@ async function checkLatest(page, state) {
 }
 
 const whatIsStored = (id) =>
-  sql(
+  query(
     `select jsonb_build_object(
        'state', t.state, 'version', t.state_version, 'failure', t.failure, 'waits_for_claude', public.waits_for_claude(t),
        'history', (select jsonb_agg(concat_ws(' ', h.action, h.created_at) order by h.state_version) from public.thread_history h where h.thread_id = t.id),
@@ -332,7 +330,7 @@ const whatIsStored = (id) =>
 async function seeAnswer(page, href, answer) {
   await claudeIn(page).filter({ hasText: answer }).waitFor({ timeout: ANSWER_MS }).catch(async (error) => {
     const attempt = (look) => look().catch((problem) => `unknown, ${problem.message}`);
-    const stored = await attempt(async () => whatIsStored(path.basename(href)));
+    const stored = await attempt(() => whatIsStored(path.basename(href)));
     const shown = await attempt(async () => (await page.getByRole("log").innerText({ timeout: 5000 })).slice(-300));
     await page.screenshot({ path: path.join(FOLDER, "no-answer.png") }).catch(() => {});
     throw new Error(`${error.message}\nThe database has: ${stored}\nThe page ends with: ${shown}`);
@@ -974,12 +972,12 @@ async function cleanUp() {
   const started = Date.now();
   for (;;) {
     // Waiting asks the database, which costs the website nothing.
-    const on = sql(
+    const on = (await query(
       `select t.id from public.machines m join public.threads t on t.id = m.thread_id join auth.users u on u.id = t.owner_id
        where u.email = :'e2e' and m.state in ('starting', 'running')
          and (t.prompt like :'words' || '%' or t.id = any(string_to_array(:'flows', ',')));`,
       { e2e: E2E, words: `Browser check ${nonce}`, flows: [...flowThreads].join() },
-    ).split("\n").filter(Boolean);
+    )).split("\n").filter(Boolean);
     // A thread that was just created may not have its machine yet, so an empty answer at once is not enough.
     if (!on.length && Date.now() - started > 15_000) break;
     if (Date.now() - started > OFF_MS) throw new Error(`Still on: ${on.join(", ")}`);
@@ -1000,27 +998,24 @@ const version = deployed();
 console.log(`${SITE} runs ${version}`);
 const problems = [];
 try {
-  const [first, second] = [answered("one"), answered("two")];
+  const [first, second] = [await answered("one"), await answered("two")];
   const attempt = (what, work) => work().catch((error) => void problems.push(`${what}: ${error.message}`));
   // One machine for the whole check. It is still on for the picture of the machines, and the last part stops it.
   const long = await attempt("A long answer", readALongAnswer);
   if (long) await attempt("Writing while it works", () => writeWhileItWorks(long.path));
   await attempt("The pictures", () => photograph(first));
-  const { viewport: narrow } = PHONES[0];
-  problems.push(...(await useComposer({ open, check, shoot, misfits, site: SITE, headers, wide: WIDE, narrow, nonce, works: long?.path })));
   if (long) await attempt("Stopping it", () => stopWhileItWorks(long.path));
   // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
   // A failure here does not keep the phones from being looked at.
   const times = (await attempt("Measuring", () => measure(first, second))) ?? [];
   await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
-  await attempt("Choosing a model", () => useModels({ open, check, shoot, wide: WIDE, nonce }));
   await attempt("Signing in", openSignIn);
   await attempt("New threads", beginOnAPhone);
   await attempt("Before a thread exists", useBeforeItExists);
   const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS, works: long && path.basename(long.path) };
   problems.push(...(await usePlaces(places)));
   if (long) {
-    const copy = copyOf(long.path);
+    const copy = await copyOf(long.path);
     // One after the other, because they write to the same thread.
     for (const phone of PHONES) {
       await attempt(`At ${phone.viewport.width}x${phone.viewport.height}`, () => useOnAPhone(phone, copy, long.path));

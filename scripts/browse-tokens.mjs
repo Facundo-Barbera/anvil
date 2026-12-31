@@ -1,6 +1,6 @@
 // A token that one bot issues for another over MCP, from its first use to its end, with a look at it in Settings.
 // Nothing here prints a token.
-import { call, E2E, newToken, REPOSITORY, sql } from "./production.mjs";
+import { call, E2E, newToken, query, REPOSITORY } from "./production.mjs";
 
 const ADMIN = "token-check";
 const BOT = "token-check-issued";
@@ -10,7 +10,7 @@ const NAME = "browser check";
 // A project of the e2e user without a repository, which its pages do not show. ADMIN never administers it.
 const OTHER = "token-check";
 
-const ask = (query, variables) => sql(query, { e2e: E2E, admin: ADMIN, bot: BOT, repository: REPOSITORY, other: OTHER, ...variables });
+const ask = (text, variables) => query(text, { e2e: E2E, admin: ADMIN, bot: BOT, repository: REPOSITORY, other: OTHER, ...variables });
 
 // The e2e user has no way to make the first token or its write access, so neither of them outlives the check.
 const end = () =>
@@ -23,10 +23,10 @@ const end = () =>
        select c.id from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name in (:'admin', :'bot'));`,
   );
 
-function begin() {
+async function begin() {
   const { token, hash, hint } = newToken();
-  end();
-  ask(
+  await end();
+  await ask(
     `insert into public.clients (owner_id, name, is_test) select id, :'admin', true from auth.users where email = :'e2e'
      on conflict (owner_id, name) do nothing;
      insert into public.projects (owner_id, name, repository)
@@ -55,7 +55,7 @@ const allowWrites = (client, project) =>
 const refusal = (work) => work.then(() => "nothing refused", ({ code, status, message }) => code ?? (status ? `HTTP ${status}` : message));
 
 export async function useTokens({ open, check, shoot, wide }) {
-  const admin = begin();
+  const admin = await begin();
   try {
     const wanted = { bot: BOT, token_name: NAME, projects: [REPOSITORY] };
     const refused = await Promise.all([
@@ -65,7 +65,7 @@ export async function useTokens({ open, check, shoot, wide }) {
     ]);
     check("A bot that administers no project cannot issue, list or revoke tokens", refused.every((code) => code === "not_project_admin"), refused.join(", "));
 
-    allowWrites(ADMIN, REPOSITORY);
+    await allowWrites(ADMIN, REPOSITORY);
     const { token, ...issued } = await call("issue_bot_token", wanted, admin);
     check("A bot issues a token for a project it administers", issued.projects.length === 1 && !issued.projects[0].write_access, JSON.stringify(issued));
 
@@ -89,7 +89,7 @@ export async function useTokens({ open, check, shoot, wide }) {
     ]);
     check("Who administers anvil cannot give a bot access it does not have", without.every((code) => code === "not_project_admin"), without.join(", "));
 
-    allowWrites(BOT, OTHER);
+    await allowWrites(BOT, OTHER);
     const through = await call("issue_bot_token", { ...elsewhere, write_access: true }, admin);
     const reached = (await call("list_projects", {}, through.token)).projects.map(({ project, write_access }) => ({ project, write_access }));
     const theirs = (await call("list_bot_tokens", {}, admin)).tokens.find(({ token_name }) => token_name === elsewhere.token_name);
@@ -123,6 +123,6 @@ export async function useTokens({ open, check, shoot, wide }) {
     check("One with write access stops working once it is revoked in Settings", again.projects[0].write_access && ended === "HTTP 401", ended);
     await page.context().close();
   } finally {
-    end();
+    await end();
   }
 }
