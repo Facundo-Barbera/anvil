@@ -296,14 +296,14 @@ export function botThreads() {
       const stored = await load(bot, threadId);
       const approved = stored.approved_plan_version === plan.version && stored.approved_plan_sha256 === plan.sha256;
       if (asFlow && approved) {
-        const start = await flowOf(bot, stored, plan.version, { wanted, idempotencyKey });
+        const flow = await flowOf(bot, stored, plan.version, { wanted, idempotencyKey });
         const [decision] = (await listDecisions(threadId)).filter(({ action }) => action === "approve");
         const approvedBy = decision?.actor_kind === "bot" ? await botName(bot) : "owner";
-        return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(start()) };
+        return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(flow.start()) };
       }
-      const start = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, idempotencyKey }) : null;
-      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, handOver: start ? HANDED_OVER : undefined });
-      return { thread, approvedBy: decidedBy, onBehalfOf, delegationId, runId: start && (await flowWork(start(), NOT_STARTED)) };
+      const flow = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, idempotencyKey }) : null;
+      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, handOver: flow ? HANDED_OVER : undefined });
+      return { thread, approvedBy: decidedBy, onBehalfOf, delegationId, runId: flow && (await flowWork(flow.start(), NOT_STARTED)) };
     },
 
     async requestChanges(bot: BotIdentity, threadId: string, version: number, comments: PlanComment[]) {
