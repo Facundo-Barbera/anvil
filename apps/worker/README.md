@@ -67,6 +67,8 @@ What the agent starts with `start_process` (`src/processes.ts`) runs the same wa
 
 Before the steps, `src/dependencies.ts` installs the dependencies of a repository with a lockfile of npm, and `src/turbo.ts` gives its turbo the [shared cache](../../infra/README.md#turbo-cache). The thread works without either.
 
+`scripts/packages.txt` lists the system packages that every machine has, and `scripts/tools.sh` installs gh, bun and pnpm, pinned by version and SHA-256, in `/opt/tools`. A machine starts without the three if a download fails, and the build of an image fails.
+
 `scripts/browser.sh` installs Chromium and the command `browse` in `/opt/browser`. The worker never uses them, and starts without them if that install fails.
 
 `setup: [docker]` runs `setup/docker.sh`, which installs Docker without root. `src/desktop.ts` starts a virtual screen on `localhost:5901` only while the owner has the desktop open. While the owner controls it, `src/control.ts` holds the agent: the worker learns it from the heartbeat, interrupts Claude Code, and resumes the session with a note once control is back. `src/artifacts.ts` keeps the declared files, read as `anvil-agent`.
