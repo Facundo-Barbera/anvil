@@ -38,6 +38,8 @@ type Outcome =
   | { state: "failed"; failure: string; step: string | null }
   | { state: "open" };
 
+// Where helpers.ts keeps what a review gate said in each round.
+const GATE = /^_gate(-\d+)?$/;
 const HELD = Symbol("held");
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -67,7 +69,7 @@ export async function advance(
 
   function resultOf({ job, name }: Key) {
     const id = `${job}/${name}`;
-    if (!NAME.test(name)) throw new Error(`${id} is not a valid name: only a-z, 0-9 and -`);
+    if (!NAME.test(name) && !GATE.test(name)) throw new Error(`${id} is not a valid name: only a-z, 0-9 and -`);
     if (used.has(id)) throw new Error(`${id} is used twice. Each name can be used once in a job, so a loop adds its number`);
     used.add(id);
     const record = stored.get(id);
