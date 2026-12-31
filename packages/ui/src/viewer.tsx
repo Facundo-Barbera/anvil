@@ -214,7 +214,7 @@ function Shown({ file, files, onShow, renew, read, sizeOf }: ShownProps) {
       data-shown
       tabIndex={-1}
       onKeyDown={press}
-      className="grid h-dvh outline-none grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_minmax(0,1fr)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] phone:grid-cols-[minmax(0,1fr)_auto] phone:grid-rows-[auto_minmax(0,1fr)_auto]"
+      className="grid h-dvh grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_minmax(0,1fr)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] phone:grid-cols-[minmax(0,1fr)_auto] phone:grid-rows-[auto_minmax(0,1fr)_auto]"
     >
       <div aria-live="polite" className="flex min-w-0 items-baseline gap-3 self-center py-2 pr-2 pl-4 text-sm phone:grid phone:gap-0">
         <Dialog.Title className="truncate text-sm" title={name}>

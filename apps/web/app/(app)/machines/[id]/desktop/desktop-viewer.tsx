@@ -219,7 +219,7 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
         ref={stage}
         tabIndex={-1}
         onKeyDownCapture={releaseKeyboard}
-        className="aspect-[16/10] w-full overflow-hidden rounded-lg bg-card shadow-raised outline-none"
+        className="aspect-[16/10] w-full overflow-hidden rounded-lg bg-card shadow-raised"
       >
         <div ref={screen} className="size-full" />
       </div>

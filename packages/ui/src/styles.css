@@ -156,6 +156,17 @@
     outline: var(--border-focus) solid var(--ring);
     outline-offset: var(--border-focus);
   }
+
+  /* What only the page moves the focus to, such as the start of the content, is not a control. */
+  [tabindex="-1"]:not(a, button, input, select, textarea, summary) {
+    outline: none;
+  }
+
+  /* A box that scrolls takes the focus so that a keyboard can scroll it. A click focuses it too, and the browser would
+     draw its outline at the next key. See usePointer in app-shell.tsx. */
+  :root[data-pointer] [tabindex="0"]:is([role="group"], [role="log"]) {
+    outline: none;
+  }
 }
 
 /* A link that stands alone, as high as a finger needs. */

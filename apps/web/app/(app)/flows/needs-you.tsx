@@ -37,7 +37,7 @@ export function NeedsYou({ runs }: { runs: RunSummary[] }) {
   });
 
   return (
-    <div ref={top} tabIndex={-1} className="grid scroll-mt-4 gap-6 outline-none *:min-w-0">
+    <div ref={top} tabIndex={-1} className="grid scroll-mt-4 gap-6 *:min-w-0">
       {answered &&
         (answered.error ? (
           <Notice kind="error" title="Your answer was not saved">

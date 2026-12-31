@@ -90,7 +90,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
       {failure && <Notice kind="error" title={failure} />}
       <MachineNotices notices={snapshot.notices} />
       <p>{monthSoFar(snapshot)}</p>
-      <section ref={table} tabIndex={-1} aria-label="Machines of the month" className="scroll-mt-4 outline-none">
+      <section ref={table} tabIndex={-1} aria-label="Machines of the month" className="scroll-mt-4">
         <MachineTable snapshot={snapshot} view={view} onView={change} onAction={act} onRun={run} />
       </section>
       <ByAccount snapshot={snapshot} onShow={show} />

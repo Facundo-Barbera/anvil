@@ -68,6 +68,24 @@ function useVisibleArea() {
   return shell;
 }
 
+// Says on the page whether a person points or moves with Tab, for the outline of boxes that scroll. See styles.css.
+function usePointer() {
+  useEffect(() => {
+    const { dataset } = document.documentElement;
+    const point = () => void (dataset.pointer = "");
+    const tab = ({ key }: KeyboardEvent) => {
+      if (key === "Tab") delete dataset.pointer;
+    };
+    addEventListener("pointerdown", point, true);
+    addEventListener("keydown", tab, true);
+    return () => {
+      removeEventListener("pointerdown", point, true);
+      removeEventListener("keydown", tab, true);
+      delete dataset.pointer;
+    };
+  }, []);
+}
+
 // The button that puts the sidebar away, and its shortcut. The focus does not stay on what stops showing.
 function useCollapsing({ collapsed, onCollapsedChange, mac }: Pick<AppShellProps, "collapsed" | "onCollapsedChange" | "mac">) {
   const column = useRef<HTMLDivElement>(null);
@@ -100,6 +118,7 @@ function useCollapsing({ collapsed, onCollapsedChange, mac }: Pick<AppShellProps
 
 export function AppShell({ link, home, product, sidebar, action, open, onOpenChange, collapsed, onCollapsedChange, signs, mac, children }: AppShellProps) {
   const { column, button, said, toggle } = useCollapsing({ collapsed, onCollapsedChange, mac });
+  usePointer();
   const content = useId();
   const shortcut = mac ? "Cmd+B" : "Ctrl+B";
   const shell = useVisibleArea();
@@ -197,7 +216,7 @@ export function AppShell({ link, home, product, sidebar, action, open, onOpenCha
         <main
           id="main"
           tabIndex={-1}
-          className="relative min-w-0 overflow-y-auto outline-none has-[[data-fill]]:overflow-clip phone:min-h-0 phone:flex-1 phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
+          className="relative min-w-0 overflow-y-auto has-[[data-fill]]:overflow-clip phone:min-h-0 phone:flex-1 phone:pr-[env(safe-area-inset-right)] phone:pl-[env(safe-area-inset-left)]"
         >
           <div className="mx-auto grid max-w-256 gap-6 has-[[data-fill]]:h-full! has-[[data-fill]]:grid-rows-[minmax(0,1fr)]! has-[[data-fill]]:max-w-none! has-[[data-fill]]:p-0! px-4 pt-4 pb-[calc(--spacing(8)+var(--safe-bottom))] *:min-w-0 desk:gap-8 desk:px-8 desk:pt-10 desk:pb-16 desk:group-data-[sidebar=collapsed]/shell:max-w-324 has-[[data-wide]]:max-w-400!">
             {children}
