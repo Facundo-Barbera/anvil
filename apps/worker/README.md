@@ -30,6 +30,8 @@ While a command runs, Claude Code's sandbox holds the place of protected files t
 | Had content in the last commit | Only if it is read-only. The delivery then deletes the file instead of emptying it |
 | Already empty in the last commit | Only if a delivery of anvil added it |
 
+The sandbox also makes some files read-only for commands, such as `scripts/`, `.github/`, `package.json` and the lockfiles, so that no command plants code there. It comes with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`, which keeps the Claude token away from commands and stays on. The agent changes those files with its editing tools or in the index of Git (`src/instructions.ts`). Before a delivery, `writeIndexedChanges` in `repo/workspace.ts` writes to the disk what is only in the index, when the file on the disk is exactly an older version, and logs the names. Otherwise `git add --all` would take the change back.
+
 In a workspace without a repository the sandbox also holds the place of `.git`, with an empty folder, and it writes files of its own into a `.git` that exists. When the machine goes off during a command they stay on the disk, and every save would fail because Git finds a broken repository. `repairGit` runs when a session opens and before a save, and only when Git cannot read `.git`. It deletes a `.git` with nothing but what the sandbox wrote. Any other becomes the folder `broken-git-<time>`, which is saved like the rest of the files.
 
 A machine that was started only to save says how it ended. A failure is in `machines.save_error` and in the `machine` of the thread's status.

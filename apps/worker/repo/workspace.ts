@@ -1,7 +1,8 @@
+import { lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { COMMITTER } from "@anvil/git";
 import type { RepositoryGrant } from "@anvil/protocol";
-import { gitLine, gitToFile, shell, tryGit, type Repo } from "../lifecycle/run-as.js";
+import { git as gitIn, gitLine, gitToFile, shell, tryGit, type Repo } from "../lifecycle/run-as.js";
 import { git, type Identity } from "./git.js";
 
 const DELIVERY_SUBJECT = "anvil thread ";
@@ -74,6 +75,52 @@ export async function repairGit(directory: string, user: Identity) {
   }
 }
 
+const NOTHING = /^0+$/;
+
+// What git log and git diff-index say with --raw -z: what each path was before it changed.
+function addVersions(raw: string, versions: Map<string, Set<string>>) {
+  for (const [, before, path] of raw.matchAll(/:\d+ \d+ ([0-9a-f]+) [0-9a-f]+ [A-Z]\d*\0([^\0]+)\0/g)) {
+    versions.set(path!, (versions.get(path!) ?? new Set()).add(before!));
+  }
+}
+
+async function isOlder(repo: Repo, path: string, versions: Set<string>) {
+  const file = await lstat(join(repo.dir, path)).catch(() => null);
+  const wasMissing = [...versions].some((version) => NOTHING.test(version));
+  // The sandbox holds the place of some missing files with an empty one.
+  if (!file || (file.isFile() && !file.size && wasMissing)) return wasMissing;
+  return file.isFile() && versions.has(await gitLine(repo, ["hash-object", "--", path]));
+}
+
+// Git keeps no time for what it never read from the disk, such as a patch from git apply --cached.
+const cameFromDisk = async (repo: Repo, path: string) => !/^ *mtime: 0:0$/m.test(await gitIn(repo, ["ls-files", "--debug", "--", `:(literal)${path}`]));
+
+// Some files are read-only for the commands of the agent, so it changes them in the index and their files stay as they
+// were. The files follow the index here, or adding them would take the change back. A file with anything else in it than
+// an older version is work of the agent, and it wins as always.
+async function writeIndexedChanges(repo: Repo, base: string) {
+  const versions = new Map<string, Set<string>>();
+  addVersions(await gitIn(repo, ["log", "-m", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", `${base}..HEAD`]), versions);
+  addVersions(await gitIn(repo, ["diff-index", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "HEAD"]), versions);
+  const olderOf = async (listed: string) => {
+    const older: string[] = [];
+    for (const path of listed.split("\0")) {
+      const before = versions.get(path);
+      if (before && (await isOlder(repo, path, before))) older.push(path);
+    }
+    return older;
+  };
+
+  const written: string[] = [];
+  for (const path of await olderOf(await gitIn(repo, ["diff-files", "--name-only", "-z"]))) {
+    if (!(await cameFromDisk(repo, path))) written.push(path);
+  }
+  const removed = await olderOf(await gitIn(repo, ["ls-files", "-z", "--others", "--exclude-standard"]));
+  if (written.length) await gitIn(repo, ["checkout-index", "--force", "--index", "--", ...written]);
+  if (removed.length) await shell(repo, 'rm -f -- "$@"', ...removed);
+  if (written.length || removed.length) console.log(`Changed only in the index, so written to the disk: ${[...written, ...removed].join(", ")}`);
+}
+
 export async function saveCommits(
   directory: string,
   base: string,
@@ -82,6 +129,7 @@ export async function saveCommits(
   user: Identity,
 ) {
   await removeSandboxLeftovers(directory, user);
+  await writeIndexedChanges({ dir: directory, user }, base);
   await git(directory, ["add", "--all"], user);
   if (await git(directory, ["diff", "--cached", "--name-only"], user)) {
     await git(directory, [...COMMITTER, "commit", "--quiet", "--no-verify", "-m", `${DELIVERY_SUBJECT}${threadId}`], user);
