@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
@@ -10,11 +10,14 @@ const HOT_LIMIT_S = 10;
 async function finished(id, look) {
   const started = Date.now();
   for (let last = ""; Date.now() - started < PATIENCE_MS; ) {
-    const thread = await look(id);
-    if (thread.state !== last) console.log(`${id}: ${thread.state} after ${Math.round((Date.now() - started) / 1000)} s`);
-    last = thread.state;
-    if (last === "done") return thread.response;
-    if (FINAL.includes(last)) throw new Error(`${id} ended as ${last}: ${thread.failure}`);
+    const now = stateOf(id);
+    if (now !== last) console.log(`${id}: ${now} after ${Math.round((Date.now() - started) / 1000)} s`);
+    last = now;
+    if (FINAL.includes(now)) {
+      const { state, response, failure } = await look(id);
+      if (state === "done") return response;
+      throw new Error(`${id} ended as ${state}: ${failure}`);
+    }
     await pause(LOOK_MS);
   }
   throw new Error(`${id} did not finish in time`);
@@ -191,7 +194,7 @@ async function printedBy(id, pattern) {
   for (;;) {
     const found = pattern.exec(recordOf(id).printed.join("\n"));
     if (found) return found;
-    const { state, failure } = await viaMcp(id);
+    const { state, failure } = viaDatabase(id);
     expect(!FINAL.includes(state), `${id} ended as ${state} and never printed ${pattern}: ${failure}`);
     expect(Date.now() - started < PATIENCE_MS, `${id}: nothing printed ${pattern}`);
     await pause(2_000);

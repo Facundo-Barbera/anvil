@@ -65,6 +65,8 @@ export async function call(name, args) {
   return result.structuredContent;
 }
 
+// Waiting asks the database, which costs the website nothing. What it waited for is then read the way a bot does.
+export const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
 export const viaMcp = async (id) => (await call("status", { thread_id: id })).threads[0];
 
 export function expect(met, what) {
