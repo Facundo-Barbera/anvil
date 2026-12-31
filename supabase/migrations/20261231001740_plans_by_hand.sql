@@ -3,7 +3,8 @@
 -- no machine starts for it. While it was only that, it shows as a plan and not as a thread.
 do $$ begin lock table public.threads; end $$;
 
-alter table public.threads add column only_plan boolean not null default false;
+-- Without a default, because place reads the row of a thread and Postgres then refuses one. Null is no.
+alter table public.threads add column only_plan boolean;
 
 create or replace function public.place(thread public.threads)
 returns text
