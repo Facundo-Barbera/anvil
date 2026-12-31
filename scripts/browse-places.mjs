@@ -31,8 +31,9 @@ const LATER = placing({ snoozed_until: "2099-01-01T00:00:00Z" });
 const NO_MACHINE = "update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';";
 const READ = "update public.threads set read_version = state_version, read_at = now() where id = :'id';";
 const DAYS_AGO = "update public.threads set updated_at = now() - interval '3 days', read_at = null, used_at = null where id = :'id';";
-const WAITS = `select state from public.submit_plan(:'id', 1, '{"goal": "A check"}', '${PLAN}', '${createHash("sha256").update(PLAN).digest("hex")}',
+export const proposing = (spec) => `select state from public.submit_plan(:'id', 1, '${JSON.stringify(spec)}', '${PLAN}', '${createHash("sha256").update(PLAN).digest("hex")}',
   'Nothing to do', '[]', 'system', p_state_version => 2) \\gset planned_`;
+const WAITS = proposing({ goal: "A check" });
 
 // What happens to a thread after it began, in one transaction.
 const makeWith = (attachments, title, ...then) =>

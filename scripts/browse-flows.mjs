@@ -2,8 +2,11 @@
 // recipe that passed is not run again. The screen itself is looked at every time, with the runs of earlier checks.
 // Everything happens on a scratch branch, never on main.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { make, proposing } from "./browse-places.mjs";
+import { E2E, REPOSITORY, sql } from "./production.mjs";
 
 const LOOK_MS = 4000;
 const RUN_MS = 60 * 60_000;
@@ -12,6 +15,16 @@ const FINAL = ["done", "failed", "canceled"];
 // How a step of an ended run ends. One that the run did not get to was skipped.
 const ENDED = [...FINAL, "skipped"];
 const WORDS = { queued: "Queued", running: "Running", waiting: "Waiting for GitHub", done: "Done", failed: "Failed", canceled: "Canceled" };
+
+// What writes the flow of a plan is part of its title, so that another version of it runs again.
+const WRITER = createHash("sha256").update(["flow", "streams"].map((name) => readFileSync(`apps/web/lib/plans/${name}.ts`, "utf8")).join("")).digest("hex").slice(0, 8);
+const PLAN = `Describe two packages, flow ${WRITER}`;
+const describing = (name) => ({
+  title: `Describe ${name}`,
+  changes: `Creates docs/packages/${name}.md: at most ten lines that say what packages/${name} is for`,
+  check: "The file exists and has at most ten lines",
+  after: [], simple: true,
+});
 
 // The words of each run stay the same, so that a later check finds the run that passed.
 const RUNS = {
@@ -28,6 +41,7 @@ const RUNS = {
     ends: "done",
     asked: "Create docs/packages/protocol.md",
   },
+  plan: { recipe: `plan-${PLAN.toLowerCase().replaceAll(",", "").replaceAll(" ", "-")}`, title: PLAN, ends: "done", asked: PLAN },
   fails: { recipe: "one-pr", title: "One pull request", ends: "failed", asked: "Reply only with the word hello. Change nothing in the repository and commit nothing." },
 };
 const PARTS = ["protocol", "git", "ui"].map(
@@ -382,6 +396,41 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         await card.getByLabel("Branch it goes to").fill(base);
       });
       ended(await follow(page, "parts", id), "done");
+    },
+    // The plan is written in the database, so no machine starts for it. Everything after that is real.
+    async plan(page) {
+      const direct = sql("select p.deliver_to_default from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
+      if (direct !== "f") throw new Error("The project of the e2e user delivers to main, and this check must not");
+      const thread = make(PLAN, proposing({
+        title: PLAN,
+        plan_type: "feature",
+        identity: { thread_id: "check", plan_version: 1 },
+        goal: { summary: "Two packages have a short description and a list of them", out_of_scope: "Every other file" },
+        diagram: { layout: "dependency-graph", claim: "The list comes after both descriptions", nodes: [{ id: "a", label: "Descriptions", kind: "new" }, { id: "b", label: "List", kind: "new" }], edges: [["a", "b"]] },
+        steps: [
+          describing("git"),
+          describing("ui"),
+          { title: "List them", changes: "Creates docs/packages/README.md with a link to each of the two files", check: "Both links work", after: [1, 2], simple: true },
+          { title: "Look at the result", changes: null, check: "The branch has the three files and no other change", after: [3] },
+        ],
+        risks: [], questions: [],
+      }));
+      const address = `/plans/${thread}`;
+      await shoot("plan-to-decide", address, (other) => main(other).getByRole("button", { name: "Approve, run as a flow" }).scrollIntoViewIfNeeded());
+      await page.goto(`${site}${address}`);
+      await main(page).getByRole("button", { name: "Approve, run as a flow" }).click();
+      await page.waitForURL(/\/flows\/run_/, { timeout: 60_000 });
+      const id = new URL(page.url()).pathname.split("/").at(-1);
+      runs.add(id);
+      const run = ended(await follow(page, "plan", id), "done");
+      const from = (step) => run.lines.filter((line) => line.to === step).map((line) => line.from).sort().join();
+      check("The flow of a plan has its steps in the order of the plan", from("stream-1/work") === "" && from("stream-2/work") === "" && from("stream-3/work") === "stream-1/work,stream-2/work", JSON.stringify(run.lines));
+      check("The flow of a plan opened its pull request", run.steps.some(({ pullRequest }) => pullRequest));
+      check("The thread of a plan that runs as a flow is done", (await viewOf(`/threads/${thread}`)).thread.state === "done");
+      const linked = (other) => main(other).locator(`a[href="/flows/${id}"]`).waitFor().then(() => true, () => false);
+      await page.goto(`${site}${address}`);
+      check("The plan links to its run in Flows", await linked(page));
+      await shoot("plan-with-run", address, linked);
     },
     async fails(page, { base }) {
       const id = await start(page, RUNS.fails, async (card) => {

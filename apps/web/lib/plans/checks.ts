@@ -91,6 +91,24 @@ const checkDiagram = (diagram: Diagram, path: string): PlanError[] => {
   return diagram.layout === "architecture" ? checkArchitecture(diagram, path) : checkGraph(diagram, path);
 };
 
+const checkSteps = ({ steps }: PlanSpec): PlanError[] => {
+  const errors = steps.flatMap(({ after = [] }, index) =>
+    after.flatMap((number, at) => {
+      const path = `steps.${index}.after.${at}`;
+      if (number === index + 1) return [{ path, message: "A step cannot wait for itself" }];
+      return number > steps.length ? [{ path, message: `There is no step ${number}. The last one is ${steps.length}` }] : [];
+    }),
+  );
+  if (errors.length) return errors;
+  let left = steps.map((_, index) => index + 1);
+  for (;;) {
+    const ready = left.filter((number) => !steps[number - 1].after?.some((other) => left.includes(other)));
+    if (ready.length === 0) break;
+    left = left.filter((number) => !ready.includes(number));
+  }
+  return left.length ? [{ path: "steps", message: `These steps wait for each other in a circle or behind one: ${left.join(", ")}` }] : [];
+};
+
 export const checkSpec = (spec: PlanSpec): PlanError[] => {
   const usual = layoutByPlanType[spec.plan_type];
   const errors = checkDiagram(spec.diagram, "diagram");
@@ -103,6 +121,7 @@ export const checkSpec = (spec: PlanSpec): PlanError[] => {
       errors.push({ path: "second_diagram.layout", message: "A second diagram must use a different layout, so it answers a different question" });
     }
   }
+  errors.push(...checkSteps(spec));
   return errors;
 };
 

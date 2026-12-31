@@ -7,7 +7,7 @@ import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
-import { Check, Equal, Minus, Pencil, Plus, Send } from "lucide-react";
+import { Check, Equal, Minus, Pencil, Plus, Send, Workflow } from "lucide-react";
 import { useActionState, useState, type ComponentProps } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
 import { SectionBody } from "./section-body";
@@ -31,9 +31,11 @@ type Props = {
   plan: { version: number; sha256: string };
   sections: ComparedSection[];
   before: { version: number; askedBy: string; remarks: Remark[] } | null;
+  // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
+  flow: string | null;
 };
 
-export function ReviewForm({ threadId, plan, sections, before }: Props) {
+export function ReviewForm({ threadId, plan, sections, before, flow }: Props) {
   const [state, action, pending] = useActionState(review, {});
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
@@ -128,7 +130,7 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
           <Textarea name="note" value={note} onChange={(event) => setNote(event.target.value)} />
         </Field>
         {state.error && (
-          <Notice kind="error" title="The decision was not saved">
+          <Notice kind="error" title="This did not go through">
             <p>{state.error}</p>
           </Notice>
         )}
@@ -141,8 +143,14 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
             disabled={pending || wanted > 0}
           >
             <Check aria-hidden />
-            {pending ? "Saving" : `Approve version ${plan.version}`}
+            {pending ? "Saving" : flow ? "Approve, run as a thread" : `Approve version ${plan.version}`}
           </Button>
+          {flow && (
+            <Button type="submit" name="decision" value="flow" disabled={pending || wanted > 0}>
+              <Workflow aria-hidden />
+              Approve, run as a flow
+            </Button>
+          )}
           <Button
             type="submit"
             name="decision"
@@ -154,11 +162,16 @@ export function ReviewForm({ threadId, plan, sections, before }: Props) {
             Request changes
           </Button>
         </CardFooter>
-        <p className="text-sm text-muted-foreground">
-          {wanted > 0
-            ? "To approve, change the sections marked as needing changes."
-            : "Approving lets the thread start the work."}
-        </p>
+        <div className="grid gap-1 text-sm text-muted-foreground">
+          {wanted > 0 ? (
+            <p>To approve, change the sections marked as needing changes.</p>
+          ) : (
+            <>
+              <p>{flow ? "As a thread, this one does all the work." : "Approving lets the thread start the work."}</p>
+              {flow && <p>As a flow, each step has a thread of its own. {flow}</p>}
+            </>
+          )}
+        </div>
       </Card>
     </form>
   );

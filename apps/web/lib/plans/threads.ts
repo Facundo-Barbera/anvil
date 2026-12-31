@@ -4,11 +4,11 @@ import type { Actor, Thread } from "@/lib/threads/types";
 import type { PlanSpec } from "./index";
 import type { PlanComment } from "./outline";
 
-export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "waiting_for"> & {
+export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id"> & {
   latest_plan_version: number;
   approved_plan_version: number | null;
   client: { name: string } | null;
-  project: { name: string } | null;
+  project: { id: string; name: string; repository: string | null; deliver_to_default: boolean } | null;
   plan: { type: PlanSpec["plan_type"] };
 };
 
@@ -16,7 +16,7 @@ export async function listPlannedThreads(ownerId: string): Promise<PlannedThread
   const { data, error } = await adminClient()
     .from("threads")
     .select(
-      "id, title, state, waiting_for, latest_plan_version, approved_plan_version, client:clients(name), project:projects(name), plan:plans!threads_latest_plan(type:spec->>plan_type)",
+      "id, title, state, state_version, waiting_for, recipe_run_id, latest_plan_version, approved_plan_version, client:clients(name), project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)",
     )
     .eq("owner_id", ownerId)
     .not("latest_plan_version", "is", null)
@@ -31,6 +31,22 @@ export async function readResponse(threadId: string) {
   const { data, error } = await adminClient().from("threads").select("response").eq("id", threadId).single<Pick<Thread, "response">>();
   if (error) throw new Error(`The result could not be loaded: ${error.code}`);
   return data.response;
+}
+
+export type Approval = { state_version: number; note: string | null; handed_over: boolean | null };
+
+// The last approval: what the owner wrote with it, and whether a flow does the work and not the thread.
+export async function readApproval(threadId: string): Promise<Approval | null> {
+  const { data, error } = await adminClient()
+    .from("thread_history")
+    .select("state_version, note:detail->>note, handed_over:detail->handed_over")
+    .eq("thread_id", threadId)
+    .eq("action", "approve")
+    .order("state_version", { ascending: false })
+    .limit(1)
+    .maybeSingle<Approval>();
+  if (error) throw new Error(`The approval could not be loaded: ${error.code}`);
+  return data;
 }
 
 export type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };

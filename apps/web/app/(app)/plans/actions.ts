@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
+import { prepareFlow } from "@/lib/plans/run";
+import { RecipeError } from "@/lib/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
@@ -20,6 +23,12 @@ const messages: Record<DecisionError | "empty_comment", string> = {
   unknown_section: "A comment names a section that this version does not have. Reload the page.",
 };
 
+const reasonOf = (error: unknown) => {
+  if (error instanceof RecipeError) return error.message;
+  console.error("The flow of a plan failed", error instanceof Error ? error.message : "unknown");
+  return "Try again.";
+};
+
 export async function review(_: ReviewState, form: FormData): Promise<ReviewState> {
   const { id, email } = await requireAccess("passkey");
 
@@ -32,8 +41,18 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
   } as const;
 
   const note = String(form.get("note") ?? "").trim();
+  const decision = form.get("decision");
+  let start: Awaited<ReturnType<typeof prepareFlow>> | undefined;
   let input: Decision;
-  if (form.get("decision") === "approved") {
+  if (decision === "flow") {
+    // Before the decision, so that a plan that cannot be a flow is not approved as one.
+    try {
+      start = await prepareFlow({ id, email }, { threadId, version: target.planVersion, note });
+    } catch (error) {
+      return { error: `The flow could not be made. ${reasonOf(error)}` };
+    }
+    input = { ...target, decision: "approved", note, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
+  } else if (decision === "approved") {
     input = { ...target, decision: "approved", note };
   } else {
     const comments = [...form.entries()]
@@ -54,5 +73,25 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
 
   after(() => connection()?.router.dispatch());
   revalidatePath("/", "layout");
-  return {};
+  if (!start) return {};
+  let run: string;
+  try {
+    run = await start();
+  } catch (error) {
+    return { error: `The plan is approved, but its flow did not start. Reload the page to start it there. ${reasonOf(error)}` };
+  }
+  redirect(`/flows/${run}`);
+}
+
+export async function runFlow(_: ReviewState, form: FormData): Promise<ReviewState> {
+  const { id, email } = await requireAccess("passkey");
+  let run: string;
+  try {
+    const start = await prepareFlow({ id, email }, { threadId: String(form.get("thread_id")), version: Number(form.get("plan_version")) });
+    run = await start();
+  } catch (error) {
+    return { error: reasonOf(error) };
+  }
+  revalidatePath("/plans", "layout");
+  redirect(`/flows/${run}`);
 }

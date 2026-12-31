@@ -6,6 +6,7 @@ import { botLabel } from "@/lib/tokens/bot-name";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan, type StoredPlan } from "@/lib/plans/store";
+import { flowInWords } from "@/lib/plans/streams";
 import { readChangeRequest, type PlannedThread } from "@/lib/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
 import { ReviewForm } from "./review-form";
@@ -77,6 +78,8 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
         threadId={id}
         plan={{ version: plan.version, sha256: plan.sha256 }}
         sections={sections}
+        // A flow that is waiting for this thread needs its work, so that one cannot go to another flow.
+        flow={thread.project?.repository && !thread.recipe_run_id ? flowInWords(plan.spec) : null}
         before={old && { version: old.version, askedBy, remarks }}
       />
     </>

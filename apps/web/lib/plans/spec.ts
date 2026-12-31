@@ -147,6 +147,17 @@ export const planSpec = z.strictObject({
         title: text(120),
         changes: text(400).nullable().describe("What the step changes, or null when it changes nothing"),
         check: text(400),
+        after: z
+          .array(z.int().min(1))
+          .optional()
+          .describe(
+            "Numbers of the steps that have to end before this one starts, from 1, or [] when it can start right away. The plan can run as a flow, where each step is a thread of its own and those that do not wait for each other run at the same time. Give it in every step",
+          ),
+        simple: z.boolean().optional().describe("true for small work without hard decisions, which a smaller model does in a flow"),
+        owner_decides: z
+          .strictObject({ question: text(400), choices: z.array(text(60)).min(2) })
+          .optional()
+          .describe("Only for a decision that has to be the owner's and cannot be taken with the approval: a flow asks it before this step"),
       }),
     )
     .min(1),

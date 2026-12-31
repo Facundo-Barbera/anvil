@@ -11,7 +11,7 @@ import { useRuns } from "../run-store";
 import { When } from "../threads/when";
 import { runLook } from "./looks";
 
-function Run({ run }: { run: RunSummary }) {
+export function Run({ run }: { run: RunSummary }) {
   const { icon, word, busy } = runLook(run);
   const { views, load } = useRuns();
   const reach = () => views[run.id] === undefined && void load(run.id);

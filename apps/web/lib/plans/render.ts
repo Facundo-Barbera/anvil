@@ -61,6 +61,10 @@ export const drawFigure = (id: string, diagram: Diagram, reason: string) =>
     `$1${id}-$2`,
   );
 
+export const afterText = (after: number[]) => (after.length ? after.map((number) => `Step ${number}`).join(", ") : "Nothing, it can start right away");
+
+export const decisionText = ({ question, choices }: { question: string; choices: string[] }) => `${question} ${choices.join(" or ")}`;
+
 export const layoutReason = ({ plan_type, diagram, layout_reason }: PlanSpec) =>
   layout_reason
     ? ` Layout: ${layoutNames[diagram.layout]}; the usual one for this plan type is ${layoutNames[layoutByPlanType[plan_type]]}. Reason: ${endSentence(layout_reason)}`
@@ -89,7 +93,7 @@ export const renderPlan = (spec: PlanSpec) => {
       "steps",
       "Steps",
       list("step", spec.steps, "", (step) =>
-        `<h3>${escapeHtml(step.title)}</h3><dl>${fact("Changes", step.changes === null ? "Nothing" : escapeHtml(step.changes))}${fact("How it is checked", escapeHtml(step.check))}</dl>`,
+        `<h3>${escapeHtml(step.title)}</h3><dl>${fact("Changes", step.changes === null ? "Nothing" : escapeHtml(step.changes))}${fact("How it is checked", escapeHtml(step.check))}${step.after ? fact("Starts after", escapeHtml(afterText(step.after))) : ""}${step.simple ? fact("Size", "Small, for a smaller model") : ""}${step.owner_decides ? fact("The owner decides first", escapeHtml(decisionText(step.owner_decides))) : ""}</dl>`,
       ),
     ),
     section(

@@ -89,6 +89,7 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
+- An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The owner can let a bot decide for one project, under "Approving for you" in Settings.
 - A bot can replace the proposal of a thread that is waiting, but can make a thread wait only when it creates it, with `plan_first`.
 - A bot can never decide a plan it submitted itself, even with a delegation. The refusal is `own_plan` and is not logged as a decision.

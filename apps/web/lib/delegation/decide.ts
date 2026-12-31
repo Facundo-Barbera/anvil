@@ -26,7 +26,8 @@ export type Decision = {
   planVersion: number;
   planSha256: string;
 } & (
-  | { decision: "approved"; note?: string }
+  // With handOver something else does the work, so the thread is done, and that is what it answers.
+  | { decision: "approved"; note?: string; handOver?: string }
   | { decision: "changes_requested"; comments: PlanComment[] }
 );
 
@@ -82,6 +83,7 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     p_decision: input.decision,
     p_note: input.decision === "approved" ? input.note?.trim() || null : null,
     p_comments: input.decision === "changes_requested" ? input.comments : null,
+    p_hand_over: input.decision === "approved" ? (input.handOver ?? null) : null,
   });
 
   if (error) {

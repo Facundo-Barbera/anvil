@@ -1,4 +1,4 @@
-import { describeDiagram, drawFigure, layoutQuestions, layoutReason } from "./render";
+import { afterText, decisionText, describeDiagram, drawFigure, layoutQuestions, layoutReason } from "./render";
 import type { Diagram, PlanSpec } from "./spec";
 
 type Row = { label: string; text: string; onlyChanges?: boolean; before?: string };
@@ -47,7 +47,7 @@ const blocks = (spec: PlanSpec): Block[] => [
     markdown: text,
     rows: [{ label: "Text", text, onlyChanges: true }],
   })),
-  ...spec.steps.map(({ title, changes, check }, index) => {
+  ...spec.steps.map(({ title, changes, check, after, simple, owner_decides }, index) => {
     const step = numbered("Step", index);
     return {
       ...step,
@@ -57,6 +57,9 @@ const blocks = (spec: PlanSpec): Block[] => [
         { label: "Title", text: title, onlyChanges: true },
         { label: "Changes", text: changes ?? "Nothing. This step only checks." },
         { label: "Check", text: check },
+        { label: "Starts after", text: after ? afterText(after) : "" },
+        { label: "Size", text: simple ? "Small, for a smaller model" : "" },
+        { label: "Asks you first", text: owner_decides ? decisionText(owner_decides) : "" },
       ],
     };
   }),

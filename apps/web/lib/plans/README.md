@@ -12,4 +12,6 @@ Each block has an HTML `id` that serves as its `section_id` for comments: `ident
 
 `turns.ts` is what a worker uses. `check` finds errors in a draft without storing it. `submit` stores the proposal of the turn that is still running, and does nothing if that turn is over.
 
+`streams.ts` says what each step waits for, `flow.ts` writes the plan as a recipe, and `run.ts` stores and starts it. See [docs/recipes.md](../../../../docs/recipes.md#flows-of-plans).
+
 `compare.ts` lists the parts of a plan for the review screens and marks each one as same, changed, new or removed against an older version. Diagrams are drawn there with the same code as in the file, and their parts are listed only when they changed. Steps, risks and questions are matched by their text first and by their number after that. `threads.ts` reads the threads that have a plan and the comments that sent a version back.
