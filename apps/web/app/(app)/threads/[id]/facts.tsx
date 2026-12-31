@@ -5,6 +5,7 @@ import { FileName, type ViewerFile } from "@anvil/ui/viewer";
 import { Check, CircleX, GitMerge, Package } from "lucide-react";
 import Link from "next/link";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
+import { refusedInWords } from "@/lib/threads/fast-mode";
 import type { Pace } from "@/lib/threads/model-calls";
 import { Elapsed } from "../../elapsed";
 import { LossCard } from "../losses";
@@ -12,7 +13,7 @@ import { settledBecause, until } from "../place";
 import { When } from "../when";
 import { AccountFacts } from "./claude-account";
 import type { ThreadView } from "./load";
-import { duration, fileSize, inWords, refusedInWords, tokens, totalMs, usd, usedInWords } from "../format";
+import { duration, fileSize, inWords, tokens, totalMs, usd, usedInWords } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
 

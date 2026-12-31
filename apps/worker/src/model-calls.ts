@@ -1,4 +1,4 @@
-import type { FastModeState, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Effort, ModelCall, ModelCalls } from "@anvil/protocol";
 
 const AT_ONCE = 200;
@@ -13,11 +13,17 @@ export function modelCalls() {
   let stored = 0;
   let asked = Date.now();
   let set: { effort: Effort | null; fast: boolean } = { effort: null, fast: false };
-  let refused: string | null = null;
+  // The calls that did not get the fast mode they asked for. Claude Code says why only at the end of the answer.
+  let unexplained: ModelCall[] = [];
 
-  // Why Claude does not answer in fast mode. It counts only while fast mode is asked for.
-  const hear = (state?: FastModeState, reason?: string) => {
-    if (set.fast && state) refused = reason ?? (state === "cooldown" ? state : null);
+  const explain = (why: string) => {
+    for (const call of unexplained) {
+      const at = calls.indexOf(call);
+      calls[at] = { ...call, fastRefused: why };
+      // It was told without the reason, so it is told again.
+      stored = Math.min(stored, at);
+    }
+    unexplained = [];
   };
 
   const add = (call: Partial<ModelCall> & Pick<ModelCall, "kind">) =>
@@ -38,11 +44,14 @@ export function modelCalls() {
   return {
     applied(effort: Effort | null, fast: boolean) {
       set = { effort, fast };
-      refused = null;
+      unexplained = [];
     },
     observe(message: SDKMessage) {
       if (message.type === "user") asked = Date.now();
-      if (message.type === "result" || (message.type === "system" && message.subtype === "init")) hear(message.fast_mode_state, message.fast_mode_disabled_reason);
+      if (message.type === "result") {
+        const why = message.fast_mode_disabled_reason ?? (message.fast_mode_state === "cooldown" ? "cooldown" : null);
+        if (why) explain(why);
+      }
       if (message.type === "system" && message.subtype === "compact_boundary") {
         const { pre_tokens: inputTokens, duration_ms } = message.compact_metadata;
         add({ kind: "compaction", inputTokens, totalMs: Math.round(duration_ms ?? 0) });
@@ -69,7 +78,7 @@ export function modelCalls() {
           inputTokens: usage.input_tokens + cacheWriteTokens + cachedTokens,
           effort: own ? set.effort : null,
           fast,
-          fastRefused: own && set.fast && !fast ? (refused ?? "unknown") : null,
+          fastRefused: own && set.fast && !fast ? (usage.speed ? "unknown" : "not_said") : null,
           outputTokens: 0,
           thinkingTokens: 0,
           waitMs: Math.round(ttft_ms ?? Date.now() - asked),
@@ -87,11 +96,13 @@ export function modelCalls() {
         writing.delete(writer);
         asked = Date.now();
         add({ kind: "call", ...call, totalMs: call.waitMs + asked - began });
+        if (call.fastRefused) unexplained.push(calls.at(-1)!);
       }
     },
     unsent: (): ModelCalls => ({ from: stored, calls: calls.slice(stored, stored + AT_ONCE) }),
     sent(told: ModelCalls) {
-      stored = told.from + told.calls.length;
+      // One that changed while it was on its way is not told yet.
+      while (stored < told.from + told.calls.length && calls[stored] === told.calls[stored - told.from]) stored += 1;
     },
   };
 }

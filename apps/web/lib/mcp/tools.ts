@@ -1,5 +1,6 @@
 import { efforts, modelNames, type WantedModel } from "@anvil/protocol";
 import { wantsModel } from "@/lib/threads/choice";
+import { refusedInWords } from "@/lib/threads/fast-mode";
 import { z } from "zod";
 import { planContent } from "@/lib/plans";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -70,7 +71,7 @@ const threadStatus = z.object({
   model: modelChoice.describe("What its next turn uses"),
   model_used: z
     .array(z.object({ model: z.string(), effort: z.string().nullable(), fast: z.boolean(), fast_refused: z.string().nullable(), claude_account: z.string().nullable(), calls: z.number() }))
-    .describe("What its last turn really used, by the calls to Claude. fast_refused says why Claude did not give fast mode"),
+    .describe("What its last turn really used, by the calls to Claude. fast_refused says in words why Claude did not give fast mode"),
   undelivered_messages: z
     .array(z.object({ message_id: z.string(), message: z.string(), sent_at: z.string() }))
     .describe("Messages the agent has not read yet"),
@@ -243,7 +244,7 @@ function statusOf(thread: BotThread): z.input<typeof threadStatus> {
     failure: thread.failure,
     claude_account: thread.claude ? { name: thread.claude.name, state: thread.claude.state, out_of_limit_until: thread.claude.until } : null,
     model: thread.choice,
-    model_used: thread.used.map(({ model, effort, fast, fast_refused, account, calls }) => ({ model, effort, fast, fast_refused, claude_account: account, calls })),
+    model_used: thread.used.map(({ model, effort, fast, fast_refused, account, calls }) => ({ model, effort, fast, fast_refused: fast_refused && refusedInWords(fast_refused), claude_account: account, calls })),
     undelivered_messages: thread.undelivered.map(({ id, message, sentAt }) => ({ message_id: id, message, sent_at: sentAt })),
   };
 }

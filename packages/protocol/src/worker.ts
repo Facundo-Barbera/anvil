@@ -104,7 +104,8 @@ export interface ModelCall {
   cacheWrite1hTokens?: number;
   // The effort that Claude Code applied. Null when it does not say, as for a helper of the agent.
   effort?: Effort | null;
-  // Whether Claude answered in fast mode, and why not when that was asked for.
+  // Whether Claude answered in fast mode, and why not when that was asked for: a reason of Claude Code, "cooldown",
+  // "unknown" when it gave none, or "not_said" when the answer does not even say its speed.
   fast?: boolean;
   fastRefused?: string | null;
   // Everything it wrote, with its thinking.

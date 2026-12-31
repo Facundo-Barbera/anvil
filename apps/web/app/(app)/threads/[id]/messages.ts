@@ -78,7 +78,7 @@ export const sentOf = ({ sent, state }: ThreadDetail, files: FilesToView): Threa
 // What the agent of a turn used. Its helpers do not say their effort, and the details show them.
 function usedIn(used: ModelUse[], version: number) {
   const own = used.filter(({ turn, effort }) => turn === version && effort);
-  const words = own.map((use) => usedInWords(use) + (use.fast_refused ? ", fast mode not given" : ""));
+  const words = own.map((use) => usedInWords(use) + (use.fast_refused ? `, fast mode not ${use.fast_refused === "not_said" ? "confirmed" : "given"}` : ""));
   return words.length ? words.join(", then ") : undefined;
 }
 
