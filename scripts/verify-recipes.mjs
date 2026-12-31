@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, viaMcp } from "./production.mjs";
 
 const PATIENCE_MS = 40 * 60_000;
 // Verify uploads this folder.
@@ -48,8 +48,8 @@ async function thread(title, prompt, branch) {
   const { thread_id: id } = await call("create_thread", { project: "anvil", title, prompt, access: "write", delivery: branch ? { branch } : {} });
   console.log(`${title}: ${id}`);
   for (const started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
-    if (!FINAL.includes(stateOf(id))) continue;
     const { state, outputs, failure } = await viaMcp(id);
+    if (!FINAL.includes(state)) continue;
     expect(state === "done", `${id} ended as ${state}: ${failure}`);
     expect(outputs.delivery?.status === "published", `${id} pushed nothing: ${JSON.stringify(outputs.delivery)}`);
     branches.add(outputs.delivery.branch);
@@ -71,14 +71,9 @@ async function answerAsOwner(reply) {
   expect(stored === "t", `${id}: the answer of the owner to ${wait} was not stored`);
 }
 
-const markOf = (id) => sql("select public.run_mark(r) from public.recipe_runs r where id = :'id';", { id });
-
-// Follows a run to its end and answers what it asks. It is read again only when something about it changed.
+// Follows a run to its end and answers what it asks.
 async function follow(id, answer) {
-  for (let last = "", seen = "", started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
-    const mark = markOf(id);
-    if (mark === seen) continue;
-    seen = mark;
+  for (let last = "", started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
     const run = await statusOf(id);
     const now = `${run.state} ${run.records.filter(({ state }) => state === "pending").map(({ name }) => name).join(" ")}`;
     if (now !== last) console.log(`${run.recipe} ${id}: ${now}`);
