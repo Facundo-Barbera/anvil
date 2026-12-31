@@ -7,15 +7,17 @@ import { Field, Textarea } from "@anvil/ui/field";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { usePhone } from "@anvil/ui/phone";
+import type { ViewerFile } from "@anvil/ui/viewer";
 import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
 import { errand } from "../../ask";
 import { Elapsed } from "../../elapsed";
 import { useDraft } from "../../drafts";
+import { FileGroup } from "../../file-group";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
 import { useThreads, type Change } from "../../thread-store";
@@ -26,13 +28,11 @@ import { When } from "../when";
 import { Conversation } from "./conversation";
 import { Details, Files, Losses } from "./facts";
 import { History } from "./history";
-import type { ThreadMessage } from "./messages";
+import type { ThreadView } from "./load";
 import { MissingThread } from "./missing";
 
 // What it cost so far grows without any other change.
 const COST_MS = 60_000;
-// The links to files end after a while.
-const LINKS_MS = 4 * 60_000;
 
 function PullRequest({ url }: { url?: string | null }) {
   if (!url) return null;
@@ -126,7 +126,11 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
   );
 }
 
-const hasFiles = ({ parts }: ThreadMessage) => parts.some(({ type }) => type === "file");
+// Every file of a thread once: what was attached, in the order of the messages, and then what the agent kept.
+function filesOf({ messages, sent, files }: ThreadView) {
+  const attached = [...messages, ...sent].flatMap(({ parts }) => parts.flatMap((part) => (part.type === "data-file" && part.id ? [part.data as ViewerFile] : [])));
+  return [...new Map([...attached, ...files].map((file) => [file.id, file])).values()];
+}
 
 function watchPage(changed: () => void) {
   document.addEventListener("visibilitychange", changed);
@@ -144,7 +148,8 @@ export function ThreadScreen({ id }: { id: string }) {
   const summary = threads.find((thread) => thread.id === id);
   const state = view?.thread.state ?? summary?.state;
   const working = state === "queued" || state === "running";
-  const linked = Boolean(view?.files?.length || view?.sent.some(hasFiles) || view?.messages.some(hasFiles));
+  const files = useMemo(() => (view ? filesOf(view) : []), [view]);
+  const renew = useCallback(() => load(id), [id, load]);
 
   const looking = useSyncExternalStore(watchPage, () => !document.hidden, () => false);
   const unread = view?.thread.unread ? view.thread.version : null;
@@ -163,12 +168,12 @@ export function ThreadScreen({ id }: { id: string }) {
     },
   });
   useEffect(() => {
-    if (!working && !linked) return;
+    if (!working) return;
     const timer = setInterval(() => {
       if (!document.hidden) void load(id);
-    }, working ? COST_MS : LINKS_MS);
+    }, COST_MS);
     return () => clearInterval(timer);
-  }, [id, working, linked, load]);
+  }, [id, working, load]);
 
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {
@@ -189,84 +194,86 @@ export function ThreadScreen({ id }: { id: string }) {
   // The list knows first where a thread went by itself.
   const listed = summary ?? known;
   return (
-    <ChatPage
-      title={known?.title ?? "Thread"}
-      about={
-        known ? (
+    <FileGroup name="thread" files={files} renew={renew}>
+      <ChatPage
+        title={known?.title ?? "Thread"}
+        about={
+          known ? (
+            <>
+              <StateLabel thread={known} />
+              <PlaceLabel thread={listed ?? known} />
+              <span className="truncate">
+                {known.projectName ?? "No project"}
+                {known.createdByName !== "you" && `, by ${known.createdByName}`}
+              </span>
+            </>
+          ) : (
+            "Opening"
+          )
+        }
+        actions={
           <>
-            <StateLabel thread={known} />
-            <PlaceLabel thread={listed ?? known} />
-            <span className="truncate">
-              {known.projectName ?? "No project"}
-              {known.createdByName !== "you" && `, by ${known.createdByName}`}
-            </span>
+            <PullRequest url={view?.thread.pushed?.pull_request_url} />
+            {listed && <SettleButton thread={listed} className="phone:hidden" words />}
+            {listed && <ThreadMenu thread={listed} className="short:hidden" />}
           </>
+        }
+        // On a phone they fill the screen, so they open only when asked for, and Back closes them.
+        open={phone ? layer === "details" : details}
+        onOpenChange={phone ? (open) => (open ? show("details") : hide()) : setDetails}
+        details={
+          view ? (
+            <>
+              <Details thread={view.thread} cost={view.cost} pace={view.pace} />
+              <Losses losses={view.thread.losses} />
+              <Files files={view.files} />
+              <History thread={view.thread} pushes={view.pushes} />
+              <Cancel
+                state={view.thread.state}
+                onCancel={(form) => run({ state: "canceled", waitingFor: null }, errand(id, { action: "cancel", reason: String(form.get("reason") ?? "") }))}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Opening</p>
+          )
+        }
+      >
+        <title>{known ? `${known.title} - anvil` : "anvil"}</title>
+        {view ? (
+          <Conversation
+            view={view}
+            error={error}
+            onStop={() =>
+              run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, errand(id, { action: "stop" }))
+            }
+          >
+            {refused[id] && (
+              <Notice kind="error" title={`The thread did not start. ${refused[id].error}`}>
+                <p>Nothing you wrote is lost.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" onClick={refused[id].again}>
+                    <RotateCcw aria-hidden />
+                    Try again
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      const written = refused[id].takeBack();
+                      setNew((text) => [written, text].filter(Boolean).join("\n\n"));
+                      go("/threads");
+                    }}
+                  >
+                    <Pencil aria-hidden />
+                    Change it first
+                  </Button>
+                </div>
+              </Notice>
+            )}
+            <Notices thread={view.thread} />
+          </Conversation>
         ) : (
-          "Opening"
-        )
-      }
-      actions={
-        <>
-          <PullRequest url={view?.thread.pushed?.pull_request_url} />
-          {listed && <SettleButton thread={listed} className="phone:hidden" words />}
-          {listed && <ThreadMenu thread={listed} className="short:hidden" />}
-        </>
-      }
-      // On a phone they fill the screen, so they open only when asked for, and Back closes them.
-      open={phone ? layer === "details" : details}
-      onOpenChange={phone ? (open) => (open ? show("details") : hide()) : setDetails}
-      details={
-        view ? (
-          <>
-            <Details thread={view.thread} cost={view.cost} pace={view.pace} />
-            <Losses losses={view.thread.losses} />
-            <Files files={view.files} />
-            <History thread={view.thread} pushes={view.pushes} />
-            <Cancel
-              state={view.thread.state}
-              onCancel={(form) => run({ state: "canceled", waitingFor: null }, errand(id, { action: "cancel", reason: String(form.get("reason") ?? "") }))}
-            />
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">Opening</p>
-        )
-      }
-    >
-      <title>{known ? `${known.title} - anvil` : "anvil"}</title>
-      {view ? (
-        <Conversation
-          view={view}
-          error={error}
-          onStop={() =>
-            run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, errand(id, { action: "stop" }))
-          }
-        >
-          {refused[id] && (
-            <Notice kind="error" title={`The thread did not start. ${refused[id].error}`}>
-              <p>Nothing you wrote is lost.</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" onClick={refused[id].again}>
-                  <RotateCcw aria-hidden />
-                  Try again
-                </Button>
-                <Button
-                  onClick={() => {
-                    const written = refused[id].takeBack();
-                    setNew((text) => [written, text].filter(Boolean).join("\n\n"));
-                    go("/threads");
-                  }}
-                >
-                  <Pencil aria-hidden />
-                  Change it first
-                </Button>
-              </div>
-            </Notice>
-          )}
-          <Notices thread={view.thread} />
-        </Conversation>
-      ) : (
-        <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />
-      )}
-    </ChatPage>
+          <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />
+        )}
+      </ChatPage>
+    </FileGroup>
   );
 }

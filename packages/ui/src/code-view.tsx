@@ -1,10 +1,23 @@
+import { cn } from "./cn";
 import { CopyButton } from "./copy-text";
 import { highlight } from "./highlight";
 import { SideScroll } from "./side-scroll";
 
+// Lines with their numbers, which stay in sight while a wide line is scrolled and are not copied with a selection.
+export function NumberedLines({ code, language, className }: { code: string; language: string; className?: string }) {
+  return (
+    <div className="flex w-max min-w-full py-3">
+      <pre aria-hidden className={cn("sticky left-0 bg-card pr-3 pl-4 text-right text-muted-foreground select-none", className)}>
+        {code.split("\n").map((_, index) => `${index + 1}\n`)}
+      </pre>
+      <pre className="pr-4">{highlight(code, language)}</pre>
+    </div>
+  );
+}
+
 type CodeViewProps = { name: string; version: number; source: string; language: string };
 
-// A whole file to read. Its numbers stay in sight while a wide line is scrolled, and are not copied with a selection.
+// A whole file to read.
 export function CodeView({ name, version, source, language }: CodeViewProps) {
   const code = source.replace(/\n$/, "");
   return (
@@ -16,12 +29,7 @@ export function CodeView({ name, version, source, language }: CodeViewProps) {
         <CopyButton label={`the code of ${name}`} value={source} />
       </figcaption>
       <SideScroll label={`Code of ${name}`} cueClassName="px-4">
-        <div className="flex w-max min-w-full py-3">
-          <pre aria-hidden className="sticky left-0 bg-card pr-3 pl-4 text-right text-muted-foreground select-none">
-            {code.split("\n").map((_, index) => `${index + 1}\n`)}
-          </pre>
-          <pre className="pr-4">{highlight(code, language)}</pre>
-        </div>
+        <NumberedLines code={code} language={language} />
       </SideScroll>
     </figure>
   );

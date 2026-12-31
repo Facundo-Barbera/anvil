@@ -15,6 +15,9 @@ type Way = {
   layer: Layer | null;
   show: (layer: Layer) => void;
   hide: () => void;
+  // The file that is open over all of that, see file-group.tsx.
+  file: string | null;
+  view: (file: string | null) => void;
 };
 
 const Context = createContext<Way | null>(null);
@@ -38,13 +41,15 @@ const isHere = (href: string) => href === location.pathname + location.search;
 // draws by itself.
 //
 // An open layer has an entry of its own in the history, so that Back closes it and stays on the page. Closing it in any
-// other way goes back too, and going somewhere takes the place of that entry.
+// other way goes back too, and going somewhere takes the place of that entry. A file can be open over a layer, and Back
+// then leaves the layer there.
 export function Going({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [from, setFrom] = useState(pathname);
   const [target, setTarget] = useState<string | null>(null);
   const [layer, setLayer] = useState<Layer | null>(null);
+  const [file, setFile] = useState<string | null>(null);
   if (from !== pathname) {
     setFrom(pathname);
     setTarget(null);
@@ -52,9 +57,10 @@ export function Going({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // The page was loaded again with a layer open, and it is closed now.
-    if (history.state?.layer) history.back();
+    if (history.state?.layer || history.state?.file) history.back();
     const moved = ({ state }: PopStateEvent) => {
       setLayer(state?.layer ?? null);
+      setFile(state?.file ?? null);
       setTarget(null);
     };
     addEventListener("popstate", moved);
@@ -63,10 +69,11 @@ export function Going({ children }: { children: ReactNode }) {
 
   const show = useCallback(
     (next: Layer) => {
-      history[layer ? "replaceState" : "pushState"]({ layer: next }, "");
+      history[layer || file ? "replaceState" : "pushState"]({ layer: next }, "");
       setLayer(next);
+      setFile(null);
     },
-    [layer],
+    [layer, file],
   );
   const hide = useCallback(() => {
     if (!layer) return;
@@ -74,24 +81,35 @@ export function Going({ children }: { children: ReactNode }) {
     history.back();
   }, [layer]);
 
+  const view = useCallback(
+    (next: string | null) => {
+      setFile(next);
+      if (next) history[file ? "replaceState" : "pushState"]({ layer, file: next }, "");
+      else if (file) history.back();
+    },
+    [layer, file],
+  );
+
   const leave = useCallback((href: string) => {
     setTarget(href.split("?")[0]);
     setLayer(null);
+    setFile(null);
   }, []);
   const go = useCallback(
     (href: string) => {
       if (isHere(href)) return hide();
       leave(href);
-      if (isDrawn(href)) history[layer ? "replaceState" : "pushState"](null, "", href);
-      else router[layer ? "replace" : "push"](href);
+      const over = layer || file;
+      if (isDrawn(href)) history[over ? "replaceState" : "pushState"](null, "", href);
+      else router[over ? "replace" : "push"](href);
     },
-    [layer, hide, leave, router],
+    [layer, file, hide, leave, router],
   );
 
   const path = target ?? pathname;
   const value = useMemo(
-    () => ({ path, arrived: path === pathname, go, leave, layer, show, hide }),
-    [path, pathname, go, leave, layer, show, hide],
+    () => ({ path, arrived: path === pathname, go, leave, layer, show, hide, file, view }),
+    [path, pathname, go, leave, layer, show, hide, file, view],
   );
   return <Context value={value}>{children}</Context>;
 }

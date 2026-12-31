@@ -29,7 +29,8 @@ export class AnvilStack extends Stack {
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       minimumTLSVersion: 1.2,
-      cors: [{ allowedMethods: [HttpMethods.PUT], allowedOrigins: [props.appUrl], allowedHeaders: ["content-type"] }],
+      // The pages of anvil put files here, and read them to show them.
+      cors: [{ allowedMethods: [HttpMethods.GET, HttpMethods.PUT], allowedOrigins: [props.appUrl], allowedHeaders: ["content-type", "range"] }],
       lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(1) }],
       removalPolicy: RemovalPolicy.RETAIN,
     });

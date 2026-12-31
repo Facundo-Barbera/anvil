@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import path from "node:path";
+import { lookAtFiles, storeFiles } from "./browse-files.mjs";
 import { E2E, pause, REPOSITORY, sql } from "./production.mjs";
 
 const SIZES = [{ width: 1440, height: 900 }, { width: 393, height: 852 }];
@@ -31,18 +32,19 @@ const WAITS = `select state from public.submit_plan(:'id', 1, '{"goal": "A check
   'Nothing to do', '[]', 'system', p_state_version => 2) \\gset planned_`;
 
 // What happens to a thread after it began, in one transaction.
-const make = (title, ...then) =>
+const makeWith = (attachments, title, ...then) =>
   sql(
     `begin;
-select id from public.create_thread(p_prompt => :'title', p_profile => 'code',
+select id from public.create_thread(p_prompt => :'title', p_profile => 'code', p_attachments => :'attachments',
   p_owner_id => (select id from auth.users where email = :'e2e'),
   p_project_id => (select p.id from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository')) \\gset
 select state from public.transition_thread(:'id', 'start', 'system') \\gset began_
 ${then.join("\n")}
 select :'id';
 commit;`,
-    { title, e2e: E2E, repository: REPOSITORY },
+    { title, e2e: E2E, repository: REPOSITORY, attachments: JSON.stringify(attachments) },
   );
+const make = (title, ...then) => makeWith([], title, ...then);
 
 const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
 const placeOf = (id) => sql("select public.place(t) || coalesce(' ' || settled_because, '') from public.threads t where id = :'id';", { id });
@@ -374,6 +376,14 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     check("The title does not touch the edge beside a keyboard at 852x393", above >= 4, `${above} px above it, ${log} px of conversation`);
   }
 
+  async function inTheViewer(view) {
+    const maker = await view(SIZES[0], "/threads");
+    const id = makeWith(await storeFiles({ page: maker, site, headers }), name("files"), ending(done()));
+    made.push(id);
+    await maker.context().close();
+    for (const viewport of SIZES) await lookAtFiles({ page: await view(viewport, hrefOf(id), viewport.width < 1000 ? phone : {}), check, folder });
+  }
+
   // Nothing is deleted. The list of the e2e user stays as short as it was.
   async function putAway() {
     for (const id of made) {
@@ -413,6 +423,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
       (async () => {
         await everySize("Places", byHand);
         await attempt("Menus", withAScreenReader);
+        await attempt("Files", inTheViewer);
       })(),
     ]);
     // After the rest, because Never also keeps the job from settling what is checked there.

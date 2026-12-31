@@ -3,6 +3,7 @@ import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { e2e } from "@/lib/access";
 import { directory } from "@/lib/delegation/sources";
+import { filesToView, type FilesToView } from "@/lib/files";
 import { threadCosts } from "@/lib/machines/cost";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
@@ -34,7 +35,7 @@ async function joinedRecords(runIds: string[]) {
 
 const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client?.name ?? "an unknown bot"));
 
-function asksOf(run: Row, records: JoinedRecord[]) {
+function asksOf(run: Row, records: JoinedRecord[], files: FilesToView) {
   if (!isOpen(run)) return [];
   const results = records.flatMap(({ result }) => result ?? []);
   return records.flatMap((record) => {
@@ -48,7 +49,7 @@ function asksOf(run: Row, records: JoinedRecord[]) {
         choices: options.choices,
         noteFor: options.note_for ?? [],
         shownSha256: options.shown_sha256 ?? null,
-        pictures: picturesOf(options.show),
+        pictures: picturesOf(options.show, files.artifact),
         since: record.created_at,
         pullRequest: results.map(({ outputs }) => pullRequestOf(outputs)).findLast(Boolean) ?? null,
         // What the last thread wrote about its work.
@@ -65,7 +66,7 @@ const headOf = (run: RecipeRun, records: JoinedRecord[]) =>
 
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
 
-function present(run: Row, recipe: Declared, records: JoinedRecord[]) {
+function present(run: Row, recipe: Declared, records: JoinedRecord[], files: FilesToView) {
   const asked = run.asked ?? run.recipe;
   const failedStep = failedStepOf(run, records);
   const now = isOpen(run) ? records.filter(({ state }) => state === "pending") : [];
@@ -88,7 +89,7 @@ function present(run: Row, recipe: Declared, records: JoinedRecord[]) {
       step: failedStep && titleOf(recipe, failedStep, 1),
       reason: plainFailure(run.failure),
     },
-    asks: asksOf(run, records),
+    asks: asksOf(run, records, files),
     // Threads of the run that wait for a decision about their plan. They are answered where plans are.
     plans: now.flatMap(({ thread, thread_id }) => (thread?.waiting_for === "approval" && thread_id ? [thread_id] : [])),
   };
@@ -105,7 +106,9 @@ export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   const looked = data.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
   const [found, declared] = await Promise.all([joinedRecords(looked.map(({ id }) => id)), declaredBy(data)]);
   const records = Map.groupBy(found, ({ run_id }) => run_id);
-  return data.map((run) => present(run, declared(run), records.get(run.id) ?? []));
+  // Only what an open question shows. The pictures of the steps come with the run.
+  const files = await filesToView(found.some(({ state, options }) => state === "pending" && "ask" in options && options.show?.length));
+  return data.map((run) => present(run, declared(run), records.get(run.id) ?? [], files));
 }
 
 async function ownRun(owner: Owner, id: string) {
@@ -120,9 +123,12 @@ export async function getRun(owner: Owner, id: string) {
   const [records, bots, declared] = await Promise.all([joinedRecords([id]), directory.bots(), declaredBy([run])]);
   const recipe = declared(run);
   const threadIds = [...new Set(records.flatMap(({ thread_id }) => thread_id ?? []))];
-  const costOf = await threadCosts(threadIds);
+  const [costOf, files] = await Promise.all([
+    threadCosts(threadIds),
+    filesToView(records.some(({ result, options }) => result?.artifacts.length || ("ask" in options && options.show?.length))),
+  ]);
   const nameOf = (by: string) => (by === "owner" ? "you" : (bots.find((bot) => by === `bot ${bot.id}`)?.name ?? "a bot"));
-  const { steps, lines } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf });
+  const { steps, lines } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps) {
@@ -132,7 +138,7 @@ export async function getRun(owner: Owner, id: string) {
   }
   // One from before anvil stored the scripts has no code to show.
   const stored = run.recipe_id !== null;
-  return { ...present(run, recipe, records), mark: run.mark ?? null, stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  return { ...present(run, recipe, records, files), mark: run.mark ?? null, stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;

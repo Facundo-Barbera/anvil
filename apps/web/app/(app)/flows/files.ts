@@ -1,8 +1,8 @@
-import type { Picture } from "@/lib/recipes/steps";
+import type { ViewerFile } from "@anvil/ui/viewer";
 
 // The one with both sides says most, so it comes first.
 const ORDER = ["compared", "before", "after"];
-const place = ({ name }: Picture) => (ORDER.findIndex((word) => name.includes(`-${word}.`)) + ORDER.length + 1) % (ORDER.length + 1);
+const place = ({ name }: ViewerFile) => (ORDER.findIndex((word) => name.includes(`-${word}.`)) + ORDER.length + 1) % (ORDER.length + 1);
 
 // visual-evidence/sign-in-mobile-compared.png reads as "sign in mobile, before and after".
 function wordsOf(name: string) {
@@ -11,5 +11,6 @@ function wordsOf(name: string) {
   return `${about.replaceAll("-", " ")}${side ? `, ${side === "compared" ? "before and after" : side}` : ""}`;
 }
 
-export const shownPictures = (pictures: Picture[]) =>
-  pictures.toSorted((a, b) => place(a) - place(b)).map(({ id, name }) => ({ key: id, url: `/api/artifacts/${id}`, words: wordsOf(name) }));
+export const inOrder = (pictures: ViewerFile[]) => pictures.toSorted((a, b) => place(a) - place(b));
+
+export const withWords = (pictures: ViewerFile[]) => pictures.map((file) => ({ file, words: wordsOf(file.name) }));

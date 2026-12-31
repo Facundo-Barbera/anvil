@@ -41,13 +41,13 @@ export function deliver({ files, ...rest }: Written, prepare: (draft: Draft) => 
 }
 
 // How a message looks from the moment it is sent until anvil shows it back.
-export const outgoing = (id: string, { message, files }: { message: string; files: Pick<File, "name" | "type">[] }): ThreadMessage => ({
+export const outgoing = (id: string, { message, files }: { message: string; files: Pick<File, "name">[] }): ThreadMessage => ({
   id,
   role: "user",
   metadata: { delivery: "sending" },
   parts: [
     { type: "text", text: message },
-    ...files.map(({ name, type }) => ({ type: "file" as const, filename: name, mediaType: type, url: "" })),
+    ...files.map(({ name }) => ({ type: "data-file" as const, data: { name } })),
   ],
 });
 

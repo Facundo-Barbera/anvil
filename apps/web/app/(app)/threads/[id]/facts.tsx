@@ -1,9 +1,9 @@
 import { CopyText } from "@anvil/ui/copy-text";
 import { Facts } from "@anvil/ui/facts";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Check, CircleX, File, Package } from "lucide-react";
+import { FileName, type ViewerFile } from "@anvil/ui/viewer";
+import { Check, CircleX, Package } from "lucide-react";
 import Link from "next/link";
-import type { ArtifactPage } from "@/lib/artifacts";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import type { Pace } from "@/lib/threads/model-calls";
 import { Elapsed } from "../../elapsed";
@@ -120,19 +120,15 @@ export function Losses({ losses }: { losses: ThreadDetail["losses"] }) {
   );
 }
 
-export function Files({ files }: { files: ArtifactPage["items"] | null }) {
-  if (!files) return <p className="text-sm text-muted-foreground">Files are not available right now.</p>;
+export function Files({ files }: { files: ViewerFile[] }) {
   if (!files.length) return null;
   return (
     <section className="grid gap-2 text-sm">
       <h2 className="text-sm font-medium">Files</h2>
       <ul className="grid gap-1">
-        {files.map(({ name, size, url }) => (
-          <li key={url} className="flex items-start gap-2 touch:items-center">
-            <File aria-hidden className="mt-0.5 size-4 shrink-0 touch:mt-0" />
-            <a href={url} target="_blank" rel="noreferrer" className="target min-w-0 flex-1 wrap-anywhere">
-              {name}
-            </a>
+        {files.map(({ id, name, size }) => (
+          <li key={id} className="flex items-start gap-2 touch:items-center">
+            <FileName id={id} name={name} className="min-w-0 flex-1 items-start touch:items-center" />
             <span className="text-muted-foreground">{fileSize(size)}</span>
           </li>
         ))}

@@ -3,7 +3,7 @@ import type { UIMessage } from "ai/ui";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { attachmentsOf } from "@/lib/threads/prompt";
 import type { listParts } from "@/lib/threads/parts";
-import type { ArtifactStore } from "@/lib/artifacts";
+import type { FilesToView } from "@/lib/files";
 
 export type ThreadMessage = UIMessage<
   { author?: string; at?: string; key?: string; ms?: number; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
@@ -54,41 +54,33 @@ export function withSent(messages: ThreadMessage[], sent: ThreadMessage[]) {
 
 const authorOf = (by: string | null) => (by && by !== "You" ? `${by}, ` : undefined);
 
-const filesOf = async (files: Attachment[], store?: ArtifactStore) =>
-  store
-    ? Promise.all(
-        files.map(async (file) => ({
-          type: "file" as const,
-          filename: file.name,
-          mediaType: file.type,
-          url: await store.attachmentUrl(file),
-        })),
-      )
-    : [];
+export const attachedTo = ({ history, sent }: ThreadDetail) =>
+  sent.some(({ attachments }) => attachments.length) || history.some((entry) => attachmentsOf(entry).length);
 
-export const sentOf = ({ sent, state }: ThreadDetail, store?: ArtifactStore): Promise<ThreadMessage[]> =>
-  Promise.all(
-    sent.map(async ({ id, message, attachments, by, created_at, delivered_at, idempotency_key }) => ({
-      id,
-      role: "user" as const,
-      metadata: {
-        author: authorOf(by),
-        at: created_at,
-        key: idempotency_key ?? undefined,
-        delivery: delivered_at ? "delivered" : state === "canceled" ? "undelivered" : "waiting",
-      } as const,
-      parts: [{ type: "text" as const, text: message }, ...(await filesOf(attachments, store))],
-    })),
-  );
+const filesOf = (attached: Attachment[], files: FilesToView) =>
+  attached.map((item) => ({ type: "data-file" as const, id: item.id, data: files.attachment(item) }));
 
-export async function messagesOf(
+export const sentOf = ({ sent, state }: ThreadDetail, files: FilesToView): ThreadMessage[] =>
+  sent.map(({ id, message, attachments, by, created_at, delivered_at, idempotency_key }) => ({
+    id,
+    role: "user",
+    metadata: {
+      author: authorOf(by),
+      at: created_at,
+      key: idempotency_key ?? undefined,
+      delivery: delivered_at ? "delivered" : state === "canceled" ? "undelivered" : "waiting",
+    },
+    parts: [{ type: "text", text: message }, ...filesOf(attachments, files)],
+  }));
+
+export function messagesOf(
   { id, history, prompt, turns }: ThreadDetail,
   rows: Awaited<ReturnType<typeof listParts>>,
-  store?: ArtifactStore,
-): Promise<ThreadMessage[]> {
+  files: FilesToView,
+): ThreadMessage[] {
   const turnOf = (version: number) => rows.filter((row) => row.state_version === version).map(({ part }) => part);
 
-  const messages = history.map(async (entry): Promise<ThreadMessage | null> => {
+  const messages = history.map((entry): ThreadMessage | null => {
     const { action, detail, by, state_version: version } = entry;
     if (action === "start") {
       const parts = turnOf(version);
@@ -110,8 +102,8 @@ export async function messagesOf(
       id: String(version),
       role: "user",
       metadata: { author: authorOf(by), at: entry.created_at },
-      parts: [{ type: "text", text }, ...(await filesOf(attachmentsOf(entry), store))],
+      parts: [{ type: "text", text }, ...filesOf(attachmentsOf(entry), files)],
     };
   });
-  return (await Promise.all(messages)).filter((message) => message !== null);
+  return messages.filter((message) => message !== null);
 }
