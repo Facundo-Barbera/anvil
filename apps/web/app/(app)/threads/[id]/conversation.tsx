@@ -19,7 +19,7 @@ import { turnMessage, withSent, type ThreadMessage } from "./messages";
 
 // As often as a worker sends something new, while it does. What begins after a rest shows within the second one.
 const LIVE_MS = 1_000;
-const QUIET_MS = 2_000;
+const QUIET_MS = 1_500;
 
 type Delivery = NonNullable<NonNullable<ThreadMessage["metadata"]>["delivery"]>;
 
