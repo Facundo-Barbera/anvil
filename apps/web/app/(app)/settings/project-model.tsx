@@ -17,7 +17,8 @@ export function ProjectModel({ id, name, saved }: { id: string; name: string; sa
     setChosen(next);
     setError(undefined);
     const result = await chooseModelOf(id, next).catch(() => ({ error: "anvil could not be reached. Try again." }));
-    if (turn !== last.current) return;
+    // What was saved before can still show for a moment after this, and the next choice would build on it.
+    if (turn !== last.current || !result.error) return;
     setChosen(undefined);
     setError(result.error);
   }
