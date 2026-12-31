@@ -14,7 +14,9 @@ import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
+import { serverClient } from "@/lib/supabase/server";
 import { listBots } from "@/lib/tokens/bots";
+import { listNamedTokens } from "@/lib/tokens/named";
 import { ActionDialog } from "../../action-dialog";
 import { AddProject } from "../../add-project";
 import { Revalidate } from "../../revalidate";
@@ -24,6 +26,7 @@ import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
 import { ClaudeAccounts } from "../claude-accounts";
 import { General } from "../general";
+import { NamedTokens } from "../named-tokens";
 import { SectionList } from "../section-list";
 import { sections } from "../sections";
 import { WriteAccess } from "../write-access";
@@ -59,8 +62,8 @@ function NamedField({ label, name, options }: { label: string; name: string; opt
   );
 }
 
-async function BotTokens() {
-  const bots = await listBots();
+async function BotTokens({ ownerId }: { ownerId: string }) {
+  const [bots, tokens] = await Promise.all([listBots(), listNamedTokens(await serverClient(), ownerId)]);
   return bots.length === 0 ? (
     <EmptyState
       title="No bots yet"
@@ -71,14 +74,21 @@ async function BotTokens() {
   ) : (
     <>
       <div className={intro}>
-        <p>Each bot has one token, valid for 90 days. A new token replaces the old one.</p>
+        <p className="max-w-[72ch]">
+          Each bot has one token of its own for every project, valid for 90 days. A new token replaces the old one.
+        </p>
         <AddBot />
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {bots.map((bot) => (
-          <BotCard key={bot.id} bot={bot} />
+          <BotCard
+            key={bot.id}
+            bot={bot}
+            issued={tokens.filter(({ client_id, state }) => client_id === bot.id && state === "active").length}
+          />
         ))}
       </div>
+      <NamedTokens tokens={tokens} />
     </>
   );
 }
@@ -214,7 +224,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
         {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
-        {current.id === "tokens" && <BotTokens />}
+        {current.id === "tokens" && <BotTokens ownerId={id} />}
         {current.id === "write" && <Write />}
         {current.id === "approving" && <Approving email={email} />}
         {current.id === "audit" && <Audit email={email} before={Number(before)} />}

@@ -2,6 +2,7 @@ import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { listWebhooks } from "@/lib/webhooks/deliver";
+import { stateOf, type TokenState } from "./state";
 
 const DAY = 86_400_000;
 
@@ -11,7 +12,7 @@ type Row = { id: string; name: string; client_tokens: Token[] };
 export type Bot = {
   id: string;
   name: string;
-  token: (Token & { state: "active" | "expired" | "revoked"; daysLeft: number }) | null;
+  token: (Token & { state: TokenState; daysLeft: number }) | null;
   openThreads: number;
   webhook: Awaited<ReturnType<typeof listWebhooks>>[number] | null;
 };
@@ -21,6 +22,7 @@ export async function listBots(): Promise<Bot[]> {
     (await serverClient())
       .from("clients")
       .select("id, name, client_tokens(hint, expires_at, revoked_at, last_used_at)")
+      .is("client_tokens.name", null)
       .order("name")
       .order("created_at", { referencedTable: "client_tokens", ascending: false })
       .limit(1, { referencedTable: "client_tokens" })
@@ -42,7 +44,7 @@ export async function listBots(): Promise<Bot[]> {
       id,
       name,
       token: token
-        ? { ...token, daysLeft, state: token.revoked_at ? "revoked" : daysLeft ? "active" : "expired" }
+        ? { ...token, daysLeft, state: stateOf(token) }
         : null,
       openThreads: open.data?.filter((thread) => thread.client_id === id).length ?? 0,
       webhook: webhooks.find(({ bot_id }) => bot_id === id) ?? null,

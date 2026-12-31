@@ -37,7 +37,7 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 | 401 | Wrong token |
 | 404 | The secret does not exist or is deleted, so this access is off |
 
-It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
+It can revoke a token that a bot issued. It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
 
 ## Create, change and revoke the token
 

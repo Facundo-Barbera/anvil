@@ -58,6 +58,9 @@ export async function listAudit(owner: string, filter: { threadId?: string; befo
 
 const writer = (entry: AuditEntry) => (entry.actor_kind === "bot" ? entry.actor_name : "You");
 
+const who = ({ actor_kind, actor_name }: AuditEntry) => (actor_kind === "bot" ? actor_name : "You");
+const behalf = ({ actor_kind }: AuditEntry) => (actor_kind === "bot" ? " on your behalf" : "");
+
 export function describeAudit(entry: AuditEntry): string {
   const project = entry.project_name ?? "no project";
   switch (entry.action) {
@@ -74,11 +77,11 @@ export function describeAudit(entry: AuditEntry): string {
     case "revoked":
       return `You revoked ${entry.client_name} for ${project}`;
     case "token_issued":
-      return `You issued a token for ${entry.client_name}`;
+      return `${who(entry)} issued a token for ${entry.client_name}${behalf(entry)}`;
     case "token_revoked":
-      return `You revoked the token of ${entry.client_name}`;
+      return `${who(entry)} revoked ${entry.note ? "a" : "the"} token of ${entry.client_name}${behalf(entry)}`;
     case "write_granted":
-      return `You turned on write access for ${entry.client_name} on ${project}`;
+      return `${who(entry)} turned on write access for ${entry.client_name} on ${project}${behalf(entry)}`;
     case "write_revoked":
       return `You turned off write access for ${entry.client_name} on ${project}`;
     case "default_branch_allowed":

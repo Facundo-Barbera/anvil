@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { useFlows } from "./browse-flows.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
+import { useTokens } from "./browse-tokens.mjs";
 import { E2E, sql } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
@@ -979,6 +980,7 @@ try {
   // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
   // A failure here does not keep the phones from being looked at.
   const times = (await attempt("Measuring", () => measure(first, second))) ?? [];
+  await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
   await attempt("Signing in", openSignIn);
   await attempt("New threads", beginOnAPhone);
   await attempt("Before a thread exists", useBeforeItExists);

@@ -139,6 +139,14 @@ export async function revokeToken(clientId: string) {
   });
 }
 
+export async function revokeNamedToken(tokenId: string) {
+  return change("Revoking a token", async () => {
+    const { error } = await (await serverClient()).rpc("revoke_named_token", { target_token: tokenId });
+    if (error) throw new Error(error.code);
+    return {};
+  });
+}
+
 export async function removeWebhook(clientId: string) {
   return change("Removing a webhook", async () => {
     const bots = await directory.bots();

@@ -17,6 +17,7 @@ import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId, accountWork } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
 import { reviewUrl, WRITE_ACCESS_URL } from "./links";
+import { needsEveryProject, reaches } from "./scope";
 
 type NewThread = {
   prompt: string;
@@ -90,14 +91,13 @@ export type BotThread = ReturnType<typeof present>;
 const actor = (bot: BotIdentity): Actor => ({ kind: "bot", id: bot.id });
 
 export async function findProject(bot: BotIdentity, name: string) {
-  const { data, error } = await adminClient()
-    .from("projects")
-    .select("id, repository")
-    .eq("owner_id", bot.ownerId)
+  let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId);
+  if (bot.projectIds) visible = visible.in("id", bot.projectIds);
+  const { data, error } = await visible
     .ilike(name.includes("/") ? "repository" : "name", name.replace(/[\\%_]/g, "\\$&"))
     .order("created_at")
     .limit(1)
-    .maybeSingle<{ id: string; repository: string | null }>();
+    .maybeSingle<{ id: string; name: string; repository: string | null }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new ToolError("project_not_found", `There is no project with the name or repository ${name}. list_projects shows them, and register_project adds one.`);
   return data;
@@ -158,10 +158,21 @@ async function decide(
 
 export function botThreads() {
   const core = threadCore();
-  const load = (bot: BotIdentity, threadId: string) => translated(core.get(threadId, actor(bot)));
+  async function load(bot: BotIdentity, threadId: string) {
+    const thread = await translated(core.get(threadId, actor(bot)));
+    if (!reaches(bot, thread.project_id)) throw new ToolError("not_found", messages.not_found!);
+    return thread;
+  }
+  // A token that a bot issued cannot decide a plan, or a bot could approve its own through another one.
+  async function loadToDecide(bot: BotIdentity, threadId: string) {
+    const thread = await load(bot, threadId);
+    if (bot.projectIds) throw refusal("not_delegated", thread);
+    return thread;
+  }
 
   return {
     async create(bot: BotIdentity, input: NewThread) {
+      if (!input.project) needsEveryProject(bot, "start a thread without a project");
       const project = input.project ? await findProject(bot, input.project) : null;
       const access = input.access ?? (project?.repository ? "read" : "none");
       if (access !== "none" && !project?.repository) {
@@ -204,14 +215,20 @@ export function botThreads() {
     },
 
     async listOpen(bot: BotIdentity) {
-      return (await translated(core.listOpen(actor(bot)))).map(present);
+      return (await translated(core.listOpen(actor(bot)))).filter(({ project_id }) => reaches(bot, project_id)).map(present);
     },
 
     projects: projectAccess,
 
-    repositories: (bot: BotIdentity) => projectWork(availableRepositories(bot.ownerId)),
+    repositories(bot: BotIdentity) {
+      needsEveryProject(bot, "list other repositories");
+      return projectWork(availableRepositories(bot.ownerId));
+    },
 
-    register: (bot: BotIdentity, repository: string) => projectWork(registerProject(bot.ownerId, repository)),
+    register(bot: BotIdentity, repository: string) {
+      needsEveryProject(bot, "register a project");
+      return projectWork(registerProject(bot.ownerId, repository));
+    },
 
     async plan(bot: BotIdentity, threadId: string, version?: number) {
       const thread = await load(bot, threadId);
@@ -243,7 +260,7 @@ export function botThreads() {
     },
 
     async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, note?: string) {
-      const stored = await load(bot, threadId);
+      const stored = await loadToDecide(bot, threadId);
       const { thread, decidedBy, onBehalfOf, delegationId } = await decide(
         bot,
         stored,
@@ -255,7 +272,7 @@ export function botThreads() {
     },
 
     async requestChanges(bot: BotIdentity, threadId: string, version: number, comments: PlanComment[]) {
-      const stored = await load(bot, threadId);
+      const stored = await loadToDecide(bot, threadId);
       if (!stored.latest_plan_sha256) throw refusal("invalid_state", stored);
       if (version !== stored.latest_plan_version) throw refusal("stale_plan", stored);
       const { thread } = await decide(
@@ -269,10 +286,8 @@ export function botThreads() {
 
     async reply(bot: BotIdentity, threadId: string, message: string, idempotencyKey?: string, claudeAccount?: string) {
       const account = await accountId(bot, claudeAccount);
-      if (account) {
-        await load(bot, threadId);
-        await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
-      }
+      await load(bot, threadId);
+      if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
       const sent = await translated(
         core.send(threadId, { message, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );
@@ -288,6 +303,7 @@ export function botThreads() {
     },
 
     async settle(bot: BotIdentity, threadId: string, settled: boolean) {
+      await load(bot, threadId);
       return present(await translated(core.place(threadId, { settled }, { kind: "bot", id: bot.id })));
     },
 
@@ -297,6 +313,7 @@ export function botThreads() {
     },
 
     async cancel(bot: BotIdentity, threadId: string, reason?: string) {
+      await load(bot, threadId);
       return present(
         await translated(core.transition(threadId, { action: "cancel", reason }, actor(bot))),
       );

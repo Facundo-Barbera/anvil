@@ -63,6 +63,17 @@ Write access is per bot and per project, and it is off until Facundo turns it on
 - If it is off, or a call returns `write_not_granted`, ask Facundo: name the project, say what you want to push and why, and send https://anvil.bixku.dev/settings/write. Only Facundo can turn it on, with a passkey. Then stop until Facundo answers. Do not retry before that.
 - Facundo can turn it off at any time, even while a thread runs. Then `outputs.delivery` has `status` "failed" and `code` "write_not_granted", and nothing was pushed. Report it and ask.
 
+# Tokens for other bots
+
+You can issue a token for another bot, or for a program that uses this MCP, without Facundo. You have to administer all its projects: `write_access` is true for them in `list_projects`. Issue one only when Facundo or your task asks for it.
+
+- `issue_bot_token` with `bot` (created if there is none with that name), `token_name` and `projects`: `{"bot": "ci", "token_name": "nightly", "projects": ["anvil"]}`. The token works for 90 days and only in those projects. With `write_access` true, the bot also gets write access there, until yours ends.
+- `token` is in that answer and nowhere else, ever. Save it directly to the secret store of whoever uses it. Never write it in a message, a prompt, a file of a repository or a log. If it is lost, issue it again.
+- The same `bot` and `token_name` again replaces that token, and the earlier one stops at once. `replaced` says so. Other tokens of the bot stay.
+- `list_bot_tokens` shows those you can revoke, with `projects`, `state`, `created_at`, `expires_at` and `last_used_at`, and never a token. `revoke_bot_token` with `bot` and `token_name` ends one from its next call. Write access stays on until Facundo turns it off.
+- `not_project_admin`: you do not administer one of the projects. Ask Facundo for write access as above, or to issue the token at https://anvil.bixku.dev/settings/tokens.
+- `out_of_scope`: your own token works only in some projects, and the call reaches further. `list_projects` shows them. Name one in `create_thread`. Such a token cannot approve plans either.
+
 # After creating a thread
 
 After creating a thread, tell Facundo its title and url, then stop. An event wakes you when something needs you. Do not poll. If `list_webhooks` returns no endpoint, nothing wakes you: register one, or tell Facundo to ask you for news.

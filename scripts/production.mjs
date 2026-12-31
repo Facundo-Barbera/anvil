@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
-const ORIGIN = "https://anvil.bixku.dev";
+const ORIGIN = process.env.SITE ?? "https://anvil.bixku.dev";
 export const BOT = "release-check";
 export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
@@ -19,7 +19,12 @@ export const sql = (query, variables = {}) =>
     { input: query, encoding: "utf8" },
   ).trim();
 
-const token = `anvil_${randomBytes(32).toString("base64url")}`;
+export function newToken() {
+  const token = `anvil_${randomBytes(32).toString("base64url")}`;
+  return { token, hash: createHash("sha256").update(token).digest("hex"), hint: token.slice(-4) };
+}
+
+const { token, hash, hint } = newToken();
 console.log(`::add-mask::${token}`);
 
 export const revoke = () =>
@@ -41,15 +46,15 @@ export function issue() {
   sql(
     `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients where name = :'bot';`,
-    { bot: BOT, hash: createHash("sha256").update(token).digest("hex"), hint: token.slice(-4) },
+    { bot: BOT, hash, hint },
   );
 }
 
-export async function call(name, args) {
+export async function call(name, args, as = token) {
   const response = await fetch(`${ORIGIN}/api/mcp`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${as}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": "2025-06-18",
@@ -60,7 +65,8 @@ export async function call(name, args) {
   const data = text.startsWith("{") ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "{}");
   const { result, error } = JSON.parse(data);
   if (!result || result.isError) {
-    throw new Error(`${name} failed (HTTP ${response.status}): ${result?.structuredContent?.message ?? error?.message}`);
+    const { code, message = error?.message } = result?.structuredContent ?? {};
+    throw Object.assign(new Error(`${name} failed (HTTP ${response.status}): ${message}`), { code, status: response.status });
   }
   return result.structuredContent;
 }

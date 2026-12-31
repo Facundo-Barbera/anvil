@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { planContent } from "@/lib/plans";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
+import { botTokens } from "./bot-tokens";
 import { botClaudeAccounts } from "./claude-accounts";
 import { reviewUrl, threadUrl } from "./links";
 import { botRecipes } from "./recipes";
@@ -33,6 +34,9 @@ const claudeAccounts = z.object({
     }),
   ),
 });
+
+const botName = text.max(60).describe("Name of the bot, exactly as Settings shows it");
+const tokenName = text.max(60).describe("Name of the token, one for each place that uses it, such as ci");
 
 const threadStatus = z.object({
   thread_id: threadId,
@@ -382,6 +386,65 @@ export const tools = [
     annotations: { ...writes, idempotentHint: true },
     async run({ project, claude_account }, { bot }) {
       return { claude_accounts: await botClaudeAccounts.ofProject(bot, project, claude_account) };
+    },
+  }),
+  tool({
+    name: "issue_bot_token",
+    description:
+      "Issue a token for a bot, which is created if there is none with that name. The token works in this MCP for 90 days, only in the projects you name. You have to administer all of them: the owner turned on your write access there, as write_access in list_projects shows. Another token with the same bot and name stops working at once, and every other token stays. token is shown only this once: save it directly to a secret store and never log it or put it in a message or a prompt.",
+    input: z.strictObject({
+      bot: botName,
+      token_name: tokenName,
+      projects: z.array(projectName).min(1),
+      write_access: z.boolean().default(false).describe("true: also turn on write access of the bot in those projects, until yours ends. It belongs to the bot, so it stays after the token is revoked, until the owner turns it off"),
+    }),
+    output: z.object({
+      token: z.string(),
+      bot: z.string(),
+      token_name: z.string(),
+      projects: z.array(z.object({ project: z.string(), write_access: z.boolean() })),
+      expires_at: z.string(),
+      replaced: z.boolean().describe("An earlier token with this bot and name stopped working"),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    async run({ bot: name, token_name, projects, write_access }, { bot }) {
+      return botTokens.issue(bot, { bot: name, name: token_name, projects, writeAccess: write_access });
+    },
+  }),
+  tool({
+    name: "list_bot_tokens",
+    description:
+      "List the tokens issued with issue_bot_token whose projects you all administer, with their bot, projects, last use and state. No tool shows a token again. The token that the owner issues for a bot reaches every project and is only in Settings.",
+    input: z.strictObject({}),
+    output: z.object({
+      tokens: z.array(
+        z.object({
+          bot: z.string(),
+          token_name: z.string(),
+          ends_in: z.string().describe("Its last 4 characters"),
+          projects: z.array(z.string()),
+          state: z.enum(["active", "expired", "revoked"]),
+          created_at: z.string(),
+          expires_at: z.string(),
+          last_used_at: z.string().nullable(),
+          revoked_at: z.string().nullable(),
+        }),
+      ),
+    }),
+    annotations: reads,
+    async run(_input, { bot }) {
+      return { tokens: await botTokens.list(bot) };
+    },
+  }),
+  tool({
+    name: "revoke_bot_token",
+    description:
+      "Revoke a token that list_bot_tokens shows. It stops working from its next call, and the open threads of its bot keep running. You have to administer all its projects. revoked is false if it was revoked before.",
+    input: z.strictObject({ bot: botName, token_name: tokenName }),
+    output: z.object({ revoked: z.boolean() }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+    async run({ bot: name, token_name }, { bot }) {
+      return { revoked: await botTokens.revoke(bot, name, token_name) };
     },
   }),
   tool({

@@ -16,7 +16,8 @@ const SOON = 7;
 
 const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
 
-function TokenBadge({ token }: Pick<Bot, "token">) {
+function TokenBadge({ token, issued }: Pick<Bot, "token"> & { issued: number }) {
+  if (!token && issued) return <StatusBadge icon={KeyRound} tone="closed">Only project tokens</StatusBadge>;
   if (!token) return <StatusBadge icon={KeyRound} tone="closed">No token yet</StatusBadge>;
   if (token.state === "revoked") return <StatusBadge icon={Ban} tone="closed">Revoked</StatusBadge>;
   if (token.state === "expired") return <StatusBadge icon={Clock} tone="problem">Expired</StatusBadge>;
@@ -98,7 +99,8 @@ function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
   );
 }
 
-export function BotCard({ bot }: { bot: Bot }) {
+// issued is how many tokens that bots issued for it work now.
+export function BotCard({ bot, issued }: { bot: Bot; issued: number }) {
   const { token } = bot;
   const active = token?.state === "active";
   return (
@@ -108,7 +110,7 @@ export function BotCard({ bot }: { bot: Bot }) {
           <BotIcon aria-hidden />
           {bot.name}
         </CardTitle>
-        <TokenBadge token={token} />
+        <TokenBadge token={token} issued={issued} />
       </CardHeader>
       <Facts
         items={[
@@ -122,6 +124,7 @@ export function BotCard({ bot }: { bot: Bot }) {
                 { label: "Last used", value: token.last_used_at ? <When at={token.last_used_at} /> : "Never" },
               ]
             : []),
+          ...(issued ? [{ label: "Project tokens", value: `${issued} active` }] : []),
           { label: "Threads", value: `${bot.openThreads} open` },
         ]}
       />
@@ -140,7 +143,7 @@ export function BotCard({ bot }: { bot: Bot }) {
           trigger={active ? "Replace token" : "Issue token"}
           about={bot.name}
           icon={<KeyRound aria-hidden />}
-          primary={!active || token.daysLeft <= SOON}
+          primary={active ? token.daysLeft <= SOON : !issued}
           title={active ? "Replace token" : "Issue token"}
           description={`${active ? `The current token of ${bot.name} stops working at once. ` : ""}The new token lasts ${TOKEN_DAYS} days. You see it one time.`}
           passkey

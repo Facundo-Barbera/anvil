@@ -69,6 +69,8 @@ The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It 
 - With `scripts/browse-files.mjs` it also stores two pictures, a log and a PDF the way the composer does, in a thread made in the database, opens them in the viewer at both sizes, and fails if one opens a tab or if anvil is asked for a file. Those pictures are `viewer-*`.
 - `scripts/browse-flows.mjs` uses [Flows](recipes.md#flows): it turns a recipe off and on, starts runs on the screen, follows them on a page that is never loaded again, answers them, cancels one, and reads the audit log. `one-pr` runs at 1440x900 and is sent back once before it is merged, `visual-evidence` runs at 393x852, `ten-one-two-one` runs with three parts, and one more `one-pr` is made to fail. They work on a scratch branch, and a version that passed is not run again. The screen is looked at every time, with the runs of earlier checks and with two answered questions shown as if they were open. What is sent there is held back. It then deletes the branches it made with `tidy`, which closes their pull requests.
 
+`scripts/browse-tokens.mjs` issues a token over MCP with a bot that administers the project, uses it, looks at it in Settings, revokes it over MCP and sees that it stops working. It does the same with a second one that is revoked in Settings.
+
 Each size goes through its steps once. Every picture is taken light and dark on that same page, because the colors change nothing that is measured. This is Chromium that behaves like a phone, not Safari, and it has no real keyboard.
 
 The tables are in the summary of the run, and a click that took over a second says which request it waited for. The artifact `browser-evidence` has every timing and picture: the main screens at 1440x900, 1024x640 and 390x844, the phones as `phone-*`, places as `places-*` and Flows as `flows-*`. It stops the machines of its threads even when a check fails. Playwright is installed on the runner and is not a dependency of anvil.
@@ -79,7 +81,9 @@ The job reads the e2e token with the role `Anvil-github-e2e` (`infra/constructs/
 
 ## Bot tokens
 
-`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Settings page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
+A bot that administers a project can issue a token for it over MCP, with `issue_bot_token`, and needs neither this workflow nor AWS. See the [README](../README.md#bot-tokens). The workflow is for the token that reaches every project, or when no bot can issue one yet.
+
+`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Settings page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token of this kind, not those that bots issued, and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
 
 ## Going back
 

@@ -28,11 +28,10 @@ export async function hasWriteGrant(projectId: string, clientId: string): Promis
 
 export async function projectAccess(bot: BotIdentity) {
   const admin = adminClient();
+  let visible = admin.from("projects").select("id, name, repository, deliver_to_default").eq("owner_id", bot.ownerId);
+  if (bot.projectIds) visible = visible.in("id", bot.projectIds);
   const [projects, grants] = await Promise.all([
-    admin
-      .from("projects")
-      .select("id, name, repository, deliver_to_default")
-      .eq("owner_id", bot.ownerId)
+    visible
       .order("name")
       .returns<{ id: string; name: string; repository: string | null; deliver_to_default: boolean }[]>(),
     admin

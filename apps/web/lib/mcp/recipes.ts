@@ -7,6 +7,7 @@ import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId } from "./claude-accounts";
 import { ToolError } from "./errors";
 import { runUrl, threadUrl } from "./links";
+import { needsEveryProject, reaches } from "./scope";
 import { findProject } from "./threads";
 
 type Listed = RecipeRun & { project: { name: string }; claude_account: { name: string } | null };
@@ -63,8 +64,10 @@ function present(run: Listed, records: RecipeRecord[]) {
   };
 }
 
-const runsOf = (bot: BotIdentity) =>
-  adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id);
+function runsOf(bot: BotIdentity) {
+  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id);
+  return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
+}
 
 async function load(bot: BotIdentity, id: string) {
   const { data, error } = await runsOf(bot).eq("id", id).maybeSingle<Listed>();
@@ -112,7 +115,7 @@ export const botRecipes = {
 
   async list(bot: BotIdentity, project?: string) {
     const [recipes, projects] = await Promise.all([recipesOf(bot.ownerId), project === undefined ? projectNames(bot) : findProject(bot, project)]);
-    const shown = "id" in projects ? usableIn(recipes, projects.id) : recipes;
+    const shown = "id" in projects ? usableIn(recipes, projects.id) : recipes.filter(({ project_id }) => project_id === null || reaches(bot, project_id));
     return shown.map(({ name, project_id, latest_version, latest: { definition, ...saved } }) => ({
       recipe: name,
       project: project_id && ("id" in projects ? project! : (projects.names.get(project_id) ?? null)),
@@ -140,12 +143,14 @@ export const botRecipes = {
   },
 
   async save(bot: BotIdentity, input: { recipe: string; project?: string; baseVersion?: number; source: string }) {
+    if (!input.project) needsEveryProject(bot, "save a recipe without a project");
     const where = await named(bot, input.recipe, input.project);
     const { version, definition } = await translated(saveRecipe({ ...where, baseVersion: input.baseVersion ?? null, source: input.source, clientId: bot.id }));
     return { recipe: input.recipe, project: input.project ?? null, version, title: definition.title, inputs: definition.inputs };
   },
 
   async remove(bot: BotIdentity, name: string, project?: string) {
+    if (!project) needsEveryProject(bot, "delete a recipe without a project");
     await translated(deleteRecipe((await exact(bot, name, project)).id));
   },
 

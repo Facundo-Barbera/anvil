@@ -21,7 +21,9 @@ export type ToolErrorCode =
   | "owner_decides"
   | "approval_pending"
   | "owned_by_recipe"
-  | "claude_account_refused";
+  | "claude_account_refused"
+  | "not_project_admin"
+  | "out_of_scope";
 
 export class ToolError extends Error {
   constructor(
