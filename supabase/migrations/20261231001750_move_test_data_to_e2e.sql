@@ -66,8 +66,11 @@ begin
     kept_before[1], kept_before[2], kept_before[3], kept_before[4];
 
   -- A Claude account belongs to one person, so a moved row cannot keep one of the owner's.
+  -- Verify expects the mark of a test on every thread of the e2e user without the address of a rehearsal, and the
+  -- earliest rehearsals of the composer have neither.
   update public.threads set
     owner_id = e2e,
+    is_test = is_test or rehearsed_recipient is null,
     project_id = coalesce((moved_projects ->> project_id::text)::uuid, project_id),
     claude_account_id = null
   where id = any(thread_ids);
