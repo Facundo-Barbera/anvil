@@ -15,6 +15,9 @@ export function environmentStore(access: AwsAccess, bucket: string) {
   return {
     url,
 
+    // Where the machine that makes the container of a dev server says how it went.
+    containerResultUrl: (key = "standard") => link("PUT", templateResultKey(`container-${key}`)),
+
     async keep(key: string, template: Template) {
       const response = await fetch(await link("PUT", templateKey(key)), {
         method: "PUT",

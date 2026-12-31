@@ -22,7 +22,7 @@ import type {
 
 const TIMEOUT = 20_000;
 // anvil also asks GitHub and AWS before it answers these.
-const TURN_TIMEOUT = 60_000;
+export const TURN_TIMEOUT = 60_000;
 const FINISH_TIMEOUT = 290_000;
 const LEAVE_TIMEOUT = 60_000;
 const LONGEST_PAUSE = 30_000;
@@ -40,7 +40,7 @@ export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 
 // For what can arrive twice and still happens once. It goes on until anvil answers, however long it is away: the work of a
 // turn is on this machine, and nobody else can report it.
-async function surely<T>(ask: () => Promise<T>) {
+export async function surely<T>(ask: () => Promise<T>) {
   for (let failures = 1; ; failures++) {
     try {
       return await ask();
@@ -53,7 +53,7 @@ async function surely<T>(ask: () => Promise<T>) {
   }
 }
 
-async function post(url: URL, token: string, body?: unknown, timeout = TIMEOUT) {
+export async function post(url: URL, token: string, body?: unknown, timeout = TIMEOUT) {
   const response = await fetch(url, {
     method: "POST",
     redirect: "error",

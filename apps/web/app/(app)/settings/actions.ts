@@ -17,6 +17,8 @@ import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
 import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
 import { addSecret, removeSecret, replaceSecret, SecretError } from "@/lib/secrets";
+import { connection } from "@/lib/router/server";
+import { ServerError, type DevServers } from "@/lib/servers";
 import { requireAccess } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -53,7 +55,7 @@ async function change(name: string, work: (email: string, id: string) => Promise
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
-    if (error instanceof ClaudeAccountError || error instanceof SecretError || error instanceof ModelChoiceError) return { error: error.message };
+    if (error instanceof ClaudeAccountError || error instanceof SecretError || error instanceof ModelChoiceError || error instanceof ServerError) return { error: error.message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
   }
@@ -135,6 +137,26 @@ export async function removeSecretOf(secretId: string) {
     await removeSecret(id, secretId);
     return {};
   });
+}
+
+const withServers = (name: string, work: (servers: DevServers, id: string) => Promise<void>) =>
+  change(name, async (_, id) => {
+    const connected = connection();
+    if (!connected) return { error: "AWS is not connected yet." };
+    await work(connected.servers, id);
+    return {};
+  });
+
+export async function switchServers(on: boolean) {
+  return withServers("Switching dev servers", (servers, id) => servers.switch(id, on));
+}
+
+export async function startServer(projectId: string, form: FormData) {
+  return withServers("Starting a dev server", (servers, id) => servers.start(id, projectId, written(form, "branch")));
+}
+
+export async function stopServer(projectId: string) {
+  return withServers("Stopping a dev server", (servers, id) => servers.stop(id, projectId));
 }
 
 export async function addBot(form: FormData) {

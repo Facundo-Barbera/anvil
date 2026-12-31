@@ -237,6 +237,10 @@ aws ssm put-parameter --region us-east-1 --name /anvil/github-accounts --type St
 - The list has names. If an account is renamed or deleted, change it here first, because someone else can then take the name.
 - Make the App public only after the release that brought this list. Before going back with `infra_from` to an earlier one, make it private again: the publisher of that release uses every installation.
 
+## Dev servers on Fargate
+
+Every release has them, switched off. The admin turns them on in Settings, "Dev servers", without a release. Turning them off there stops every one of them. What is left goes by itself: the disks within minutes, their snapshots after 4 hours, and the containers within the hour.
+
 ## Cost alert
 
 The stack creates one budget of $40 a month. It covers the whole AWS account, not only anvil, and it only sends email. It stops nothing.

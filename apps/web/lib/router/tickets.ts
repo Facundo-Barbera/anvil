@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-export type TicketKind = "boot" | "save" | "worker";
+export type TicketKind = "boot" | "save" | "worker" | "server-boot" | "server";
+// One of a dev server has its project and the number of its start.
 export type Ticket = { threadId: string; stateVersion: number };
 
 const sign = (key: string, kind: TicketKind, body: string) =>

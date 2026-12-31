@@ -9,6 +9,7 @@ import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
+import type { DevServers } from "@/lib/servers";
 import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
@@ -56,6 +57,7 @@ type RouterOptions = {
   environments: EnvironmentStore;
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
+  servers: Pick<DevServers, "readerOf">;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
@@ -149,6 +151,7 @@ export function createRouter({
   environments,
   repositories,
   plans,
+  servers,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
@@ -297,7 +300,7 @@ export function createRouter({
     }
     try {
       const { setup, desktop, artifacts: paths } = thread.workflow;
-      const { template, services, install, secrets, dev } = thread.environment ?? NO_ENVIRONMENT;
+      const { template, services, install, secrets: secretNames, dev } = thread.environment ?? NO_ENVIRONMENT;
       return {
         purpose: "turn",
         threadId: thread.id,
@@ -307,7 +310,7 @@ export function createRouter({
         environment: {
           template: template && { key: template.key, url: await environments.url(template.key) },
           install,
-          secrets,
+          secrets: secretNames,
           dev,
         },
         desktop,
@@ -386,7 +389,8 @@ export function createRouter({
   // What git and gh of the machine read from GitHub.
   async function proxy(request: Request) {
     if (!repositories) return answer({ message: "Repository access is not available yet" }, 503);
-    return repositories.proxy(request, tickets.read("worker", password(request.headers)));
+    const token = password(request.headers);
+    return repositories.proxy(request, tickets.read("worker", token), servers.readerOf(token));
   }
 
   async function threadStorage(request: Request) {

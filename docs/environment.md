@@ -27,7 +27,7 @@ dev:
 | `services` | `docker`, `postgres` (17, at localhost:5432, user `postgres`, no password) or `redis` (6, at localhost:6379) | No |
 | `install` | Installs the dependencies, before the first step, in place of the automatic `npm ci` | No |
 | `secrets` | Names of the variables that the project needs. Never values. The agent is told the names | No |
-| `dev` | The dev server: its command, its port, a path that answers when it is ready, and `on`: `machine` or `fargate`. The agent is told, and starts it when it needs it | No |
+| `dev` | The dev server: its command, its port, a path that answers when it is ready, `on`: `machine` (the default) or `fargate`, and `cpu`: 1 (the default), 2 or 4, for Fargate. The agent is told, and starts it on its machine when it needs it | No |
 
 `setup` does not see the repository. It runs in a folder with only the script and the files of `cache_on`, at their paths, so it does the same on every machine. Together they can have 1 MB. Keep what it installs in the home folder.
 
@@ -46,6 +46,18 @@ From the default branch, when the first machine of a thread starts, like `workfl
 The first thread installs `packages`, `tools` and `setup` on its own machine. Meanwhile another machine makes an image, and later threads start from it with everything installed. A change of the file, of `setup` or of a file in `cache_on` makes a new image, and so does a new list of packages of anvil. The newest one replaces the earlier one. It goes when nobody has the project any more or the file is gone.
 
 People with the same repository share the image. It holds only what the default branch says, and never a secret or a GitHub token. See [how it is made](../infra/README.md#images-of-environments).
+
+## The dev server on Fargate
+
+With `on: fargate` a project can have its dev server in a container of its own, at an address that only its owner can open. Settings, "Dev servers" starts, stops and opens it. **It is off until the admin turns it on there.** While it is off, the dev server only runs on the machines of threads, the page says why, and nothing is made or costs anything in AWS.
+
+- It runs one branch, the default one if you name no other. It gets the code, runs `install` and then `dev.run`, with the secrets of the project, and is ready when `dev.ready` answers.
+- `dev.cpu` has 4 GB of memory for each vCPU: 4, 8 or 16 GB.
+- The first start makes a container with `packages`, `tools` and `setup`, which takes minutes. So does the first address of a project.
+- Docker does not run on Fargate. `postgres` and `redis` run beside the server, at the same addresses as on a machine.
+- It stops after 10 minutes without a request or an open connection. For 4 hours it starts again with its files, on the same branch. After that they are deleted.
+
+See [how it works](../infra/README.md#dev-servers-on-fargate).
 
 ## When something fails
 

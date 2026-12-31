@@ -10,6 +10,7 @@ import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/a
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
 import { computeTypes, machineTags, templateResultKey, tickPath } from "@anvil/protocol";
+import type { DevServers } from "./dev-servers";
 import { createWorkerTemplate } from "./worker-template";
 
 const tokenParameter = "/anvil/sweeper-token";
@@ -21,6 +22,7 @@ interface MachinesProps {
   readonly securityGroup: SecurityGroup;
   readonly machineRole: Role;
   readonly bucket: IBucket;
+  readonly servers: DevServers;
 }
 
 export class Machines extends Construct {
@@ -40,6 +42,12 @@ export class Machines extends Construct {
       // Builds the image of an environment. It has no role, and its disk is the smallest, because a machine cannot
       // start from an image that is larger than its own.
       { name: "builder", instanceType: smallest.instanceType, template: createWorkerTemplate(this, "builder", { securityGroup }, smallest) },
+      // Makes the container of a dev server, and can only send it to the registry.
+      {
+        name: "container",
+        instanceType: smallest.instanceType,
+        template: createWorkerTemplate(this, "container", { securityGroup, machineRole: props.servers.builderRole }, smallest),
+      },
     ];
 
     this.handler = new NodejsFunction(this, "Function", {
@@ -52,12 +60,14 @@ export class Machines extends Construct {
       timeout: Duration.minutes(3),
       memorySize: 256,
       retryAttempts: 0,
-      bundling: { format: OutputFormat.ESM, minify: true },
+      // With the SDK, because the one of Lambda does not have everything that the addresses of dev servers need.
+      bundling: { format: OutputFormat.ESM, minify: true, bundleAwsSDK: true, banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
       environment: {
         TICK_URL: new URL(tickPath, props.appUrl).toString(),
         TOKEN_PARAMETER: tokenParameter,
         DESKTOP_DOCUMENT: desktopDocument,
         BUCKET: props.bucket.bucketName,
+        SERVERS: Stack.of(this).toJsonString(props.servers.settings),
         SUBNETS: props.vpc.publicSubnets.map(({ subnetId }) => subnetId).join(","),
         TEMPLATES: Stack.of(this).toJsonString(
           Object.fromEntries(templates.map(({ name, template }) => [name, template.launchTemplateId])),
@@ -70,6 +80,7 @@ export class Machines extends Construct {
     });
 
     this.allowMachines(props);
+    props.servers.allow(this.handler);
     for (const { template, instanceType } of templates) this.allowLaunch(template, instanceType);
 
     new Schedule(this, "Schedule", {
@@ -86,7 +97,7 @@ export class Machines extends Construct {
     return Stack.of(this).formatArn({ service, resource, resourceName, account });
   }
 
-  private allowMachines({ vpc, securityGroup, machineRole, bucket }: MachinesProps) {
+  private allowMachines({ vpc, securityGroup, machineRole, bucket, servers }: MachinesProps) {
     const managed = { StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" } };
     const ofEnvironment = {
       ...managed,
@@ -177,7 +188,7 @@ export class Machines extends Construct {
       }),
       new PolicyStatement({
         actions: ["iam:PassRole"],
-        resources: [machineRole.roleArn],
+        resources: [machineRole.roleArn, servers.builderRole.roleArn],
         conditions: { StringEquals: { "iam:PassedToService": "ec2.amazonaws.com" } },
       }),
       new PolicyStatement({

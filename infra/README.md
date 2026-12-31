@@ -87,3 +87,26 @@ A project with [`.anvil/environment.yml`](../docs/environment.md) gets an image 
 The key is the hash of the template with the tag `anvil:base` of the base image: a hash of the files in `apps/worker/scripts` that decide what is installed. So another worker does not change it, and a new package list does. A base image without that tag gets no images of environments. While EC2 still shows the machine of a build, about an hour, no other starts for the same key, so a template that fails is not tried by every thread.
 
 Only images with the tag `anvil:environment` can be deleted by `machines`. The templates in S3 are small and stay, because a thread can come back to an earlier one. The hours of these machines are in `environment_builds` and count for the person whose thread caused them. The storage of the images is not in the estimate.
+
+### Dev servers on Fargate
+
+`constructs/dev-servers.ts` has what they need before one runs: a registry, a cluster, roles, a security group, and a function of CloudFront with its store. None of it costs anything while it is empty. The switch is a row of the database (`dev_server_switch`), so turning it on needs no release. While it is off web asks for no server, and the hourly cleanup deletes the containers.
+
+1. Web sends `start-server` to `machines` with a code that starts one run of one project. If no container has the key of the template and of the base image, a second machine makes one: Amazon Linux 2023, the package list of the base image and `apply-environment.sh`. Its role can only write to the registry. The server starts by itself when the container is there.
+2. `machines` starts one task with a public address and a disk of its own. Only CloudFront reaches it. The program `dev-server.js` of the worker gets the code of the project through the GitHub proxy, with a ticket that works only while that run is on, and the secrets through a session for only the paths of that project. The task itself has no role.
+3. Each project has a distribution of CloudFront, found by its comment, and so an address that stays. The function looks up which task has the server now and sends the request there. Without one it sends the browser to Settings.
+4. The task lets in only who brings a ticket of web, which web gives only to the owner. It works once, for a minute, and becomes a cookie that ends with the run.
+
+**CloudFront reaches the task over plain HTTP**, because a task without a domain of its own has no certificate. The browser always uses HTTPS.
+
+The cleanup of each minute works for them too (`machines/servers.ts`), with the times of `machines/policy.ts`:
+
+| What | Action |
+| --- | --- |
+| A server without a request or an open connection for 10 minutes | It says so to web, which stops it |
+| One that does not answer its health check any more | Stop |
+| The disk of a server that is off | Make a snapshot, then delete the disk, because Fargate cannot attach a disk that exists |
+| A snapshot 4 hours old, or replaced by a newer one | Delete |
+| A container that no server used for a week, or any while Fargate is off | Delete, once an hour |
+
+The distribution of a project stays, and costs nothing. Tasks, disks, snapshots and distributions have the tag `anvil:owner`. The hours of servers and of the machines that make containers are in `dev_server_runs` and `dev_server_builds`, and count for that person on the page of the machines. The snapshots and the registry are not in the estimate.

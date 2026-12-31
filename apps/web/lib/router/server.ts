@@ -7,9 +7,10 @@ import { machineCleanup } from "@/lib/machines/cleanup";
 import { machinesControl } from "@/lib/machines/control";
 import { ORIGIN } from "@/lib/mcp/links";
 import { turnPlans } from "@/lib/plans/turns";
+import { devServers } from "@/lib/servers";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
-import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
+import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, invoker, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
 import { createRouter } from "./router";
 
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
@@ -57,20 +58,27 @@ function connect(settings: Settings) {
   });
   const functionName = process.env[GITHUB_ACTION]?.trim();
   const repositories = functionName ? gitHubRepositories(access, { functionName, storage }) : null;
-  const router = createRouter({
+  const secrets = turnSecretAccess(access, settings.secretsRole);
+  const environments = environmentStore(access, settings.bucket);
+  const boot = {
     ticketKey: settings.ticketKey,
     url: ORIGIN,
     release: { url: settings.releaseUrl, sha256: settings.releaseSha256 },
+  };
+  const servers = devServers({ ...boot, invoke: invoker(access, settings.machines), environments, secrets, repositories });
+  const router = createRouter({
+    ...boot,
     queue,
     machines,
     claude: claudeSecretAccess(access, {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
-    secrets: turnSecretAccess(access, settings.secretsRole),
+    secrets,
     storage,
     artifacts,
-    environments: environmentStore(access, settings.bucket),
+    environments,
+    servers,
     plans: turnPlans(threadChanged),
     repositories,
   });
@@ -82,7 +90,8 @@ function connect(settings: Settings) {
     claudeTokens: claudeTokenStore(access, settings.claudeSecret),
     secrets: secretStore(access),
     router,
-    cleanup: machineCleanup(queue, router.saveBoot),
+    servers,
+    cleanup: machineCleanup(queue, router.saveBoot, servers),
     e2eTokenHash: e2eTokenHash(access),
   };
 }

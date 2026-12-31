@@ -2,6 +2,7 @@ import "server-only";
 import type { Boot, MachineChange, MachineFacts, ReviewReply, Tick } from "@anvil/protocol";
 import { directAccess } from "@/lib/direct";
 import { recordBuild, unusedEnvironments } from "@/lib/environments";
+import type { DevServers } from "@/lib/servers";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
 
@@ -10,6 +11,7 @@ type Row = Omit<MachineFacts, "save_boot" | "may_save"> & { thread_id: string; s
 export function machineCleanup(
   queue: Pick<ThreadQueue, "recordStop" | "recordEvidence">,
   saveBoot: (threadId: string, stateVersion: number) => Boot,
+  servers: Pick<DevServers, "observed" | "built" | "unused">,
 ) {
   async function review({ machines, ended, observed_at }: Extract<Tick, { kind: "review" }>): Promise<MachineFacts[]> {
     const { data, error } = await adminClient().rpc("review_machines", {
@@ -40,6 +42,11 @@ export function machineCleanup(
     if (message.kind === "environments") return unusedEnvironments(message.repositories);
     if (message.kind === "build") {
       await recordBuild(message.build);
+      return { ok: true };
+    }
+    if (message.kind === "containers") return servers.unused(message.containers);
+    if (message.kind === "servers" || message.kind === "container") {
+      await (message.kind === "servers" ? servers.observed(message.servers) : servers.built(message.built));
       return { ok: true };
     }
     await Promise.all(message.losses.map(({ id, evidence }) => queue.recordEvidence(id, evidence)));

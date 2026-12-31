@@ -1,10 +1,11 @@
-import { machineTags, type EnvironmentBuild, type MachinesReply, type MachinesRequest, type WantedTemplate } from "@anvil/protocol";
+import { machineTags, type EnvironmentBuild, type MachinesReply, type MachinesRequest, type ServersReply, type ServersRequest, type WantedTemplate } from "@anvil/protocol";
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
 import { buildOf } from "./environments";
 import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, startBuilder, stop, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
 import { noRoomFor } from "./room";
+import { answerServers } from "./servers";
 import { readToken } from "./web";
 
 type Done = Extract<MachinesReply, { ok: true }>;
@@ -100,8 +101,9 @@ function done(outcome: Done["outcome"], machine: Machine | null): Done {
   };
 }
 
-export async function handler(request: MachinesRequest): Promise<MachinesReply | void> {
+export async function handler(request: MachinesRequest | ServersRequest): Promise<MachinesReply | ServersReply | void> {
   if (request.action === "clean") return clean();
+  if (request.action === "start-server" || request.action === "route-server" || request.action === "stop-server") return answerServers(request);
   try {
     return await answer(request);
   } catch (error) {

@@ -7,7 +7,8 @@ export interface Environment {
   install: string | null;
   // Names only.
   secrets: string[];
-  dev: { run: string; port: number; ready: string | null; on: "machine" | "fargate" } | null;
+  // cpu is how many a dev server on Fargate gets, with 4 GB of memory each.
+  dev: { run: string; port: number; ready: string | null; on: "machine" | "fargate"; cpu: 1 | 2 | 4 } | null;
 }
 
 // What scripts/apply-environment.sh of the worker reads. It is the same on the machine of a thread and on the one that

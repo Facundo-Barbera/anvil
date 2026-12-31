@@ -32,6 +32,7 @@ import { NamedTokens } from "../named-tokens";
 import { Secrets } from "../secrets";
 import { SectionList } from "../section-list";
 import { sections } from "../sections";
+import { Servers } from "../servers";
 import { WriteAccess } from "../write-access";
 
 export const metadata: Metadata = { title: "Settings - anvil" };
@@ -238,6 +239,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
         {current.id === "secrets" && <Secrets ownerId={id} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
         {current.id === "write" && <Write ownerId={id} />}
+        {current.id === "servers" && <Servers personId={id} />}
         {current.id === "approving" && <Approving email={email} />}
         {current.id === "audit" && <Audit email={email} before={Number(before)} />}
       </div>

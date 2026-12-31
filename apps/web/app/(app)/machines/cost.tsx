@@ -1,4 +1,4 @@
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, fileGiBMonthUsd } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { DataTable } from "@anvil/ui/data-table";
 import { Disclosure } from "@anvil/ui/disclosure";
@@ -18,7 +18,7 @@ const money = (amount: number) => `$${amount.toFixed(2)}`;
 type Line = { key: string; what: string; note: ReactNode; amount: number; exact?: number; show?: Filter; strong?: boolean };
 
 // Every line that is not strong is added once, in cents, so the lines add up to the total that is shown.
-function linesOf({ uses, files, environments }: Snapshot) {
+function linesOf({ uses, files, environments, servers }: Snapshot) {
   const mine = uses.filter(({ grp }) => grp === "mine");
   const [here, gone] = [mine.filter(({ removed }) => !removed), mine.filter(({ removed }) => removed)];
   const [timeHere, timeGone, address, disk] = splitCents([
@@ -73,6 +73,16 @@ function linesOf({ uses, files, environments }: Snapshot) {
       }]
     : [];
 
+  const devServers: Line[] = servers.starts + servers.builds
+    ? [{
+        key: "servers",
+        what: "Dev servers on Fargate",
+        note: `${hours(servers.hours)} on in ${servers.starts} ${servers.starts === 1 ? "start" : "starts"}, with address and disk, and ${hours(servers.build_hours)} of machines that made their containers.`,
+        amount: cents(servers.usd) / 100,
+        exact: servers.usd,
+      }]
+    : [];
+
   const mineUsd = sum(own, ({ amount }) => amount);
   const testsUsd = sum(tests, ({ amount }) => amount);
   return {
@@ -81,11 +91,12 @@ function linesOf({ uses, files, environments }: Snapshot) {
       { key: "mine", what: tests.length ? "Your use, without tests" : "All machines", note: null, amount: mineUsd, strong: true },
       ...tests,
       ...images,
+      ...devServers,
       shared,
     ],
     mineUsd,
     testsUsd,
-    total: mineUsd + testsUsd + sum(images, ({ amount }) => amount) + shared.amount,
+    total: mineUsd + testsUsd + sum([...images, ...devServers], ({ amount }) => amount) + shared.amount,
   };
 }
 
@@ -148,11 +159,12 @@ export function Cost({ snapshot, onShow }: { snapshot: Snapshot; onShow: (filter
       <Disclosure title="How it is estimated, and what is missing">
         <p className="text-sm">
           List prices of us-east-1: {perHour} per hour on, ${addressHourlyUsd} per hour for the public address, ${diskGiBMonthUsd} per GB of
-          disk and month, and ${fileGiBMonthUsd} per GB of files and month. A part of a month costs that part of its hours.
+          disk and month, and ${fileGiBMonthUsd} per GB of files and month. Fargate costs ${fargateHourlyUsd.cpu} per vCPU and
+          ${fargateHourlyUsd.memoryGiB} per GB of memory, each hour. A part of a month costs that part of its hours.
         </p>
         <p className="text-sm">
           Not estimated, because anvil does not measure it: CPU above the baseline of ec2-small ($0.04 per vCPU and hour), Lambda, logs,
-          secrets, the saved work of threads, the storage of machine images, the machines that build those of anvil, and data transfer.
+          secrets, the saved work of threads, the containers and saved disks of dev servers, the storage of machine images, the machines that build those of anvil, and data transfer.
         </p>
       </Disclosure>
     </section>
