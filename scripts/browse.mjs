@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { useComposer } from "./browse-composer.mjs";
 import { useFlows } from "./browse-flows.mjs";
 import { useModels } from "./browse-models.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
@@ -1005,6 +1006,8 @@ try {
   const long = await attempt("A long answer", readALongAnswer);
   if (long) await attempt("Writing while it works", () => writeWhileItWorks(long.path));
   await attempt("The pictures", () => photograph(first));
+  const { viewport: narrow } = PHONES[0];
+  problems.push(...(await useComposer({ open, check, shoot, misfits, site: SITE, headers, wide: WIDE, narrow, nonce, works: long?.path })));
   if (long) await attempt("Stopping it", () => stopWhileItWorks(long.path));
   // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
   // A failure here does not keep the phones from being looked at.

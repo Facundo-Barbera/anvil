@@ -1,7 +1,7 @@
 "use client";
 
 import { Palette, type PaletteGroup } from "@anvil/ui/palette";
-import { FolderGit2, Plus } from "lucide-react";
+import { FolderGit2, Keyboard, Plus } from "lucide-react";
 import { useEffect } from "react";
 import type { Named } from "@/lib/delegation/sources";
 import { useGoing } from "./going";
@@ -17,7 +17,7 @@ const ORDER = ["current", "snoozed", "settled", "run"];
 type Props = { projects: Named[]; open: boolean; onOpenChange: (open: boolean) => void };
 
 export function Jump({ projects, open, onOpenChange }: Props) {
-  const { go } = useGoing();
+  const { go, show } = useGoing();
   const { threads } = useThreads();
 
   useEffect(() => {
@@ -61,6 +61,7 @@ export function Jump({ projects, open, onOpenChange }: Props) {
         page({ href: "/threads", label: "New thread", icon: Plus }),
         ...pages.map((item) => page(item)),
         ...sections.slice(1).map((item) => page(item, "Settings")),
+        { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard, note: "All of them", words: "keys help", onSelect: () => show("shortcuts") },
       ],
     },
   ];

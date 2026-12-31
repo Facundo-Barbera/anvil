@@ -8,7 +8,7 @@ import type { FilesToView } from "@/lib/files";
 import { usedInWords } from "../format";
 
 export type ThreadMessage = UIMessage<
-  { author?: string; at?: string; key?: string; ms?: number; used?: string; delivery?: "sending" | "waiting" | "delivered" | "undelivered" } | undefined
+  { author?: string; at?: string; key?: string; ms?: number; used?: string; delivery?: "sending" | "waiting" | "removing" | "delivered" | "undelivered" } | undefined
 >;
 
 export const turnMessage = (version: number, parts: ThreadPart[], end?: { ms?: number; used?: string }): ThreadMessage => ({
@@ -57,20 +57,20 @@ export function withSent(messages: ThreadMessage[], sent: ThreadMessage[]) {
 const authorOf = (by: string | null) => (by && by !== "You" ? `${by}, ` : undefined);
 
 export const attachedTo = ({ history, sent }: ThreadDetail) =>
-  sent.some(({ attachments }) => attachments.length) || history.some((entry) => attachmentsOf(entry).length);
+  sent.some(({ attachments, removed_at }) => attachments.length && !removed_at) || history.some((entry) => attachmentsOf(entry).length);
 
 const filesOf = (attached: Attachment[], files: FilesToView) =>
   attached.map((item) => ({ type: "data-file" as const, id: item.id, data: files.attachment(item) }));
 
 export const sentOf = ({ sent, state }: ThreadDetail, files: FilesToView): ThreadMessage[] =>
-  sent.map(({ id, message, attachments, by, created_at, delivered_at, idempotency_key }) => ({
+  sent.filter(({ removed_at }) => !removed_at).map(({ id, message, attachments, by, created_at, delivered_at, removing_at, idempotency_key }) => ({
     id,
     role: "user",
     metadata: {
       author: authorOf(by),
       at: created_at,
       key: idempotency_key ?? undefined,
-      delivery: delivered_at ? "delivered" : state === "canceled" ? "undelivered" : "waiting",
+      delivery: delivered_at ? "delivered" : state === "canceled" ? "undelivered" : removing_at ? "removing" : "waiting",
     },
     parts: [{ type: "text", text: message }, ...filesOf(attachments, files)],
   }));

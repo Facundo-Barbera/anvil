@@ -39,6 +39,9 @@ export type SentMessage = StoredChoice & {
   offered_at: string | null;
   delivered_at: string | null;
   delivered_version: number | null;
+  // Since when somebody wants it back, and since when it is out of reach of the agent.
+  removing_at: string | null;
+  removed_at: string | null;
   idempotency_key: string | null;
   created_at: string;
 };
@@ -129,7 +132,7 @@ export type Transition =
 export type HistoryEntry = {
   thread_id: string;
   state_version: number;
-  action: "create" | "propose" | "reply" | "requeue" | Transition["action"];
+  action: "create" | "propose" | "reply" | "requeue" | "withdraw" | Transition["action"];
   from_state: ThreadState | null;
   to_state: ThreadState;
   actor_kind: Actor["kind"];

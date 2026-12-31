@@ -78,8 +78,8 @@ export function anvilClient(address: string) {
     async boot(code: string) {
       return surely(async () => (await (await post(endpoint("boot"), code, {}, TURN_TIMEOUT)).json()) as BootGrant);
     },
-    async heartbeat(workerToken: string, step: number, delivered: string[], modelCalls: ModelCalls, vitals: Vitals | null) {
-      return (await (await post(endpoint("heartbeat"), workerToken, { choices: true, step, delivered, modelCalls, vitals })).json()) as HeartbeatReply;
+    async heartbeat(workerToken: string, step: number, delivered: string[], removed: string[], modelCalls: ModelCalls, vitals: Vitals | null) {
+      return (await (await post(endpoint("heartbeat"), workerToken, { choices: true, step, delivered, removed, modelCalls, vitals })).json()) as HeartbeatReply;
     },
     async next(workerToken: string, vitals: Vitals | null) {
       return (await (await post(endpoint("next"), workerToken, { direct: true, choices: true, vitals }, TURN_TIMEOUT)).json()) as NextReply;

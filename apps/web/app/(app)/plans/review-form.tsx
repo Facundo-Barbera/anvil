@@ -6,11 +6,13 @@ import { Card, CardFooter, CardHeader } from "@anvil/ui/card";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
+import { QuoteButton } from "@anvil/ui/quote";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { Check, Equal, Minus, Pencil, Plus, Send, Workflow } from "lucide-react";
 import { useActionState, useState, type ComponentProps } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
+import { addQuote, reviewOf, useAwaited, useDraft, writeIn } from "../drafts";
 import { ModelChoice } from "../model-choice";
 import { SectionBody } from "./section-body";
 import { review } from "./actions";
@@ -26,6 +28,8 @@ const looks: Record<ComparedSection["status"], Look> = {
   removed: { word: "Removed", icon: Minus, tone: "closed" },
 };
 
+const field = (name: string) => () => document.querySelector<HTMLTextAreaElement>(`form textarea[name="${CSS.escape(name)}"]`);
+
 type Remark = { sectionId: string; text: string };
 
 type Props = {
@@ -40,11 +44,28 @@ type Props = {
 };
 
 export function ReviewForm({ threadId, plan, sections, choice, before, flow }: Props) {
-  const [state, action, pending] = useActionState(review, {});
+  // It is kept, because a quote can come from the page of the thread.
+  const place = reviewOf(threadId, plan.version);
+  const [note, setNote] = useDraft(place);
+  const [state, action, pending] = useActionState(async (before: Awaited<ReturnType<typeof review>>, form: FormData) => {
+    const result = await review(before, form);
+    if (!result.error) setNote(() => "");
+    return result;
+  }, {});
   const [marks, setMarks] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
-  const [note, setNote] = useState("");
   const [work, setWork] = useState(choice);
+
+  useAwaited(place, field("note"));
+
+  // Into the comment of its section when that has one, and otherwise into the one on the whole plan.
+  function quote(text: string, from: Element) {
+    const id = from.getAttribute("data-section") ?? "";
+    const commented = marks[id] === "change";
+    if (commented) setComments((now) => ({ ...now, [id]: addQuote(text)(now[id] ?? "") }));
+    else setNote(addQuote(text));
+    writeIn(field(commented ? `comment:${id}` : "note"));
+  }
 
   const open = sections.filter(({ status }) => status !== "removed");
   const marked = open.filter(({ id }) => marks[id]).length;
@@ -52,6 +73,7 @@ export function ReviewForm({ threadId, plan, sections, choice, before, flow }: P
 
   return (
     <form action={action} className="grid gap-3 *:min-w-0">
+      <QuoteButton onQuote={quote} />
       <input type="hidden" name="thread_id" value={threadId} />
       <input type="hidden" name="plan_version" value={plan.version} />
       <input type="hidden" name="plan_sha256" value={plan.sha256} />
@@ -132,7 +154,7 @@ export function ReviewForm({ threadId, plan, sections, choice, before, flow }: P
           <span className="text-sm text-muted-foreground">You decide on the whole version</span>
         </CardHeader>
         <Field label={wanted > 0 ? "Comment on the whole plan" : "Note or comment on the whole plan"} note="optional">
-          <Textarea name="note" value={note} onChange={(event) => setNote(event.target.value)} />
+          <Textarea name="note" value={note} onChange={({ target: { value } }) => setNote(() => value)} />
         </Field>
         {wanted === 0 && (
           <div className="grid justify-items-start gap-1.5 text-sm font-medium">

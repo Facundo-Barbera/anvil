@@ -45,7 +45,14 @@ The list has what matters now, and nothing is ever deleted (`app/(app)/thread-li
 
 Every one of these shows at once and has an Undo for 10 seconds. `public.place` in the database says where a thread belongs, and the website, the job and `Verify` all ask it.
 
-Ctrl+K, or Cmd+K on a Mac, opens a list that jumps to any thread, project or page.
+Ctrl+K, or Cmd+K on a Mac, opens a list that jumps to any thread, project or page. `N` begins a thread, `/` goes to the composer and `?` shows every shortcut, which that list has too, for phones. Single letters do nothing while you write (`app/(app)/shortcuts.tsx`).
+
+Around the composer:
+
+- **Put away.** Ctrl+S puts the text away and empties the composer. In an empty one it brings the text back. Each thread has its own, and several wait in a pile.
+- **Sent before.** Up in an empty composer brings back what you sent in that thread, and Down goes forward again. This and what you put away stay in that browser (`app/(app)/drafts.ts`).
+- **Not read yet.** Messages that the agent did not read are above the composer, with Edit and Remove. The agent can read one while you press, and only its worker knows, so anvil says "Removing" until it is sure, and then that it is gone or that Claude had already read it. If nothing else was asked, the turn does not begin and the thread is again what it was. There is no "Send now": the agent gets every message at its next step.
+- **Quote.** Select text of an answer or a plan and press Quote. It goes to the composer as a quotation, or into the comment of the review while a plan waits for approval, because its thread takes no messages then.
 
 Changing screens does not wait for the server. The browser keeps the list of threads and the threads it opened, and loads another one as soon as the pointer or the focus reaches its link (`app/(app)/thread-store.tsx`). A click draws the thread from there at once and the address follows; a thread it does not have yet shows its title until it arrives. Links to other pages are prefetched whole at the same moment and kept for 5 minutes. What is shown is brought up to date in the background: a page that somebody looks at asks the database one small question, `look_as_me`, every 5 seconds, and every second while an agent writes. It asks with the session of the person and not through the website, whose computing time is limited; `/api/session` only renews that session. The answer has a mark for each thing on the page, and only what has another mark is loaded again. A hidden page asks nothing, and catches up when it is looked at (`app/(app)/look.ts`). Sending, stopping and canceling show their result at once, and go back with an error if anvil refuses.
 
@@ -128,4 +135,4 @@ Write access is off by default and belongs to one bot on one project. The owner 
 
 ## Credits
 
-The sidebar, the settings, the conversation view and Flows are inspired by [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., published under the [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE). anvil reimplements the experience in its own design and includes no code or brand assets from T3 Code. anvil is not affiliated with or endorsed by T3 Tools Inc.
+The sidebar, the settings, the conversation view, Flows, and the shortcuts, put away texts, queued messages and quotes of the composer are inspired by [T3 Code](https://github.com/pingdotgg/t3code) by T3 Tools Inc., published under the [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE). anvil reimplements the experience in its own design and includes no code or brand assets from T3 Code. anvil is not affiliated with or endorsed by T3 Tools Inc.

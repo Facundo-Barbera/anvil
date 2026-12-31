@@ -16,6 +16,7 @@ import { serverClient } from "@/lib/supabase/server";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
 import { PlanFlow } from "../plan-flow";
+import { PlanQuotes } from "../plan-quotes";
 import { PlanReview } from "../plan-review";
 import { PlanStatus } from "../plan-status";
 import { PlanWork } from "../plan-work";
@@ -120,6 +121,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         />
       ) : (
         <div className="grid gap-4">
+          {thread.state !== "canceled" && <PlanQuotes threadId={id} waiting={waiting} latest={thread.latest_plan_version} />}
           {comparePlans(plan.spec).map((section) => (
             <Card key={section.id}>
               <CardTitle>{section.title}</CardTitle>

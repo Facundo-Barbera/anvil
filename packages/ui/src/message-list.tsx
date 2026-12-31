@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Markdown } from "./markdown";
+import { quotable } from "./quote";
 import { ToolCalls, type ToolPart } from "./tool-call";
 import { FileName } from "./viewer";
 
@@ -100,7 +101,7 @@ export function MessageList<Message extends UIMessage>({
             const blocks = blocksOf(parts);
             return (
               <article key={id} aria-label={asked ? "Request" : assistant} className={cn("mx-auto grid w-full max-w-176 gap-2 *:min-w-0", asked && "justify-items-end gap-1")}>
-                <div className={cn("grid max-w-full gap-4 *:min-w-0", asked && "gap-2 rounded-lg bg-tint px-4 py-2 desk:max-w-[85%]")}>
+                <div {...(!asked && quotable)} className={cn("grid max-w-full gap-4 *:min-w-0", asked && "gap-2 rounded-lg bg-tint px-4 py-2 desk:max-w-[85%]")}>
                   {blocks.map((block, index) =>
                     Array.isArray(block) ? (
                       <ToolCalls key={index} parts={block} live={streaming && index === blocks.length - 1} />

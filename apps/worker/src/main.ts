@@ -39,7 +39,8 @@ import { readVitals } from "./vitals.js";
 const BOOT_FILE = "/run/anvil/boot.json";
 const AGENT = "anvil-agent";
 const DOCKER_SETUP = fileURLToPath(new URL("../setup/docker.sh", import.meta.url));
-// What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop.
+// What a worker has to tell it tells at once. This is how soon it hears of a message, a stop or the desktop. While the
+// agent has messages to read it asks as often as LOOK, because somebody can want one back.
 const HEARTBEAT = 5_000;
 const LOOK = 2_000;
 const FIGURES = 10_000;
@@ -84,11 +85,13 @@ type Database = ReturnType<typeof databaseClient>;
 type Beat = {
   turn: number;
   step: number;
-  delivered: string[];
+  delivered: { read: string[]; removed: string[] };
   told: ModelCalls;
   knows: (messages: string[]) => boolean;
   ends: boolean;
 };
+
+const wantedBack = (messages: TurnMessage[]) => messages.filter(({ removing }) => removing).map(({ id }) => id);
 
 type Desktop = { show: ReturnType<typeof desktopOf>; control: OwnerControl };
 
@@ -110,21 +113,21 @@ function connect(anvil: Anvil, database: Database, firstToken: string, { show, c
   return {
     control,
     token: () => token,
-    async beat({ turn, step, delivered, told, knows, ends }: Beat): Promise<{ working: boolean; messages: TurnMessage[] | null; reported: boolean }> {
+    async beat({ turn, step, delivered, told, knows, ends }: Beat): Promise<{ working: boolean; messages: TurnMessage[] | null; removing: string[]; reported: boolean }> {
       const vitals = await readVitals();
       const since = Date.now() - heardAt;
-      if (!delivered.length && since < RENEW && !(told.calls.length && (ends || since >= TELL))) {
+      if (!delivered.read.length && !delivered.removed.length && since < RENEW && !(told.calls.length && (ends || since >= TELL))) {
         const seen = await database.beat(turn, step, vitals);
         if (seen) follow(seen);
-        if (seen?.working && knows(seen.messages)) return { working: true, messages: [], reported: false };
+        if (seen?.working && knows(seen.messages)) return { working: true, messages: [], removing: seen.removing ?? [], reported: false };
       }
       try {
-        const reply = await anvil.heartbeat(token, step, delivered, told, vitals);
+        const reply = await anvil.heartbeat(token, step, delivered.read, delivered.removed, told, vitals);
         renew(reply.workerToken);
         follow(reply);
-        return { working: reply.continue, messages: reply.messages, reported: true };
+        return { working: reply.continue, messages: reply.messages, removing: wantedBack(reply.messages), reported: true };
       } catch (error) {
-        return { working: !(error instanceof Refused), messages: null, reported: false };
+        return { working: !(error instanceof Refused), messages: null, removing: [], reported: false };
       }
     },
     async nextTurn(turn: number): Promise<TurnGrant | null> {
@@ -183,8 +186,9 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   let over = false;
   let nextBeat: NodeJS.Timeout | undefined;
   let failures = 0;
-  let beating: Promise<TurnMessage[] | null> | null = null;
-  let following: Promise<TurnMessage[] | null> | null = null;
+  type News = { messages: TurnMessage[]; removing: string[] } | null;
+  let beating: Promise<News> | null = null;
+  let following: Promise<News> | null = null;
   const env = commandEnvironment(user, grant.desktop);
   let clean = redactor([]);
   const measured = modelCalls();
@@ -209,7 +213,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     const read = box.unreported();
     const told = measured.unsent();
     const knows = (ids: string[]) => !taking || box.knows(ids);
-    const { working, messages, reported } = await link.beat({ turn, step, delivered: read, told, knows, ends });
+    const { working, messages, removing, reported } = await link.beat({ turn, step, delivered: read, told, knows, ends });
     if (reported) {
       box.reported(read);
       measured.sent(told);
@@ -220,8 +224,8 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       abort.abort();
     }
     clearTimeout(nextBeat);
-    if (!over) nextBeat = setTimeout(beat, Math.max(HEARTBEAT, failures && pauseAfter(failures)));
-    return working ? messages : null;
+    if (!over) nextBeat = setTimeout(beat, Math.max(box.unread().length ? LOOK : HEARTBEAT, failures && pauseAfter(failures)));
+    return working && messages ? { messages, removing } : null;
   };
   // One at a time. Whoever needs one while another is on its way gets the next one, together with all others who do.
   const oneBeat = () => {
@@ -233,8 +237,13 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       following = null;
       return oneBeat();
     });
-    const messages = await (following ?? oneBeat());
-    if (taking && messages) await box.offer(messages);
+    const news = await (following ?? oneBeat());
+    if (!taking || !news) return;
+    await box.offer(news.messages);
+    if (!news.removing.length) return;
+    await box.withdraw(news.removing);
+    // Whoever wants one back waits for this answer.
+    if (box.unreported().removed.length) void beat();
   };
   void beat();
   let session: ThreadSession | null = null;
@@ -283,6 +292,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
     if (offered.length) box.recall(await opened.conversation(), offered);
     // The choice of the turn already counts the messages that came before it.
     await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
+    await box.withdraw(wantedBack(grant.messages));
     taking = true;
     await Promise.all([
       installDependencies(user, env, abort.signal),
@@ -331,7 +341,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
   }
 
   // A message that was read must not start another turn.
-  const untold = () => !canceled && (box.unreported().length > 0 || measured.unsent().calls.length > 0);
+  const untold = () => !canceled && (box.unreported().read.length > 0 || box.unreported().removed.length > 0 || measured.unsent().calls.length > 0);
   let finished = false;
   let unresolved: string | null = null;
   // Again each time the default branch moved and conflicts with the commits, until they land or the agent gives up.

@@ -9,6 +9,7 @@ import type { ClaudeAccount } from "@/lib/claude/accounts";
 import type { Project } from "@/lib/delegation/sources";
 import { AddProject } from "../add-project";
 import { ClaudeChoice } from "../claude-choice";
+import { remember } from "../drafts";
 import { useGoing } from "../going";
 import { ThreadList } from "../thread-list";
 import { useThreads } from "../thread-store";
@@ -30,6 +31,7 @@ export function NewThread({ projects, accounts, asked }: { projects: Project[]; 
   // The browser names the thread, so that it has its address and takes more text from this moment.
   async function send(written: Written) {
     const id = `thr_${crypto.randomUUID().replaceAll("-", "")}`;
+    if (written.message) remember(id, written.message);
     start(id, written, { projectId: project?.id ?? null, projectName: project?.name ?? null, planFirst, claudeAccountId });
     go(`/threads/${id}`);
     return {};

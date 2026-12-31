@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, File as FileIcon, Paperclip, Plus, Square, X } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { ChoicesMenu, type Choices } from "./choices-menu";
 import { cn } from "./cn";
@@ -13,7 +13,7 @@ const BUTTONS = 190;
 const overflows = (text: string) =>
   text !== "" && innerWidth < 600 && Math.max(...text.split("\n").map(({ length }) => length)) * LETTER > innerWidth - BUTTONS;
 
-type ComposerProps = {
+type ComposerProps<Held extends { name: string }> = {
   label: string;
   placeholder?: string;
   // Who reads the message.
@@ -22,14 +22,31 @@ type ComposerProps = {
   disabled?: boolean;
   text: string;
   onText: (change: (text: string) => string) => void;
-  onSend: (text: string, files: File[]) => Promise<{ error?: string }>;
+  files: (Held | File)[];
+  onFiles: (change: (files: (Held | File)[]) => (Held | File)[]) => void;
+  onSend: (text: string, files: (Held | File)[]) => Promise<{ error?: string }>;
+  // Before the composer does anything with a key.
+  onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function Composer({ label, placeholder = label, model, autoFocus, disabled, text, onText, onSend, onStop, children }: ComposerProps) {
+export function Composer<Held extends { name: string }>({
+  label,
+  placeholder = label,
+  model,
+  autoFocus,
+  disabled,
+  text,
+  onText,
+  files,
+  onFiles: setFiles,
+  onSend,
+  onKeyDown,
+  onStop,
+  children,
+}: ComposerProps<Held>) {
   const picker = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string>();
   const ready = !disabled && (text.trim() !== "" || files.length > 0);
@@ -42,7 +59,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
   async function send() {
     if (!ready) return;
     onText(() => "");
-    setFiles([]);
+    setFiles(() => []);
     setError(undefined);
     const result = await onSend(text.trim(), files).catch(() => ({ error: "anvil could not be reached. Your message is still here, so try again." }));
     if (!result.error) return;
@@ -79,7 +96,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
                 <button
                   type="button"
                   aria-label={`Remove ${file.name}`}
-                  onClick={() => setFiles(files.filter((other) => other !== file))}
+                  onClick={() => setFiles((now) => now.filter((other) => other !== file))}
                   className="inline-flex shrink-0 items-center justify-center rounded-md p-0.5 text-muted-foreground hover:bg-tint-strong hover:text-foreground touch:size-11"
                 >
                   <X aria-hidden className="size-4" />
@@ -89,6 +106,7 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
           </ul>
         )}
         <textarea
+          data-composer
           aria-label={label}
           placeholder={placeholder}
           autoFocus={autoFocus}
@@ -101,6 +119,8 @@ export function Composer({ label, placeholder = label, model, autoFocus, disable
             attach(event.clipboardData.files);
           }}
           onKeyDown={(event) => {
+            onKeyDown?.(event);
+            if (event.defaultPrevented) return;
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             // The keyboard of a phone has no Shift to start a line with, and Send is next to the text.
             if (matchMedia("(pointer: coarse)").matches && !event.ctrlKey && !event.metaKey) return;

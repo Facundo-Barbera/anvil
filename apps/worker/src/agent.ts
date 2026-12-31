@@ -35,6 +35,9 @@ type AgentRun = {
 const SETTINGS_LIMIT = 10_000;
 const INTERRUPT_LIMIT = 5_000;
 const ANSWER_LIMIT = 60_000;
+const CANCEL_LIMIT = 5_000;
+
+const NOTHING_LEFT: FinishReport = { outcome: "done", response: "The message was removed before Claude read it, so there was nothing to do." };
 
 // Claude does not take the token of the account, so no other try would work.
 const REFUSED = new Set<SDKAssistantMessageError | undefined>([
@@ -75,6 +78,7 @@ export async function runAgent({
     const taken = control.taken();
     if (taken.aborted) continue;
     const said = [control.takeNote(), task].filter(Boolean).join("\n\n");
+    if (!said && task !== null && !run.inbox.unread().length && run.inbox.withdrew()) return NOTHING_LEFT;
     const text = said || (run.inbox.unread().length ? "" : "Continue with the work.");
     const { report, started } = await runUntilTaken({ ...run, prompt: text, taken });
     if (report) return report;
@@ -132,6 +136,11 @@ async function runUntilTaken({
   const ended = new AbortController();
   const end = () => ended.abort();
   const handed = new Set<string>();
+  // Of those, the ones without an answer, the ones that Claude Code began with, and the ones it dropped before that.
+  const open = new Set<string>();
+  const begun = new Set<string>();
+  const dropped = new Set<string>();
+  let nothingLeft = false;
   let started = false;
   const limit: Refusal = { rejected: false, until: undefined, session: false };
 
@@ -143,13 +152,44 @@ async function runUntilTaken({
       for (const message of inbox.unread()) {
         const { id, text } = message;
         if (handed.has(id)) continue;
-        handed.add(id);
         await change(readChoice(message));
+        // Somebody took it back meanwhile.
+        if (!inbox.unread().includes(message)) continue;
+        handed.add(id);
+        open.add(id);
         yield userMessage(text, id);
       }
       if (ended.signal.aborted) return;
       if (inbox.unread().every(({ id }) => handed.has(id))) await inbox.arrival(ended.signal);
     }
+  }
+
+  // Claude Code can say no and still drop the message, when it had not put it in its queue yet. It tells that later. The
+  // types of the Agent SDK have neither of the two.
+  async function takeBack(id: string) {
+    if (handed.has(id) && !dropped.has(id)) {
+      const { cancelAsyncMessage } = messages as { cancelAsyncMessage?: (id: string) => Promise<boolean> };
+      const canceled = await Promise.race([
+        cancelAsyncMessage?.call(messages, id).catch(() => false),
+        after(CANCEL_LIMIT, false, { signal: ended.signal, ref: false }).catch(() => false),
+      ]);
+      if (!canceled && !dropped.has(id)) return false;
+    }
+    open.delete(id);
+    // Claude Code says nothing about a message it will not answer, so nobody else ends the turn.
+    setImmediate(() => {
+      if (open.size || inbox.unread().length || (!report && prompt)) return;
+      nothingLeft = !report;
+      end();
+    });
+    return true;
+  }
+
+  function follow(message: unknown) {
+    const { type, command_uuid: id, state } = message as { type: string; command_uuid?: string; state?: string };
+    if (type !== "command_lifecycle" || !id) return;
+    if (state === "started") begun.add(id);
+    if (state === "cancelled" && !begun.has(id)) dropped.add(id);
   }
 
   // All at once, so that Claude never answers with half of a choice. If it is refused, the calls say what was used.
@@ -175,7 +215,9 @@ async function runUntilTaken({
     applied(efforts.find((level) => level === answer?.applied?.effort) ?? null, chosen.now.fast);
   }
 
+  let report: FinishReport | null = null;
   session.store.onStored = inbox.stored;
+  inbox.heldBy(takeBack);
   const messages = query({
     prompt: input(),
     options: {
@@ -222,10 +264,10 @@ async function runUntilTaken({
   signal.addEventListener("abort", stop);
   taken.addEventListener("abort", interrupt);
 
-  let report: FinishReport | null = null;
   try {
     for await (const message of messages) {
       if (message.type === "stream_event") clearTimeout(silent);
+      follow(message);
       await session.observe(message);
       observe(message);
       if (message.type === "assistant") {
@@ -242,6 +284,8 @@ async function runUntilTaken({
       const latest = reportOf(message, limit);
       if (!report || latest.outcome === "done" || answered.some((id) => handed.has(id))) report = latest;
       inbox.read(answered);
+      open.clear();
+      for (const { id } of inbox.unread()) if (handed.has(id)) open.add(id);
       if (taken.aborted) {
         // Claude Code would go on with the messages it still holds. They wait until control is back.
         if (inbox.unread().some(({ id }) => handed.has(id))) stop();
@@ -260,16 +304,18 @@ async function runUntilTaken({
       }
     }
   } catch (error) {
-    if (signal.aborted || (!report && !taken.aborted)) throw error;
+    if (signal.aborted || (!report && !taken.aborted && !nothingLeft)) throw error;
   } finally {
     clearTimeout(interrupted);
     clearTimeout(silent);
     end();
     session.store.onStored = undefined;
+    inbox.heldBy(null);
     signal.removeEventListener("abort", stop);
     taken.removeEventListener("abort", interrupt);
   }
 
+  if (nothingLeft) report = NOTHING_LEFT;
   if (taken.aborted && report?.outcome !== "done") return { report: null, started };
   if (!report) throw new Error("The agent stopped without a result");
   return { report, started };

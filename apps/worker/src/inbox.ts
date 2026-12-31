@@ -20,6 +20,10 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
   const known = new Set<string>();
   const unread = new Map<string, TurnMessage>();
   const unreported = new Set<string>();
+  // Taken back before the agent read them.
+  const withdrawn = new Set<string>();
+  const unreportedWithdrawn = new Set<string>();
+  let takeFromAgent: ((id: string) => Promise<boolean>) | null = null;
   const changes = new EventEmitter();
   let arriving = Promise.resolve();
 
@@ -42,7 +46,29 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
     }
   }
 
+  function gone(id: string) {
+    known.add(id);
+    unread.delete(id);
+    withdrawn.add(id);
+    unreportedWithdrawn.add(id);
+  }
+
   return {
+    // While an agent runs it may hold messages that it did not read. This takes one of them back, or says that it cannot.
+    heldBy(take: typeof takeFromAgent) {
+      takeFromAgent = take;
+    },
+
+    // One that the agent is reading stays, and is asked for again with the next heartbeat until it is read.
+    async withdraw(ids: string[]) {
+      for (const id of ids) {
+        if (withdrawn.has(id)) unreportedWithdrawn.add(id);
+        else if (!known.has(id)) gone(id);
+        else if (unread.has(id) && (!takeFromAgent || (await takeFromAgent(id))) && unread.has(id)) gone(id);
+      }
+    },
+    withdrew: () => withdrawn.size > 0,
+
     offer(messages: TurnMessage[]) {
       const fresh = messages.filter(({ id }) => !known.has(id));
       for (const { id } of fresh) known.add(id);
@@ -67,9 +93,10 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
     },
 
     unread: () => [...unread.values()],
-    unreported: () => [...unreported],
-    reported(ids: string[]) {
-      for (const id of ids) unreported.delete(id);
+    unreported: () => ({ read: [...unreported], removed: [...unreportedWithdrawn] }),
+    reported({ read: told, removed }: { read: string[]; removed: string[] }) {
+      for (const id of told) unreported.delete(id);
+      for (const id of removed) unreportedWithdrawn.delete(id);
     },
 
     async arrival(signal: AbortSignal) {

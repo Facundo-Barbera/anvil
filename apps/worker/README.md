@@ -45,6 +45,8 @@ People and bots can write to a thread at any time. Web keeps every message in `t
 3. Each message has its own id in the conversation. `src/inbox.ts` counts it as read when that id is in the stored conversation, and the next heartbeat reports it. The conversation is stored after every entry for this (`sessionStoreFlush: "eager"`).
 4. Before the agent ends, the worker asks for messages once more. One that arrives later starts the next turn, in the database transaction that ends this one (`continue_after_turn`).
 
+Whoever wrote a message can want it back (`remove_message`). One that no worker got is removed in the database. For one that a worker has, a heartbeat names it, and the worker asks every 2 seconds while the agent has something to read. The worker takes it out of the queue of Claude Code with `cancelAsyncMessage`, which the Agent SDK has and its types do not list, and reports it as removed. Claude Code can answer no and still drop a message that had just arrived, so `src/agent.ts` also follows its `command_lifecycle` events. If the agent read it first, it is reported as read, and that stays.
+
 If the worker or its machine is lost in between, the next turn gets the same messages again and first looks for their ids in the conversation, so the agent gets each one once.
 
 A part `data-message` in the progress marks where the agent read a message, and the website shows it there.

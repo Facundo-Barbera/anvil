@@ -74,6 +74,8 @@ The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It 
 
 `scripts/browse-models.mjs` chooses the model of a project in Settings, and sends a thread from the composer without choosing one: it has to take that of its project. It starts no machine.
 
+`scripts/browse-composer.mjs` uses every shortcut, puts a text away and brings it back after the page loads again, quotes an answer and a plan, and takes messages back before and after the agent read them. That last part uses the thread that has the machine, and everything else is made in the database. Its pictures are `13-*`.
+
 Each size goes through its steps once. Every picture is taken light and dark on that same page, because the colors change nothing that is measured. This is Chromium that behaves like a phone, not Safari, and it has no real keyboard.
 
 The tables are in the summary of the run, and a click that took over a second says which request it waited for. The artifact `browser-evidence` has every timing and picture: the main screens at 1440x900, 1024x640 and 390x844, the phones as `phone-*`, places as `places-*` and Flows as `flows-*`. It stops the machines of its threads even when a check fails. Playwright is installed on the runner and is not a dependency of anvil.

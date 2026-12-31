@@ -1,6 +1,7 @@
 import { DiffView } from "@anvil/ui/diff-view";
 import { Facts } from "@anvil/ui/facts";
 import { Markdown } from "@anvil/ui/markdown";
+import { quotable } from "@anvil/ui/quote";
 import type { ComparedSection } from "@/lib/plans/compare";
 import { Figure } from "./figure";
 
@@ -14,7 +15,7 @@ function Value({ row: { text, before }, removed }: { row: Row; removed: boolean 
 
 export function SectionBody({ section }: { section: ComparedSection }) {
   return (
-    <>
+    <div {...quotable} data-section={section.id} className="grid gap-[inherit] *:min-w-0">
       {section.figure && <Figure key={section.figure} html={section.figure} />}
       {section.markdown && (
         <div className="[&_:is(p,li,h3,h4,blockquote)]:max-w-[76ch]">
@@ -29,6 +30,6 @@ export function SectionBody({ section }: { section: ComparedSection }) {
           }))}
         />
       )}
-    </>
+    </div>
   );
 }
