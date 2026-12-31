@@ -14,7 +14,7 @@ type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
-export type StepKind = NonNullable<Definition["jobs"][string]["kind"]> | "decision";
+type StepKind = NonNullable<Definition["jobs"][string]["kind"]> | "decision";
 
 export type Step = {
   id: string;
