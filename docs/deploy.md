@@ -220,7 +220,7 @@ aws ssm put-parameter --region us-east-1 --name /anvil/github-accounts --type St
 ```
 
 - The first value is in `infra/stacks/github.ts`. A release keeps what was changed in AWS, unless that value changes too.
-- `Facundo-Barbera` has to stay: the publisher also tags the releases of anvil.
+- `Facundo-Barbera` has to stay: the publisher also tags the releases of anvil. A release names itself as the caller, and may only tag `Facundo-Barbera/anvil`. Everything else names the person whose work it is.
 - The list has names. If an account is renamed or deleted, change it here first, because someone else can then take the name.
 - Make the App public only after the release that brought this list. Before going back with `infra_from` to an earlier one, make it private again: the publisher of that release uses every installation.
 
