@@ -12,6 +12,7 @@ import { RunScreen } from "./flows/run-screen";
 import { AppLink, Going, runIn, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
 import { lookNow } from "./look";
+import { useNews } from "./news";
 import { addressOf, pages } from "./pages";
 import { RunStore, useRuns } from "./run-store";
 import { sections } from "./settings/sections";
@@ -55,6 +56,7 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
   const { path, layer, show, hide } = useGoing();
   const { threads, see } = useThreads();
   const { owed } = useRuns();
+  useNews();
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
   const inSettings = path.startsWith("/settings");
