@@ -1,10 +1,10 @@
 name: Verify
 
 on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
-    branches: [main]
+  # Once a day, when nobody works, and by hand. It costs machines and computing time of the website, so a Release does
+  # not start it.
+  schedule:
+    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
       register_all:
@@ -17,11 +17,7 @@ permissions: {}
 jobs:
   browser:
     name: Use the website in a browser
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify-browser
       cancel-in-progress: false
@@ -35,40 +31,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
-      - if: github.event_name == 'workflow_run'
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      # The same comparison as below. A commit that only changes this check gets no release tag, and is used too.
-      - name: Compare with the last release
-        id: deployed
-        if: github.event_name == 'workflow_run'
-        run: GITHUB_STEP_SUMMARY= node scripts/release-plan.mjs
-      - name: Say why the website is not used
-        if: steps.deployed.outputs.any == 'true'
-        env:
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          echo "::notice::Not used in a browser: $COMMIT is not what is deployed. The Release of a newer commit starts its own Verify."
       - name: Install the browser
-        if: steps.deployed.outputs.any != 'true'
         run: |
           npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
           playwright install --with-deps chromium-headless-shell
           command -v psql || sudo apt-get install --yes --no-install-recommends postgresql-client
       - name: Sign in to AWS, only to read the e2e token
-        if: steps.deployed.outputs.any != 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
           aws-region: us-east-1
       - name: Create threads, read them, open settings and measure
-        if: steps.deployed.outputs.any != 'true'
         # The database is for moving the clock of a test thread. The token only reads the public pull requests.
         env:
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
@@ -79,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: NODE_PATH="$(npm root --global)" node scripts/browse.mjs browser-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.deployed.outputs.any != 'true'
+        if: always()
         with:
           name: browser-evidence
           path: browser-evidence/
@@ -87,11 +65,7 @@ jobs:
 
   verify:
     name: Run real threads in production
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
+    if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify
       cancel-in-progress: false
@@ -104,33 +78,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: github.event_name == 'workflow_run'
         with:
           node-version: 22
           package-manager-cache: false
-      - if: github.event_name == 'workflow_run'
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      # A Release succeeds without deploying when main has already moved past its commit, and a
-      # newer one may have deployed while this run waited. The commit checked out here is what is
-      # deployed only if nothing in it is left to release.
-      - name: Compare with the last release
-        id: deployed
-        if: github.event_name == 'workflow_run'
-        run: GITHUB_STEP_SUMMARY= node scripts/release-plan.mjs
-      - name: Say why nothing is verified
-        if: steps.deployed.outputs.any == 'true'
-        env:
-          COMMIT: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          message="Not verified: $COMMIT is not what is deployed. The Release of a newer commit starts its own Verify."
-          echo "::notice::$message"
-          echo "$message" >> "$GITHUB_STEP_SUMMARY"
       - run: node scripts/verify.mjs
-        if: steps.deployed.outputs.any != 'true'
         env:
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
           PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}

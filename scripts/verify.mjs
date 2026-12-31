@@ -51,6 +51,17 @@ async function followUp(id, name) {
   return seconds;
 }
 
+// Checks that share a thread, and so its machine. Each one has its turn, also after one that failed.
+async function oneAfterAnother(...checks) {
+  const failed = [];
+  for (const check of checks) await check().catch(({ message }) => failed.push(message));
+  if (failed.length) throw new Error(failed.join("\n"));
+}
+
+// Nothing more is asked of this thread, so its machine does not wait 10 minutes for it. The real cleanup stops it.
+const rest = (id) =>
+  sql("update public.threads set updated_at = updated_at - interval '10 minutes' where id = :'id' and state in ('done', 'failed', 'canceled');", { id });
+
 const newMachines = () => sql("select public.new_machine_seconds();") || "an unknown number of";
 
 function showStart(id) {
@@ -121,10 +132,18 @@ async function bot() {
   const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT });
   show(`Bot thread ${id}`, await finished(id, viaMcp));
   showStart(id);
+  await oneAfterAnother(() => hotFollowUp(id), () => keptFile(id), () => settling(id));
+  rest(id);
+}
+
+async function hotFollowUp(id) {
   const hot = await followUp(id, "Hot follow-up");
   if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
-  await machineStopped(id);
+}
 
+// The machine stops here because it was idle for 10 minutes, with no clock moved.
+async function settling(id) {
+  await machineStopped(id);
   const settled = [await call("settle", { thread_id: id }), await call("settle", { thread_id: id }), await viaMcp(id)];
   const back = [await call("unsettle", { thread_id: id }), await viaMcp(id)];
   await call("settle", { thread_id: id });
@@ -136,10 +155,8 @@ async function bot() {
 }
 
 // A thread that works cannot be put away.
-async function refusedWhileItWorks() {
-  const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: 'Run "sleep 20" with Bash, then say done.' });
+async function refusedWhileItWorks(id) {
   const refusal = await call("settle", { thread_id: id }).then(() => null, ({ message }) => message);
-  await finished(id, viaMcp);
   publish("A bot cannot settle a thread that works", refusal ?? "It was settled");
   expect(refusal?.includes("state does not allow this"), `${id}: settle was not refused while it worked: ${refusal}`);
 }
@@ -171,6 +188,7 @@ commit;`,
   const handled = await handledNotice(id);
   expect(handled === "owner true", `${id}: the notice of a real thread did not select the owner, or was not sent: ${handled}`);
   publish("The notice of a real thread selects the owner and is sent", `Thread ${id}, not marked as a test: recipient owner, accepted by Resend. Only the address was replaced, by delivered@resend.dev`);
+  rest(id);
 }
 
 // What happened to a thread, and what its commands printed, read from the database and not from the agent's answer.
@@ -213,7 +231,7 @@ const deliveryOf = (id) =>
     ),
   );
 
-// A thread on a machine of its own that nothing else uses, and without a project unless one is given.
+// A thread on a machine of its own that no other rehearsal uses, and without a project unless one is given.
 async function rehearse(title, prompt, check, more = {}) {
   const { thread_id: id } = await call("create_thread", { title, prompt, ...more });
   await watch(title, id, check);
@@ -226,6 +244,7 @@ async function watch(title, id, check) {
   } finally {
     const { state } = await viaMcp(id);
     if (!FINAL.includes(state)) await call("cancel", { thread_id: id, reason: "The rehearsal ended" });
+    rest(id);
   }
 }
 
@@ -235,23 +254,22 @@ Run this exact command once with Bash and wait for it. The kernel will kill tail
 tail /dev/zero; echo "tail ended with $?"; grep '^oom_kill ' ${EVENTS}
 Then answer with what it printed.`;
 
-const outOfMemory = () =>
-  rehearse("Rehearsal: a command runs out of memory", EXHAUST, async (id) => {
-    await finished(id, viaMcp);
-    const before = recordOf(id);
-    const printed = before.printed.join("\n");
-    expect(/tail ended with 137/.test(printed), `${id}: tail was not killed: ${printed}`);
-    expect(/oom_kill [1-9]/.test(printed), `${id}: the kernel counted no kill for lack of memory: ${printed}`);
-    expect(before.actions === "create start finish", `${id}: the turn was interrupted: ${before.actions}`);
-    await call("reply", { thread_id: id, message: "What exit status did tail end with? Answer with the number only." });
-    const answer = await finished(id, viaMcp);
-    const after = recordOf(id);
-    expect(answer.includes("137"), `${id}: the conversation did not go on: ${answer}`);
-    expect(JSON.stringify(after.machines) === JSON.stringify(before.machines), `${id}: its machine started again`);
-    publish("A command killed for lack of memory left the worker and the thread working", [
-      `Thread ${id} on ${after.machines[0].id}: ${after.actions}`, printed.trim(), `Follow-up answered: ${answer}`,
-    ].join("\n"));
-  });
+async function outOfMemory(id) {
+  await finished(id, viaMcp);
+  const before = recordOf(id);
+  const printed = before.printed.join("\n");
+  expect(/tail ended with 137/.test(printed), `${id}: tail was not killed: ${printed}`);
+  expect(/oom_kill [1-9]/.test(printed), `${id}: the kernel counted no kill for lack of memory: ${printed}`);
+  expect(before.actions === "create start finish", `${id}: the turn was interrupted: ${before.actions}`);
+  await call("reply", { thread_id: id, message: "What exit status did tail end with? Answer with the number only." });
+  const answer = await finished(id, viaMcp);
+  const after = recordOf(id);
+  expect(answer.includes("137"), `${id}: the conversation did not go on: ${answer}`);
+  expect(JSON.stringify(after.machines) === JSON.stringify(before.machines), `${id}: its machine started again`);
+  publish("A command killed for lack of memory left the worker and the thread working", [
+    `Thread ${id} on ${after.machines[0].id}: ${after.actions}`, printed.trim(), `Follow-up answered: ${answer}`,
+  ].join("\n"));
+}
 
 const WAIT = `This is a rehearsal on a machine made only for it. The machine will be lost while you work, and will start again.
 Run these as separate Bash commands, in this order and one at a time:
@@ -445,31 +463,30 @@ function cleanup() {
   ].join("\n"));
 }
 
-const keptFile = () => {
+async function keptFile(id) {
   const line = `line ${randomBytes(8).toString("hex")}`;
   const prompt = `Do two things and change nothing else:
 1. Run with Bash: ${TMP}
 2. Write a report named verify-report.md that has only this line, and leave it where this thread keeps reports: ${line}
 Then answer with what the first one printed and the path of the report.`;
-  return rehearse("Rehearsal: /tmp is on the disk and a report is kept", prompt, async (id) => {
-    await finished(id, viaMcp);
-    const { printed, machines } = recordOf(id);
-    expect(ON_DISK.test(printed.join("\n")), `${id}: /tmp of a new machine is not on the disk: ${printed.join("\n")}`);
-    // The kernel keeps a part of the 8192 MB for itself.
-    const { machine } = await viaMcp(id);
-    const memory = Number(/ of (\d+) MB of memory free/.exec(machine)?.[1]);
-    expect(memory > 7_400 && memory <= 8_192, `${id}: a new ec2-small does not report about 8 GB of memory: ${machine}`);
-    const { artifacts } = await call("artifacts", { thread_id: id });
-    const report = artifacts.find(({ name }) => name === "artifacts/verify-report.md");
-    expect(report, `${id}: the report was not kept: ${JSON.stringify(artifacts.map(({ name }) => name))}`);
-    const bytes = Buffer.from(await (await fetch(report.url)).arrayBuffer());
-    expect(bytes.toString().includes(line), `${id}: the kept report has other content`);
-    expect(createHash("sha256").update(bytes).digest("hex") === report.sha256, `${id}: the kept report does not match its sha256`);
-    publish("A new machine has 8 GB of memory and /tmp on the disk, and a thread of anvil kept a report", [
-      `Thread ${id} on ${machines[0].id}: ${memory} MB of memory, ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
-    ].join("\n"));
-  }, { project: REPOSITORY });
-};
+  await call("reply", { thread_id: id, message: prompt });
+  await finished(id, viaMcp);
+  const { printed, machines } = recordOf(id);
+  expect(ON_DISK.test(printed.join("\n")), `${id}: /tmp of a new machine is not on the disk: ${printed.join("\n")}`);
+  // The kernel keeps a part of the 8192 MB for itself.
+  const { machine } = await viaMcp(id);
+  const memory = Number(/ of (\d+) MB of memory free/.exec(machine)?.[1]);
+  expect(memory > 7_400 && memory <= 8_192, `${id}: a new ec2-small does not report about 8 GB of memory: ${machine}`);
+  const { artifacts } = await call("artifacts", { thread_id: id });
+  const report = artifacts.find(({ name }) => name === "artifacts/verify-report.md");
+  expect(report, `${id}: the report was not kept: ${JSON.stringify(artifacts.map(({ name }) => name))}`);
+  const bytes = Buffer.from(await (await fetch(report.url)).arrayBuffer());
+  expect(bytes.toString().includes(line), `${id}: the kept report has other content`);
+  expect(createHash("sha256").update(bytes).digest("hex") === report.sha256, `${id}: the kept report does not match its sha256`);
+  publish("A new machine has 8 GB of memory and /tmp on the disk, and a thread of anvil kept a report", [
+    `Thread ${id} on ${machines[0].id}: ${memory} MB of memory, ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
+  ].join("\n"));
+}
 
 // Without the cache of turbo, because CI fills it from a clean copy and a thread would only replay that.
 const CHECK = `Do three things and change no file of the repository:
@@ -518,49 +535,60 @@ const pace = () =>
 
 // The real account is never filled: the machines function fails where AWS would, with the name AWS gives the error.
 // Everything after that is real. The error is set with the thread, before anything can start it.
-async function fullAccount() {
-  const setError = (id, error) => sql("update public.threads set rehearsed_aws_error = nullif(:'error', '') where id = :'id';", { id, error });
+async function noRoomThenMessages() {
   const id = sql(
     `begin;
-select id from public.create_thread(p_prompt => 'Answer only with: ready. Use no tools.', p_profile => 'code',
-  p_title => 'Rehearsal: AWS has no room', p_client_id => (
+select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code',
+  p_title => 'Rehearsal: AWS has no room, and then messages arrive', p_client_id => (
     select id from public.clients where name = :'bot' and owner_id in (select id from auth.users where email <> :'e2e'))) \\gset
 update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';
 select :'id';
 commit;`,
-    { bot: BOT, e2e: E2E },
+    { prompt: BUSY, bot: BOT, e2e: E2E },
   );
-  await watch("Rehearsal: AWS has no room", id, async () => {
-    const refusals = new Set();
-    // Four tries, because three failed starts end a thread.
-    async function refused(times, error) {
-      const started = Date.now();
-      while (refusals.size < times) {
-        const at = sql("select retry_at from public.thread_runs where thread_id = :'id' and no_room like '%(' || :'error' || ')';", { id, error });
-        if (at) refusals.add(at);
-        expect(Date.now() - started < PATIENCE_MS, `${id}: AWS refused it only ${refusals.size} times`);
-        await pause(LOOK_MS);
-      }
-      const { state, machine } = await viaMcp(id);
-      expect(state === "queued", `${id}: it did not wait, it is ${state}`);
-      expect(machine?.includes("Waiting for room in AWS since") && machine.includes(error), `${id}: status does not say why it waits: ${machine}`);
-      return machine;
+  await watch("Rehearsal: AWS has no room, and then messages arrive", id, () =>
+    oneAfterAnother(() => fullAccount(id), () => midTurn(id), () => startedByItself(id)),
+  );
+}
+
+async function fullAccount(id) {
+  const setError = (error) => sql("update public.threads set rehearsed_aws_error = nullif(:'error', '') where id = :'id';", { id, error });
+  const refusals = new Set();
+  // Four tries, because three failed starts end a thread.
+  async function refused(times, error) {
+    const started = Date.now();
+    while (refusals.size < times) {
+      const at = sql("select retry_at from public.thread_runs where thread_id = :'id' and no_room like '%(' || :'error' || ')';", { id, error });
+      if (at) refusals.add(at);
+      expect(Date.now() - started < PATIENCE_MS, `${id}: AWS refused it only ${refusals.size} times`);
+      await pause(LOOK_MS);
     }
+    const { state, machine } = await viaMcp(id);
+    expect(state === "queued", `${id}: it did not wait, it is ${state}`);
+    expect(machine?.includes("Waiting for room in AWS since") && machine.includes(error), `${id}: status does not say why it waits: ${machine}`);
+    return machine;
+  }
+  try {
     const capacity = await refused(2, "InsufficientInstanceCapacity");
-    setError(id, "VcpuLimitExceeded");
+    setError("VcpuLimitExceeded");
     const quota = await refused(4, "VcpuLimitExceeded");
     const counted = sql("select attempts from public.thread_runs where thread_id = :'id';", { id });
     expect(Number(counted) <= 1, `${id}: waiting counted as ${counted} failed starts`);
     expect(!recordOf(id).machines.length, `${id}: a machine started without room`);
-    setError(id, "");
-    const answer = await finished(id, viaMcp);
-    const { actions } = recordOf(id);
-    expect(actions === "create start finish", `${id}: it did not start by itself: ${actions}`);
-    expect(!(await viaMcp(id)).machine?.includes("Waiting for room"), `${id}: status still says that it waits`);
-    publish("A thread waited while AWS had no room, and started by itself (the refusals were rehearsed, not real)", [
-      `Thread ${id}: refused ${refusals.size} times, then ${actions}`, `First: ${capacity}`, `Then: ${quota}`, `Answer: ${answer}`,
+    publish("A thread waited while AWS had no room (the refusals were rehearsed, not real)", [
+      `Thread ${id}: refused ${refusals.size} times`, `First: ${capacity}`, `Then: ${quota}`,
     ].join("\n"));
-  });
+  } finally {
+    setError("");
+  }
+}
+
+async function startedByItself(id) {
+  await finished(id, viaMcp);
+  const { actions } = recordOf(id);
+  expect(actions === "create start finish", `${id}: it did not start by itself: ${actions}`);
+  expect(!(await viaMcp(id)).machine?.includes("Waiting for room"), `${id}: status still says that it waits`);
+  publish("The thread that waited for room started by itself", `Thread ${id}: ${actions}`);
 }
 
 // The agent can only know the result by running the command, because the message does not contain it.
@@ -579,41 +607,41 @@ const BUSY = `This is a check of messages that arrive while you work. Run these 
 4. sleep 40
 Two messages arrive meanwhile. Do what each one asks as soon as you read it, then finish the list. Then answer with everything that echo printed.`;
 
-const midTurn = () =>
-  rehearse("Rehearsal: a message arrives while the agent works", BUSY, async (id) => {
-    const early = extraCommand();
-    const first = await call("reply", { thread_id: id, message: early.message });
-    expect(first.state === "queued" && first.message_state === "waiting", `${id}: a queued thread answered ${JSON.stringify(first)}`);
-    expect((await undelivered(id)).includes(first.message_id), `${id}: status does not show the waiting message`);
+async function midTurn(id) {
+  const early = extraCommand();
+  const first = await call("reply", { thread_id: id, message: early.message });
+  expect(first.state === "queued" && first.message_state === "waiting", `${id}: a queued thread answered ${JSON.stringify(first)}`);
+  expect((await undelivered(id)).includes(first.message_id), `${id}: status does not show the waiting message`);
 
-    await printedBy(id, /started [0-9a-f]{16}/);
-    const late = extraCommand();
-    const sent = { thread_id: id, message: late.message, idempotency_key: randomUUID() };
-    const second = await call("reply", sent);
-    expect(second.state === "running" && second.state_version === 2, `${id}: the reply changed the turn: ${JSON.stringify(second)}`);
-    const listed = await undelivered(id);
-    expect(second.message_state === "delivered" || listed.includes(second.message_id) || deliveryOf(second.message_id).at, `${id}: status hides a waiting message`);
-    const again = await call("reply", sent);
-    expect(again.message_id === second.message_id, `${id}: the same idempotency_key stored a second message`);
+  await printedBy(id, /started [0-9a-f]{16}/);
+  await refusedWhileItWorks(id);
+  const late = extraCommand();
+  const sent = { thread_id: id, message: late.message, idempotency_key: randomUUID() };
+  const second = await call("reply", sent);
+  expect(second.state === "running" && second.state_version === 2, `${id}: the reply changed the turn: ${JSON.stringify(second)}`);
+  const listed = await undelivered(id);
+  expect(second.message_state === "delivered" || listed.includes(second.message_id) || deliveryOf(second.message_id).at, `${id}: status hides a waiting message`);
+  const again = await call("reply", sent);
+  expect(again.message_id === second.message_id, `${id}: the same idempotency_key stored a second message`);
 
-    await printedBy(id, new RegExp(late.result));
-    const during = await viaMcp(id);
-    expect(during.state === "running" && during.state_version === 2, `${id}: its turn had ended when the message was done: ${during.state}`);
-    const answer = await finished(id, viaMcp);
-    const { actions, printed } = recordOf(id);
-    expect(actions === "create start finish", `${id}: the messages did not stay in one turn: ${actions}`);
-    for (const [{ message_id: message }, { result }] of [[first, early], [second, late]]) {
-      const { version, times } = deliveryOf(message);
-      expect(version === 2 && times === 1, `${id}: ${message} was delivered ${times} times, in turn ${version}`);
-      expect(printed.filter((text) => text.includes(result)).length === 1, `${id}: ${result} was not printed exactly once`);
-      expect(answer.includes(result), `${id}: the answer lacks ${result}: ${answer}`);
-    }
-    expect(!(await undelivered(id)).length, `${id}: status still shows undelivered messages`);
-    publish("A message sent while the thread ran was read and done in that same turn", [
-      `Thread ${id}: ${actions}`, `Sent while queued: ${first.message_state}, then done: ${early.result}`,
-      `Sent while running: ${second.message_state}, delivered at ${deliveryOf(second.message_id).at}, then done: ${late.result}`, `Answer: ${answer}`,
-    ].join("\n"));
-  });
+  await printedBy(id, new RegExp(late.result));
+  const during = await viaMcp(id);
+  expect(during.state === "running" && during.state_version === 2, `${id}: its turn had ended when the message was done: ${during.state}`);
+  const answer = await finished(id, viaMcp);
+  const { actions, printed } = recordOf(id);
+  expect(actions === "create start finish", `${id}: the messages did not stay in one turn: ${actions}`);
+  for (const [{ message_id: message }, { result }] of [[first, early], [second, late]]) {
+    const { version, times } = deliveryOf(message);
+    expect(version === 2 && times === 1, `${id}: ${message} was delivered ${times} times, in turn ${version}`);
+    expect(printed.filter((text) => text.includes(result)).length === 1, `${id}: ${result} was not printed exactly once`);
+    expect(answer.includes(result), `${id}: the answer lacks ${result}: ${answer}`);
+  }
+  expect(!(await undelivered(id)).length, `${id}: status still shows undelivered messages`);
+  publish("A message sent while the thread ran was read and done in that same turn", [
+    `Thread ${id}: ${actions}`, `Sent while queued: ${first.message_state}, then done: ${early.result}`,
+    `Sent while running: ${second.message_state}, delivered at ${deliveryOf(second.message_id).at}, then done: ${late.result}`, `Answer: ${answer}`,
+  ].join("\n"));
+}
 
 // Its last step is a command, so no agent is left to read what arrives then.
 const TAIL = { runsOn: "ec2-small", setup: [], desktop: false, steps: [{ agent: "" }, { run: "sleep 40" }], artifacts: [] };
@@ -677,48 +705,53 @@ const usedBy = (id) =>
     ),
   );
 
-const devServer = () =>
-  rehearse("Rehearsal: a dev server and a browser", SERVE, async (id) => {
-    const printed = () => recordOf(id).printed.join("\n");
-    const named = (word) => new RegExp(`^${word} (run-[0-9a-f-]{36})`, "m").exec(printed())?.[1];
-    await finished(id, viaMcp);
-    const first = named("first");
-    expect(first, `${id}: a later command did not reach the server: ${printed()}`);
-    const used = usedBy(id);
-    const started = used.findIndex(({ tool }) => tool === "mcp__anvil__start_process");
-    const opened = used.findIndex(({ tool, input }) => tool === "Bash" && /\bbrowse\b.*localhost:4173/.test(input));
-    expect(started >= 0 && opened > started, `${id}: the browser did not open the server in a later command: ${JSON.stringify(used)}`);
-    const { artifacts } = await call("artifacts", { thread_id: id, type: "image/png" });
-    const picture = artifacts.find(({ name }) => name === "dev-server.png");
-    expect(picture, `${id}: the screenshot was not kept: ${printed()}`);
-    const bytes = Buffer.from(await (await fetch(picture.url)).arrayBuffer());
-    expect(bytes.subarray(1, 4).toString() === "PNG", `${id}: dev-server.png is not a picture`);
-    mkdirSync(PICTURES, { recursive: true });
-    writeFileSync(`${PICTURES}/dev-server.png`, bytes);
+async function devServer(id) {
+  await call("reply", { thread_id: id, message: SERVE });
+  const printed = () => recordOf(id).printed.join("\n");
+  const named = (word) => new RegExp(`^${word} (run-[0-9a-f-]{36})`, "m").exec(printed())?.[1];
+  await finished(id, viaMcp);
+  const first = named("first");
+  expect(first, `${id}: a later command did not reach the server: ${printed()}`);
+  const used = usedBy(id);
+  const started = used.findIndex(({ tool }) => tool === "mcp__anvil__start_process");
+  const opened = used.findIndex(({ tool, input }) => tool === "Bash" && /\bbrowse\b.*localhost:4173/.test(input));
+  expect(started >= 0 && opened > started, `${id}: the browser did not open the server in a later command: ${JSON.stringify(used)}`);
+  const { artifacts } = await call("artifacts", { thread_id: id, type: "image/png" });
+  const picture = artifacts.find(({ name }) => name === "dev-server.png");
+  expect(picture, `${id}: the screenshot was not kept: ${printed()}`);
+  const bytes = Buffer.from(await (await fetch(picture.url)).arrayBuffer());
+  expect(bytes.subarray(1, 4).toString() === "PNG", `${id}: dev-server.png is not a picture`);
+  mkdirSync(PICTURES, { recursive: true });
+  writeFileSync(`${PICTURES}/dev-server.png`, bytes);
 
-    await call("reply", { thread_id: id, message: STILL });
-    await finished(id, viaMcp);
-    const second = named("second");
-    expect(second === first, `${id}: the follow-up found ${second} and not ${first}: ${printed()}`);
-    const { machines } = recordOf(id);
-    expect(machines.length === 1, `${id}: it used ${machines.length} machines`);
+  await call("reply", { thread_id: id, message: STILL });
+  await finished(id, viaMcp);
+  const second = named("second");
+  expect(second === first, `${id}: the follow-up found ${second} and not ${first}: ${printed()}`);
+  const { machines } = recordOf(id);
+  expect(machines.length === 1, `${id}: it used ${machines.length} machines`);
 
-    await machineStopped(id);
-    await call("reply", { thread_id: id, message: AGAIN });
-    await finished(id, viaMcp);
-    const third = named("third");
-    expect(third && third !== first, `${id}: the server was not started again: ${printed()}`);
-    expect(/: not running\./.test(printed()), `${id}: the agent was not told that the server was gone: ${printed()}`);
-    expect(/^stopped 000/m.test(printed()), `${id}: the server did not stop: ${printed()}`);
-    publish("A dev server outlived its command and its turn, and was opened in Chromium without Docker", [
-      `Thread ${id} on ${machines[0].id}`,
-      `First turn: ${first}`,
-      `Follow-up: ${second}`,
-      `Screenshot: ${PICTURES}/${picture.name}, ${picture.size} bytes, sha256 ${picture.sha256}`,
-      `The idle machine stopped with the server running. After it started again: ${third}`,
-      "Stopped by the agent: the port no longer answers",
-    ].join("\n"));
-  });
+  await machineStopped(id);
+  await call("reply", { thread_id: id, message: AGAIN });
+  await finished(id, viaMcp);
+  const third = named("third");
+  expect(third && third !== first, `${id}: the server was not started again: ${printed()}`);
+  expect(/: not running\./.test(printed()), `${id}: the agent was not told that the server was gone: ${printed()}`);
+  expect(/^stopped 000/m.test(printed()), `${id}: the server did not stop: ${printed()}`);
+  publish("A dev server outlived its command and its turn, and was opened in Chromium without Docker", [
+    `Thread ${id} on ${machines[0].id}`,
+    `First turn: ${first}`,
+    `Follow-up: ${second}`,
+    `Screenshot: ${PICTURES}/${picture.name}, ${picture.size} bytes, sha256 ${picture.sha256}`,
+    `The idle machine stopped with the server running. After it started again: ${third}`,
+    "Stopped by the agent: the port no longer answers",
+  ].join("\n"));
+}
+
+const memoryAndDevServer = () =>
+  rehearse("Rehearsal: a command runs out of memory, and then a dev server and a browser", EXHAUST, (id) =>
+    oneAfterAnother(() => outOfMemory(id), () => devServer(id)),
+  );
 
 const before = ownersList();
 issue();
@@ -733,17 +766,13 @@ try {
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
   const results = await Promise.allSettled([
     bot(),
-    refusedWhileItWorks(),
     composer(),
-    outOfMemory(),
+    memoryAndDevServer(),
     lostWorker(),
     lostMachine(),
-    keptFile(),
     pace(),
-    fullAccount(),
-    midTurn(),
+    noRoomThenMessages(),
     afterTurn(),
-    devServer(),
     checkRecipes(),
     saveEarlier(),
   ]);

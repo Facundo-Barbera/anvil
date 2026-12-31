@@ -18,20 +18,23 @@ const START_MS = 5 * 60_000;
 
 const PLAN = "<h1>Plan</h1><p>Nothing to do.</p>";
 const BROKE = { failure: { code: "agent_error", message: "It broke, for this check." } };
-const done = (delivery) => ["finish", { response: "Done.", outputs: delivery ? { delivery } : {} }];
+const done = (delivery, response = "Done.") => ["finish", { response, outputs: delivery ? { delivery } : {} }];
 const failed = ["fail", BROKE];
 
 const ending = ([action, detail]) =>
   `select state from public.transition_thread(:'id', '${action}', 'system', p_detail => '${JSON.stringify(detail)}'::jsonb) \\gset ended_`;
+export const finishing = (response) => ending(done(undefined, response));
 const placing = (place) => `select state from public.place_thread(:'id', '${JSON.stringify(place)}'::jsonb) \\gset placed_`;
 const LATER = placing({ snoozed_until: "2099-01-01T00:00:00Z" });
+// A message to it is stored and shown, and AWS has no room for its machine, as Verify rehearses it.
+const NO_MACHINE = "update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';";
 const READ = "update public.threads set read_version = state_version, read_at = now() where id = :'id';";
 const DAYS_AGO = "update public.threads set updated_at = now() - interval '3 days', read_at = null, used_at = null where id = :'id';";
 const WAITS = `select state from public.submit_plan(:'id', 1, '{"goal": "A check"}', '${PLAN}', '${createHash("sha256").update(PLAN).digest("hex")}',
   'Nothing to do', '[]', 'system', p_state_version => 2) \\gset planned_`;
 
 // What happens to a thread after it began, in one transaction.
-const make = (title, ...then) =>
+export const make = (title, ...then) =>
   sql(
     `begin;
 select id from public.create_thread(p_prompt => :'title', p_profile => 'code',
@@ -103,7 +106,7 @@ async function endedPullRequests() {
   return { merged: pulls.find(({ merged_at }) => merged_at), closed: pulls.find(({ merged_at }) => !merged_at) };
 }
 
-export async function usePlaces({ open, launch, check, site, headers, folder, nonce, atOnce }) {
+export async function usePlaces({ open, launch, check, site, headers, folder, nonce, atOnce, works }) {
   const made = [];
   const name = (what) => `Browser check ${nonce} ${what}`;
   const create = (what, ...then) => {
@@ -118,17 +121,23 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
   const rowOf = (page, id) => listOf(page).locator(`a[href="${hrefOf(id)}"]`);
   const inSection = (page, title, id) => listOf(page).locator(`section[aria-label="${title}"] a[href="${hrefOf(id)}"]`);
 
-  async function byHand(view, viewport, colorScheme) {
-    const touch = viewport.width < 1000;
-    const size = `${viewport.width}x${viewport.height}`;
-    const on = `at ${size}, ${colorScheme}`;
-    const [settled, pinned, snoozed] = ["settled", "pinned", "snoozed"].map((what) => create(`${what} ${size} ${colorScheme}`, ending(done())));
-    const rehearsal = create(`rehearsal ${size} ${colorScheme}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
-    const page = await view(viewport, hrefOf(settled), { colorScheme, ...(touch ? phone : {}) });
-    const keep = async (picture) => {
+  // The colors change on the same page.
+  const picturesOf = (page, size) => async (picture) => {
+    for (const colorScheme of THEMES) {
+      await page.emulateMedia({ colorScheme });
       await pause(400);
       await page.screenshot({ path: path.join(folder, `places-${picture}-${size}-${colorScheme}.png`) });
-    };
+    }
+  };
+
+  async function byHand(view, viewport) {
+    const touch = viewport.width < 1000;
+    const size = `${viewport.width}x${viewport.height}`;
+    const on = `at ${size}`;
+    const [settled, pinned, snoozed] = ["settled", "pinned", "snoozed"].map((what) => create(`${what} ${size}`, ending(done()), NO_MACHINE));
+    const rehearsal = create(`rehearsal ${size}`, ending(done()), "update public.threads set is_rehearsal = true where id = :'id';");
+    const page = await view(viewport, hrefOf(settled), touch ? phone : {});
+    const keep = picturesOf(page, size);
     const header = page.locator("[data-fill] header");
     const says = (words) => header.getByText(words, { exact: true });
     const openActions = async (button) => {
@@ -177,7 +186,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     check(`A settled thread leaves the list, also after the page loads again ${on}`, stored === "settled owner" && folded, stored);
     await keep("3-list");
 
-    await page.getByRole("searchbox", { name: "Filter threads" }).locator("visible=true").fill(name(`settled ${size} ${colorScheme}`));
+    await page.getByRole("searchbox", { name: "Filter threads" }).locator("visible=true").fill(name(`settled ${size}`));
     await rowOf(page, settled).waitFor();
     const found = await rowOf(page, settled).getAttribute("title");
     check(`Search finds a settled thread and says that it is settled ${on}`, /, settled/.test(found) && (await rowOf(page, pinned).count()) === 0);
@@ -222,14 +231,10 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
 
   // What must stay is as old as what settles, and the same run of the job looks at all of it.
   async function byItself(view) {
-    const works = `thr_${randomUUID().replaceAll("-", "")}`;
-    const stored = await fetch(`${site}/api/threads`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ action: "start", id: works, message: `${name("works")}: run "sleep 280" with Bash, then say done.`, model: "sonnet", attachments: [] }),
-    });
-    if (!stored.ok) throw new Error(`The thread that works was not stored: ${stored.status}`);
-    made.push(works);
+    if (!works) throw new Error("There is no thread that can work");
+    // The thread that has a machine.
+    const sent = await post(works, { action: "send", key: randomUUID(), message: 'Run "sleep 280" with Bash, then say done.', model: "sonnet", attachments: [] });
+    if (!sent.ok) throw new Error(`The thread that works did not take a message: ${sent.status}`);
     for (const from = Date.now(); stateOf(works) !== "running"; await pause(2000)) {
       if (Date.now() - from > START_MS) throw new Error("The thread that works did not start");
     }
@@ -292,18 +297,18 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
       "stays snoozed when it is done": [create("snoozed done", LATER, ending(done())), "snoozed"],
     };
     for (const [what, [id, wanted]] of Object.entries(wakes)) check(`A snoozed thread that works ${what}`, placeOf(id) === wanted, placeOf(id));
-    const written = create("snoozed gets a message", ending(done()), LATER);
+    const written = create("snoozed gets a message", ending(done()), LATER, NO_MACHINE);
     const key = randomUUID();
-    const sent = await post(written, { action: "send", key, message: "Reply only with the word awake. Use no tools.", model: "sonnet", attachments: [] });
+    const woke = await post(written, { action: "send", key, message: "Reply only with the word awake. Use no tools.", model: "sonnet", attachments: [] });
     const awake = placeOf(written);
     await post(written, { action: "stop" });
-    check("A message wakes a snoozed thread", sent.ok && awake === "current", `${sent.status}, ${awake}`);
+    check("A message wakes a snoozed thread", woke.ok && awake === "current", `${woke.status}, ${awake}`);
   }
 
-  async function inSettings(view, viewport, colorScheme) {
+  async function inSettings(view, viewport) {
     const saved = () => sql("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
     const size = `${viewport.width}x${viewport.height}`;
-    const page = await view(viewport, "/settings", { colorScheme, ...(viewport.width < 1000 ? phone : {}) });
+    const page = await view(viewport, "/settings", viewport.width < 1000 ? phone : {});
     const days = page.getByRole("button", { name: /^Settle without activity:/ });
     const found = [await days.innerText()];
     for (const [label, wanted] of [["Never", "never"], ["After 2 days", "2"]]) {
@@ -315,9 +320,8 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
       await page.getByRole("button", { name: `Settle without activity: ${label}` }).waitFor();
     }
     await days.scrollIntoViewIfNeeded();
-    await pause(300);
-    await page.screenshot({ path: path.join(folder, `places-10-settings-${size}-${colorScheme}.png`) });
-    check(`Settings keeps when threads settle, also never, at ${size}, ${colorScheme}`, found.map((text) => text.trim()).join() === "After 2 days,never,2", found.join(", "));
+    await picturesOf(page, size)("10-settings");
+    check(`Settings keeps when threads settle, also never, at ${size}`, found.map((text) => text.trim()).join() === "After 2 days,never,2", found.join(", "));
   }
 
   // Chromium says what a screen reader would miss only when it has one to serve.
@@ -376,6 +380,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
 
   // Nothing is deleted. The list of the e2e user stays as short as it was.
   async function putAway() {
+    if (works && ["queued", "running"].includes(stateOf(works))) await post(works, { action: "stop" });
     for (const id of made) {
       const state = stateOf(id);
       if (state === "waiting") await post(id, { action: "cancel" });
@@ -405,7 +410,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     }
   }
   const everySize = async (what, work) => {
-    for (const viewport of SIZES) for (const theme of THEMES) await attempt(`${what} at ${viewport.width}, ${theme}`, (view) => work(view, viewport, theme));
+    for (const viewport of SIZES) await attempt(`${what} at ${viewport.width}`, (view) => work(view, viewport));
   };
   try {
     await Promise.all([
