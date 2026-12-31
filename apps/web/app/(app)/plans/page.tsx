@@ -1,29 +1,26 @@
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Item, ItemList } from "@anvil/ui/item-list";
 import { PageHeader } from "@anvil/ui/page-header";
-import { Layers, MessagesSquare } from "lucide-react";
+import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
-import { listPlannedThreads } from "@/lib/plans/threads";
+import { listPlans, planView } from "@/lib/plans/list";
 import { requireAccess } from "@/lib/session";
-import { shortTitle } from "@/lib/threads/title";
 import { Revalidate } from "../revalidate";
-import { PlanStatus } from "./plan-status";
+import { PlanTable } from "./plan-table";
 import { WatchPlans } from "./watch-plans";
-import { WorkState } from "./work-state";
 
-const now = () => Date.now();
-
-export default async function Plans() {
+export default async function Plans({ searchParams }: PageProps<"/plans">) {
   const { id } = await requireAccess("passkey");
-  const planned = await listPlannedThreads(id);
+  const view = planView.parse(await searchParams);
+  const list = await listPlans(id, view);
 
   return (
     <>
       <PageHeader title="Plans" />
-      <Revalidate at={now()} />
+      {/* Every view of the list is kept by itself in the browser, so each one is looked at. */}
+      <Revalidate key={list.at} at={list.at} />
       <WatchPlans />
-      {planned.length === 0 ? (
+      {list.every === 0 ? (
         <EmptyState
           title="No plans yet"
           description="A thread writes a plan when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
@@ -36,31 +33,7 @@ export default async function Plans() {
           </Button>
         </EmptyState>
       ) : (
-        <section className="grid gap-3">
-          <p className="text-sm text-muted-foreground">
-            Every plan a thread wrote, with all its versions. Stored versions never change.
-          </p>
-          <ItemList>
-            {planned.map((thread) => (
-              <Item
-                key={thread.id}
-                icon={Layers}
-                title={<Link href={`/plans/${thread.id}`} className="target">{shortTitle(thread.title)}</Link>}
-                action={
-                  <span className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                    {thread.waiting_for !== "approval" && <WorkState id={thread.id} />}
-                    <PlanStatus thread={thread} />
-                  </span>
-                }
-              >
-                <p className="text-sm text-muted-foreground">
-                  {thread.project?.name ?? "No project"}, {thread.plan.type?.replace("-", " ") ?? "unknown type"}, {thread.latest_plan_version}{" "}
-                  {thread.latest_plan_version === 1 ? "version" : "versions"}
-                </p>
-              </Item>
-            ))}
-          </ItemList>
-        </section>
+        <PlanTable list={list} view={{ ...view, page: list.page }} />
       )}
     </>
   );

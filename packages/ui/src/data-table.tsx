@@ -31,6 +31,8 @@ type DataTableProps<Row, Key extends string> = {
   // The table scrolls in its own box, where the header, the totals and the first column stay.
   fixed?: boolean;
   sort?: { by: Key; down: boolean; onSort: (key: Key) => void };
+  // Rows that follow each other and have the same key get one heading.
+  groupOf?: (row: Row) => { key: string; label: ReactNode };
   // More about a row, below it, once somebody opens it.
   details?: { open: ReadonlySet<string>; onToggle: (key: string) => void; name: (row: Row) => string; of: (row: Row) => ReactNode };
 };
@@ -43,6 +45,7 @@ export function DataTable<Row, Key extends string = string>({
   stacked,
   fixed,
   sort,
+  groupOf,
   details,
 }: DataTableProps<Row, Key>) {
   const block = stacked && "phone:block";
@@ -101,11 +104,20 @@ export function DataTable<Row, Key extends string = string>({
         </tr>
       </thead>
       <tbody role="rowgroup" className={cn(block)}>
-        {rows.map((row) => {
+        {rows.map((row, at) => {
           const id = rowKey(row);
+          const group = groupOf?.(row);
+          const begins = group && (at === 0 || groupOf?.(rows[at - 1]).key !== group.key);
           const open = details?.open.has(id);
           return (
             <Fragment key={id}>
+              {begins && (
+                <tr role="row" className={cn(block)}>
+                  <th role="rowheader" colSpan={columns.length} className={cn("border-b p-0", block)}>
+                    <div className={cn("w-fit pt-5 pb-2 font-strong", fixed && (stacked ? "desk:sticky desk:left-0" : "sticky left-0"))}>{group.label}</div>
+                  </th>
+                </tr>
+              )}
               <tr
                 role="row"
                 className={cn("border-b last:border-b-0", cards, stacked && details && ["phone:relative", open && "phone:border-b-0"])}
