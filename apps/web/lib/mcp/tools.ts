@@ -377,7 +377,7 @@ export const tools = [
   tool({
     name: "list_secrets",
     description:
-      "List the names of the secrets that commands of threads get as environment variables, and the ones that the workflow file of a project asks for and nobody stored. No tool shows, takes or changes a value: the owner stores them at anvil, in Settings, Secrets. Never ask for a value in a conversation.",
+      "List the names of the secrets that commands of threads get as environment variables, and the ones that .anvil/environment.yml of a project asks for and nobody stored. No tool shows, takes or changes a value: the owner stores them at anvil, in Settings, Secrets. Never ask for a value in a conversation.",
     input: z.strictObject({}),
     output: z.object({
       secrets: z.array(z.object({ name: z.string(), project: z.string().nullable().describe("null for every project"), stored_at: z.string() })),

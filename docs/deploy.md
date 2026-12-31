@@ -209,7 +209,7 @@ Settings, Secrets has what commands of a person's threads get as environment var
 - **Where they are:** Parameter Store of AWS, as SecureString, at `/anvil/people/<person>/env/<name>` and `/anvil/people/<person>/projects/<project>/env/<name>`. A value has at most 8 KB, and AWS charges for one over 4 KB. `secrets` in the database has names and dates, never a value.
 - **Who reads them:** the website stores and deletes them, and cannot read them. For each turn it gives the machine credentials for 15 minutes of the role in `SecretsRoleArn`, with a policy that names only the paths of that person and project. A change counts from the next turn.
 - **Names:** letters, digits and `_`. Refused are `PATH`, `HOME`, `BASH_ENV` and `LD_*`, which would break the machine, and the names that Bash cannot set (`UID`, `EUID`, `PPID`, `BASHOPTS`, `SHELLOPTS`).
-- **What is missing:** the page also lists the names in `secrets` of the workflow file that the latest thread of a project used and that nobody stored. Bots see all of these names with `list_secrets`, and can neither send nor get a value.
+- **What is missing:** the page also lists the names in `secrets` of `.anvil/environment.yml`, as the latest thread of a project that read it saw them, and that nobody stored. Bots see all of these names with `list_secrets`, and can neither send nor get a value.
 
 anvil hides the values in what it shows and keeps, and does not deliver a commit that has one: see [the worker](../apps/worker/README.md#secrets). A value under 6 characters is not hidden, and the page says so. The agent can read every secret of its thread and could send it somewhere. If that may have happened, replace it where it came from and in Settings.
 

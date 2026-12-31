@@ -64,7 +64,7 @@ export async function Secrets({ ownerId }: { ownerId: string }) {
       {missing.length > 0 && (
         <section className="grid gap-3">
           <h2>Not stored yet</h2>
-          <p className="text-sm text-muted-foreground">The workflow file of these projects asks for them.</p>
+          <p className="text-sm text-muted-foreground">The .anvil/environment.yml of these projects asks for them.</p>
           <DataTable
             label="Secrets not stored yet"
             stacked
