@@ -1,6 +1,8 @@
 // Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
 // a lane of its own in each column between, so it stays straight and never passes behind a node.
+// In a narrow window the same graph is turned: its columns are rows from top to bottom, with what can run at the same
+// time side by side. Only what this gives back is turned, so below everything is said as from left to right.
 
 export type Line = { from: string; to: string };
 export type Box = { x: number; y: number; width: number; height: number };
@@ -9,6 +11,11 @@ type Point = [x: number, y: number];
 const WIDTH = 208;
 const HEIGHT = 96;
 const SPACE = 20;
+// Turned, a node is as wide as the window lets it be, and one that is this narrow or less needs the height for its words.
+const WIDTHS = [WIDTH, 176, 156, 136, 120, 104];
+export const SLIM = 136;
+const SLIM_HEIGHT = 128;
+const SLIM_SPACE = 8;
 const LANE = 14;
 const GAP = 36;
 const STEP = 10;
@@ -21,10 +28,12 @@ const ALMOST = 20;
 const STARTS = 6;
 const SWEEPS = 12;
 
+// The size of a node along the way of the lines and across it, and the room between two that are side by side.
+type Shape = { along: number; across: number; space: number };
 type Spot = { id: string; column: number; lane: boolean; before: Spot[]; after: Spot[] };
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const heightOf = ({ lane }: Spot) => (lane ? LANE : HEIGHT + SPACE);
+const heightOf = ({ lane }: Spot, { across, space }: Shape) => (lane ? LANE : across + space);
 
 function columnsOf(ids: string[], lines: Line[]) {
   const spots = new Map<string, Spot>(ids.map((id) => [id, { id, column: 0, lane: false, before: [], after: [] }]));
@@ -137,14 +146,14 @@ function nearlyBest(columns: Spot[][]) {
 type Track = { spots: Spot[]; y: number; above: Map<Track, number>; below: Map<Track, number> };
 
 // Null when some track would have to be above and below another one.
-function tracksOf(columns: Spot[][], groups: Spot[][]) {
+function tracksOf(columns: Spot[][], groups: Spot[][], shape: Shape) {
   const tracks: Track[] = groups.map((spots) => ({ spots, y: 0, above: new Map(), below: new Map() }));
   const trackOf = new Map(tracks.flatMap((track) => track.spots.map((spot) => [spot, track])));
   for (const column of columns) {
     for (const [index, spot] of column.slice(1).entries()) {
       const upper = column[index]!;
       const [above, below] = [trackOf.get(upper)!, trackOf.get(spot)!];
-      const apart = Math.max((heightOf(upper) + heightOf(spot)) / 2, above.below.get(below) ?? 0);
+      const apart = Math.max((heightOf(upper, shape) + heightOf(spot, shape)) / 2, above.below.get(below) ?? 0);
       above.below.set(below, apart);
       below.above.set(above, apart);
     }
@@ -163,15 +172,15 @@ function tracksOf(columns: Spot[][], groups: Spot[][]) {
 }
 
 // The height of the middle of each spot. A line that is the only one at both of its ends is straight.
-function heightsOf(columns: Spot[][]) {
+function heightsOf(columns: Spot[][], shape: Shape) {
   let groups = columns.flat().map((spot) => [spot]);
-  let placed = tracksOf(columns, groups)!;
+  let placed = tracksOf(columns, groups, shape)!;
   const links = columns.flat().flatMap((from) => from.after.map((to) => ({ from, to })));
   const single = links.filter(({ from, to }) => from.after.length === 1 && to.before.length === 1);
   for (const { from, to } of single.toSorted((a, b) => Number(b.from.lane && b.to.lane) - Number(a.from.lane && a.to.lane))) {
     const [one, other] = [from, to].map((spot) => groups.find((group) => group.includes(spot))!) as [Spot[], Spot[]];
     const joined = [...groups.filter((group) => group !== one && group !== other), [...one, ...other]];
-    const next = tracksOf(columns, joined);
+    const next = tracksOf(columns, joined, shape);
     if (next) [groups, placed] = [joined, next];
   }
 
@@ -247,39 +256,64 @@ function draw(points: Point[]) {
     .join("");
 }
 
-export function layout(ids: string[], lines: Line[]) {
+function place(columns: Spot[][], shape: Shape, turned: boolean) {
+  const { along, across } = shape;
   const boxes = new Map<string, Box>();
-  if (!ids.length) return { boxes, path: "", heads: [], width: 0, height: 0 };
-  const found = columnsOf(ids, lines);
-  const columns = withoutCrossings(found) ?? nearlyBest(found);
-  const middles = heightsOf(columns);
+  const middles = heightsOf(columns, shape);
   const nodes = columns.flat().filter(({ lane }) => !lane);
   // A lane can be the highest or the lowest of all.
-  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - (spot.lane ? 0 : HEIGHT / 2), middles.get(spot)! + (spot.lane ? 0 : HEIGHT / 2)]);
+  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - (spot.lane ? 0 : across / 2), middles.get(spot)! + (spot.lane ? 0 : across / 2)]);
   const highest = Math.min(...edges);
   const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + AROUND]));
+  const at = (x: number, y: number): Point => (turned ? [y, x] : [x, y]);
 
   const paths: string[] = [];
+  const line = (points: Point[]) => paths.push(draw(points.map(([x, y]) => at(x, y))));
   let left = AROUND;
+  let end = 0;
   for (const column of columns) {
-    for (const spot of column) if (!spot.lane) boxes.set(spot.id, { x: left, y: y.get(spot)! - HEIGHT / 2, width: WIDTH, height: HEIGHT });
-    const right = left + WIDTH;
+    for (const spot of column) {
+      if (spot.lane) continue;
+      const [x, top] = at(left, y.get(spot)! - across / 2);
+      boxes.set(spot.id, { x, y: top, width: turned ? across : along, height: turned ? along : across });
+    }
+    const right = left + along;
+    end = right;
     const { straight, row } = uprightsOf(column, y);
     const gap = Math.max(GAP, 2 * HEAD + (row.length - 1) * STEP);
     const start = (spot: Spot) => (spot.lane ? left : right);
-    for (const { from, to } of straight) paths.push(draw([[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]));
+    for (const { from, to } of straight) line([[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]);
     for (const [index, { from, to }] of row.entries()) {
       const x = right + (gap - (row.length - 1) * STEP) / 2 + index * STEP;
       for (const source of from) {
         for (const goal of to) {
           const [begin, end] = [y.get(source)!, y.get(goal)!];
-          paths.push(draw(begin === end ? [[start(source), begin], [right + gap, end]] : [[start(source), begin], [x, begin], [x, end], [right + gap, end]]));
+          line(begin === end ? [[start(source), begin], [right + gap, end]] : [[start(source), begin], [x, begin], [x, end], [right + gap, end]]);
         }
       }
     }
     left = right + gap;
   }
-  const heads = nodes.filter(({ before }) => before.length).map(({ id }) => ({ x: boxes.get(id)!.x, y: boxes.get(id)!.y + HEIGHT / 2 }));
-  const width = Math.max(...[...boxes.values()].map((box) => box.x + box.width)) + AROUND;
-  return { boxes, path: paths.join(""), heads, width, height: Math.max(...edges) - highest + 2 * AROUND };
+  const heads = nodes
+    .filter(({ before }) => before.length)
+    .map(({ id }) => {
+      const { x, y, width, height } = boxes.get(id)!;
+      return turned ? `M${x + width / 2} ${y}l-4 -6h8z` : `M${x} ${y + height / 2}l-6 -4v8z`;
+    })
+    .join("");
+  const [width, height] = at(end + AROUND, Math.max(...edges) - highest + 2 * AROUND);
+  return { boxes, path: paths.join(""), heads, width, height };
+}
+
+// `turned` is the width of a window that is too narrow to go from left to right.
+export function layout(ids: string[], lines: Line[], turned: number | null) {
+  if (!ids.length) return { boxes: new Map<string, Box>(), path: "", heads: "", width: 0, height: 0 };
+  const found = columnsOf(ids, lines);
+  const columns = withoutCrossings(found) ?? nearlyBest(found);
+  if (turned === null) return place(columns, { along: WIDTH, across: HEIGHT, space: SPACE }, false);
+  const fitted = (across: number) =>
+    place(columns, across > SLIM ? { along: HEIGHT, across, space: SPACE } : { along: SLIM_HEIGHT, across, space: SLIM_SPACE }, true);
+  // The widest nodes that fit. If not even the slimmest do, the window shows a part of the graph.
+  const [widest, ...slimmer] = WIDTHS;
+  return slimmer.reduce((best, across) => (best.width > turned ? fitted(across) : best), fitted(widest!));
 }
