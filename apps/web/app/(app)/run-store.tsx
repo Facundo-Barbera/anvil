@@ -96,8 +96,9 @@ export function RunStore({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<StartOptions | null>(null);
   const [forms, setForms] = useState<Store["forms"]>({});
   const unstored = useRef(new Set<string>());
-  // Which state of the list this is.
+  // Which state of the list this is, and whether a newer one is on its way.
   const listed = useRef<string | null>(null);
+  const listing = useRef(false);
   // Answers can arrive in another order than they were asked for. One counts unless a newer one came before it, so that
   // a slow answer still shows while the page has already asked again. A failure is no answer, and never holds one back.
   const asked = useRef(0);
@@ -114,7 +115,9 @@ export function RunStore({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     const counts = newer("list");
+    listing.current = true;
     const answer = await read<RunSummary[]>("/api/recipes");
+    listing.current = false;
     if (!counts(Boolean(answer?.data))) return;
     listed.current = answer!.mark ?? null;
     setKnown(answer!.data);
@@ -240,7 +243,7 @@ export function RunStore({ children }: { children: ReactNode }) {
     ask: () => ({}),
     hear: (look, { marks }) => {
       // Who looks at the flows is told when anvil does not answer.
-      if (look ? marks && (look.runs !== listed.current || stale.list) : path.startsWith("/flows")) void refresh();
+      if (look ? marks && !listing.current && (look.runs !== listed.current || stale.list) : path.startsWith("/flows")) void refresh();
     },
   });
 
