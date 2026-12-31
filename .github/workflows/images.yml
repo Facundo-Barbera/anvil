@@ -1,0 +1,83 @@
+name: Images
+
+# EC2 Image Builder takes about 12 minutes, and nothing in a release needs the images, so they are built after it.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# A run that only replaces a waiting one loses nothing: each one builds for what is deployed when it starts.
+concurrency:
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'production-images' }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  build:
+    name: Build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the latest release
+        run: |
+          tag="$(git tag --list 'release-*' --sort=-version:refname | sed -n 1p)"
+          if [ -z "$tag" ]; then
+            echo "::error::There is no release yet"
+            exit 1
+          fi
+          git checkout --detach "refs/tags/$tag"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Read which worker the website asks for
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: |
+          printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
+            --fail --silent --show-error --output "$RUNNER_TEMP/variables.json" \
+            "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID"
+          for name in URL SHA256; do
+            value="$(jq -r --arg key "ANVIL_WORKER_RELEASE_$name" \
+              '.envs[] | select(.key == $key and (.target | index("production"))) | .value' \
+              "$RUNNER_TEMP/variables.json")"
+            if [ -z "$value" ]; then
+              echo "::error::ANVIL_WORKER_RELEASE_$name is not set for production in Vercel"
+              exit 1
+            fi
+            echo "WORKER_$name=$value" >> "$GITHUB_ENV"
+          done
+      - name: Sign in to AWS
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          allowed-account-ids: "800407728644"
+      - name: Build the machine images
+        run: infra/scripts/build-images.sh

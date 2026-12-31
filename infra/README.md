@@ -72,4 +72,4 @@ The stack `AnvilImages` holds one machine image for each type in `computeTypes`:
 | Has another worker | Replaces the worker, and keeps the system packages |
 | Does not exist, or cannot be looked up | Starts from Amazon Linux and installs everything |
 
-A release builds new images when the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.
+After a release, the [`Images` workflow](../docs/deploy.md) builds new images if the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.

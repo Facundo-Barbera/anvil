@@ -20,7 +20,7 @@ anvil works on the same tables while 1 runs. A migration that does not get a tab
 do $$ begin lock table public.thread_runs, public.machines; end $$;
 ```
 
-Before 4, the step "Wait for the secrets stored in AWS" also deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from. When the worker, its package list or the image definition changed, it builds them and waits, which should take 10 to 20 minutes; otherwise nothing changes. If that fails, the release shows a warning and goes on: machines keep starting from the earlier images, or install everything themselves. The next worker release builds them again, or `force_all` does.
+After a `Release` succeeds, the `Images` workflow (`.github/workflows/images.yml`) deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from, with the image definition of the latest release and the worker that web asks for. When the worker, its package list or the image definition changed, it builds them and waits, which takes about 12 minutes; otherwise nothing changes. The release does not wait for it: until the images are ready, new machines start from the earlier ones and replace the worker, or install everything themselves. If it fails, run `Images` by hand with "Run workflow"; the next successful release also tries again.
 
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 

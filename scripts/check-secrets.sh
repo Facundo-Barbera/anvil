@@ -5,8 +5,6 @@ account=800407728644
 region=us-east-1
 role="arn:aws:iam::$account:role/cdk-hnb659fds-lookup-role-$account-$region"
 
-deployer=("AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID" "AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY"
-  "AWS_SESSION_TOKEN=$AWS_SESSION_TOKEN")
 read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN < <(
   aws sts assume-role --role-arn "$role" --role-session-name anvil-release \
     --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text
@@ -41,7 +39,3 @@ while missing="$(missing_secrets | paste -sd , -)" && [ -n "$missing" ]; do
   fi
   sleep 15
 done
-
-env "${deployer[@]}" infra/scripts/build-images.sh \
-  "$(jq -r .MachinesSubnet <<< "$stack")" "$(jq -r .MachinesSecurityGroup <<< "$stack")" ||
-  echo "::warning::The machine images were not updated, so new machines install what is missing and start slower"
