@@ -98,4 +98,16 @@ Start from the example in the description of `save_recipe`, or from a stored one
 
 The helpers that a script imports from "anvil" are in `packages/recipes/src/helpers.ts`. A change there is for the versions saved after it.
 
+### When the branch moved
+
+`pushMain` moves the default branch to a commit. If the branch moved meanwhile, the run brings the commit up to date by itself, without a new approval, and with the permissions the push already needs:
+
+1. The publisher merges the commit into the default branch: one merge commit on top of its newest head, with both.
+2. On a conflict a thread with access write merges it on its own branch, keeps what both sides meant, runs the checks of the project and commits. The run shows it as `push-main-resolve-<round>`.
+3. The branch moves to that commit, or it starts again from 1 if the branch moved meanwhile. There is no limit on rounds.
+
+The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. The merge commit is not checked by CI before it lands: a flow that needs that uses `mergeQueue`, which checks exactly what it moves the branch to.
+
+This is in `packages/recipes/src/land.ts`, which the server runs for every `forward-branch` of a step named `push-main`. A forward that GitHub refuses for another reason still fails the run. A step with another name gets `refused` and decides itself, as `mergeQueue` and the flows of plans do.
+
 `Verify` runs each version of the recipes it knows once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.
