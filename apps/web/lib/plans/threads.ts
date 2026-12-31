@@ -6,6 +6,7 @@ import type { PlanSpec } from "./index";
 import type { PlanComment } from "./outline";
 
 export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id" | "model" | "effort" | "fast"> & {
+  is_rehearsal: boolean;
   latest_plan_version: number;
   approved_plan_version: number | null;
   client: { name: string } | null;
@@ -18,7 +19,7 @@ export async function listPlannedThreads(ownerId: string): Promise<PlannedThread
   const { data, error } = await adminClient()
     .from("threads")
     .select(
-      `id, title, state, state_version, waiting_for, recipe_run_id, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
+      `id, title, state, state_version, waiting_for, recipe_run_id, is_rehearsal, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
     )
     .eq("owner_id", ownerId)
     .not("latest_plan_version", "is", null)

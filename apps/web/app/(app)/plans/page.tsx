@@ -16,7 +16,8 @@ const now = () => Date.now();
 
 export default async function Plans() {
   const { id } = await requireAccess("passkey");
-  const planned = await listPlannedThreads(id);
+  // As in the list of threads, what a check of anvil made is not here. Its page still opens from its thread.
+  const planned = (await listPlannedThreads(id)).filter((thread) => !thread.is_rehearsal);
 
   return (
     <>
