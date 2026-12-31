@@ -4,20 +4,18 @@ import { after } from "next/server";
 import {
   advance,
   events,
-  recipes,
   type GitHub,
   type Host,
   type Permissions,
   type StoredArtifact,
-  type Tools,
 } from "@anvil/recipes";
 import { RepositoryError, type RepositoryChange } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
-import { hasWriteGrant } from "@/lib/github/write-grants";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { deliverDue } from "@/lib/webhooks/deliver";
-import { call, findRecipe, RecipeError, recordsOf, startRun, stepId, type RecipeRecord, type RecipeRun } from "./runs";
+import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
+import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
 
@@ -33,15 +31,12 @@ async function projectOf(run: Pick<RecipeRun, "project_id">) {
   return data;
 }
 
-// What a person starts can write, as their threads can. A bot needs its grant.
-const mayWrite = async (run: RecipeRun) => run.client_id === null || hasWriteGrant(run.project_id, run.client_id);
-
 const describeChange = ({ kind, ...values }: RepositoryChange) => {
   const target = "number" in values ? `#${values.number}` : values.branch;
   return `${kind} ${target}${"commit" in values ? ` at ${values.commit}` : ""}`;
 };
 
-const NEEDED: Record<RepositoryChange["kind"], string[]> = {
+const NEEDED: Record<RepositoryChange["kind"], NonNullable<Permissions["github"]>> = {
   "create-branch": ["contents:write"],
   "merge-into-branch": ["contents:write"],
   "forward-branch": ["contents:write"],
@@ -58,6 +53,12 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
   };
   const read = (path: string) => {
     const { repository, repositories } = connected();
+    // A bot wrote the path. It stays inside the repository, whatever the token could reach.
+    const root = `/repos/${repository}`;
+    const { pathname, origin } = new URL(`https://api.github.com${root}${path && `/${path}`}`);
+    if (origin !== "https://api.github.com" || (pathname !== root && !pathname.startsWith(`${root}/`))) {
+      throw new RepositoryError("invalid_input", `${path} is outside of the repository of the project`);
+    }
     return repositories.read(repository, path && `/${path}`);
   };
   return {
@@ -67,7 +68,7 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
       const { repository, repositories } = connected();
       const missing = NEEDED[change.kind].filter((permission) => !permissions.github?.includes(permission));
       if (missing.length) throw new Error(`The job does not declare ${missing.join(", ")}, which ${change.kind} needs`);
-      if (!(await mayWrite(run))) throw new RepositoryError("write_not_granted", "This bot has no write access to the project");
+      // It refuses what the run may not write.
       await call("record_recipe_write", { p_run_id: run.id, p_change: describeChange(change) });
       return repositories.change(repository, project.deliver_to_default, change);
     },
@@ -77,7 +78,7 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
 const shownHash = (files: StoredArtifact[]) =>
   createHash("sha256").update(files.map(({ name, sha256 }) => `${sha256} ${name}\n`).join("")).digest("hex");
 
-function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null): Host<Tools> {
+function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null): Host {
   const at = ({ job, name }: { job: string; name: string }) => ({ p_run_id: run.id, p_job: job, p_name: name });
   const titled = (name: string) => `${run.recipe}: ${name}`;
   const started = (key: { job: string; name: string }, args: Record<string, unknown>) =>
@@ -85,13 +86,10 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
       throw error instanceof RecipeError ? new RecipeError(error.code, error.message, stepId(key)) : error;
     });
   return {
-    tools: (permissions) => ({ github: gitHubFor(run, project, repositories, permissions) }),
+    github: (permissions) => gitHubFor(run, project, repositories, permissions),
 
     async startThread(key, options) {
       const access = options.access ?? (project.repository ? "read" : "none");
-      if (access === "write" && !(await mayWrite(run))) {
-        throw new RecipeError("invalid_state", `${key.name} needs write access to the project, and this bot has none`, stepId(key));
-      }
       return started(key, {
         p_kind: "thread",
         p_prompt: options.prompt,
@@ -124,21 +122,19 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
 }
 
 async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
-  for (const recipe of recipes.filter(({ on }) => on?.recipe === run.recipe)) {
-    const { data, error } = await adminClient()
-      .from("recipe_activations")
-      .select("recipe")
-      .eq("project_id", run.project_id)
-      .eq("recipe", recipe.name);
-    if (error) throw new Error(`Loading the activation failed: ${error.code}`);
-    if (!data.length) continue;
+  for (const { recipe_id: id, version, name } of await call<{ recipe_id: string; version: number; name: string }[]>("following_recipes", { p_run_id: run.id })) {
     await startRun({
       clientId: run.client_id,
       projectId: run.project_id,
-      recipe: recipe.name,
+      recipe: { id, name },
+      version,
       inputs: {},
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
-      idempotencyKey: `after:${run.id}:${recipe.name}`,
+      idempotencyKey: `after:${run.id}:${name}`,
+    }).catch((error) => {
+      // What this run did is done, whether another recipe can follow it or not.
+      if (!(error instanceof RecipeError)) throw error;
+      console.error("A recipe could not follow a run", run.id, id, error.message);
     });
   }
 }
@@ -147,12 +143,12 @@ const save = (run: RecipeRun, state: string, rest: Record<string, unknown> = {})
   call<boolean>("save_recipe_run", { p_run_id: run.id, p_state: state, ...rest });
 
 async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
-  const recipe = findRecipe(run.recipe);
-  if (recipe?.version !== run.version) {
-    await save(run, "failed", { p_failure: `It started with version ${run.version} of ${run.recipe}, and anvil now has ${recipe ? `version ${recipe.version}` : "no recipe with that name"}` });
+  if (!run.recipe_id) {
+    await save(run, "failed", { p_failure: `There is no stored version ${run.version} of ${run.recipe}` });
     return;
   }
-  const [project, records] = await Promise.all([projectOf(run), recordsOf([run.id])]);
+  const [project, records, { source, helpers, definition }] = await Promise.all([projectOf(run), recordsOf([run.id]), versionOf(run.recipe_id, run.version)]);
+  const recipe = { source, helpers: helpers.source, definition };
   const outcome = await advance(recipe, { input: run.inputs, event: run.event, records }, hostFor(run, project, repositories));
   if (outcome.state === "done") {
     await startFollowing(run, outcome.outputs);
@@ -200,7 +196,7 @@ async function advanceRecipes() {
   if (!connected) return;
   await lookForEvents(connected.repositories);
   for (;;) {
-    const [run] = await call<RecipeRun[]>("claim_recipe_run", { p_until: new Date(Date.now() + LEASE_MS).toISOString() });
+    const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: new Date(Date.now() + LEASE_MS).toISOString() });
     if (!run) break;
     try {
       await pass(run, connected.repositories);

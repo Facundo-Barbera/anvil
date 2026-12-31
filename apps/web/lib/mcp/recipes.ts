@@ -1,6 +1,7 @@
 import "server-only";
 import type { Outputs } from "@anvil/recipes";
-import { activeRecipes, answerWait, call, RecipeError, recordsOf, setActive, startRun, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
+import { activeRecipes, answerWait, call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
+import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { ToolError } from "./errors";
@@ -70,7 +71,29 @@ async function load(bot: BotIdentity, id: string) {
   return data;
 }
 
+const by = ({ client_id, client }: { client_id: string | null; client: { name: string } | null }) => (client_id === null ? "owner" : (client?.name ?? "a bot"));
+
+// What a tool calls a recipe: its name, in a project or for all of them.
+async function named(bot: BotIdentity, name: string, project?: string) {
+  const projectId = project === undefined ? null : (await findProject(bot, project)).id;
+  return { ownerId: bot.ownerId, projectId, name };
+}
+
+// The one that is exactly there. A general one is not touched through a project that only uses it.
+async function exact(bot: BotIdentity, name: string, project?: string) {
+  const where = await named(bot, name, project);
+  const recipe = await translated(findRecipe(where));
+  if (recipe.project_id === where.projectId) return recipe;
+  throw new ToolError("not_found", `${project} has no recipe of its own named ${name}. The one it uses is for every project: leave project out.`);
+}
+
 const get = async (bot: BotIdentity, id: string) => present(await load(bot, id), await recordsOf([id]));
+
+async function projectNames(bot: BotIdentity) {
+  const { data, error } = await adminClient().from("projects").select("id, name").eq("owner_id", bot.ownerId).returns<{ id: string; name: string }[]>();
+  if (error) throw new Error(`Loading the projects failed: ${error.code}`);
+  return { names: new Map(data.map(({ id, name }) => [id, name])) };
+}
 
 export const botRecipes = {
   get,
@@ -85,15 +108,56 @@ export const botRecipes = {
     return data.map((run) => present(run, records.filter(({ run_id }) => run_id === run.id)));
   },
 
+  async list(bot: BotIdentity, project?: string) {
+    const [recipes, projects] = await Promise.all([recipesOf(bot.ownerId), project === undefined ? projectNames(bot) : findProject(bot, project)]);
+    const shown = "id" in projects ? usableIn(recipes, projects.id) : recipes;
+    return shown.map(({ name, project_id, latest_version, latest: { definition, ...saved } }) => ({
+      recipe: name,
+      project: project_id && ("id" in projects ? project! : (projects.names.get(project_id) ?? null)),
+      version: latest_version,
+      title: definition.title,
+      description: definition.description,
+      inputs: definition.inputs,
+      starts_after: definition.on?.recipe ?? null,
+      saved_by: by(saved),
+      saved_at: saved.created_at,
+    }));
+  },
+
+  async read(bot: BotIdentity, name: string, project?: string, version?: number) {
+    const recipe = await translated(findRecipe(await named(bot, name, project)));
+    const [stored, versions] = await Promise.all([translated(versionOf(recipe.id, version ?? recipe.latest_version)), versionsOf(recipe.id)]);
+    return {
+      recipe: recipe.name,
+      project: recipe.project_id && project!,
+      version: stored.version,
+      latest_version: recipe.latest_version,
+      source: stored.source,
+      versions: versions.map((entry) => ({ version: entry.version, saved_by: by(entry), saved_at: entry.created_at })),
+    };
+  },
+
+  async save(bot: BotIdentity, input: { recipe: string; project?: string; baseVersion?: number; source: string }) {
+    const where = await named(bot, input.recipe, input.project);
+    const { version, definition } = await translated(saveRecipe({ ...where, baseVersion: input.baseVersion ?? null, source: input.source, clientId: bot.id }));
+    return { recipe: input.recipe, project: input.project ?? null, version, title: definition.title, inputs: definition.inputs };
+  },
+
+  async remove(bot: BotIdentity, name: string, project?: string) {
+    await translated(deleteRecipe((await exact(bot, name, project)).id));
+  },
+
   async activate(bot: BotIdentity, project: string, recipe: string, active: boolean, inputs: Outputs) {
     const { id } = await findProject(bot, project);
-    await setActive(id, recipe, active, inputs);
+    await translated(setActive({ ownerId: bot.ownerId, projectId: id, name: recipe }, active, inputs));
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; inputs: Outputs; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
-    const run = await translated(startRun({ ...input, clientId: bot.id, projectId }));
+    const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
+    const { inputs, idempotencyKey, version = recipe.latest_version } = input;
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, idempotencyKey }));
     return get(bot, run.id);
   },
 

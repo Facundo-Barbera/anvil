@@ -16,6 +16,8 @@ export const draft = z.object({
 
 // The words of a RecipeError are for bots, except where it says what to write.
 const recipeRefusals: Record<RecipeError["code"], string | null> = {
+  version_conflict: null,
+  write_not_granted: null,
   invalid_input: null,
   not_found: "This is no longer there. Reload the page.",
   invalid_state: "This has an answer already, or the flow has ended.",

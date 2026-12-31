@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Outputs } from "./engine.js";
+import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 const checks = z.object({

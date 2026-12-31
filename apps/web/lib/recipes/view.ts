@@ -1,5 +1,5 @@
 import "server-only";
-import { recipes, type InputMeta, type Outputs } from "@anvil/recipes";
+import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { e2e } from "@/lib/access";
 import { directory } from "@/lib/delegation/sources";
@@ -8,8 +8,9 @@ import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
-import { activeRecipes, answerWait, call, findRecipe, RecipeError, setActive, startRun, stepId, type RecipeRun } from "./runs";
+import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
 import { answererOf, commitOf, failedStepOf, isOpen, picturesOf, plainFailure, pullRequestOf, stepsOf, titleOf, type JoinedRecord } from "./steps";
+import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
 type Row = RecipeRun & { project: { name: string; repository: string | null }; client: { name: string } | null };
 
@@ -29,13 +30,6 @@ async function joinedRecords(runIds: string[]) {
     .returns<JoinedRecord[]>();
   if (error) throw new Error(`Loading the records of the runs failed: ${error.code}`);
   return data;
-}
-
-// What a run was asked, in the words of whoever asked. A recipe that changed since may not read old inputs.
-function askedOf(run: RecipeRun) {
-  const recipe = findRecipe(run.recipe);
-  const inputs = recipe?.version === run.version ? recipe.input.safeParse(run.inputs) : null;
-  return inputs?.success ? recipe!.asked(inputs.data) : String(run.inputs.request ?? run.inputs.spec ?? run.inputs.title ?? run.recipe);
 }
 
 const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client?.name ?? "an unknown bot"));
@@ -69,9 +63,10 @@ function asksOf(run: Row, records: JoinedRecord[]) {
 const headOf = (run: RecipeRun, records: JoinedRecord[]) =>
   records.map(({ result }) => (result?.thread_id ? commitOf(result.outputs) : null)).findLast(Boolean) ?? commitOf(run.inputs);
 
-function present(run: Row, records: JoinedRecord[]) {
-  const recipe = findRecipe(run.recipe);
-  const asked = askedOf(run);
+type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
+
+function present(run: Row, recipe: Declared, records: JoinedRecord[]) {
+  const asked = run.asked ?? run.recipe;
   const failedStep = failedStepOf(run, records);
   const now = isOpen(run) ? records.filter(({ state }) => state === "pending") : [];
   return {
@@ -108,8 +103,9 @@ export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   if (error) throw new Error(`Loading the runs failed: ${error.code}`);
   // What ended says enough by itself, except a run from before anvil stored where it failed.
   const looked = data.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
-  const records = Map.groupBy(await joinedRecords(looked.map(({ id }) => id)), ({ run_id }) => run_id);
-  return data.map((run) => present(run, records.get(run.id) ?? []));
+  const [found, declared] = await Promise.all([joinedRecords(looked.map(({ id }) => id)), declaredBy(data)]);
+  const records = Map.groupBy(found, ({ run_id }) => run_id);
+  return data.map((run) => present(run, declared(run), records.get(run.id) ?? []));
 }
 
 async function ownRun(owner: Owner, id: string) {
@@ -121,11 +117,12 @@ async function ownRun(owner: Owner, id: string) {
 export async function getRun(owner: Owner, id: string) {
   const run = await ownRun(owner, id);
   if (!run) return null;
-  const [records, bots] = await Promise.all([joinedRecords([id]), directory.bots()]);
+  const [records, bots, declared] = await Promise.all([joinedRecords([id]), directory.bots(), declaredBy([run])]);
+  const recipe = declared(run);
   const threadIds = [...new Set(records.flatMap(({ thread_id }) => thread_id ?? []))];
   const costOf = await threadCosts(threadIds);
   const nameOf = (by: string) => (by === "owner" ? "you" : (bots.find((bot) => by === `bot ${bot.id}`)?.name ?? "a bot"));
-  const steps = stepsOf({ run, recipe: findRecipe(run.recipe), records, by: starterOf(run), nameOf });
+  const steps = stepsOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps.flat()) {
@@ -133,7 +130,7 @@ export async function getRun(owner: Owner, id: string) {
     counted.add(step.threadId);
     step.cost = costOf(step.threadId);
   }
-  return { ...present(run, records), steps, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  return { ...present(run, recipe, records), steps, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;
@@ -175,40 +172,46 @@ export async function cancelRun(owner: Owner, id: string) {
   if (run.state !== "canceled") await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
 }
 
-type Shape = { type?: string; enum?: string[]; default?: unknown; items?: Shape } & Partial<InputMeta>;
-
-// The fields of a recipe come from its input. One without a title is not for people and keeps its default.
-function fieldsOf(input: z.ZodType) {
-  const { properties = {}, required = [] } = z.toJSONSchema(input, { io: "input" }) as { properties?: Record<string, Shape>; required?: string[] };
-  return Object.entries(properties).flatMap(([name, { type, enum: options, default: preset, title, long, words, from, example }]) => {
-    if (!title) return [];
-    const kind = options ? "choice" : type === "array" ? "list" : type === "boolean" ? "switch" : type === "integer" ? "number" : "text";
+// The fields of a recipe come from its inputs. One without a title is not for people and keeps its default, and so does
+// one that no field can show.
+function fieldsOf(inputs: Definition["inputs"]) {
+  return Object.entries(inputs).flatMap(([name, input]) => {
+    const { type, title, example, from, optional, default: preset } = input;
+    if (!title || type === "json") return [];
     return [
       {
-        name, kind, title, preset, example,
-        long: long ?? false,
+        name, kind: type, title, preset, example,
+        long: ("long" in input && input.long) || false,
         from: from ?? null,
-        required: required.includes(name),
-        options: (options ?? []).map((value) => ({ value, label: words?.[value] ?? value })),
+        required: !optional && preset === undefined,
+        options: type === "choice" ? Object.entries(input.options).map(([value, label]) => ({ value, label })) : [],
       } as const,
     ];
   });
 }
 
-const offered = recipes.map(({ name, version, title, description, input, steps }) => ({
-  name, version, title, description,
-  fields: fieldsOf(input),
-  steps: steps.filter(({ sometimes }) => !sometimes).map(({ names }) => Object.entries(names).map(([id, label]) => ({ id, label }))),
-}));
+const offeredOf = ({ id, name, project_id, latest_version, latest: { definition } }: StoredRecipe) => ({
+  id, name,
+  version: latest_version,
+  title: definition.title,
+  description: definition.description,
+  // Null for one that every project can use.
+  projectId: project_id,
+  // The recipe it starts after by itself, where it is on.
+  after: definition.on?.recipe ?? null,
+  fields: fieldsOf(definition.inputs),
+  steps: definition.steps.filter(({ sometimes }) => !sometimes).map(({ names }) => Object.entries(names).map(([step, label]) => ({ id: step, label }))),
+});
 
-export type Offered = (typeof offered)[number];
+export type Offered = ReturnType<typeof offeredOf>;
 export type InputField = Offered["fields"][number];
 
-// Everything a person needs to start a run: the projects, which recipes are on in each one, and the threads that pushed
+// Everything a person needs to start a run: the projects, what each one can use and has on, and the threads that pushed
 // something a recipe can work with.
 export async function startOptions({ id, email }: Owner) {
-  const [projects, pushed] = await Promise.all([
+  const [projects, recipes, pushed] = await Promise.all([
     directory.projects(),
+    recipesOf(id),
     adminClient()
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
@@ -221,12 +224,14 @@ export async function startOptions({ id, email }: Owner) {
   if (pushed.error) throw new Error(`Loading the pushed threads failed: ${pushed.error.code}`);
   const active = await activeRecipes(projects.map((project) => project.id));
   return {
-    recipes: offered,
+    recipes: recipes.map(offeredOf),
     projects: projects
       .filter(({ repository }) => repository)
       .map((project) => ({
         id: project.id,
         name: project.name,
+        // The ids of the recipes it can use. Its own win over general ones with the same name.
+        recipes: usableIn(recipes, project.id).map((recipe) => recipe.id),
         active: Object.fromEntries(active.filter(({ project_id }) => project_id === project.id).map(({ recipe, inputs }) => [recipe, inputs])),
       })),
     pushed: pushed.data.map(({ id: thread, title, project_id, delivery }) => ({
@@ -245,18 +250,66 @@ async function ownProject({ id }: Owner, projectId: string) {
 
 export async function turn(owner: Owner, projectId: string, recipe: string, on: boolean) {
   await ownProject(owner, projectId);
-  if (!findRecipe(recipe)) throw new RecipeError("not_found", "There is no such recipe.");
-  await setActive(projectId, recipe, on, {});
+  await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe, inputs }: { id: string; projectId: string; recipe: string; inputs: Outputs }) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs }: { id: string; projectId: string; recipe: string; inputs: Outputs }) {
   await ownProject(owner, projectId);
+  const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, inputs, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, idempotencyKey: id });
   } catch (error) {
-    if (!(error instanceof RecipeError) || !error.issues.length) throw error;
-    const fields = offered.find(({ name }) => name === recipe)?.fields;
-    const problems = error.issues.map(({ path, message }) => `${fields?.find(({ name }) => name === path[0])?.title ?? String(path[0])}: ${message}`);
-    throw new RecipeError("invalid_input", problems.join(". "));
+    if (!(error instanceof RecipeError) || !error.problems.length) throw error;
+    const fields = recipe.latest.definition.inputs;
+    throw new RecipeError("invalid_input", error.problems.map(({ input, message }) => `${fields[input]?.title ?? input}: ${message}`).join(". "));
   }
+}
+
+const authorOf = ({ client_id, client }: { client_id: string | null; client: { name: string } | null }) => (client_id === null ? "you" : (client?.name ?? "an unknown bot"));
+
+// One recipe with the source of a version, the latest if none is asked for, and who saved each one. A deleted recipe
+// still shows, because its runs do.
+export async function getRecipe({ id: ownerId }: Owner, id: string, version?: number) {
+  const { data, error } = await adminClient()
+    .from("recipes")
+    .select("name, project_id, latest_version, deleted_at")
+    .eq("id", id)
+    .eq("owner_id", ownerId)
+    .maybeSingle<Pick<StoredRecipe, "name" | "project_id" | "latest_version"> & { deleted_at: string | null }>();
+  if (error) throw new Error(`Loading the recipe failed: ${error.code}`);
+  if (!data) return null;
+  const [stored, versions] = await Promise.all([versionOf(id, version ?? data.latest_version), versionsOf(id)]);
+  const { title, description, inputs, steps, jobs } = stored.definition;
+  return {
+    id,
+    name: data.name,
+    projectId: data.project_id,
+    latestVersion: data.latest_version,
+    deleted: data.deleted_at !== null,
+    version: stored.version,
+    source: stored.source,
+    title, description, steps, jobs,
+    fields: fieldsOf(inputs),
+    versions: versions.map((entry) => ({ version: entry.version, by: authorOf(entry), createdAt: entry.created_at })),
+  };
+}
+
+// What a person saves is theirs, so what runs it needs no write access of a bot.
+export async function saveForPerson(owner: Owner, { projectId, name, baseVersion, source }: { projectId: string | null; name: string; baseVersion: number | null; source: string }) {
+  if (projectId) await ownProject(owner, projectId);
+  const { id, version } = await saveRecipe({ ownerId: owner.id, projectId, name, baseVersion, source, clientId: null });
+  return { id, version };
+}
+
+export async function deleteForPerson({ id: ownerId }: Owner, id: string) {
+  if (!(await recipesOf(ownerId)).some((recipe) => recipe.id === id)) throw new RecipeError("not_found", "There is no such recipe.");
+  await deleteRecipe(id);
+}
+
+// What a run really runs: the source and the shape of its own version.
+export async function recipeOfRun(owner: Owner, runId: string) {
+  const run = await ownRun(owner, runId);
+  if (!run?.recipe_id) return null;
+  const { source, definition, ...stored } = await versionOf(run.recipe_id, run.version);
+  return { recipeId: run.recipe_id, name: run.recipe, version: run.version, by: authorOf(stored), source, title: definition.title, steps: definition.steps, jobs: definition.jobs };
 }

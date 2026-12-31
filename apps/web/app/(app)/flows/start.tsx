@@ -169,10 +169,11 @@ function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered
   const { turn } = useRuns();
   const [error, setError] = useState<string>();
   const on = recipe.name in project.active;
+  // Only what starts by itself after another flow is turned on. Every flow can be started.
+  const { after } = recipe;
 
   async function flip() {
     setError(undefined);
-    onOpen(!on);
     setError((await turn(project.id, recipe.name, !on)).error);
   }
 
@@ -181,33 +182,28 @@ function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered
       <div className="grid gap-2">
         <CardHeader>
           <CardTitle>{recipe.title}</CardTitle>
-          <StatusBadge icon={on ? Check : Minus} tone={on ? "neutral" : "closed"}>
-            {on ? `On for ${project.name}` : `Off for ${project.name}`}
-          </StatusBadge>
+          {after && (
+            <StatusBadge icon={on ? Check : Minus} tone={on ? "neutral" : "closed"}>
+              {on ? `On for ${project.name}` : `Off for ${project.name}`}
+            </StatusBadge>
+          )}
         </CardHeader>
         <p className="max-w-[70ch] text-prose text-muted-foreground">{recipe.description}</p>
       </div>
       {error && <Notice kind="error" title={error} />}
       <div className="flex flex-wrap gap-2">
-        {on ? (
-          <>
-            <Button variant={open ? "soft" : "primary"} aria-expanded={open} aria-label={`${open ? "Close" : "Set up and start"}: ${recipe.title}`} onClick={() => onOpen(!open)}>
-              <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
-              {open ? "Close" : "Set up and start"}
-            </Button>
-            <Button variant="ghost" aria-label={`Turn off: ${recipe.title}`} onClick={() => void flip()}>
-              <PowerOff aria-hidden />
-              Turn off
-            </Button>
-          </>
-        ) : (
-          <Button aria-label={`Turn on: ${recipe.title}`} onClick={() => void flip()}>
-            <Power aria-hidden />
-            Turn on
+        <Button variant={open ? "soft" : "primary"} aria-expanded={open} aria-label={`${open ? "Close" : "Set up and start"}: ${recipe.title}`} onClick={() => onOpen(!open)}>
+          <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
+          {open ? "Close" : "Set up and start"}
+        </Button>
+        {after && (
+          <Button variant="ghost" aria-label={`Turn ${on ? "off" : "on"}: ${recipe.title}`} onClick={() => void flip()}>
+            {on ? <PowerOff aria-hidden /> : <Power aria-hidden />}
+            {on ? "Turn off" : "Turn on"}
           </Button>
         )}
       </div>
-      {on && open && <StartForm recipe={recipe} project={project} pushed={pushed} />}
+      {open && <StartForm recipe={recipe} project={project} pushed={pushed} />}
     </Card>
   );
 }
@@ -258,9 +254,9 @@ export function Start() {
         />
       </div>
       {add}
-      {options.recipes.map((recipe) => (
+      {options.recipes.filter(({ id }) => project.recipes.includes(id)).map((recipe) => (
         <RecipeCard
-          key={recipe.name}
+          key={recipe.id}
           recipe={recipe}
           project={project}
           pushed={options.pushed}

@@ -17,6 +17,7 @@ export type ToolErrorCode =
   | "stale_plan"
   | "not_delegated"
   | "own_plan"
+  | "version_conflict"
   | "owner_decides"
   | "approval_pending"
   | "owned_by_recipe";

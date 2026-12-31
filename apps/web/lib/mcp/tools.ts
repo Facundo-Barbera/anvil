@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { recipes } from "@anvil/recipes";
 import { planContent } from "@/lib/plans";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { reviewUrl, threadUrl } from "./links";
@@ -38,7 +37,10 @@ const stateChange = z.object({ thread_id: threadId, state, state_version: stateV
 
 const values = z.record(z.string(), z.unknown());
 const runId = z.string().min(1).max(100);
-const recipeName = z.enum(recipes.map(({ name }) => name) as [string, ...string[]]);
+const recipeName = text.describe("Its name, any text. The one of a project wins over a general one with the same name");
+const recipePlace = projectName.optional().describe("The project it belongs to, by name or repository. Without it, it is general: every project can use it");
+const recipeVersion = z.int().positive();
+const declaredInputs = values.describe("What a run needs, by name: type, title, default, options and optional");
 const activation = z.object({ recipe: z.string(), inputs: values });
 
 const recipeStatus = z.object({
@@ -76,6 +78,56 @@ const recipeStatus = z.object({
     }),
   ),
 });
+
+// What a bot that never saw this repository needs to write a recipe. Its skill has more, see Recipes there.
+const HOW_TO_WRITE = `source is one JavaScript module, no TypeScript and no zod. It runs in an engine of its own without network, files, process, timers or console, and can import only from "anvil". It has a default export:
+
+import { mergePr, openPr, pushed } from "anvil";
+
+export default {
+  title: "Check twice, then fix",                       // for people
+  description: "Two threads look, one fixes, and whoever started it merges.",
+  asked: ({ topic }) => topic,                         // what a run was asked, in words. Its first line names the run
+  inputs: {                                            // plain data. type is text, list, choice, number, switch or json
+    topic: { type: "text", title: "What to look at", long: true },
+    model: { type: "choice", title: "Model", options: { sonnet: "Simple work", opus: "Hard work" }, default: "sonnet" },
+  },
+  steps: [                                             // labels in order, as job/name. Names in one entry run together
+    { names: { "bugs/look": "Look for bugs", "tests/look": "Look for missing tests" } },
+    { names: { "fix/fix": "Fix what they found" } },
+    { names: { "fix/open-pr": "Open the pull request" } },
+    { names: { "fix/ci": "Checks on GitHub" } },
+    { names: { "fix/review": "Review" } },
+    { names: { "fix/merge-pr": "Merge it" }, sometimes: true },
+  ],
+  jobs: {                                              // jobs without needs start at once, side by side
+    bugs: { run: ({ input, thread }) => thread("look", { model: input.model, prompt: \`Look for bugs in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
+    tests: { run: ({ input, thread }) => thread("look", { model: input.model, prompt: \`Look for missing tests in: \${input.topic}. Change nothing. Call set_outputs with "found", a list of texts.\` }) },
+    fix: {
+      needs: ["bugs", "tests"],                        // waits for both, and gets their outputs
+      permissions: { github: ["contents:write", "pull_requests:write"] },
+      async run({ input, needs, thread, step, wait }) {
+        const found = [...(needs.bugs.found ?? []), ...(needs.tests.found ?? [])];
+        if (!found.length) return { outputs: { found: 0 } };
+        const work = await thread("fix", { access: "write", model: input.model, prompt: "Fix these and commit:\\n" + found.join("\\n") });
+        const { branch, commit } = pushed(work);
+        const pr = await openPr({ step }, { branch, title: "Fix " + input.topic.split("\\n")[0], body: found.join("\\n") });
+        const ci = await wait("ci", { event: "github.checks", match: { sha: commit } });
+        if (ci.outputs.conclusion !== "success") throw new Error("CI failed: " + ci.outputs.summary);
+        const answer = await wait("review", { ask: \`Merge \${pr.outputs.url}?\`, choices: ["merge", "leave open"] });
+        return answer.outputs.choice === "merge" ? mergePr({ step }, { pr, commit }) : pr;
+      },
+    },
+  },
+};
+
+The three verbs, each with a name (a-z, 0-9, -) used once in its job. In a loop, add the round to the name.
+- thread(name, { prompt, access: "none" | "read" | "write", model, title, continue }) runs an agent. It returns outputs (what it passed to set_outputs, plus delivery), response, thread_id and artifacts. continue is the thread_id of an earlier one.
+- step(name, async ({ github, now, random }) => ({ outputs })) runs code once. step(name, { runsOn: "ec2-small", commands: ["npm test"], setup: ["docker"], artifacts: ["report/"] }) runs commands on a machine, without an agent.
+- wait(name, { ask, choices, note_for, show, for: "owner" }) asks whoever started the run, or only the owner. It returns outputs.choice and outputs.note. wait(name, { event: "github.checks", match: { sha } }) returns outputs.conclusion, "success" or "failure", and outputs.summary.
+Each run of a job returns { outputs: { ... } }. An error it throws fails the run.
+anvil runs the script again from its first line whenever something it waited for is there, and a verb with a result returns it at once. So code outside a step only decides: no time, no random numbers.
+github, only in a step: read(path) such as "commits/<sha>", defaultBranch(), and change({ kind, ... }), which needs the permissions of the job.`;
 
 const eitherId = { thread_id: threadId.optional(), recipe_run_id: runId.optional() };
 const oneId = ({ thread_id, recipe_run_id }: { thread_id?: string; recipe_run_id?: string }) =>
@@ -227,7 +279,7 @@ export const tools = [
   tool({
     name: "list_projects",
     description:
-      "List the projects you can use in create_thread: the repository of each one, or null without one, whether you have write access to it now and until when, and whether its owner lets threads push to the default branch, and its active recipes.",
+      "List the projects you can use in create_thread: the repository of each one, or null without one, whether you have write access to it now and until when, and whether its owner lets threads push to the default branch, and the recipes that are turned on in it with their default inputs. list_recipes shows every recipe.",
     input: z.strictObject({}),
     output: z.object({
       projects: z.array(
@@ -247,8 +299,77 @@ export const tools = [
     },
   }),
   tool({
+    name: "list_recipes",
+    description:
+      "List the stored recipes, with their inputs. A recipe is a script that runs threads, code and waits in order, with branches that run side by side. With project, the ones that project can use. Without it, all of them, and project says where each one belongs: null is general.",
+    input: z.strictObject({ project: projectName.optional() }),
+    output: z.object({
+      recipes: z.array(
+        z.object({
+          recipe: z.string(),
+          project: z.string().nullable(),
+          version: recipeVersion,
+          title: z.string(),
+          description: z.string(),
+          inputs: declaredInputs,
+          starts_after: z.string().nullable().describe("The recipe it starts after by itself, in the projects where it is turned on"),
+          saved_by: z.string(),
+          saved_at: z.string(),
+        }),
+      ),
+    }),
+    annotations: reads,
+    async run({ project }, { bot }) {
+      return { recipes: await botRecipes.list(bot, project) };
+    },
+  }),
+  tool({
+    name: "get_recipe",
+    description: "Read the source of a recipe and who saved each of its versions. Without version it is the latest. Keep latest_version: save_recipe needs it as base_version.",
+    input: z.strictObject({ recipe: recipeName, project: recipePlace, version: recipeVersion.optional() }),
+    output: z.object({
+      recipe: z.string(),
+      project: z.string().nullable().describe("null: it is general, so leave project out when you save it"),
+      version: recipeVersion,
+      latest_version: recipeVersion,
+      source: z.string(),
+      versions: z.array(z.object({ version: recipeVersion, saved_by: z.string(), saved_at: z.string() })),
+    }),
+    annotations: reads,
+    async run({ recipe, project, version }, { bot }) {
+      return botRecipes.read(bot, recipe, project, version);
+    },
+  }),
+  tool({
+    name: "save_recipe",
+    description: `Create a recipe, or save a new version of one. Nothing else is needed before start_recipe. Every save is a version that never changes, and the runs that exist keep theirs. A run of a version you saved writes to GitHub only where you have write access. version_conflict means that somebody saved after the version you started from. An error says what is wrong and where.\n\n${HOW_TO_WRITE}`,
+    input: z.strictObject({
+      recipe: recipeName,
+      project: recipePlace,
+      base_version: recipeVersion.optional().describe("The version you started from, as get_recipe says. Leave it out only for a new recipe"),
+      source: z.string().min(1).describe("The whole script, not only what changed"),
+    }),
+    output: z.object({ recipe: z.string(), project: z.string().nullable(), version: recipeVersion, title: z.string(), inputs: declaredInputs }),
+    annotations: writes,
+    async run({ recipe, project, base_version, source }, { bot }) {
+      return botRecipes.save(bot, { recipe, project, baseVersion: base_version, source });
+    },
+  }),
+  tool({
+    name: "delete_recipe",
+    description: "Delete a recipe with all its versions from what can be started. Its runs go on and still show. Saving one with the same name later brings the name back.",
+    input: z.strictObject({ recipe: recipeName, project: recipePlace }),
+    output: z.object({ deleted: z.boolean() }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+    async run({ recipe, project }, { bot }) {
+      await botRecipes.remove(bot, recipe, project);
+      return { deleted: true };
+    },
+  }),
+  tool({
     name: "activate_recipe",
-    description: `Turn a recipe on or off for a project, with inputs that every run starts from. A recipe is a script that runs threads, code and waits in order. It returns the recipes that are now active.\n${recipes.map(({ name, description }) => `- ${name}: ${description}`).join("\n")}`,
+    description:
+      "Only for two things, because every recipe can be started without it: to store default inputs of a project, and to turn on a recipe with starts_after, so that it starts by itself after that one. Its defaults have to be enough then. active false forgets both. It returns what is on.",
     input: z.strictObject({
       project: projectName,
       recipe: recipeName,
@@ -264,17 +385,18 @@ export const tools = [
   tool({
     name: "start_recipe",
     description:
-      "Start a run of a recipe that is active for the project. An error lists the inputs it needs. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner.",
+      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner.",
     input: z.strictObject({
       project: projectName,
       recipe: recipeName,
-      inputs: values.default({}).describe("Added to the inputs of the activation"),
+      version: recipeVersion.optional(),
+      inputs: values.default({}).describe("Added to the default inputs of the project"),
       idempotency_key: z.string().min(1).optional(),
     }),
     output: recipeStatus,
     annotations: writes,
-    async run({ project, recipe, inputs, idempotency_key }, { bot, wakeRecipes }) {
-      const run = await botRecipes.start(bot, { project, recipe, inputs, idempotencyKey: idempotency_key });
+    async run({ project, recipe, version, inputs, idempotency_key }, { bot, wakeRecipes }) {
+      const run = await botRecipes.start(bot, { project, recipe, version, inputs, idempotencyKey: idempotency_key });
       wakeRecipes();
       return run;
     },

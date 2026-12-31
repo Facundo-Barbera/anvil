@@ -1,6 +1,8 @@
 # Recipes
 
-A recipe is a versioned script that runs threads, code and waits in order. anvil runs it and stores what each part returns. It never decides what a result means: everything with an opinion, such as pull requests, queues and reviews, is in the recipes and their actions, in `packages/recipes`. A single thread needs no recipe.
+A recipe is a script that runs threads, code and waits in order. It is data, not code of anvil: it is stored in the database with its versions, and a person or a bot creates, edits, runs and deletes it without a release. anvil runs it and stores what each part returns. It never decides what a result means: everything with an opinion, such as pull requests, queues and reviews, is in the recipes and the helpers they import. A single thread needs no recipe.
+
+Six recipes were code until they were stored. A migration put them there once, as general ones. They are like any other now, so what they do is whatever their last version says, and no release brings one back:
 
 | Recipe | What it does |
 | --- | --- |
@@ -17,13 +19,38 @@ On screen a recipe is called a flow, so nobody confuses it with a GitHub workflo
 
 - **Needs you**: the open waits that are for the person, with what is needed to decide each one, and a button for each choice. Those are the waits for the owner and the ones of runs that the person started. The number in the sidebar counts the same. It is the same answer as `reply`, and the audit log says who gave it.
 - **Runs**: the runs of the person and of all their bots. An open one shows its steps in order, and those that ran at the same time together. Which steps are still to come is only known from `steps` of the recipe. A run that asks its bot something says so, such as "Waiting for Vulcano", and its page has the question. The person can answer it there too.
-- **Start**: turns a recipe on for a project and starts it, with a form made from its `input`.
+- **Start**: starts any recipe the project can use, with a form made from its `inputs`. Only one that starts by itself after another is turned on here.
 
 A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_id` says which bot started it, and null means the person did. The browser names the runs it starts, so a run shows before anvil stored it and a start that arrives twice counts once. A run that a person started writes with the rights of that person, as a thread from the composer does. Runs of checks have `is_test`: they send no email, and only the user of the checks has them in the list.
 
-## Over MCP
+## Stored recipes
 
-A project uses a recipe after `activate_recipe`, which can also store its default inputs. `start_recipe` starts a run. `status`, `reply` and `cancel` take its `recipe_run_id`.
+| Table | What it keeps |
+| --- | --- |
+| `recipes` | A name, its owner, and its project, or null for a general one that every project can use. The one of a project wins over a general one with the same name |
+| `recipe_versions` | One row for each save: the source, what it declares, the helpers it runs with, and who saved it (`client_id`, null for the owner). A trigger refuses any change |
+| `recipe_helpers` | The text of `helpers.ts` as it was, by its hash |
+
+- `save_recipe` takes the version it started from, and refuses with `version_conflict` if there is a newer one. A deleted recipe that is saved again goes on counting its versions.
+- `recipe_runs.recipe_id` and `version` are the exact version of a run. It runs that source with those helpers to the end, so neither an edit, a delete nor a release changes a run that is open, or how an old one looks. `asked` is stored when it starts.
+- What stays in anvil is what the verbs do: starting threads and machines, changing GitHub, and looking for events.
+- `recipe_activations` keeps the default inputs of a project, and turns on the recipes that start after another one (`on`). Nothing else needs it.
+- A run writes only if whoever started it may write to the project, and the bot that saved its version may too (`recipe_may_write`). What a person starts or saves needs nothing.
+
+Over MCP: `list_recipes`, `get_recipe`, `save_recipe`, `delete_recipe`, `start_recipe` and `activate_recipe`. The description of `save_recipe` is what a bot needs to write one, and `skill/SKILL.md` has more. `status`, `reply` and `cancel` take the `recipe_run_id` of a run.
+
+For the screens, `apps/web/lib/recipes/view.ts` has `startOptions` (what each project can use, with its form), `getRecipe` (one, with its versions and source), `saveForPerson`, `deleteForPerson` and `recipeOfRun` (the source and the shape of the version of a run). They answer at `/api/recipes/start`, `/api/recipes/stored`, `/api/recipes/stored/<id>?version=` and `/api/recipes/<run id>/source`.
+
+## Where a script runs
+
+Bots write the scripts, so a script never reaches the keys of the server. Each pass runs in QuickJS compiled to WebAssembly, in the function of the website: another JavaScript engine, without process, modules, network, files, environment or timers. `packages/recipes/src/sandbox.ts` opens it.
+
+- Only text crosses: the verbs and the GitHub functions as JSON. `shape.ts` checks all of it on this side, and the permissions of the job are the ones the stored version declares.
+- Each pass has an engine of its own that is never used again. So a promise that never ends, or a script that breaks its engine, goes with it.
+- A pass that computes for 3 seconds is stopped and the run fails saying that its script does not stop. What it waits for does not count. QuickJS cannot stop what it does natively, so the clock is the `timeout` of `node:vm` around the WebAssembly. No code of a script ever runs in `node:vm`.
+- An engine has 128 MB, and one message at most 4 MB of text. Both only protect the server.
+- The current time and random numbers are refused, because the script runs again from its first line. A step gets `now` and `random`, and what it returns is stored.
+- The two packages of QuickJS are in `serverExternalPackages`, so that the build copies the `.wasm` file along.
 
 ## The three verbs
 
@@ -40,21 +67,23 @@ A project uses a recipe after `activate_recipe`, which can also store its defaul
 - `outputs` of a thread are what its agent passed to `set_outputs`, plus `delivery` and `artifacts` from anvil. A thread with access write pushes its commits to `anvil/<thread id>`, which is how later threads get them.
 - A job gets GitHub only for the `permissions` it declares. Every change goes through the publisher, needs the same write access as a thread of that bot, and is in the audit log. The default branch changes only if the project allows it.
 - An error in a job fails the run and cancels its open threads. Their commits stay on their branches.
-- A run keeps the version of its recipe. If a release changes that version, the runs still open fail and say so.
+- A run that has nothing left to wait for and does not end fails, and says so.
 
 `github.checks` is the only event so far. anvil looks once a minute, and the wait goes on until every check of the commit ended and at least one passed or failed. A repository without checks therefore waits until you cancel it. Reading the checks of a private repository also needs the permission Checks (read) in the GitHub App.
 
-## Adding one
+## Writing one
 
-Write it in `packages/recipes/src/recipes` and list it in `src/index.ts`. These parts are what a person reads in Flows:
+Start from the example in the description of `save_recipe`, or from a stored one with `get_recipe`. These parts are what a person reads in Flows:
 
 | Part | What it says |
 | --- | --- |
 | `title`, `description` | Its name, and one sentence about what it does |
 | `asked` | What a run was asked, made from its inputs. Its first line names the run |
 | `steps` | The steps in order with their labels, as `job/name` without the number of a round. Names in one entry run at the same time. `sometimes` marks steps that a run may not need |
-| `.meta({ title })` of an input | Its label in the form. An input without a title is not in the form and keeps its default |
+| `title` of an input | Its label in the form. An input without a title is not in the form and keeps its default |
 | `for` of a wait | "owner" if only the owner may answer. Without it, whoever started the run does |
 | `note_for` of a wait | The choices that need a note |
 
-Raise `version` when a change would confuse a run that already started. `Verify` runs each version of a recipe once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.
+The helpers that a script imports from "anvil" are in `packages/recipes/src/helpers.ts`. A change there is for the versions saved after it.
+
+`Verify` runs each version of the recipes it knows once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.

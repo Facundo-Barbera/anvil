@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@anvil/ui"],
+  // The engine of the recipes loads a .wasm file next to it, so it stays as it is and that file is copied along.
+  serverExternalPackages: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"],
   experimental: { serverActions: { bodySizeLimit: "4.5mb" }, staleTimes: { dynamic: 300 } },
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {

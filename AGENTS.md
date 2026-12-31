@@ -16,8 +16,9 @@
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on
-- packages/recipes: the neutral engine, the recipes and their actions.
-  The engine never reads a result. See docs/recipes.md
+- packages/recipes: the neutral engine and the helpers of scripts. The
+  recipes are data in Supabase, never code here. The engine never
+  reads a result. See docs/recipes.md
 - packages/git: how the worker and the publisher run Git
 - packages/ui: every component (shadcn/ui on BiXKU tokens). Never
   edit tokens here. No data loading

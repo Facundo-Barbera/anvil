@@ -1,16 +1,7 @@
-import type { z } from "zod";
-import type { Model, RunsOn, Setup } from "@anvil/protocol";
-
-export type Outputs = Record<string, unknown>;
-
-export type StoredArtifact = {
-  id: string;
-  thread_id: string;
-  name: string;
-  type: string;
-  size: number;
-  sha256: string;
-};
+import { z } from "zod";
+import { openScript, ScriptError, type Code } from "./sandbox.js";
+import { NAME, request, verbs, type Definition, type MachineCode, type Outputs, type Permissions, type Request, type StoredArtifact, type ThreadOptions, type WaitOptions } from "./shape.js";
+import type { GitHub } from "./tools.js";
 
 export type Result = {
   outputs: Outputs;
@@ -20,76 +11,9 @@ export type Result = {
   answered_by?: string;
 };
 
-type ThreadOptions = {
-  prompt: string;
-  title?: string;
-  access?: "none" | "read" | "write";
-  model?: Model;
-  continue?: string;
-};
-
-// Commands on a machine of their own, without an agent.
-type MachineCode = { runsOn: RunsOn; setup: Setup[]; commands: string[]; artifacts: string[] };
-
-export type WaitOptions =
-  // Whoever started the run answers, unless it is for the owner: then no bot can. note_for names the choices that mean
-  // nothing without a note.
-  | { ask: string; choices: string[]; for?: "owner"; note_for?: string[]; show?: StoredArtifact[] }
-  | { event: string; match: Record<string, string> };
-
-export type Permissions = Record<string, string[]>;
 type Key = { job: string; name: string };
 
-type StepCode<Tools> = ((tools: Tools) => Promise<{ outputs: Outputs }>) | MachineCode;
-
-export type Verbs<Tools> = {
-  thread(name: string, options: ThreadOptions): Promise<Result>;
-  step(name: string, code: StepCode<Tools>): Promise<Result>;
-  wait(name: string, options: WaitOptions): Promise<Result>;
-};
-
 export type RecipeEvent = { recipe_run_id: string; recipe: string; inputs: Outputs; outputs: Outputs };
-
-type JobContext<Tools, Input> = Verbs<Tools> & {
-  input: Input;
-  event: RecipeEvent | null;
-  needs: Record<string, Outputs>;
-};
-
-type Job<Tools, Input> = {
-  needs?: string[];
-  permissions?: Permissions;
-  run(context: JobContext<Tools, Input>): Promise<{ outputs: Outputs }>;
-};
-
-export type Recipe<Tools, Input = Outputs> = {
-  name: string;
-  version: number;
-  // For people: a name, one sentence, what a run was asked in their words, and what its steps are called, in the order
-  // they come. Steps in one entry run at the same time. A step is named job/name, without the number of its round.
-  title: string;
-  description: string;
-  asked(input: Input): string;
-  steps: { names: Record<string, string>; sometimes?: true }[];
-  // The meta of each input is what its field on the screen says, see InputMeta.
-  input: z.ZodType<Input>;
-  on?: { recipe: string; state: "done" };
-  concurrency?: { group: string; limit: number };
-  jobs: Record<string, Job<Tools, Input>>;
-};
-
-export type InputMeta = {
-  title: string;
-  description?: string;
-  // Text of more than one line.
-  long?: true;
-  // What each choice is called.
-  words?: Record<string, string>;
-  // Shown in the empty field.
-  example?: string;
-  // Taken from a thread that pushed its work, when the person picks one.
-  from?: "branch" | "commit" | "thread" | "title";
-};
 
 export type StoredRecord = Key & {
   state: "pending" | "done" | "failed";
@@ -97,13 +21,15 @@ export type StoredRecord = Key & {
   error: string | null;
 };
 
-export interface Host<Tools> {
-  tools(permissions: Permissions): Tools;
+export interface Host {
+  github(permissions: Permissions): GitHub;
   startThread(key: Key, options: ThreadOptions): Promise<void>;
   startMachine(key: Key, code: MachineCode): Promise<void>;
   saveStep(key: Key, result: Result): Promise<void>;
   addWait(key: Key, options: WaitOptions): Promise<void>;
 }
+
+const ending = z.object({ kind: z.literal("end"), outputs: z.record(z.string(), verbs.outputs).nullable(), failure: z.string().nullable(), step: z.string().nullable() });
 
 type Outcome =
   | { state: "done"; outputs: Record<string, Outputs> }
@@ -111,110 +37,121 @@ type Outcome =
   | { state: "failed"; failure: string; step: string | null }
   | { state: "open" };
 
-const NAME = /^[a-z0-9][a-z0-9-]*$/;
-const forever = new Promise<never>(() => {});
-const turn = () => new Promise((resolve) => setImmediate(resolve));
+const HELD = Symbol("held");
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+function checked<Shape extends z.ZodType>(shape: Shape, given: unknown, id: string): z.output<Shape> {
+  const read = shape.safeParse(given);
+  if (read.success) return read.data;
+  throw new Error(`${id} was not given what it needs:\n${z.prettifyError(read.error)}`);
+}
+
+// An error of anvil itself, which is not a result of the recipe.
+class Broken extends Error {}
+const keep = (work: Promise<void>) =>
+  work.catch((error) => {
+    throw new Broken("anvil could not go on", { cause: error });
+  });
 
 // Runs the script from its first line. A verb that already has a result returns it, and one that has none starts and
 // holds its job. The pass ends when every job ended or is held. Code outside a step must therefore not do any I/O.
-export async function advance<Tools, Input>(
-  recipe: Recipe<Tools, Input>,
-  { input, event, records }: { input: Input; event: RecipeEvent | null; records: StoredRecord[] },
-  host: Host<Tools>,
+export async function advance(
+  { definition, ...code }: Code & { definition: Pick<Definition, "jobs"> },
+  { input, event, records }: { input: Outputs; event: RecipeEvent | null; records: StoredRecord[] },
+  host: Host,
 ): Promise<Outcome> {
   const stored = new Map(records.map((record) => [`${record.job}/${record.name}`, record]));
   const used = new Set<string>();
-  const working = new Set<Promise<unknown>>();
-  let broken: { error: unknown } | null = null;
-  const failedAt = new Map<unknown, string>();
-  // The last result each job got. What the script does with a result can fail too.
-  const reached = new Map<string, string>();
-  const failsAt = (error: unknown, id?: string) => {
-    if (id && !failedAt.has(error)) failedAt.set(error, id);
-    return error;
-  };
+  const stepping = new Set<string>();
 
-  async function track<T>(work: Promise<T>) {
-    working.add(work);
-    try {
-      return await work;
-    } finally {
-      working.delete(work);
-    }
-  }
-
-  // An error of anvil itself is not a result of the recipe: the pass is abandoned and runs again later.
-  const keep = (work: Promise<void>) =>
-    track(work).catch((error) => {
-      broken ??= { error };
-      return forever;
-    });
-
-  async function verb(key: Key, start: () => Promise<Result>) {
-    const id = `${key.job}/${key.name}`;
-    if (!NAME.test(key.name)) throw new Error(`${id} is not a valid name`);
-    if (used.has(id)) throw new Error(`${id} is used twice`);
+  function resultOf({ job, name }: Key) {
+    const id = `${job}/${name}`;
+    if (!NAME.test(name)) throw new Error(`${id} is not a valid name: only a-z, 0-9 and -`);
+    if (used.has(id)) throw new Error(`${id} is used twice. Each name can be used once in a job, so a loop adds its number`);
     used.add(id);
     const record = stored.get(id);
-    if (!record) return start();
-    if (record.state === "pending") return forever;
-    if (record.state === "failed" || !record.result) throw failsAt(new Error(record.error ?? `${id} has no result`), id);
-    reached.set(key.job, id);
+    if (!record) return null;
+    if (record.state === "pending") return HELD;
+    if (record.state === "failed" || !record.result) throw new Error(record.error ?? `${id} has no result`);
     return record.result;
   }
 
-  const hold = async (work: Promise<void>) => {
-    await keep(work);
-    return forever;
-  };
-
-  const verbsOf = (job: string, permissions: Permissions): Verbs<Tools> => ({
-    thread: (name, options) => verb({ job, name }, () => hold(host.startThread({ job, name }, options))),
-    wait: (name, options) => verb({ job, name }, () => hold(host.addWait({ job, name }, options))),
-    step: (name, code) =>
-      verb({ job, name }, async () => {
-        if (typeof code !== "function") return hold(host.startMachine({ job, name }, code));
-        const { outputs } = await track(code(host.tools(permissions))).catch((error) => {
-          throw failsAt(error, `${job}/${name}`);
-        });
-        const result: Result = { outputs, artifacts: [] };
-        await keep(host.saveStep({ job, name }, result));
-        reached.set(job, `${job}/${name}`);
-        return result;
-      }),
-  });
-
-  const running = new Map<string, Promise<Outputs>>();
-  const jobOutputs = (name: string): Promise<Outputs> => {
-    const known = running.get(name);
+  async function handle(asked: Request): Promise<unknown> {
+    const key = { job: asked.job, name: asked.name };
+    const id = `${asked.job}/${asked.name}`;
+    if (asked.kind === "github") {
+      if (!stepping.has(id)) throw new Error("github is only there while the step that got it runs");
+      const { jobs } = definition;
+      const github = host.github((Object.hasOwn(jobs, asked.job) && jobs[asked.job]?.permissions) || {});
+      if (asked.method === "defaultBranch") return github.defaultBranch();
+      if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
+      return github.change(checked(verbs.change, asked.argument, `github.change in ${id}`));
+    }
+    if (asked.kind === "save") {
+      if (!stepping.delete(id)) throw new Error(`${id} is not running`);
+      const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [] };
+      await keep(host.saveStep(key, result));
+      return result;
+    }
+    const known = resultOf(key);
+    if (known === HELD) return HELD;
+    if (asked.kind === "step") {
+      if (!known) stepping.add(id);
+      return known ? { result: known } : { now: Date.now(), random: Math.random() };
+    }
     if (known) return known;
-    const job = recipe.jobs[name];
-    if (!job) throw new Error(`There is no job named ${name}`);
-    const started = (async () => {
-      const wanted = job.needs ?? [];
-      const needs = Object.fromEntries(
-        await Promise.all(wanted.map(async (need) => [need, await jobOutputs(need)] as const)),
-      );
-      const { outputs } = await job.run({ input, event, needs, ...verbsOf(name, job.permissions ?? {}) }).catch((error) => {
-        throw failsAt(error, reached.get(name));
-      });
-      return outputs;
-    })();
-    running.set(name, started);
-    return started;
-  };
+    if (asked.kind === "thread") await keep(host.startThread(key, checked(verbs.thread, asked.options, id)));
+    else if (asked.kind === "machine") await keep(host.startMachine(key, checked(verbs.machine, asked.options, id)));
+    else await keep(host.addWait(key, checked(verbs.wait, asked.options, id)));
+    return HELD;
+  }
 
   let outcome: Outcome = { state: "open" };
-  Promise.all(Object.keys(recipe.jobs).map(async (name) => [name, await jobOutputs(name)] as const)).then(
-    (all) => (outcome = { state: "done", outputs: Object.fromEntries(all) }),
-    (error) => (outcome = { state: "failed", failure: describe(error), step: failedAt.get(error) ?? null }),
-  );
-  for (;;) {
-    await turn();
-    if (!working.size) break;
-    await Promise.allSettled(working);
+  let broken: { error: unknown } | null = null;
+  const working = new Set<Promise<void>>();
+  const replies: { id: number; value?: unknown; error?: string }[] = [];
+  // Whether something the run started, or a wait, will let it go on.
+  let held = false;
+
+  function hear(message: unknown) {
+    const end = ending.safeParse(message);
+    if (end.success) {
+      const { outputs, failure, step } = end.data;
+      outcome = failure === null ? { state: "done", outputs: outputs ?? {} } : { state: "failed", failure, step };
+      return;
+    }
+    const asked = request.parse(message);
+    const work = handle(asked)
+      .then(
+        (value) => {
+          if (value === HELD) held = true;
+          else replies.push({ id: asked.id, value });
+        },
+        (error) => {
+          if (error instanceof Broken) broken ??= { error: error.cause };
+          else replies.push({ id: asked.id, error: describe(error) });
+        },
+      )
+      .finally(() => working.delete(work));
+    working.add(work);
   }
+
+  try {
+    const script = await openScript(code, { do: "run", input, event }, hear);
+    while (working.size || replies.length) {
+      if (replies.length) script.reply(replies.splice(0));
+      else await Promise.race(working);
+    }
+  } catch (error) {
+    // What it had already started is stored first, so that nothing goes on without its run.
+    await Promise.all(working);
+    if (!(error instanceof ScriptError)) throw error;
+    if (!broken) return { state: "failed", failure: error.message, step: null };
+  }
+  // The pass is abandoned and runs again later.
   if (broken) throw (broken as { error: unknown }).error;
+  if ((outcome as Outcome).state === "open" && !held) {
+    return { state: "failed", failure: "The script waits for something that never comes: a promise that is no thread, step or wait", step: null };
+  }
   return outcome;
 }
