@@ -172,9 +172,21 @@ async function checkStored(page, stored) {
   check("A new thread has its address before anvil answers, and is stored under it", /^\/threads\/thr_/.test(pathname) && status === 200, `anvil answered ${status} in ${ms} ms, ${server}`);
 }
 
+// Null only when anvil says that it does not exist. Any other failure may be asked again, as the pages of anvil do, and
+// each one is told with its time. When none of the tries worked it is an error that says what anvil answered.
 const viewOf = async (href) => {
-  const response = await fetch(`${SITE}/api${href}`, { headers });
-  return response.ok ? response.json() : null;
+  const answers = [];
+  for (let wait = 250; ; wait *= 2) {
+    const since = Date.now();
+    const response = await fetch(`${SITE}/api${href}`, { headers });
+    if (response.ok) return response.json();
+    if (response.status === 404) return null;
+    const took = Date.now() - since;
+    answers.push(`${response.status} at ${new Date().toISOString()} after ${took} ms (${response.headers.get("server-timing") ?? "no timing"})`);
+    console.log(`::warning::anvil did not answer ${href}: ${answers.at(-1)}`);
+    if (answers.length === 6) throw new Error(`${href} could not be read: ${answers.join(", ")}`);
+    await pause(Math.max(wait, Math.min(took, 5000)));
+  }
 };
 
 async function begin(prompt) {
@@ -1028,7 +1040,9 @@ try {
     })),
   );
   report(version, times);
-  if (deployed() !== version) problems.push("Another release finished during the check, so the timings may mix both");
+  // Every push to main deploys, so this is no defect of anvil. It is told for whoever compares the timings.
+  const now = deployed();
+  if (now !== version) console.log(`::notice::${now} replaced ${version} during the check, so the timings may mix both`);
 } catch (error) {
   problems.push(error.message);
 } finally {
