@@ -21,7 +21,7 @@ export async function General({ id, email }: { id: string; email: string }) {
         <p className="wrap-anywhere">Signed in with your passkey as {email}.</p>
         <CardFooter>
           <Button asChild>
-            <Link href="/passkey">
+            <Link href="/passkey" prefetch={false}>
               <KeyRound aria-hidden />
               Manage passkeys
             </Link>
