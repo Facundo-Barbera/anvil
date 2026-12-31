@@ -298,6 +298,7 @@ jobs:
                 ANVIL_AWS_APP_ROLE_ARN: $stack.AppRoleArn,
                 ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: $stack.ClaudeTokenRoleArn,
                 ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: $stack.ClaudeTokenSecret,
+                ANVIL_AWS_SECRETS_ROLE_ARN: $stack.SecretsRoleArn,
                 ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: $stack.ThreadStorageRoleArn,
                 ANVIL_AWS_FILES_BUCKET: $stack.FilesBucket,
                 ANVIL_AWS_MACHINES_NAME: $stack.MachinesName,

@@ -82,11 +82,18 @@ export const commandEnvironment = (user: AgentUser, desktop: boolean, repository
   ...(repository ? { GH_REPO: repository } : {}),
 });
 
-export function agentEnvironment(user: AgentUser, desktop: boolean, repository: string | null, claudeToken: string): Record<string, string> {
+export function agentEnvironment(
+  user: AgentUser,
+  desktop: boolean,
+  repository: string | null,
+  claudeToken: string,
+  secretsFile: string | null,
+): Record<string, string> {
   return {
     ...commandEnvironment(user, desktop, repository),
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+    ...(secretsFile ? { CLAUDE_ENV_FILE: secretsFile } : {}),
   };
 }

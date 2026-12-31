@@ -29,6 +29,7 @@ import { ClaudeAccounts } from "../claude-accounts";
 import { Environments } from "../environments";
 import { General } from "../general";
 import { NamedTokens } from "../named-tokens";
+import { Secrets } from "../secrets";
 import { SectionList } from "../section-list";
 import { sections } from "../sections";
 import { WriteAccess } from "../write-access";
@@ -234,6 +235,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
         {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
+        {current.id === "secrets" && <Secrets ownerId={id} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
         {current.id === "write" && <Write ownerId={id} />}
         {current.id === "approving" && <Approving email={email} />}

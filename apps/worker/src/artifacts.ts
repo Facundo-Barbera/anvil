@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { rm, stat } from "node:fs/promises";
+import { isUtf8 } from "node:buffer";
+import { open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { sha256 } from "../lifecycle/checkpoint.js";
 import type { ObjectStore } from "../lifecycle/object-store.js";
@@ -26,6 +27,9 @@ const TYPES: Record<string, string> = {
   ".zip": "application/zip",
 };
 
+// Like Git, which looks at as much of a file to tell.
+const LOOKED_AT = 8_000;
+
 const FIND = 'for path; do find "./${path%/}" -type f -print0 2> /dev/null || true; done';
 
 type Request = {
@@ -35,9 +39,30 @@ type Request = {
   stateDir: string;
   objects: ObjectStore;
   record(artifact: NewArtifact): Promise<void>;
+  clean(text: string): string;
 };
 
-export async function saveArtifacts({ paths, threadId, repo, stateDir, objects, record }: Request) {
+async function isText(file: string) {
+  const opened = await open(file);
+  try {
+    const { buffer, bytesRead } = await opened.read(Buffer.alloc(LOOKED_AT), 0, LOOKED_AT, 0);
+    return !buffer.subarray(0, bytesRead).includes(0);
+  } finally {
+    await opened.close();
+  }
+}
+
+async function cleanText(file: string, clean: Request["clean"]) {
+  if (!(await isText(file))) return;
+  const content = await readFile(file);
+  // The other one gives back every byte as it was.
+  const encoding = isUtf8(content) ? "utf8" : "latin1";
+  const text = content.toString(encoding);
+  const cleaned = clean(text);
+  if (cleaned !== text) await writeFile(file, cleaned, encoding);
+}
+
+export async function saveArtifacts({ paths, threadId, repo, stateDir, objects, record, clean }: Request) {
   const result: SavedArtifacts = { saved: 0, problems: [] };
   const found = (await shell(repo, FIND, ...paths)).split("\0").filter(Boolean).sort();
 
@@ -46,14 +71,15 @@ export async function saveArtifacts({ paths, threadId, repo, stateDir, objects, 
     const name = path.posix.normalize(file);
     try {
       await toFile(repo, "cat", ["--", file], copy);
+      await cleanText(copy, clean);
       const { size } = await stat(copy);
       const id = randomUUID();
       await objects.putFile(artifactKey(threadId, id), copy);
       const type = TYPES[path.extname(name).toLowerCase()] ?? "application/octet-stream";
-      await record({ id, name, type, size, sha256: await sha256(copy) });
+      await record({ id, name: clean(name), type, size, sha256: await sha256(copy) });
       result.saved += 1;
     } catch (error) {
-      result.problems.push(`${name} was not kept: ${error instanceof Error ? error.message : "unknown error"}`);
+      result.problems.push(`${clean(name)} was not kept: ${error instanceof Error ? error.message : "unknown error"}`);
     }
   }
   await rm(copy, { force: true });

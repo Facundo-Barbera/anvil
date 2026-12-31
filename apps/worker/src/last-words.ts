@@ -27,7 +27,7 @@ if (saved) {
     log("-u", "anvil-worker", "-n", "6").slice(-600),
   ];
   await anvilClient(address).leave(token, {
-    message: redactor([token])(message.filter(Boolean).join("\n")),
+    message: redactor([token]).clean(message.filter(Boolean).join("\n")),
     lost: true,
     workerEnd,
   });

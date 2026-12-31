@@ -36,6 +36,8 @@ export async function fetchLatest(directory: string, branch: string, repository:
   }
 }
 
+export const latestOf = (directory: string, user: Identity) => git(directory, ["rev-parse", LATEST], user);
+
 async function ongoing(directory: string, user: Identity) {
   const script = "if [ -d .git/rebase-merge ]; then echo rebase; elif [ -f .git/MERGE_HEAD ]; then echo merge; fi";
   return (await shell({ dir: directory, user }, script)).trim() as "rebase" | "merge" | "";

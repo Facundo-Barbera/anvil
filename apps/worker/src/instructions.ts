@@ -45,17 +45,21 @@ const SERVICES: Partial<Record<Setup, string>> = {
   redis: "Redis 6 runs at localhost:6379. Its data goes with the machine, and its client is redis6-cli.",
 };
 
+const stored = (secrets: string[]) => `
+- Every command has these secrets as environment variables: ${secrets.join(", ")}. Use them by name. anvil hides their values in what it shows and keeps, so [redacted] in an output is one of them. Never write a value into a file of the repository: commits that have one are not delivered.`;
+
 // What the project declares in .anvil/environment.yml, and what of it did not work.
-function declared({ setup, environment }: Told, problems: string[]) {
-  const { install, secrets = [], dev } = environment ?? {};
+function declared({ setup, environment }: Told, secrets: string[], problems: string[]) {
+  const { install, secrets: needed = [], dev } = environment ?? {};
+  const missing = needed.filter((name) => !secrets.includes(name));
   const lines = [
     ...setup.flatMap((name) => SERVICES[name] ?? []),
     ...(install ? [`anvil already installed the dependencies with \`${install}\`. After you change them, run it again with start_process.`] : []),
     ...(dev
       ? [`The dev server of this project is \`${dev.run}\`, on port ${dev.port}${dev.ready ? `, and it is ready when ${dev.ready} answers` : ""}. When you need it, start it with start_process.`]
       : []),
-    ...(secrets.length
-      ? [`This project needs these environment variables: ${secrets.join(", ")}. If the work needs one that your commands do not have, say which one is missing. Never print their values.`]
+    ...(missing.length
+      ? [`This project needs these environment variables, and nobody stored them in anvil: ${missing.join(", ")}. If the work needs one, say which one is missing.`]
       : []),
     ...problems,
   ];
@@ -64,6 +68,7 @@ function declared({ setup, environment }: Told, problems: string[]) {
 
 type Told = Pick<TurnGrant, "artifacts" | "setup" | "environment">;
 
-export const instructions = (told: Told, problems: string[]) => `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${declared(told, problems)}
+export const instructions = (told: Told, secrets: string[], problems: string[]) =>
+  `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${secrets.length ? stored(secrets) : ""}${declared(told, secrets, problems)}
 
 ${TIME}`;

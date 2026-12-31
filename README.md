@@ -64,7 +64,7 @@ Changing screens does not wait for the server. The browser keeps the list of thr
 
 The browser names a new thread, so its address and its composer are there from the moment it is sent. What is written or stopped before anvil has the thread waits in the browser and follows in order. It stays there until anvil confirms it, also when the page closes, and nothing that is sent twice happens twice (`app/(app)/ask.ts`). Files are the exception: they are safe once they are uploaded.
 
-In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, bots, write access, approvals and the audit log. The old `/bots` links redirect there.
+In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, Claude accounts, [secrets](docs/deploy.md#secrets), bots, write access, approvals and the audit log. The old `/bots` links redirect there.
 
 ## Machines
 
@@ -75,6 +75,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 | `ANVIL_AWS_APP_ROLE_ARN` | `AppRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN` | `ClaudeTokenRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
+| `ANVIL_AWS_SECRETS_ROLE_ARN` | `SecretsRoleArn` |
 | `ANVIL_AWS_THREAD_STORAGE_ROLE_ARN` | `ThreadStorageRoleArn` |
 | `ANVIL_AWS_FILES_BUCKET` | `FilesBucket` |
 | `ANVIL_AWS_MACHINES_NAME` | `MachinesName` |

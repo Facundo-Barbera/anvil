@@ -31,30 +31,42 @@ const check = (branch: string) => `Your commits are now on top of the latest ${b
 
 Your answer is added below the one you gave before. Say in a few sentences what was in conflict, how you kept both changes and which checks passed. Only if both changes truly cannot work together, start your answer with CANNOT RESOLVE and say why.`;
 
+const remove = (places: string[]) => `Your work is done but not delivered yet: your commits have the value of a secret of this project. It is in:
+
+${places.map((place) => `- ${place}`).join("\n")}
+
+Take it out and read it from its environment variable instead. Every commit is pushed, so it is not enough to remove it in a new one: rewrite the commits that have it, such as with git commit --amend, or git reset --soft to the commit before them and a new commit. Never rewrite commits that were there before your work. Do not write the value anywhere else, encoded either.
+
+anvil looks again and delivers when you answer, so do not push. Answer with one sentence about what you changed. Only if it truly has to stay, start your answer with CANNOT RESOLVE and say why.`;
+
+type Ask = (prompt: string) => Promise<FinishReport>;
+
 type Landing = {
   conflict: DeliveryConflict;
   session: ThreadSession;
-  ask(prompt: string): Promise<FinishReport>;
+  ask: Ask;
   installDependencies(): Promise<void>;
 };
 
 // said is what the agent added about the conflicts. After unresolved or failed the commits are again as they were.
 type Landed = { said: string } | { unresolved: string } | { failed: FinishReport };
 
+async function answerTo(ask: Ask, prompt: string): Promise<Landed> {
+  const report = await ask(prompt);
+  if (report.outcome === "done") {
+    return GAVE_UP.test(report.response) ? { unresolved: report.response.replace(GAVE_UP, "") } : { said: report.response };
+  }
+  // The limit of Claude holds back every thread, so it has to be told as such.
+  if (report.outcome === "failed" && report.failure.code !== "rate_limited") return { unresolved: report.failure.message };
+  return { failed: report };
+}
+
+export const removeSecrets = (places: string[], ask: Ask) => answerTo(ask, remove(places));
+
 // Puts the commits on top of a default branch that moved. The agent that wrote them solves what conflicts.
 export async function land({ conflict, session, ask, installDependencies }: Landing): Promise<Landed> {
   const { branch } = conflict;
   const work = await session.startCatchUp(conflict);
-
-  const answerTo = async (prompt: string): Promise<Landed> => {
-    const report = await ask(prompt);
-    if (report.outcome === "done") {
-      return GAVE_UP.test(report.response) ? { unresolved: report.response.replace(GAVE_UP, "") } : { said: report.response };
-    }
-    // The limit of Claude holds back every thread, so it has to be told as such.
-    if (report.outcome === "failed" && report.failure.code !== "rate_limited") return { unresolved: report.failure.message };
-    return { failed: report };
-  };
 
   let landed: Landed = { said: "" };
   try {
@@ -63,12 +75,12 @@ export async function land({ conflict, session, ask, installDependencies }: Land
       const stop = await work.next();
       if (!stop) break;
       console.log(`The commits conflict with ${branch} in ${stop.files.join(", ")}`);
-      landed = await answerTo(solve(branch, stop));
+      landed = await answerTo(ask, solve(branch, stop));
       solved = true;
     }
     if (solved && "said" in landed) {
       await installDependencies();
-      landed = await answerTo(check(branch));
+      landed = await answerTo(ask, check(branch));
     }
   } catch (error) {
     landed = { unresolved: error instanceof Error ? error.message : "Unknown error" };

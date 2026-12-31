@@ -16,6 +16,7 @@ import { createDelegation, revokeDelegation, type CreateDelegationError } from "
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
 import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } from "@/lib/github/write-grants";
+import { addSecret, removeSecret, replaceSecret, SecretError } from "@/lib/secrets";
 import { requireAccess } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -52,7 +53,7 @@ async function change(name: string, work: (email: string, id: string) => Promise
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
-    if (error instanceof ClaudeAccountError || error instanceof ModelChoiceError) return { error: error.message };
+    if (error instanceof ClaudeAccountError || error instanceof SecretError || error instanceof ModelChoiceError) return { error: error.message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
   }
@@ -110,6 +111,28 @@ export async function removeClaude(accountId: string) {
 export async function chooseClaude(projectId: string, accountId: string | null) {
   return change("Choosing the Claude account of a project", async (_, id) => {
     await chooseClaudeAccount(id, { project: projectId }, accountId);
+    return {};
+  });
+}
+
+// A place that the page already knows is not asked for in the form.
+export async function addSecretTo(place: { name: string; project_id: string } | undefined, form: FormData) {
+  return change("Adding a secret", async (_, id) => {
+    await addSecret(id, place ?? { name: written(form, "name"), project_id: written(form, "project") || null }, written(form, "value"));
+    return {};
+  });
+}
+
+export async function replaceSecretOf(secretId: string, form: FormData) {
+  return change("Replacing a secret", async (_, id) => {
+    await replaceSecret(id, secretId, written(form, "value"));
+    return {};
+  });
+}
+
+export async function removeSecretOf(secretId: string) {
+  return change("Removing a secret", async (_, id) => {
+    await removeSecret(id, secretId);
     return {};
   });
 }

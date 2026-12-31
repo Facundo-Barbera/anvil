@@ -67,6 +67,7 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });
     new CfnOutput(this, "AppRoleArn", { value: access.appRole.roleArn });
     new CfnOutput(this, "ClaudeTokenRoleArn", { value: access.claudeTokenRole.roleArn });
+    new CfnOutput(this, "SecretsRoleArn", { value: access.secretsRole.roleArn });
     new CfnOutput(this, "ThreadStorageRoleArn", { value: access.threadStorageRole.roleArn });
     new CfnOutput(this, "MachinesName", { value: machines.handler.functionName });
     new CfnOutput(this, "MachinesSubnet", { value: vpc.publicSubnets[0]!.subnetId });
