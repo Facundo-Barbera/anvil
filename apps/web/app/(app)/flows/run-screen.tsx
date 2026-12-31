@@ -23,13 +23,11 @@ import { Elapsed } from "./elapsed";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
 import { Stale } from "./stale";
+import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
 
 const OPEN_MS = 3_000;
 const ENDED_MS = 60_000;
-
-// The exact script a run was started with.
-type Code = { name: string; version: number; source: string };
 
 // Where the details stand next to the graph, as beside.tsx has it.
 const besideFits = () => matchMedia("(width >= 80rem)").matches;
@@ -51,12 +49,14 @@ const Answer = ({ choice, error }: Answered) =>
     </p>
   );
 
-function Everything({ view, code }: { view: RunView; code?: Code }) {
+function Everything({ view }: { view: RunView }) {
   const { layer, show, hide } = useGoing();
   const [tab, setTab] = useState<"steps" | "code">("steps");
   const [picked, setPicked] = useState<string>();
   const [answered, setAnswered] = useState<Answered>();
   const { steps, lines } = view;
+  // The exact version it runs, asked for when somebody wants to read it. It never changes, so once is enough.
+  const code = useLoaded<Script>(tab === "code" && `/api/recipes/${encodeURIComponent(view.id)}/source`);
   const urgent = steps.find(({ state }) => state === "failed") ?? steps.find(({ state }) => state === "yours");
   // Until the person chooses, it follows the run: what needs somebody, then what goes on, then what came last.
   const kept = picked === undefined ? undefined : stepIn(steps, picked);
@@ -75,20 +75,22 @@ function Everything({ view, code }: { view: RunView; code?: Code }) {
   return (
     <Beside
       label="Details of the step"
-      open={tab === "steps" && (sheet || layer === "details")}
+      open={sheet || layer === "details"}
       onClose={() => {
         setSheet(false);
         if (layer === "details") hide();
       }}
       aside={
-        <>
-          {answered && <Answer {...answered} />}
-          {chosen && <StepDetails key={chosen.id} step={chosen} view={view} onAnswer={setAnswered} />}
-        </>
+        tab === "steps" && (
+          <>
+            {answered && <Answer {...answered} />}
+            {chosen && <StepDetails key={chosen.id} step={chosen} view={view} onAnswer={setAnswered} />}
+          </>
+        )
       }
     >
       <section className="grid gap-3 *:min-w-0">
-        {code ? (
+        {view.stored ? (
           <ToggleGroup type="single" aria-label="Show" value={tab} onValueChange={(next: "steps" | "code" | "") => next && setTab(next)}>
             <ToggleGroupItem value="steps">Steps</ToggleGroupItem>
             <ToggleGroupItem value="code">Code</ToggleGroupItem>
@@ -96,8 +98,8 @@ function Everything({ view, code }: { view: RunView; code?: Code }) {
         ) : (
           <h2>Steps</h2>
         )}
-        {code && tab === "code" ? (
-          <CodeView {...code} language="ts" />
+        {tab === "code" ? (
+          <Loaded {...code} what="the code">{(script) => <CodeView {...script} language="js" />}</Loaded>
         ) : (
           <Graph
             label="Steps"

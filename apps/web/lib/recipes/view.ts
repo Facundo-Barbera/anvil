@@ -130,7 +130,9 @@ export async function getRun(owner: Owner, id: string) {
     counted.add(step.threadId);
     step.cost = costOf(step.threadId);
   }
-  return { ...present(run, recipe, records), steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  // One from before anvil stored the scripts has no code to show.
+  const stored = run.recipe_id !== null;
+  return { ...present(run, recipe, records), stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;

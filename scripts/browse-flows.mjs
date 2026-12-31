@@ -150,9 +150,9 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
             await pause(500);
             await keep("");
             wrong.push(...(await wrongOn(page, small)).map((found) => `${width}x${height}: ${found}`));
-            const steps = main(page).getByRole("heading", { name: "Steps", exact: true });
+            const steps = main(page).getByRole("list", { name: "Steps" });
             if (small && (await steps.count())) {
-              await steps.evaluate((heading) => heading.scrollIntoView({ block: "start" }));
+              await steps.evaluate((graph) => graph.scrollIntoView({ block: "start" }));
               await pause(200);
               await keep("-steps");
             }
@@ -429,6 +429,10 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       check("A step that waits for several has a line from each", merge.length === 3 && ["test/test-a", "test/test-b"].every((id) => integrate.includes(id)), `${merge.join(" + ")}; ${integrate.join(" + ")}`);
       const tops = await Promise.all(["test/test-a", "test/test-b"].map(async (id) => (await node(page, id).boundingBox()).y));
       check("Steps that ran at the same time are next to each other", tops[0] === tops[1], tops.join(", "));
+      await main(page).getByRole("radio", { name: "Code", exact: true }).click();
+      const code = await main(page).getByRole("figure").innerText();
+      check("The code of a run is the version it used", code.includes(`version ${run.version}`) && code.includes("export default"), code.slice(0, 80));
+      await main(page).getByRole("radio", { name: "Steps", exact: true }).click();
     }
     if (name === "pictures") {
       await node(page, run.steps.find((step) => step.pictures.length).id).click();

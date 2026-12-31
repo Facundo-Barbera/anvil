@@ -9,13 +9,15 @@ import { Field, Input, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
-import { Check, ChevronDown, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
+import { UndoBar } from "@anvil/ui/undo";
+import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
 import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
+import { NewFlow, ScriptOf, type Deleted } from "./script";
 import { Stale } from "./stale";
 
 const AGAIN_MS = 3_000;
@@ -165,7 +167,17 @@ function StartForm({ recipe, project, pushed }: { recipe: Offered; project: Proj
   );
 }
 
-function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered; project: Project; pushed: StartOptions["pushed"]; open: boolean; onOpen: (open: boolean) => void }) {
+type Part = "start" | "script";
+type CardProps = {
+  recipe: Offered;
+  project: Project;
+  pushed: StartOptions["pushed"];
+  open: Part | null;
+  onOpen: (part: Part | null) => void;
+  onDeleted: (deleted: Deleted) => void;
+};
+
+function RecipeCard({ recipe, project, pushed, open, onOpen, onDeleted }: CardProps) {
   const { turn } = useRuns();
   const [error, setError] = useState<string>();
   const on = recipe.name in project.active;
@@ -192,9 +204,18 @@ function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered
       </div>
       {error && <Notice kind="error" title={error} />}
       <div className="flex flex-wrap gap-2">
-        <Button variant={open ? "soft" : "primary"} aria-expanded={open} aria-label={`${open ? "Close" : "Set up and start"}: ${recipe.title}`} onClick={() => onOpen(!open)}>
-          <ChevronDown aria-hidden className={open ? "rotate-180" : undefined} />
-          {open ? "Close" : "Set up and start"}
+        <Button
+          variant={open === "start" ? "soft" : "primary"}
+          aria-expanded={open === "start"}
+          aria-label={`${open === "start" ? "Close" : "Set up and start"}: ${recipe.title}`}
+          onClick={() => onOpen(open === "start" ? null : "start")}
+        >
+          <ChevronDown aria-hidden className={open === "start" ? "rotate-180" : undefined} />
+          {open === "start" ? "Close" : "Set up and start"}
+        </Button>
+        <Button aria-expanded={open === "script"} aria-label={`${open === "script" ? "Close the script" : "Script"}: ${recipe.title}`} onClick={() => onOpen(open === "script" ? null : "script")}>
+          <Code aria-hidden />
+          {open === "script" ? "Close" : "Script"}
         </Button>
         {after && (
           <Button variant="ghost" aria-label={`Turn ${on ? "off" : "on"}: ${recipe.title}`} onClick={() => void flip()}>
@@ -203,7 +224,8 @@ function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered
           </Button>
         )}
       </div>
-      {open && <StartForm recipe={recipe} project={project} pushed={pushed} />}
+      {open === "start" && <StartForm recipe={recipe} project={project} pushed={pushed} />}
+      {open === "script" && <ScriptOf recipe={recipe} onDeleted={onDeleted} />}
     </Card>
   );
 }
@@ -211,8 +233,10 @@ function RecipeCard({ recipe, project, pushed, open, onOpen }: { recipe: Offered
 export function Start() {
   const { options, stale, loadOptions } = useRuns();
   const [chosen, setChosen] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; part: Part } | null>(null);
   const [adding, setAdding] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [done, setDone] = useState<{ text: string; undo?: () => void } | null>(null);
   const failed = stale.options ?? false;
   useEffect(() => void Promise.resolve().then(loadOptions), [loadOptions]);
   // After a failure it is asked again until it works.
@@ -239,6 +263,21 @@ export function Start() {
       </EmptyState>
     );
   }
+
+  async function deleted({ recipe, undo }: Deleted) {
+    // Gone from the list first, so that its card does not come back for a moment.
+    await loadOptions();
+    setOpen(null);
+    const bringBack = async () => {
+      setDone({ text: `Bringing “${recipe.title}” back` });
+      const result = await undo();
+      await loadOptions();
+      if ("error" in result) return setDone({ text: `“${recipe.title}” did not come back. ${result.error}`, undo: () => void bringBack() });
+      setDone({ text: `“${recipe.title}” is back.${recipe.after ? " It does not start by itself until you turn it on again." : ""}` });
+    };
+    setDone({ text: `“${recipe.title}” is deleted. Its runs stay.`, undo: () => void bringBack() });
+  }
+
   return (
     <div className="grid gap-4 *:min-w-0">
       {failed && <Stale empty={false} onRetry={() => void loadOptions()} />}
@@ -252,18 +291,36 @@ export function Start() {
           action={{ label: "Add project", icon: Plus, onSelect: () => setAdding(true) }}
           className="bg-tint text-foreground"
         />
+        <Button aria-expanded={creating} onClick={() => setCreating(!creating)} className="ml-auto">
+          <Plus aria-hidden />
+          New flow
+        </Button>
       </div>
       {add}
+      {creating && (
+        <NewFlow
+          project={project}
+          recipes={options.recipes}
+          onClose={() => setCreating(false)}
+          onCreated={(id, name) => {
+            setCreating(false);
+            setOpen({ id, part: "start" });
+            setDone({ text: `${name} is saved. It is in the list, ready to start.` });
+          }}
+        />
+      )}
       {options.recipes.filter(({ id }) => project.recipes.includes(id)).map((recipe) => (
         <RecipeCard
           key={recipe.id}
           recipe={recipe}
           project={project}
           pushed={options.pushed}
-          open={open === recipe.name}
-          onOpen={(next) => setOpen(next ? recipe.name : null)}
+          open={open?.id === recipe.id ? open.part : null}
+          onOpen={(part) => setOpen(part && { id: recipe.id, part })}
+          onDeleted={(gone) => void deleted(gone)}
         />
       ))}
+      <UndoBar done={done} className="sticky bottom-4 z-10" />
     </div>
   );
 }
