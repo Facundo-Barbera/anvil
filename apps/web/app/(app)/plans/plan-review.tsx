@@ -80,6 +80,7 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
         plan={{ version: plan.version, sha256: plan.sha256 }}
         sections={sections}
         choice={choiceOf(thread)}
+        noCredits={Boolean(thread.claude?.no_usage_credits)}
         // A flow that is waiting for this thread needs its work, so that one cannot go to another flow.
         flow={thread.project?.repository && !thread.recipe_run_id ? flowInWords(plan.spec) : null}
         before={old && { version: old.version, askedBy, remarks }}

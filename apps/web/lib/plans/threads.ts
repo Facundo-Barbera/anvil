@@ -5,7 +5,7 @@ import type { Actor, Thread } from "@/lib/threads/types";
 import type { PlanSpec } from "./index";
 import type { PlanComment } from "./outline";
 
-export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id" | "model" | "effort" | "fast"> & {
+export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id" | "model" | "effort" | "fast" | "claude"> & {
   latest_plan_version: number;
   approved_plan_version: number | null;
   client: { name: string } | null;
@@ -18,7 +18,7 @@ export async function readPlannedThread(ownerId: string, threadId: string): Prom
   const { data, error } = await adminClient()
     .from("threads")
     .select(
-      `id, title, state, state_version, waiting_for, recipe_run_id, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
+      `id, title, state, state_version, waiting_for, recipe_run_id, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), claude, project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
     )
     .eq("owner_id", ownerId)
     .eq("id", threadId)

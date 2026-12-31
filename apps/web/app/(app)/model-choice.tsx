@@ -2,17 +2,27 @@ import { chooseModel, efforts, modelNames, models, type Effort, type Model, type
 import { ChoicesMenu, type Choices } from "@anvil/ui/choices-menu";
 import { inWords } from "./threads/format";
 
-type Props = { value: Chosen; onChange: (choice: Chosen) => void };
+// noCredits is that of the Claude account that will do the work.
+type Props = { value: Chosen; onChange: (choice: Chosen) => void; noCredits?: boolean };
 
 const dollars = ({ input, output }: { input: number; output: number }) => `$${input} / $${output}`;
 
 const providers = [...new Set(modelNames.map((name) => models[name].provider))];
 
+// What runs, whatever was chosen or saved. The choice itself is kept, for an account that has the credits.
+export const usable = (choice: Chosen, noCredits?: boolean): Chosen => (noCredits && choice.fast ? { ...choice, fast: false } : choice);
+
 // The model, how much it thinks and how fast it answers, as one menu.
-export function modelChoices({ value, onChange }: Props): Choices {
+export function modelChoices({ value, onChange, noCredits }: Props): Choices {
   const { name, fast } = models[value.model];
+  const runs = usable(value, noCredits);
+  const note = () => {
+    if (!fast) return `Not available for ${name}`;
+    if (noCredits) return "Requires usage credits on the Claude account";
+    return `${dollars(fast)}. Paid with usage credits, also when the plan has usage left`;
+  };
   return {
-    shown: inWords(value),
+    shown: inWords(runs),
     groups: [
       ...providers.map((provider) => ({
         label: provider,
@@ -31,9 +41,9 @@ export function modelChoices({ value, onChange }: Props): Choices {
     ],
     toggle: {
       label: "Fast mode",
-      note: fast ? `${dollars(fast)}. Paid with usage credits, also when the plan has usage left` : `Not available for ${name}`,
-      on: value.fast,
-      onChange: fast ? (on) => onChange({ ...value, fast: on }) : undefined,
+      note: note(),
+      on: runs.fast,
+      onChange: fast && !noCredits ? (on) => onChange({ ...value, fast: on }) : undefined,
     },
     note: "API prices per million tokens, read / written",
   };

@@ -13,7 +13,7 @@ import { Check, Equal, Minus, Pencil, Plus, Send, Workflow } from "lucide-react"
 import { useActionState, useState, type ComponentProps } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
 import { addQuote, reviewOf, useAwaited, useDraft, writeIn } from "../drafts";
-import { ModelChoice } from "../model-choice";
+import { ModelChoice, usable } from "../model-choice";
 import { SectionBody } from "./section-body";
 import { review } from "./actions";
 
@@ -38,12 +38,13 @@ type Props = {
   sections: ComparedSection[];
   // What wrote the plan, and does the work unless another one is chosen.
   choice: Chosen;
+  noCredits: boolean;
   before: { version: number; askedBy: string; remarks: Remark[] } | null;
   // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
   flow: string | null;
 };
 
-export function ReviewForm({ threadId, plan, sections, choice, before, flow }: Props) {
+export function ReviewForm({ threadId, plan, sections, choice, noCredits, before, flow }: Props) {
   // It is kept, because a quote can come from the page of the thread.
   const place = reviewOf(threadId, plan.version);
   const [note, setNote] = useDraft(place);
@@ -159,8 +160,8 @@ export function ReviewForm({ threadId, plan, sections, choice, before, flow }: P
         {wanted === 0 && (
           <div className="grid justify-items-start gap-1.5 text-sm font-medium">
             <span>Model for the work</span>
-            <ModelChoice label="Model for the work" value={work} onChange={setWork} className="max-w-full bg-tint text-foreground" />
-            <input type="hidden" name="model" value={JSON.stringify(work)} />
+            <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+            <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
             {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet.</p>}
           </div>
         )}

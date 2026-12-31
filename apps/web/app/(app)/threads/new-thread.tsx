@@ -5,6 +5,7 @@ import { Choice } from "@anvil/ui/choice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import { accountOf } from "@/lib/claude/account-of";
 import type { ClaudeAccount } from "@/lib/claude/accounts";
 import type { Project } from "@/lib/delegation/sources";
 import { AddProject } from "../add-project";
@@ -27,6 +28,7 @@ export function NewThread({ projects, accounts, asked }: { projects: Project[]; 
   const [claudeAccountId, setAccount] = useState<string>();
   const [adding, setAdding] = useState(false);
   const project = projects.find(({ id }) => id === projectId);
+  const account = accounts.find(({ id }) => id === claudeAccountId) ?? accountOf(accounts, project?.name);
 
   // The browser names the thread, so that it has its address and takes more text from this moment.
   async function send(written: Written) {
@@ -41,7 +43,7 @@ export function NewThread({ projects, accounts, asked }: { projects: Project[]; 
     <div className="mx-auto w-full max-w-176 desk:pt-[22dvh]">
       <div className="grid gap-5 *:min-w-0">
         <PageHeader title="New thread" />
-        <ThreadComposer place="new" autoFocus label="Ask for anything" choice={(project && readChoice(project)) ?? defaultChoice} onSend={send}>
+        <ThreadComposer place="new" autoFocus label="Ask for anything" choice={(project && readChoice(project)) ?? defaultChoice} noCredits={account?.no_usage_credits} onSend={send}>
           <Choice
             label="Project"
             value={projectId}

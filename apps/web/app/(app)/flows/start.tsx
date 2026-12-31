@@ -13,10 +13,11 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { accountOf } from "@/lib/claude/account-of";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
 import { ClaudeChoice } from "../claude-choice";
-import { ModelChoice } from "../model-choice";
+import { ModelChoice, usable } from "../model-choice";
 import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
@@ -139,6 +140,8 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
   const byHand = picked ? [] : taken.filter(({ required }) => required);
   const needed = [...byHand, ...shown.filter(({ required }) => required)];
   const extra = shown.filter(({ required }) => !required);
+  const account = accounts.find(({ id }) => id === claudeAccountId) ?? accountOf(accounts, project.name);
+  const noCredits = account?.no_usage_credits;
   const control = (field: InputField) => <Control key={field.name} field={field} value={valueOf(field)} onChange={(value) => change({ [field.name]: value })} />;
 
   function submit(event: FormEvent) {
@@ -147,7 +150,7 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
     const [first] = needed.length ? needed.filter(({ from }) => !from || from === "title") : [];
     const said = first && inputs[first.name];
     const asked = Array.isArray(said) ? said.join("\n") : String(said ?? recipe.title);
-    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, choice })}`);
+    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, choice: noCredits && (choice ?? project.choice).fast ? usable(choice ?? project.choice, noCredits) : choice })}`);
   }
 
   return (
@@ -167,7 +170,7 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
       {needed.map(control)}
       <div className="grid justify-items-start gap-1.5 text-sm font-medium">
         <span>Model</span>
-        <ModelChoice value={choice ?? project.choice} onChange={setChoice} className="max-w-full bg-tint text-foreground" />
+        <ModelChoice value={choice ?? project.choice} onChange={setChoice} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
         <p className="font-normal text-muted-foreground">For every step whose script names no other one.</p>
       </div>
       {accounts.length > 1 && (

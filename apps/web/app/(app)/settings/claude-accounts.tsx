@@ -5,6 +5,7 @@ import { DataTable } from "@anvil/ui/data-table";
 import { Facts } from "@anvil/ui/facts";
 import { Field, Input } from "@anvil/ui/field";
 import { KeyRound, Pencil, Plus, Trash2, UserRound } from "lucide-react";
+import { accountOf } from "@/lib/claude/account-of";
 import { listClaudeAccounts, type ClaudeAccount } from "@/lib/claude/accounts";
 import { directory } from "@/lib/delegation/sources";
 import { ActionDialog } from "../action-dialog";
@@ -160,7 +161,7 @@ export async function ClaudeAccounts({ ownerId, replacesDefault }: { ownerId: st
                 ),
               },
               { header: "Claude account", cell: ({ id, name }) => <ProjectAccount id={id} name={name} accounts={accounts} /> },
-              { header: "Model", cell: (project) => <ProjectModel id={project.id} name={project.name} saved={readChoice(project) ?? defaultChoice} /> },
+              { header: "Model", cell: (project) => <ProjectModel id={project.id} name={project.name} saved={readChoice(project) ?? defaultChoice} noCredits={accountOf(accounts, project.name)?.no_usage_credits} /> },
             ]}
           />
           <p className="text-sm text-muted-foreground">A change of account counts from the next turn of its threads, and work that is running ends with the account it began with. A change of model is for new threads and flows.</p>

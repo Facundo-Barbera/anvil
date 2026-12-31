@@ -3,8 +3,9 @@
 import { Choice } from "@anvil/ui/choice";
 import { Notice } from "@anvil/ui/notice";
 import { useState } from "react";
+import { accountOf } from "@/lib/claude/account-of";
 import type { ClaudeAccount } from "@/lib/claude/accounts";
-import { accountOf, accountOptions } from "../claude-choice";
+import { accountOptions } from "../claude-choice";
 import { chooseClaude } from "./actions";
 
 export function ProjectAccount({ id, name, accounts }: { id: string; name: string; accounts: ClaudeAccount[] }) {
