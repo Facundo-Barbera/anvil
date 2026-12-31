@@ -115,11 +115,12 @@ export function threadQueue(changed: () => void) {
     });
 
   async function stepsOf(thread: Thread, history: Entry[]) {
-    const approval = pendingEntries(history).find(({ action }) => action === "approve")?.detail;
-    const plan = approval ? await readPlan(admin, thread.id, Number(approval.plan_version)) : null;
-    if (approval && plan?.sha256 !== approval.plan_sha256) {
+    const decision = pendingEntries(history).find(({ action }) => action === "approve" || action === "request_changes");
+    const decided = decision ? await readPlan(admin, thread.id, Number(decision.detail.plan_version)) : null;
+    if (decision?.action === "approve" && decided?.sha256 !== decision.detail.plan_sha256) {
       throw new Error("The approved plan does not match its approval");
     }
+    const plan = decision?.action === "approve" || decided?.created_by_kind !== "system" ? decided : null;
     return turnSteps({
       prompt: thread.prompt,
       history,

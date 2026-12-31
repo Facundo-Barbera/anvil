@@ -7,7 +7,8 @@ import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import type { PlanContent } from "@/lib/plans";
 import type { PlanComment } from "@/lib/plans/outline";
 import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
-import { readPlan, submitPlan } from "@/lib/plans/store";
+import { contentOf } from "@/lib/plans/drawn";
+import { readPlan, submitPlan, type SubmitResult } from "@/lib/plans/store";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
@@ -58,7 +59,7 @@ function refusal(code: ToolErrorCode, thread: Thread) {
   });
 }
 
-async function translated<T>(work: Promise<T>): Promise<T> {
+export async function translated<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
@@ -162,6 +163,21 @@ async function decide(
   };
 }
 
+// A plan belongs to its project, so every bot that reaches the project can read and change it, whoever wrote it.
+export async function loadPlanned(bot: BotIdentity, threadId: string) {
+  const thread = await translated(threadCore().get(threadId, { kind: "owner", id: bot.ownerId }));
+  if (!reaches(bot, thread.project_id) || (thread.client_id !== bot.id && !thread.latest_plan_version)) {
+    throw new ToolError("not_found", messages.not_found!);
+  }
+  if (!thread.latest_plan_version) throw new ToolError("no_plan", "This thread has no proposal.", { currentState: thread.state });
+  return thread;
+}
+
+export function submitted(result: SubmitResult, currentState?: Thread["state"]) {
+  if (result.ok) return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
+  throw new ToolError("invalid_input", result.errors.map(({ path, message }) => (path ? `${path}: ${message}` : message)).join("\n"), { currentState });
+}
+
 export function botThreads() {
   const core = threadCore();
   async function load(bot: BotIdentity, threadId: string) {
@@ -237,32 +253,21 @@ export function botThreads() {
     },
 
     async plan(bot: BotIdentity, threadId: string, version?: number) {
-      const thread = await load(bot, threadId);
-      if (!thread.latest_plan_version) {
-        throw new ToolError("no_plan", "This thread has no proposal.", { currentState: thread.state });
-      }
-      const exists = !version || version <= thread.latest_plan_version;
+      const thread = await loadPlanned(bot, threadId);
+      const exists = !version || version <= thread.latest_plan_version!;
       const plan = exists ? await readPlan(adminClient(), thread.id, version) : null;
       if (!plan) {
         throw new ToolError("version_not_found", "There is no such plan version.", {
           currentState: thread.state,
         });
       }
-      return { version: plan.version, sha256: plan.sha256, html: plan.html, summary: plan.summary };
+      return { version: plan.version, sha256: plan.sha256, html: plan.html, summary: plan.summary, content: contentOf(plan.spec) };
     },
 
     async submitPlan(bot: BotIdentity, threadId: string, content: PlanContent, baseCommit?: string) {
       const stored = await load(bot, threadId);
       if (stored.waiting_for !== "approval") throw refusal("invalid_state", stored);
-      const result = await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit));
-      if (!result.ok) {
-        throw new ToolError(
-          "invalid_input",
-          result.errors.map(({ path, message }) => (path ? `${path}: ${message}` : message)).join("\n"),
-          { currentState: stored.state },
-        );
-      }
-      return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
+      return submitted(await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit)), stored.state);
     },
 
     async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, note?: string, wanted?: WantedModel) {

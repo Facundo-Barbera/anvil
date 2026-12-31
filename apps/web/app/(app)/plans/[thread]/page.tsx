@@ -2,7 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
 import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, FileCheck, MessagesSquare } from "lucide-react";
+import { ArrowLeft, FileCheck, MessagesSquare, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { threads } from "@/lib/delegation/sources";
@@ -72,23 +72,32 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
               </Button>
             )}
             <Button asChild>
-              <Link href={`/threads/${id}`}>
-                <MessagesSquare aria-hidden />
-                Open thread
+              <Link href={`/plans/${id}/edit${latest ? "" : `?version=${plan.version}`}`}>
+                <Pencil aria-hidden />
+                {latest ? "Edit" : `Edit from version ${plan.version}`}
               </Link>
             </Button>
+            {thread.place !== "plan" && (
+              <Button asChild>
+                <Link href={`/threads/${id}`}>
+                  <MessagesSquare aria-hidden />
+                  Open thread
+                </Link>
+              </Button>
+            )}
           </>
         }
       />
       {versions.length > 1 && (
         <nav aria-label="Plan version" className="flex flex-wrap gap-1">
-          {versions.toReversed().map(({ version }) => (
+          {versions.toReversed().map(({ version, createdByName }) => (
             <Button key={version} asChild variant={version === plan.version ? "soft" : "ghost"}>
               <Link
                 href={`/plans/${id}?version=${version}`}
                 aria-current={version === plan.version ? "page" : undefined}
               >
                 Version {version}
+                <span className="font-normal text-muted-foreground">by {createdByName}</span>
               </Link>
             </Button>
           ))}

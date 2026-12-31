@@ -2,7 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { PageHeader } from "@anvil/ui/page-header";
-import { Layers, MessagesSquare } from "lucide-react";
+import { Layers, Plus } from "lucide-react";
 import Link from "next/link";
 import { listPlannedThreads } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
@@ -18,27 +18,31 @@ export default async function Plans() {
   const { id } = await requireAccess("passkey");
   const planned = await listPlannedThreads(id);
 
+  const newPlan = (
+    <Button asChild variant="primary">
+      <Link href="/plans/new">
+        <Plus aria-hidden />
+        New plan
+      </Link>
+    </Button>
+  );
+
   return (
     <>
-      <PageHeader title="Plans" />
+      <PageHeader title="Plans" actions={planned.length > 0 && newPlan} />
       <Revalidate at={now()} />
       <WatchPlans />
       {planned.length === 0 ? (
         <EmptyState
           title="No plans yet"
-          description="A thread writes a plan when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
+          description="Write one yourself, or let a bot do it. A thread also writes one when it was started with Plan first, or when its project has an approval step in .anvil/workflow.yml."
         >
-          <Button asChild>
-            <Link href="/threads">
-              <MessagesSquare aria-hidden />
-              See threads
-            </Link>
-          </Button>
+          {newPlan}
         </EmptyState>
       ) : (
         <section className="grid gap-3">
           <p className="text-sm text-muted-foreground">
-            Every plan a thread wrote, with all its versions. Stored versions never change.
+            Every plan, with all its versions, whoever wrote them. Stored versions never change.
           </p>
           <ItemList>
             {planned.map((thread) => (
@@ -48,7 +52,7 @@ export default async function Plans() {
                 title={<Link href={`/plans/${thread.id}`} className="target">{shortTitle(thread.title)}</Link>}
                 action={
                   <span className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                    {thread.waiting_for !== "approval" && <WorkState id={thread.id} />}
+                    {thread.waiting_for !== "approval" && thread.place !== "plan" && <WorkState id={thread.id} />}
                     <PlanStatus thread={thread} />
                   </span>
                 }

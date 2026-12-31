@@ -48,7 +48,8 @@ const STOPPED_MACHINE_SECONDS = 25;
 type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
 
 // Where a thread belongs, as the function place of the database says it.
-type Place = "current" | "snoozed" | "settled" | "run" | "rehearsal";
+// One that is only a plan never had a turn, and shows in Plans.
+type Place = "current" | "snoozed" | "settled" | "run" | "plan" | "rehearsal";
 
 type SummaryRow = Pick<
   Thread,
