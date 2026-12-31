@@ -1,9 +1,8 @@
 import { lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { COMMITTER } from "@anvil/git";
-import type { RepositoryGrant } from "@anvil/protocol";
 import { git as gitIn, gitLine, gitToFile, shell, tryGit, type Repo } from "../lifecycle/run-as.js";
-import { git, type Identity } from "./git.js";
+import { git, gitHubAddress, relayAddress, type Identity } from "./git.js";
 
 const DELIVERY_SUBJECT = "anvil thread ";
 const SANDBOX_NAME =
@@ -12,8 +11,9 @@ const SANDBOX_LOCKS = [".git/config.lock", ".git/config.worktree.lock"];
 const LIST_EMPTY =
   'for path; do find "./$path" -maxdepth 0 -type f -empty -printf "%m %p\\0" 2> /dev/null || true; done';
 
-export async function checkout(grant: RepositoryGrant, directory: string, user: Identity, base?: string) {
-  await git(dirname(directory), ["clone", "--quiet", "--", grant.cloneUrl, directory], user, grant.token);
+export async function checkout(repository: string, directory: string, user: Identity, base?: string) {
+  await git(dirname(directory), ["clone", "--quiet", "--", `${relayAddress(repository)}.git`, directory], user);
+  await git(directory, ["remote", "set-url", "origin", `${gitHubAddress(repository)}.git`], user);
   await git(directory, ["remote", "set-url", "--push", "origin", "anvil-delivers-the-commits"], user);
   if (!base) return git(directory, ["rev-parse", "HEAD"], user);
 
@@ -21,7 +21,7 @@ export async function checkout(grant: RepositoryGrant, directory: string, user: 
     () => true,
     () => false,
   );
-  if (!present) await git(directory, ["fetch", "--quiet", "origin", base], user, grant.token);
+  if (!present) await git(directory, ["fetch", "--quiet", `${relayAddress(repository)}.git`, base], user);
   return base;
 }
 

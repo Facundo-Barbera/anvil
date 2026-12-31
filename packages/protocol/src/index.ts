@@ -1,5 +1,6 @@
 export * from "./claude.js";
 export * from "./direct.js";
+export * from "./github-proxy.js";
 export * from "./machines.js";
 export * from "./models.js";
 export * from "./people.js";

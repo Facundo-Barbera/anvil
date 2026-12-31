@@ -15,6 +15,8 @@ type AgentRun = {
   user: AgentUser;
   claudeToken: string;
   desktop: boolean;
+  // As in owner/name.
+  repository: string | null;
   prompt: string;
   // What the agent works with. A message can change it, and it stays for the rest of the turn.
   chosen: { now: ModelChoice };
@@ -118,6 +120,7 @@ async function runUntilTaken({
   user,
   claudeToken,
   desktop,
+  repository,
   prompt,
   chosen,
   artifacts,
@@ -223,7 +226,7 @@ async function runUntilTaken({
     options: {
       abortController: abort,
       cwd: user.workspace,
-      env: agentEnvironment(user, desktop, claudeToken),
+      env: agentEnvironment(user, desktop, repository, claudeToken),
       model: models[chosen.now.model].id,
       effort: chosen.now.effort,
       settings: { fastMode: chosen.now.fast },

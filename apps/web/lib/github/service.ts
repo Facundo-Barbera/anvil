@@ -1,7 +1,9 @@
 import type { ThreadState } from "@/lib/threads/types";
 import type { Published, RepositoryGrant } from "@anvil/protocol";
-import { RepositoryError } from "@anvil/protocol";
+import { gitHubProxy, RepositoryError } from "@anvil/protocol";
+import { ORIGIN } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
+import { proxyGitHub } from "./proxy";
 import type { WriteAccess } from "./write-access";
 
 export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepository | null> };
@@ -23,8 +25,16 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return thread;
   }
 
+  function withAccess(thread: ThreadRepository) {
+    const access = effectiveAccess(thread);
+    if (!thread.repository || access === "none") {
+      throw new RepositoryError("access_not_allowed", "This thread has no repository access");
+    }
+    return { repository: thread.repository, access };
+  }
+
   const get = async (person: string, repository: string, path: string, accept: string) =>
-    ask((await writeAccess.workspaceToken(person, repository, "read")).token, repository, path, accept);
+    ask((await writeAccess.readToken(person, repository)).token, repository, path, accept);
 
   function ask(token: string, repository: string, path: string, accept = "application/vnd.github+json") {
     return fetch(`https://api.github.com/repos/${repository}${path}`, {
@@ -86,13 +96,21 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       return response.text();
     },
 
-    async grant(threadId: string): Promise<RepositoryGrant> {
-      const thread = await loadThread(threadId, ["queued", "running"]);
-      const access = effectiveAccess(thread);
-      if (!thread.repository || access === "none") {
-        throw new RepositoryError("access_not_allowed", "This thread has no repository access");
-      }
-      return { ...(await writeAccess.workspaceToken(thread.ownerId, thread.repository, access)), access };
+    // The machine reads the repository through the proxy, with the ticket of its worker.
+    async grant(threadId: string, ticket: string): Promise<RepositoryGrant> {
+      const { repository, access } = withAccess(await loadThread(threadId, ["queued", "running"]));
+      return { access, cloneUrl: `${ORIGIN}${gitHubProxy}/git/${repository}.git`, token: ticket };
+    },
+
+    proxy(request: Request, ticket: { threadId: string; stateVersion: number } | null) {
+      const load = async () => {
+        const thread = ticket && (await loadThread(ticket.threadId, ["running"]));
+        if (thread?.stateVersion !== ticket?.stateVersion || !thread) {
+          throw new RepositoryError("access_not_allowed", "A machine reads GitHub only while its thread works");
+        }
+        return { threadId: thread.threadId, person: thread.ownerId, repository: withAccess(thread).repository };
+      };
+      return proxyGitHub(request, load, writeAccess.proxyToken);
     },
 
     // A conflict with the default branch pushes the commits to the branch of the thread only if it ends the delivery.

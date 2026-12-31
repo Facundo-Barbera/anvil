@@ -1,9 +1,8 @@
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { COMMITTER } from "@anvil/git";
-import type { DeliveryConflict } from "@anvil/protocol";
 import { shell } from "../lifecycle/run-as.js";
-import { git, type Identity } from "./git.js";
+import { git, relayAddress, type Identity } from "./git.js";
 import { removeSandboxLeftovers } from "./workspace.js";
 
 // Only there while the commits are being put on top of it.
@@ -18,15 +17,15 @@ const short = (text: string) => (text.length > SHOWN ? `${text.slice(0, SHOWN)}\
 
 const list = (text: string) => text.split("\0").filter(Boolean);
 
-// The token never enters the workspace: its Git settings belong to the agent, and could send it anywhere.
-export async function fetchLatest(directory: string, branch: string, from: DeliveryConflict["repository"], user: Identity, stateDirectory: string) {
+// Outside the workspace, because its Git settings belong to the agent and could name another place.
+export async function fetchLatest(directory: string, branch: string, repository: string, user: Identity, stateDirectory: string) {
   const place = await mkdtemp(join(stateDirectory, "latest-"));
   try {
     await chmod(place, 0o711);
     const own = join(place, "repository.git");
     const bundle = join(place, "latest.bundle");
     await git(place, ["init", "--quiet", "--bare", own]);
-    await git(own, ["fetch", "--quiet", "--no-tags", from.cloneUrl, `+refs/heads/${branch}:${LATEST}`], undefined, from.token);
+    await git(own, ["fetch", "--quiet", "--no-tags", `${relayAddress(repository)}.git`, `+refs/heads/${branch}:${LATEST}`]);
     await git(own, ["bundle", "create", "--quiet", bundle, LATEST]);
     await chmod(bundle, 0o644);
     const commit = await git(directory, ["rev-parse", "HEAD"], user);

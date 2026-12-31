@@ -17,7 +17,7 @@ export function desktopOf(user: AgentUser) {
     const started = isolated(
       user,
       ["Xvnc", DISPLAY, "-localhost", "-SecurityTypes", "None", "-geometry", "1440x900", "-AlwaysShared"],
-      commandEnvironment(user, true),
+      commandEnvironment(user, true, null),
     );
     screen = started;
     void started.ended.then(({ output }) => {

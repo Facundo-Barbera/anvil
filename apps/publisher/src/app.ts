@@ -162,6 +162,9 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
   }
 
   return {
+    authorize,
+    installationToken,
+
     cloneUrl: (repository: string) => `https://github.com/${repository}.git`,
 
     readToken: (caller: Caller | undefined, repository: string, pullRequests = false) =>
