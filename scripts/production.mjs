@@ -1,5 +1,5 @@
 // What the scripts that check production share: the database, and the bot they act as.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
@@ -12,12 +12,22 @@ export const LOOK_MS = 10_000;
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export const sql = (query, variables = {}) =>
-  execFileSync(
-    "psql",
-    ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", ...Object.entries(variables).flatMap(([key, value]) => ["-v", `${key}=${value}`])],
-    { input: query, encoding: "utf8" },
-  ).trim();
+const psql = (variables) => [
+  "psql",
+  ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", ...Object.entries(variables).flatMap(([key, value]) => ["-v", `${key}=${value}`])],
+];
+
+export const sql = (text, variables = {}) => execFileSync(...psql(variables), { input: text, encoding: "utf8" }).trim();
+
+// The same for a check that has a browser. Playwright runs in this process, so while `sql` waits for the database every
+// click waits too, and the page goes on without it: an Undo of 10 seconds was gone before the click came.
+export const query = (text, variables = {}) =>
+  new Promise((resolve, reject) => {
+    const { stdin } = execFile(...psql(variables), { encoding: "utf8" }, (error, found) => (error ? reject(error) : resolve(found.trim())));
+    // A psql that ends early closes it, and its exit code already says so.
+    stdin.on("error", () => {});
+    stdin.end(text);
+  });
 
 export function newToken() {
   const token = `anvil_${randomBytes(32).toString("base64url")}`;

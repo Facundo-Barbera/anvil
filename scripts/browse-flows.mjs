@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { make, proposing } from "./browse-places.mjs";
-import { E2E, REPOSITORY, sql } from "./production.mjs";
+import { E2E, query, REPOSITORY } from "./production.mjs";
 
 const LOOK_MS = 4000;
 const RUN_MS = 60 * 60_000;
@@ -399,9 +399,9 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     },
     // The plan is written in the database, so no machine starts for it. Everything after that is real.
     async plan(page) {
-      const direct = sql("select p.deliver_to_default from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
+      const direct = await query("select p.deliver_to_default from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
       if (direct !== "f") throw new Error("The project of the e2e user delivers to main, and this check must not");
-      const thread = make(PLAN, proposing({
+      const thread = await make(PLAN, proposing({
         title: PLAN,
         plan_type: "feature",
         identity: { thread_id: "check", plan_version: 1 },
