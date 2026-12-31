@@ -4,7 +4,8 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { useFlows } from "./browse-flows.mjs";
-import { usePlaces } from "./browse-places.mjs";
+import { finishing, make, usePlaces } from "./browse-places.mjs";
+import { E2E, sql } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -35,7 +36,7 @@ const LATEST = [NARROW, PHONES[0].viewport, PHONES[1].viewport, SMALL, WIDE];
 const WITH_KEYBOARD = 0.6;
 const TOUCH_PX = 44;
 const SLOW_MS = 1000;
-// A person sees this as at once. The runner draws five pages at the same time, so it gets a little more than the 100 ms of a single one.
+// A person sees this as at once. The runner is slower than most computers, so it gets a little more than 100 ms.
 const AT_ONCE_MS = 150;
 // A person who opens anvil in several tabs signs in more than once at the same time.
 const SIGN_INS = 4;
@@ -189,13 +190,8 @@ async function begin(prompt) {
   return page;
 }
 
-// One thread begins after the other, so that loading a page does not slow down what is measured on another.
-let last = Promise.resolve();
-
 async function create(prompt) {
-  const begun = last.then(() => begin(prompt));
-  last = begun.catch(() => {});
-  const page = await begun;
+  const page = await begin(prompt);
   await page.waitForURL(/\/threads\/[^/?]+$/, { timeout: 60_000 });
   const { pathname } = new URL(page.url());
   console.log(`Created ${pathname}`);
@@ -210,15 +206,37 @@ const sumOf = () => {
   return { sum: `${nonce} + ${b}`, answer: String(nonce + b) };
 };
 
-async function start(name) {
+// Two threads that ended, for what is only read. They are made in the database, so no machine starts for them.
+function answered(name) {
   const { sum, answer } = sumOf();
   const prompt = `Browser check ${nonce} ${name}: reply only with the sum ${sum}. Use no tools.`;
-  const { page, path: href } = await create(prompt);
-  await claudeIn(page).filter({ hasText: answer }).waitFor({ timeout: ANSWER_MS });
-  console.log(`${href} answered`);
-  await page.context().close();
-  return { prompt, answer, path: href };
+  return { prompt, answer, path: `/threads/${make(prompt, finishing(answer))}` };
 }
+
+// The same answer in a thread that has nothing else, for the phones to read.
+const copyOf = (href) =>
+  `/threads/${make(
+    `Browser check ${nonce} long, to read on a phone`,
+    `select state from public.transition_thread(:'id', 'finish', 'system', p_detail => (
+       select jsonb_build_object('response', detail ->> 'response', 'outputs', '{}'::jsonb)
+       from public.thread_history where thread_id = '${path.basename(href)}' and action = 'finish' order by state_version limit 1)) \\gset ended_`,
+  )}`;
+
+// The thread on the only machine of this check. Everything that needs an agent happens in it, one after the other.
+async function goOn(href) {
+  const page = await open(WIDE, href);
+  await page.waitForLoadState("load");
+  return page;
+}
+
+// What Claude does after a message, and not what it did before.
+const workAfter = (page, text) =>
+  page
+    .getByRole("article", { name: "Request" })
+    .filter({ hasText: text })
+    .locator("xpath=following::article[@aria-label='Claude']")
+    .filter({ hasText: /Running|command/ })
+    .first();
 
 // Everything that has a place of its own on the page of a thread, and what covers something else.
 const covered = (page) =>
@@ -337,9 +355,11 @@ async function readALongAnswer() {
 }
 
 // A thread that a person stops did not fail.
-async function stopWhileItWorks() {
-  const { page, path: href } = await create(`Browser check ${nonce} stopped: run "sleep 280" with Bash and wait for it, then answer with one word.`);
-  await claudeIn(page).filter({ hasText: /Running|command/ }).first().waitFor({ timeout: ANSWER_MS });
+async function stopWhileItWorks(href) {
+  const page = await goOn(href);
+  const text = 'Run "sleep 280" with Bash and wait for it, then answer with one word.';
+  await send(page, "Ask for a follow-up", text);
+  await workAfter(page, text).waitFor({ timeout: ANSWER_MS });
   const stops = page.getByRole("button", { name: "Stop", exact: true });
   await page.getByLabel("Write to Claude while it works").fill("Not sent");
   const sends = page.getByRole("button", { name: "Send", exact: true });
@@ -373,12 +393,12 @@ async function stopWhileItWorks() {
 }
 
 // Writes to a thread while its agent works, the way a person does, and follows the message until it is read.
-async function writeWhileItWorks() {
+async function writeWhileItWorks(href) {
   const { sum, answer } = sumOf();
-  const { page } = await create(
-    `Browser check ${nonce} three: run "sleep 45" with Bash, and then "sleep 20" as a separate command. A message arrives meanwhile. Do what it asks, then answer.`,
-  );
-  await claudeIn(page).filter({ hasText: /Running|command/ }).first().waitFor({ timeout: ANSWER_MS });
+  const page = await goOn(href);
+  const task = 'Run "sleep 45" with Bash, and then "sleep 20" as a separate command. A message arrives meanwhile. Do what it asks, then answer.';
+  await send(page, "Ask for a follow-up", task);
+  await workAfter(page, task).waitFor({ timeout: ANSWER_MS });
 
   const text = `Add the sum ${sum} to your answer.`;
   const ms = await send(page, "Write to Claude while it works", text);
@@ -396,8 +416,11 @@ async function writeWhileItWorks() {
     await page.locator("[role=log] details").evaluateAll((all) => all.forEach((found) => (found.open = true)));
     await pause(200);
   }
-  await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
-  await shoot(page, "04-tool-calls");
+  for (const viewport of [WIDE, SMALL, NARROW]) {
+    await page.setViewportSize(viewport);
+    await page.getByRole("article", { name: "Request" }).filter({ hasText: task }).evaluate((asked) => asked.scrollIntoView({ block: "start" }));
+    await shoot(page, "04-tool-calls", { sizes: [viewport] });
+  }
   await page.context().close();
 }
 
@@ -493,135 +516,144 @@ async function openSignIn() {
   }
 }
 
+const menuOf = (page) => page.getByRole("dialog", { name: "Threads and pages" });
+
+async function openMenuOf(page) {
+  await page.getByRole("button", { name: "Open the menu" }).tap();
+  await menuOf(page).waitFor();
+}
+
+const withoutProject = async (page) => {
+  await page.getByRole("button", { name: /^Project:/ }).tap();
+  await page.getByRole("menuitemradio", { name: "No project" }).tap();
+};
+
+async function newThread(page) {
+  await openMenuOf(page);
+  await menuOf(page).getByRole("link", { name: "New thread", exact: true }).tap();
+  await withoutProject(page);
+}
+
 // A person with a phone: the menu, a long answer, a message, Stop and every section of Settings.
-async function useOnAPhone(phone, long) {
+async function useOnAPhone(phone, long, mine) {
   const { width, height } = phone.viewport;
   const size = `${width}x${height}`;
-  let mine;
-  for (const colorScheme of THEMES) {
-    const on = `at ${size}, touch, ${colorScheme}`;
-    const page = await open(phone.viewport, "/threads", { ...phone, isMobile: true, hasTouch: true, colorScheme });
-    page.setDefaultTimeout(30_000);
-    const keep = async (name) => {
+  const on = `at ${size}, touch`;
+  const page = await open(phone.viewport, "/threads", { ...phone, isMobile: true, hasTouch: true });
+  page.setDefaultTimeout(30_000);
+  // The colors change on the same page. Nothing that is measured here depends on them.
+  const keep = async (name) => {
+    for (const colorScheme of THEMES) {
+      await page.emulateMedia({ colorScheme });
       await pause(400);
       await page.screenshot({ path: path.join(FOLDER, `phone-${name}-${size}-${colorScheme}.png`) });
-    };
-    const log = page.getByRole("log");
-    const menu = page.getByRole("dialog", { name: "Threads and pages" });
-    const openMenu = async () => {
-      await page.getByRole("button", { name: "Open the menu" }).tap();
-      await menu.waitFor();
-    };
-    const inThread = async () => new URL(page.url()).pathname === long.path && (await menu.count()) === 0 && (await log.isVisible());
+    }
+  };
+  const log = page.getByRole("log");
+  const menu = menuOf(page);
+  const openMenu = () => openMenuOf(page);
+  const inThread = async () => new URL(page.url()).pathname === long && (await menu.count()) === 0 && (await log.isVisible());
 
-    await page.goto(`${SITE}${long.path}`);
-    await claudeIn(page).first().waitFor();
+  await page.goto(`${SITE}${long}`);
+  await claudeIn(page).first().waitFor();
+  await openMenu();
+  await keep("1-menu");
+  const small = await misfits(page);
+  check(`Everything in the menu fits a finger ${on}`, !small.length, small.slice(0, 3).join(", "));
+  const rows = await badRows(page);
+  check(`The menu gives its width to the titles, and each state has a shape and words ${on}`, !rows.found.length, rows.found.slice(0, 3).join(", ") || rows.states);
+  await page.goBack();
+  await menu.waitFor({ state: "detached" });
+  check(`Back closes the menu and stays in the thread ${on}`, await inThread());
+  for (const close of [() => menu.getByRole("button", { name: "Close the menu" }).tap(), () => page.keyboard.press("Escape"), () => page.touchscreen.tap(width - 8, height / 2)]) {
     await openMenu();
-    await keep("1-menu");
-    const small = await misfits(page);
-    check(`Everything in the menu fits a finger ${on}`, !small.length, small.slice(0, 3).join(", "));
-    const rows = await badRows(page);
-    check(`The menu gives its width to the titles, and each state has a shape and words ${on}`, !rows.found.length, rows.found.slice(0, 3).join(", ") || rows.states);
-    await page.goBack();
+    await close();
     await menu.waitFor({ state: "detached" });
-    check(`Back closes the menu and stays in the thread ${on}`, await inThread());
-    for (const close of [() => menu.getByRole("button", { name: "Close the menu" }).tap(), () => page.keyboard.press("Escape"), () => page.touchscreen.tap(width - 8, height / 2)]) {
-      await openMenu();
-      await close();
-      await menu.waitFor({ state: "detached" });
-      await pause(200);
-    }
-    const stayed = await inThread();
-    await page.goBack();
-    await page.waitForURL(`${SITE}/threads`);
-    check(`Closing the menu leaves nothing behind for Back ${on}`, stayed);
-    await page.goForward();
-    await claudeIn(page).first().waitFor();
-
-    const see = (what) =>
-      log.locator(what).first().evaluate((element) => {
-        const area = element.closest("[role=log]");
-        area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 56;
-      });
-    await see("pre");
-    await keep("2-code");
-    await see("table");
-    await keep("3-table");
-    const lost = [...(await unread(page)), ...(await misfits(page)), ...(await underLatest(page))];
-    check(`An answer with code and a table can be read ${on}`, !lost.length, lost.slice(0, 3).join(", "));
-
-    await page.getByRole("button", { name: "Details", exact: true }).tap();
-    const details = page.getByRole("complementary", { name: "Details" });
-    await details.locator("summary", { hasText: "Timeline" }).tap();
-    await keep("4-details");
-    const whole = (await details.evaluate((aside) => aside.getBoundingClientRect().bottom >= innerHeight - 1)) && !(await log.isVisible());
-    await page.goBack();
-    await details.waitFor({ state: "detached" });
-    check(`The details fill the screen and Back closes them ${on}`, whole && (await inThread()));
-
-    await page.getByRole("button", { name: "Latest message" }).tap();
     await pause(200);
-    const before = await shareOf(page);
-    const text = page.getByLabel("Ask for a follow-up");
-    await text.tap();
-    await page.setViewportSize({ width, height: Math.round(height * WITH_KEYBOARD) });
-    await pause(300);
-    const after = await shareOf(page);
-    if (colorScheme === "light") shares.push({ size, before, after });
-    await text.fill("A draft that is longer than one line, to see that the conversation is still there");
-    await keep("5-writing");
-    const seen = await text.evaluate((area) => area.getBoundingClientRect().bottom <= innerHeight);
-    const cramped = await misfits(page);
-    const most = height < width ? SIDEWAYS_REST : 50;
-    check(
-      `Writing with a keyboard leaves ${100 - most}% of the screen to the conversation ${on}`,
-      after.rest <= most && seen && !cramped.length,
-      [`${after.conversation} of ${after.screen} px`, ...cramped.slice(0, 3)].join(", "),
-    );
-    await text.fill("");
-    await page.setViewportSize(phone.viewport);
-
-    if (mine) {
-      await page.goto(`${SITE}${mine}`);
-      await text.fill(`Browser check ${nonce}: run "sleep 280" with Bash, then say done.`);
-    } else {
-      await openMenu();
-      await menu.getByRole("link", { name: "New thread", exact: true }).tap();
-      await page.getByRole("button", { name: /^Project:/ }).tap();
-      await page.getByRole("menuitemradio", { name: "No project" }).tap();
-      await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} phone ${size}: run "sleep 280" with Bash, then say done.`);
-    }
-    const stored = mine ? undefined : storing(page);
-    await page.getByRole("button", { name: "Send", exact: true }).tap();
-    if (stored) await checkStored(page, stored);
-    mine = new URL(page.url()).pathname;
-    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
-    await keep("6-sent");
-    await page.getByRole("button", { name: "Stop", exact: true }).tap();
-    await headerOf(page).getByText("Stopped", { exact: true }).waitFor();
-    await page.getByLabel("Ask for a follow-up").waitFor();
-    await keep("7-stopped");
-    check(`A message can be sent and stopped ${on}`, true);
-
-    await openMenu();
-    await menu.getByRole("link", { name: "Settings" }).tap();
-    const sections = page.getByRole("navigation", { name: "Sections of Settings" }).getByRole("link");
-    await sections.first().waitFor();
-    await keep("8-settings");
-    const names = (await sections.allInnerTexts()).map((name) => name.trim());
-    const wrong = await misfits(page);
-    for (const [index, name] of names.entries()) {
-      await sections.nth(index).tap();
-      await page.getByRole("heading", { level: 1, name }).waitFor();
-      await page.getByText("Opening", { exact: true }).waitFor({ state: "detached" });
-      await keep(`9-settings-${index + 1}`);
-      wrong.push(...(await misfits(page)));
-      await page.getByRole("main").getByRole("link", { name: "Settings" }).tap();
-      await sections.first().waitFor();
-    }
-    check(`Every section of Settings opens from the page ${on}`, names.length === 4 && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
-    await page.context().close();
   }
+  const stayed = await inThread();
+  await page.goBack();
+  await page.waitForURL(`${SITE}/threads`);
+  check(`Closing the menu leaves nothing behind for Back ${on}`, stayed);
+  await page.goForward();
+  await claudeIn(page).first().waitFor();
+
+  const see = (what) =>
+    log.locator(what).first().evaluate((element) => {
+      const area = element.closest("[role=log]");
+      area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 56;
+    });
+  await see("pre");
+  await keep("2-code");
+  await see("table");
+  await keep("3-table");
+  const lost = [...(await unread(page)), ...(await misfits(page)), ...(await underLatest(page))];
+  check(`An answer with code and a table can be read ${on}`, !lost.length, lost.slice(0, 3).join(", "));
+
+  await page.getByRole("button", { name: "Details", exact: true }).tap();
+  const details = page.getByRole("complementary", { name: "Details" });
+  await details.locator("summary", { hasText: "Timeline" }).tap();
+  await keep("4-details");
+  const whole = (await details.evaluate((aside) => aside.getBoundingClientRect().bottom >= innerHeight - 1)) && !(await log.isVisible());
+  await page.goBack();
+  await details.waitFor({ state: "detached" });
+  check(`The details fill the screen and Back closes them ${on}`, whole && (await inThread()));
+
+  await page.getByRole("button", { name: "Latest message" }).tap();
+  await pause(200);
+  const before = await shareOf(page);
+  const text = page.getByLabel("Ask for a follow-up");
+  await text.tap();
+  await page.setViewportSize({ width, height: Math.round(height * WITH_KEYBOARD) });
+  await pause(300);
+  const after = await shareOf(page);
+  shares.push({ size, before, after });
+  await text.fill("A draft that is longer than one line, to see that the conversation is still there");
+  await keep("5-writing");
+  const seen = await text.evaluate((area) => area.getBoundingClientRect().bottom <= innerHeight);
+  const cramped = await misfits(page);
+  const most = height < width ? SIDEWAYS_REST : 50;
+  check(
+    `Writing with a keyboard leaves ${100 - most}% of the screen to the conversation ${on}`,
+    after.rest <= most && seen && !cramped.length,
+    [`${after.conversation} of ${after.screen} px`, ...cramped.slice(0, 3)].join(", "),
+  );
+  await text.fill("");
+  await page.setViewportSize(phone.viewport);
+
+  // Sending a new thread from a phone is beginOnAPhone. The message goes to the thread that has a machine.
+  await newThread(page);
+  await page.getByLabel("Ask for anything").fill("A draft");
+  await page.getByLabel("Ask for anything").fill("");
+  await page.goto(`${SITE}${mine}`);
+  await text.fill('Run "sleep 280" with Bash, then say done.');
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
+  await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+  await keep("6-sent");
+  await page.getByRole("button", { name: "Stop", exact: true }).tap();
+  await headerOf(page).getByText("Stopped", { exact: true }).waitFor();
+  await page.getByLabel("Ask for a follow-up").waitFor();
+  await keep("7-stopped");
+  check(`A message can be sent and stopped ${on}`, true);
+
+  await openMenu();
+  await menu.getByRole("link", { name: "Settings" }).tap();
+  const sections = page.getByRole("navigation", { name: "Sections of Settings" }).getByRole("link");
+  await sections.first().waitFor();
+  await keep("8-settings");
+  const names = (await sections.allInnerTexts()).map((name) => name.trim());
+  const wrong = await misfits(page);
+  for (const [index, name] of names.entries()) {
+    await sections.nth(index).tap();
+    await page.getByRole("heading", { level: 1, name }).waitFor();
+    await page.getByText("Opening", { exact: true }).waitFor({ state: "detached" });
+    await keep(`9-settings-${index + 1}`);
+    wrong.push(...(await misfits(page)));
+    await page.getByRole("main").getByRole("link", { name: "Settings" }).tap();
+    await sections.first().waitFor();
+  }
+  check(`Every section of Settings opens from the page ${on}`, names.length === 4 && !wrong.length, wrong.slice(0, 3).join(", ") || names.join(", "));
+  await page.context().close();
 }
 
 // Sends a new thread and looks once per frame for its address, and for a composer that takes a letter.
@@ -652,8 +684,7 @@ const onPhone = async (phone) => {
   const page = await open(phone.viewport, "/threads", { ...phone, isMobile: true, hasTouch: true });
   page.setDefaultTimeout(30_000);
   await page.waitForLoadState("load");
-  await page.getByRole("button", { name: /^Project:/ }).tap();
-  await page.getByRole("menuitemradio", { name: "No project" }).tap();
+  await withoutProject(page);
   return page;
 };
 
@@ -663,22 +694,27 @@ async function stopThread(href) {
   return status === 200 && view?.thread.stopped;
 }
 
-// Every one counts, also a slow one.
+// What a new thread is called when it is only stored, shown and stopped. The database reads these words of the e2e user,
+// and lets no machine start for it.
+const unmanned = (name) => `Browser check ${nonce} without a machine: ${name}, run "sleep 280" with Bash, then say done.`;
+
+// Every one counts, also a slow one. All of them on one page, the way a person starts one after the other.
 async function beginOnAPhone() {
   const made = [];
+  const page = await onPhone(PHONES[0]);
   try {
     for (let run = 1; run <= NEW_THREADS; run += 1) {
-      const page = await onPhone(PHONES[0]);
-      await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} new ${run}: run "sleep 280" with Bash, then say done.`);
+      if (run > 1) await newThread(page);
+      await page.getByLabel("Ask for anything").fill(unmanned(`new ${run}`));
       const stored = storing(page);
       const { composer, address } = await sendAndGoOn(page);
       made.push(new URL(page.url()).pathname);
       const { status, ms, server } = await stored;
       newThreads.push({ run, composer, address, stored: ms, status, server });
       console.log(`New thread ${run}: takes text after ${composer} ms, address after ${address} ms, stored ${status} after ${ms} ms (${server})`);
-      await page.context().close();
     }
   } finally {
+    await page.context().close();
     const stopped = await Promise.all(made.map(stopThread));
     check(`${NEW_THREADS} new threads on a phone were stored, and stopped at the end`, made.length === NEW_THREADS && stopped.every(Boolean), `${stopped.filter(Boolean).length} of ${made.length}`);
   }
@@ -702,7 +738,7 @@ async function useBeforeItExists() {
       await held;
       await route.continue().catch(() => {});
     });
-    await page.getByLabel("Ask for anything").fill(`Browser check ${nonce} held ${closes}: run "sleep 280" with Bash, then say done.`);
+    await page.getByLabel("Ask for anything").fill(unmanned(`held ${closes}`));
     const { composer, address } = await sendAndGoOn(page);
     const href = new URL(page.url()).pathname;
     const text = `Also say hello ${randomInt(1000, 10_000)}.`;
@@ -889,7 +925,8 @@ async function photograph(first) {
   await page.getByText("Manage passkeys").waitFor();
   await shoot(page, "07-settings");
   await page.goto(`${SITE}/machines`);
-  await page.getByText(/Memory [\d.]+ of [\d.]+ GB free, disk [\d.]+ of [\d.]+ GB free, load/).first().waitFor();
+  // Its machine is still on, and says how much it has left.
+  await page.getByText(/^[\d.]+ GB free$/).first().waitFor();
   await shoot(page, "10-machines", { themes: ["light"] });
   await page.context().close();
 
@@ -905,17 +942,17 @@ async function photograph(first) {
 async function cleanUp() {
   const started = Date.now();
   for (;;) {
-    const response = await fetch(`${SITE}/api/machines`, { headers });
-    if (!response.ok) throw new Error(`The machines could not be listed: ${response.status}`);
-    const { machines } = await response.json();
-    const on = machines.filter(
-      ({ title, thread_id, state }) =>
-        (title.includes(`Browser check ${nonce}`) || flowThreads.has(thread_id)) && (state === "starting" || state === "running"),
-    );
+    // Waiting asks the database, which costs the website nothing.
+    const on = sql(
+      `select t.id from public.machines m join public.threads t on t.id = m.thread_id join auth.users u on u.id = t.owner_id
+       where u.email = :'e2e' and m.state in ('starting', 'running')
+         and (t.prompt like :'words' || '%' or t.id = any(string_to_array(:'flows', ',')));`,
+      { e2e: E2E, words: `Browser check ${nonce}`, flows: [...flowThreads].join() },
+    ).split("\n").filter(Boolean);
     // A thread that was just created may not have its machine yet, so an empty answer at once is not enough.
     if (!on.length && Date.now() - started > 15_000) break;
-    if (Date.now() - started > OFF_MS) throw new Error(`Still on: ${on.map(({ thread_id }) => thread_id).join(", ")}`);
-    for (const { thread_id } of on) {
+    if (Date.now() - started > OFF_MS) throw new Error(`Still on: ${on.join(", ")}`);
+    for (const thread_id of on) {
       const { status } = await fetch(`${SITE}/api/machines`, {
         method: "POST",
         headers,
@@ -932,24 +969,27 @@ const version = deployed();
 console.log(`${SITE} runs ${version}`);
 const problems = [];
 try {
-  const made = await Promise.allSettled([start("one"), start("two"), writeWhileItWorks(), readALongAnswer(), stopWhileItWorks()]);
-  problems.push(...made.filter(({ status }) => status === "rejected").map(({ reason }) => reason.message));
-  const [first, second, , long] = made.map(({ value }) => value);
-  if (first) await photograph(first);
+  const [first, second] = [answered("one"), answered("two")];
+  const attempt = (what, work) => work().catch((error) => void problems.push(`${what}: ${error.message}`));
+  // One machine for the whole check. It is still on for the picture of the machines, and the last part stops it.
+  const long = await attempt("A long answer", readALongAnswer);
+  if (long) await attempt("Writing while it works", () => writeWhileItWorks(long.path));
+  await attempt("The pictures", () => photograph(first));
+  if (long) await attempt("Stopping it", () => stopWhileItWorks(long.path));
   // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
   // A failure here does not keep the phones from being looked at.
-  const times = first && second ? await measure(first, second).catch((error) => {
-    problems.push(`Measuring: ${error.message}`);
-    return [];
-  }) : [];
-  await openSignIn().catch((error) => problems.push(`Signing in: ${error.message}`));
-  await beginOnAPhone().catch((error) => problems.push(`New threads: ${error.message}`));
-  await useBeforeItExists().catch((error) => problems.push(`Before a thread exists: ${error.message}`));
-  const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS };
+  const times = (await attempt("Measuring", () => measure(first, second))) ?? [];
+  await attempt("Signing in", openSignIn);
+  await attempt("New threads", beginOnAPhone);
+  await attempt("Before a thread exists", useBeforeItExists);
+  const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS, works: long && path.basename(long.path) };
   problems.push(...(await usePlaces(places)));
   if (long) {
-    const used = await Promise.allSettled(PHONES.map((phone) => useOnAPhone(phone, long)));
-    problems.push(...used.flatMap(({ reason }, index) => (reason ? [`At ${PHONES[index].viewport.width}x${PHONES[index].viewport.height}: ${reason.message}`] : [])));
+    const copy = copyOf(long.path);
+    // One after the other, because they write to the same thread.
+    for (const phone of PHONES) {
+      await attempt(`At ${phone.viewport.width}x${phone.viewport.height}`, () => useOnAPhone(phone, copy, long.path));
+    }
   }
   problems.push(
     ...(await useFlows({

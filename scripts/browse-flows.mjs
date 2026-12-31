@@ -62,10 +62,10 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
 
   // What each page asked anvil and got no answer to yet.
   const unanswered = new WeakMap();
-  const openOn = async (small, address, device = {}) => {
+  const openOn = async (small, address) => {
     const page = small
-      ? await open(phone.viewport, address, { ...phone, isMobile: true, hasTouch: true, ...device })
-      : await open(wide, address, device);
+      ? await open(phone.viewport, address, { ...phone, isMobile: true, hasTouch: true })
+      : await open(wide, address);
     page.setDefaultTimeout(30_000);
     const asked = new Map();
     unanswered.set(page, asked);
@@ -134,40 +134,42 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     return { count: pictures.length, ms: Date.now() - from };
   }
 
-  // Both sizes, light and dark. A run may move on before its picture is taken, and then there is none.
+  // Both sizes, each on one page that is drawn light and dark. A run may move on before its picture is taken, and then
+  // there is none.
   const shoot = (name, address, prepare) => alone(async () => {
     const wrong = [];
     const seen = [];
     const made = await Promise.all(
-      [false, true].flatMap((small) =>
-        themes.map(async (colorScheme) => {
-          const page = await openOn(small, address, { colorScheme });
-          const { width, height } = small ? phone.viewport : wide;
-          const keep = (part) => page.screenshot({ path: path.join(folder, `flows-${name}${part}-${width}x${height}-${colorScheme}.png`) });
-          try {
-            if ((await prepare(page)) === false) return 0;
-            seen.push(await seePictures(main(page)));
-            await pause(500);
-            await keep("");
-            wrong.push(...(await wrongOn(page, small)).map((found) => `${width}x${height}: ${found}`));
-            const steps = main(page).getByRole("list", { name: "Steps" });
-            if (small && (await steps.count())) {
-              await steps.evaluate((graph) => graph.scrollIntoView({ block: "start" }));
-              await pause(200);
-              await keep("-steps");
-            }
-            return 1;
-          } catch (error) {
-            throw new Error(`${error.message.split("\n")[0]} ${await whatItShows(page)}`, { cause: error });
-          } finally {
-            await page.context().close();
+      [false, true].map(async (small) => {
+        const page = await openOn(small, address);
+        const { width, height } = small ? phone.viewport : wide;
+        const keep = async (part) => {
+          for (const colorScheme of themes) {
+            await page.emulateMedia({ colorScheme });
+            await pause(400);
+            await page.screenshot({ path: path.join(folder, `flows-${name}${part}-${width}x${height}-${colorScheme}.png`) });
           }
-        }),
-      ),
+        };
+        try {
+          if ((await prepare(page)) === false) return 0;
+          seen.push(await seePictures(main(page)));
+          await keep("");
+          wrong.push(...(await wrongOn(page, small)).map((found) => `${width}x${height}: ${found}`));
+          const steps = main(page).getByRole("list", { name: "Steps" });
+          if (small && (await steps.count())) {
+            await steps.evaluate((graph) => graph.scrollIntoView({ block: "start" }));
+            await keep("-steps");
+          }
+          return 1;
+        } catch (error) {
+          throw new Error(`${error.message.split("\n")[0]} ${await whatItShows(page)}`, { cause: error });
+        } finally {
+          await page.context().close();
+        }
+      }),
     );
-    const total = made.reduce((sum, one) => sum + one, 0);
-    if (!total) return console.log(`No picture of ${name}: it had moved on`);
-    check(`Flows, ${name}: fits 1440x900 and 393x852, light and dark`, !wrong.length, [...new Set(wrong)].slice(0, 3).join(", "));
+    if (!made.some(Boolean)) return console.log(`No picture of ${name}: it had moved on`);
+    check(`Flows, ${name}: fits 1440x900 and 393x852`, !wrong.length, [...new Set(wrong)].slice(0, 3).join(", "));
     return seen;
   });
 
@@ -506,7 +508,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       await tab(page, /^Needs you/);
     };
     const seen = await shoot("needs-you-rehearsed", "/threads", pretend);
-    check("The question shows its pictures at 1440x900 and 393x852, light and dark, rehearsed", seen.length === 4 && seen.every(({ count }) => count === 6), seen.map(({ count, ms }) => `${count} after ${ms} ms`).join(", "));
+    check("The question shows its pictures at 1440x900 and 393x852, rehearsed", seen.length === 2 && seen.every(({ count }) => count === 6), seen.map(({ count, ms }) => `${count} after ${ms} ms`).join(", "));
     for (const small of [false, true]) {
       const size = small ? "393x852" : "1440x900";
       const page = await openOn(small, "/threads");

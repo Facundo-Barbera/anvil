@@ -37,8 +37,9 @@
   thread after each turn (.anvil/workflow.yml), and Git ignores them
 
 ## Before pushing
-- npm run check: boundaries, types, lint, build and knip. It also prints sizes,
-  which are information and never fail
+- npm run check, once: boundaries, types, lint, build and knip. It also prints
+  sizes, which are information and never fail. Until then only the packages that
+  changed, such as npx turbo run typecheck lint --filter=web
 - No test suites. No secrets. No deploys outside the Release workflow
-- A push to main deploys: Release starts when CI succeeds there, and
-  Verify after it. See docs/deploy.md
+- A push to main deploys: Release starts when CI succeeds there. Verify
+  runs once a day and by hand. See docs/deploy.md
