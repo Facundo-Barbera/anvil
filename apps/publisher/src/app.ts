@@ -1,5 +1,6 @@
 import { createSign } from "node:crypto";
-import { RepositoryError, type AvailableRepository, type RepositoryChange, type RepositoryChanged } from "@anvil/protocol";
+import { RepositoryError, type AvailableRepository, type Caller, type RepositoryChange, type RepositoryChanged } from "@anvil/protocol";
+import { authorization, type Installation } from "./authorize";
 
 export interface AppConfig {
   appId: string;
@@ -11,15 +12,12 @@ export interface InstallationToken {
   expiresAt: string;
 }
 
-type Installation = { id: number; account: { login: string } | null };
-
 type Repository = { full_name: string; private: boolean; archived: boolean };
 
 export type Permissions = Record<string, "read" | "write">;
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
-// Anyone can install the App. allowedAccounts names the accounts whose installations anvil uses.
 export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<string[]>) {
   function appToken() {
     const now = Math.floor(Date.now() / 1000);
@@ -138,23 +136,7 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
 
   const revoke = (token: string) => api("DELETE", "/installation/token", token).catch(() => null);
 
-  async function accountFilter() {
-    const allowed = new Set((await allowedAccounts()).map((login) => login.trim().toLowerCase()));
-    return ({ account }: Installation) => account !== null && allowed.has(account.login.toLowerCase());
-  }
-
-  // Every token of an installation comes from here.
-  async function installationToken(installation: Installation, isAllowed: (installation: Installation) => boolean, body: unknown) {
-    if (!isAllowed(installation)) {
-      throw new RepositoryError(
-        "account_not_allowed",
-        `anvil does not use the GitHub account ${installation.account?.login ?? "of this installation"}: its owner has not allowed it`,
-      );
-    }
-    return request("POST", `/app/installations/${installation.id}/access_tokens`, appToken(), body);
-  }
-
-  async function createToken(repository: string, permissions: Permissions): Promise<InstallationToken> {
+  async function installationOf(repository: string): Promise<Installation> {
     const installation = await api("GET", `/repos/${repository}/installation`, appToken());
     if (installation.status === 404) {
       throw new RepositoryError("repository_not_installed", "The GitHub App is not installed on this repository");
@@ -162,8 +144,17 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
     if (installation.status !== 200) {
       throw new RepositoryError("internal", `GitHub answered ${installation.status}`);
     }
-    // The account that GitHub names, because a repository that moved still answers to its old name.
-    const created = await installationToken(installation.data, await accountFilter(), {
+    return installation.data;
+  }
+
+  const { authorize, accountFilter } = authorization(installationOf, allowedAccounts);
+
+  const installationToken = (installation: Installation, body: unknown) =>
+    request("POST", `/app/installations/${installation.id}/access_tokens`, appToken(), body);
+
+  async function createToken(caller: Caller | undefined, repository: string, permissions: Permissions): Promise<InstallationToken> {
+    const wants = Object.values(permissions).includes("write") ? "write" : "read";
+    const created = await installationToken(await authorize(caller, repository, wants), {
       repositories: [repository.split("/")[1]],
       permissions,
     });
@@ -173,8 +164,8 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
   return {
     cloneUrl: (repository: string) => `https://github.com/${repository}.git`,
 
-    readToken: (repository: string, pullRequests = false) =>
-      createToken(repository, { contents: "read", ...(pullRequests ? { pull_requests: "read" } : {}) }),
+    readToken: (caller: Caller | undefined, repository: string, pullRequests = false) =>
+      createToken(caller, repository, { contents: "read", ...(pullRequests ? { pull_requests: "read" } : {}) }),
 
     async repositories(): Promise<AvailableRepository[]> {
       const [installations, isAllowed] = await Promise.all([
@@ -183,7 +174,7 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
       ]);
       const found = await Promise.all(
         installations.filter(isAllowed).map(async (installation) => {
-          const { token } = await installationToken(installation, isAllowed, { permissions: { metadata: "read" } });
+          const { token } = await installationToken(installation, { permissions: { metadata: "read" } });
           try {
             return await pages<Repository>("/installation/repositories", token, "repositories");
           } finally {
@@ -198,8 +189,8 @@ export function gitHubApp(config: AppConfig, allowedAccounts: () => Promise<stri
         .sort((a, b) => a.repository.localeCompare(b.repository));
     },
 
-    async withToken<T>(repository: string, permissions: Permissions, task: (token: string) => Promise<T>) {
-      const { token } = await createToken(repository, permissions);
+    async withToken<T>(caller: Caller | undefined, repository: string, permissions: Permissions, task: (token: string) => Promise<T>) {
+      const { token } = await createToken(caller, repository, permissions);
       try {
         return await task(token);
       } finally {

@@ -4,6 +4,7 @@ type PlanReference = { version: number; sha256: string };
 
 export type ThreadRepository = {
   threadId: string;
+  ownerId: string;
   title: string;
   state: ThreadState;
   repository: string | null;
