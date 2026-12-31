@@ -4,7 +4,7 @@ import type { UserTokens } from "./user-tokens";
 export type Installation = { id: number; account: { login: string } | null };
 
 // The repository as GitHub knows it. Null when the App was asked and not the person.
-export type Reached = { id: number; name: string };
+type Reached = { id: number; name: string };
 
 export type Authorized = Installation & { reached: Reached | null };
 

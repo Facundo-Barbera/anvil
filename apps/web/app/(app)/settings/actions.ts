@@ -130,28 +130,28 @@ export async function chooseClaude(projectId: string, accountId: string | null) 
 
 // A place that the page already knows is not asked for in the form.
 export async function addSecretTo(place: { name: string; project_id: string } | undefined, form: FormData) {
-  return change("Adding a secret", async (_, id) => {
+  return change("Adding a secret", async ({ id }) => {
     await addSecret(id, place ?? { name: written(form, "name"), project_id: written(form, "project") || null }, written(form, "value"));
     return {};
   });
 }
 
 export async function replaceSecretOf(secretId: string, form: FormData) {
-  return change("Replacing a secret", async (_, id) => {
+  return change("Replacing a secret", async ({ id }) => {
     await replaceSecret(id, secretId, written(form, "value"));
     return {};
   });
 }
 
 export async function removeSecretOf(secretId: string) {
-  return change("Removing a secret", async (_, id) => {
+  return change("Removing a secret", async ({ id }) => {
     await removeSecret(id, secretId);
     return {};
   });
 }
 
 const withServers = (name: string, work: (servers: DevServers, id: string) => Promise<void>) =>
-  change(name, async (_, id) => {
+  change(name, async ({ id }) => {
     const connected = connection();
     if (!connected) return { error: "AWS is not connected yet." };
     await work(connected.servers, id);

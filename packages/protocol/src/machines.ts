@@ -5,7 +5,7 @@ import type { BuiltContainer, ObservedServer } from "./servers.js";
 export const machineTags = {
   managed: "anvil:managed",
   thread: "anvil:thread",
-  // The person whose thread it is.
+  // The person whose thread or dev server it is.
   owner: "anvil:owner",
   runsOn: "anvil:runs-on",
   idleSince: "anvil:idle-since",
@@ -21,9 +21,8 @@ export const machineTags = {
   repository: "anvil:repository",
   // On the machine that makes a container for dev servers: the name of that container.
   container: "anvil:container",
-  // On what a dev server on Fargate has: the project it belongs to, its person and a hash of the branch it runs.
+  // On what a dev server on Fargate has: the project it belongs to and a hash of the branch it runs.
   server: "anvil:dev-server",
-  owner: "anvil:owner",
   branch: "anvil:branch",
 } as const;
 
