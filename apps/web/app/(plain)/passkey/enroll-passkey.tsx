@@ -6,7 +6,7 @@ import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { NOT_ANSWERING, passkeyError } from "@/lib/passkey-error";
-import { browserClient } from "@/lib/supabase/browser";
+import { browserAuth } from "@/lib/supabase/browser";
 import { PasskeyButton } from "@/app/passkey-button";
 
 export function EnrollPasskey() {
@@ -18,7 +18,7 @@ export function EnrollPasskey() {
     setStep("pending");
     setError(null);
     try {
-      const { error: failure } = await browserClient().auth.registerPasskey();
+      const { error: failure } = await browserAuth().registerPasskey();
       if (failure) {
         setError(passkeyError(failure));
         setStep("ready");

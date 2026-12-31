@@ -6,7 +6,7 @@ import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { NOT_ANSWERING, passkeyError } from "@/lib/passkey-error";
-import { browserClient } from "@/lib/supabase/browser";
+import { browserAuth } from "@/lib/supabase/browser";
 
 // By then the first page is there, or anvil does not answer.
 const OPENS_WITHIN_MS = 15_000;
@@ -29,7 +29,7 @@ export function PasskeyButton() {
     setStep("pending");
     setError(null);
     try {
-      const result = await browserClient().auth.signInWithPasskey();
+      const result = await browserAuth().signInWithPasskey();
       if (!result.error) {
         setStep("opening");
         router.replace("/");
