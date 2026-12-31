@@ -9,7 +9,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { flowName, flowSource } from "./flow";
 import { readPlan } from "./store";
-import { listPlannedThreads, readApproval } from "./threads";
+import { readApproval, readPlannedThread } from "./threads";
 
 const RULES = ["AGENTS.md", "CLAUDE.md"];
 
@@ -31,7 +31,7 @@ type PlanVersion = { threadId: string; version: number };
 // The recipe of an approved plan, ready to be stored and started. One that was already made from this version is used as
 // it is now, so an edit of it is never written over. A newer version of the plan is a newer version of the recipe.
 export async function prepareFlow(owner: Owner, { threadId, version, note, wanted: asked = {} }: PlanVersion & { note?: string; wanted?: WantedModel }) {
-  const thread = (await listPlannedThreads(owner.id)).find(({ id }) => id === threadId);
+  const thread = await readPlannedThread(owner.id, threadId);
   const plan = await readPlan(adminClient(), threadId, version);
   if (!thread || !plan) throw new RecipeError("not_found", "There is no such plan.");
   const { project } = thread;

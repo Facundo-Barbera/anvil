@@ -1,13 +1,15 @@
 import { Button } from "@anvil/ui/button";
-import { Choice, type Option } from "@anvil/ui/choice";
+import type { Option } from "@anvil/ui/choice";
 import { DataTable } from "@anvil/ui/data-table";
 import { Facts } from "@anvil/ui/facts";
 import { Input } from "@anvil/ui/field";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Activity, ArrowDown, ArrowUp, Ban, ChevronLeft, ChevronRight, CircleOff, Clock, MessageSquare, Monitor, MonitorOff, Pause, Play, Trash2, TriangleAlert } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, Ban, CircleOff, Clock, MessageSquare, Monitor, MonitorOff, Pause, Play, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState, type ComponentProps } from "react";
 import { ActionDialog, type ActionResult } from "../action-dialog";
+import { PageTurner } from "../page-turner";
+import { Pick } from "../pick";
 import { shortTitle } from "@/lib/threads/title";
 import { duration, usd } from "../threads/format";
 import { Figures, gb, LossCard } from "../threads/losses";
@@ -149,24 +151,6 @@ function monthOptions({ since, at }: Snapshot): Option[] {
     const month = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() - back, 1));
     return { value: month.toISOString().slice(0, 7), label: month.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }) };
   });
-}
-
-function Pick({ label, options, value, onChange }: { label: string; options: Option[]; value: string; onChange: (value: string) => void }) {
-  const chosen = options.find((option) => option.value === value)?.label ?? "None";
-  return (
-    <Choice
-      label={label}
-      options={options}
-      value={value}
-      onChange={onChange}
-      className="bg-tint text-foreground"
-      trigger={
-        <span className="truncate">
-          {label}: {chosen}
-        </span>
-      }
-    />
-  );
 }
 
 type Props = Handlers & { snapshot: Snapshot; view: MachineView; onView: (change: Partial<MachineView>) => void };
@@ -313,29 +297,11 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
         stacked
         columns={columns}
       />
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-        <p role="status" className="text-muted-foreground">
-          {total.machines === 0
-            ? "No machine matches."
-            : `${from + 1} to ${from + machines.length} of ${total.machines}. The total of all of them: ${time} on, ${address} public addresses, ${disk} disks.`}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Pick
-            label="Rows"
-            options={["25", "50", "100"].map((value) => ({ value, label: value }))}
-            value={String(view.size)}
-            onChange={(size) => onView({ size: Number(size) as MachineView["size"], page: 0 })}
-          />
-          <Button disabled={page === 0} onClick={() => onView({ page: page - 1 })}>
-            <ChevronLeft aria-hidden />
-            Previous
-          </Button>
-          <Button disabled={from + machines.length >= total.machines} onClick={() => onView({ page: page + 1 })}>
-            Next
-            <ChevronRight aria-hidden />
-          </Button>
-        </div>
-      </div>
+      <PageTurner page={page} size={view.size} total={total.machines} onTurn={onView}>
+        {total.machines === 0
+          ? "No machine matches."
+          : `${from + 1} to ${from + machines.length} of ${total.machines}. The total of all of them: ${time} on, ${address} public addresses, ${disk} disks.`}
+      </PageTurner>
     </div>
   );
 }

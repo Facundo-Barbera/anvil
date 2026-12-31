@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
+import { archivePlan } from "@/lib/plans/list";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { prepareFlow } from "@/lib/plans/run";
 import { RecipeError } from "@/lib/recipes/runs";
@@ -100,4 +101,12 @@ export async function runFlow(_: ReviewState, form: FormData): Promise<ReviewSta
   }
   revalidatePath("/plans", "layout");
   redirect(`/flows/${run}`);
+}
+
+export async function archive(threadId: string, archived: boolean): Promise<ReviewState> {
+  const { id } = await requireAccess("passkey");
+  const answer = await archivePlan(id, String(threadId), archived === true);
+  // Also after a refusal, because the list that offered it is old then.
+  revalidatePath("/plans");
+  return answer;
 }

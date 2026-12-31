@@ -14,17 +14,17 @@ export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_versi
   plan: { type: PlanSpec["plan_type"] | null };
 };
 
-export async function listPlannedThreads(ownerId: string): Promise<PlannedThread[]> {
+export async function readPlannedThread(ownerId: string, threadId: string): Promise<PlannedThread | null> {
   const { data, error } = await adminClient()
     .from("threads")
     .select(
       `id, title, state, state_version, waiting_for, recipe_run_id, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
     )
     .eq("owner_id", ownerId)
+    .eq("id", threadId)
     .not("latest_plan_version", "is", null)
-    .order("updated_at", { ascending: false })
-    .returns<PlannedThread[]>();
-  if (error) throw new Error(`Plans could not be loaded: ${error.code}`);
+    .maybeSingle<PlannedThread>();
+  if (error) throw new Error(`The plan could not be loaded: ${error.code}`);
   return data;
 }
 

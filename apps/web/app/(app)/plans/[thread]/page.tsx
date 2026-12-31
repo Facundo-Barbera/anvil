@@ -10,7 +10,7 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
 import { runsOfPlan } from "@/lib/plans/run";
 import { flowInWords } from "@/lib/plans/streams";
-import { listPlannedThreads, readApproval, readResponse } from "@/lib/plans/threads";
+import { readApproval, readPlannedThread, readResponse } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { Revalidate } from "../../revalidate";
@@ -32,8 +32,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const owner = await requireAccess("passkey");
   const { thread: id } = await params;
   const { version: requested, from } = await searchParams;
-  const [planned, versions] = await Promise.all([listPlannedThreads(owner.id), threads.planVersions(id)]);
-  const thread = planned.find((item) => item.id === id);
+  const [thread, versions] = await Promise.all([readPlannedThread(owner.id, id), threads.planVersions(id)]);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
   // One without a type was never a plan, see lib/plans/threads.ts.
