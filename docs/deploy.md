@@ -193,6 +193,22 @@ Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the 
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
+## GitHub accounts
+
+The GitHub App is public, so anyone can install it. anvil only uses installations on the accounts in the parameter `/anvil/github-accounts`: `Facundo-Barbera`, `focaltec` and `NuSkills-Inc`. The publisher, the only holder of the App key, reads it every time and compares it with the account that GitHub gives for the installation. For any other account it creates no token and answers `account_not_allowed`, and its repositories are not in "Add project", `list_available_repos`, `register_project` or `register_all`. If it cannot read the list, it creates no token at all.
+
+To change the list, write all of it, in CloudShell. It applies at once, without a release:
+
+```sh
+aws ssm put-parameter --region us-east-1 --name /anvil/github-accounts --type StringList --overwrite \
+  --value Facundo-Barbera,focaltec,NuSkills-Inc
+```
+
+- The first value is in `infra/stacks/github.ts`. A release keeps what was changed in AWS, unless that value changes too.
+- `Facundo-Barbera` has to stay: the publisher also tags the releases of anvil.
+- The list has names. If an account is renamed or deleted, change it here first, because someone else can then take the name.
+- Make the App public only after the release that brought this list. Before going back with `infra_from` to an earlier one, make it private again: the publisher of that release uses every installation.
+
 ## Cost alert
 
 The stack creates one budget of $40 a month. It covers the whole AWS account, not only anvil, and it only sends email. It stops nothing.
