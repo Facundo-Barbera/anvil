@@ -2,8 +2,9 @@
 
 import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
+import { CodeEditor } from "@anvil/ui/code-editor";
 import { CodeView } from "@anvil/ui/code-view";
-import { Field, Input, Textarea } from "@anvil/ui/field";
+import { Field, Input } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
@@ -52,10 +53,9 @@ const save = (projectId: string | null, name: string, baseVersion: number | null
 function Editor({ value, busy, onChange }: { value: string; busy: boolean; onChange: (value: string) => void }) {
   return (
     <Field label="Script">
-      <Textarea
+      <CodeEditor
         required
         readOnly={busy}
-        wrap="off"
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
