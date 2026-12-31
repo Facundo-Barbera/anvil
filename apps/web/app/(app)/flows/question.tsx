@@ -11,11 +11,12 @@ import { useState, type ReactNode } from "react";
 import { forYou } from "@/lib/recipes/steps";
 import type { Ask, RunSummary } from "@/lib/recipes/view";
 import { useDraft } from "../drafts";
+import { FileGroup } from "../file-group";
 import { AppLink } from "../going";
 import { useRuns } from "../run-store";
 import { When } from "../threads/when";
 import { Changes } from "./changes";
-import { shownPictures } from "./files";
+import { inOrder, withWords } from "./files";
 
 const LONG = 400;
 
@@ -47,10 +48,11 @@ type Props = {
 
 // What an open wait asks, with everything there is to decide it, and a button for each answer.
 export function Question({ run, ask, place, onAnswer }: Props) {
-  const { answer } = useRuns();
-  const { wait, choices, noteFor, pictures, pullRequest, commit, said, shownSha256 } = ask;
+  const { answer, load, refresh } = useRuns();
+  const { wait, choices, noteFor, pullRequest, commit, said, shownSha256 } = ask;
   const [noting, setNoting] = useState<string | null>(null);
   const [note, setNote] = useDraft(`answer ${run.id} ${wait}`);
+  const pictures = inOrder(ask.pictures);
   const question = plainAsk(ask.ask);
   const yours = forYou(ask);
 
@@ -81,7 +83,12 @@ export function Question({ run, ask, place, onAnswer }: Props) {
         )}
       </div>
       {place && <Asked>{run.asked}</Asked>}
-      {pictures.length > 0 && <Pictures label="Pictures" items={shownPictures(pictures)} />}
+      {pictures.length > 0 && (
+        // The list of runs shows a question with its place, and the page of the run without.
+        <FileGroup name={`question ${run.id} ${wait}`} files={pictures} renew={() => (place ? refresh() : load(run.id))}>
+          <Pictures label="Pictures" items={withWords(pictures)} />
+        </FileGroup>
+      )}
       {commit && <Changes key={commit} run={run.id} commit={commit} />}
       {said && (
         <Disclosure title="What the thread said">

@@ -181,3 +181,31 @@
     background-image: url("../brand/bixku-logo-claro.svg");
   }
 }
+
+/* The text of a page of a PDF, unseen over its picture. pdf.js says where each piece goes with these variables. */
+@utility pdf-text {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  --text-scale-factor: var(--total-scale-factor);
+
+  & :is(span, br) {
+    position: absolute;
+    color: transparent;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0 0;
+  }
+
+  & > :not(.markedContent),
+  & .markedContent span:not(.markedContent) {
+    font-size: calc(var(--text-scale-factor) * var(--font-height, 0));
+    transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1));
+  }
+
+  & .markedContent {
+    display: contents;
+  }
+}

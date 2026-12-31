@@ -1,11 +1,11 @@
 import type { Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
+import type { ViewerFile } from "@anvil/ui/viewer";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
 export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
 
 type PullRequest = { url: string; number: number };
-export type Picture = { id: string; name: string };
 
 export type Step = {
   id: string;
@@ -18,7 +18,7 @@ export type Step = {
   planOf: string | null;
   // Who has to answer what it asks: you, or the name of a bot.
   waitsFor: string | null;
-  pictures: Picture[];
+  pictures: ViewerFile[];
   commit: string | null;
   pullRequest: PullRequest | null;
   checks: { name: string; conclusion: string | null; url: string | null }[];
@@ -57,8 +57,10 @@ export function pullRequestOf(outputs: Outputs = {}): PullRequest | null {
 
 export const commitOf = (outputs: Outputs = {}) => text(part(outputs.delivery).commit) ?? text(outputs.commit);
 
-export const picturesOf = (files: StoredArtifact[] = []): Picture[] =>
-  files.filter(({ type }) => type.startsWith("image/")).map(({ id, name }) => ({ id, name }));
+type ToView = (file: StoredArtifact) => ViewerFile;
+
+export const picturesOf = (files: StoredArtifact[] = [], toView?: ToView) =>
+  toView ? files.filter(({ type }) => type.startsWith("image/")).map(toView) : [];
 
 const ROUND = /-(\d+)$/;
 
@@ -100,7 +102,7 @@ export const plainFailure = (failure: string) =>
     .replace(commit, "$1");
 
 // `by` is who started the run. Without a run it is what the recipe is going to do.
-type About = { recipe: Shape | undefined; run?: RecipeRun; records?: JoinedRecord[]; by?: string; nameOf?: (by: string) => string };
+type About = { recipe: Shape | undefined; run?: RecipeRun; records?: JoinedRecord[]; by?: string; nameOf?: (by: string) => string; toView?: ToView };
 
 function stateOf(record: JoinedRecord, open: boolean, failed: boolean, by: string): StepState {
   if (failed || record.state === "failed") return failed ? "failed" : open ? "failed" : "canceled";
@@ -150,7 +152,7 @@ function direct(lines: Line[]) {
 // The graph of a run: every step, and a line to each one from what it comes after. Inside a job, a group of steps comes
 // after the group before it. The first group of a job comes after the last one of every job it needs. What happened has
 // its place by job and time, and what the recipe declares and did not happen yet follows it.
-export function graphOf({ recipe, run, records = [], by = "you", nameOf = String }: About): { steps: Step[]; lines: Line[] } {
+export function graphOf({ recipe, run, records = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[] } {
   const open = !run || isOpen(run);
   // A recipe that changed since says nothing about the order of an old run, so that one is a single row in time.
   const shape = recipe && (!run || recipe.version === run.version) ? recipe : null;
@@ -172,7 +174,7 @@ export function graphOf({ recipe, run, records = [], by = "you", nameOf = String
       threadId: record.thread_id,
       planOf: open && record.thread?.waiting_for === "approval" ? record.thread_id : null,
       waitsFor: asks && open && record.state === "pending" ? answererOf(record.options, by) : null,
-      pictures: picturesOf(record.result?.artifacts),
+      pictures: picturesOf(record.result?.artifacts, toView),
       commit: asks ? null : commitOf(outputs),
       pullRequest: pullRequestOf(outputs),
       checks: Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]) : [],

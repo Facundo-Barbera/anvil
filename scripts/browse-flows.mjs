@@ -442,9 +442,14 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     }
     if (name === "pictures") {
       await pressStep(page, run.steps.find((step) => step.pictures.length).id);
-      const link = await main(page).getByRole("list", { name: /^Pictures of/ }).locator("a").first().getAttribute("href");
-      const image = await fetch(`${site}${link}`, { headers });
-      check("A step opens its pictures", image.ok && image.headers.get("content-type")?.startsWith("image/"), `${image.status} ${image.headers.get("content-type")}`);
+      await main(page).getByRole("list", { name: /^Pictures of/ }).getByRole("button").first().click();
+      const viewer = page.getByRole("dialog");
+      const image = viewer.locator("img");
+      await image.evaluate((element) => element.decode());
+      const { hostname } = new URL(await image.getAttribute("src"));
+      check("A step opens its pictures over the page, from where they are stored", hostname.endsWith(".amazonaws.com"), hostname);
+      await page.keyboard.press("Escape");
+      await viewer.waitFor({ state: "detached" });
     }
     const own = steps.flatMap(({ threadId }) => (threadId ? [`/threads/${threadId}`] : []));
     const links = [];

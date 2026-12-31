@@ -1,14 +1,15 @@
 import "server-only";
 import { z } from "zod";
+import { answeredAs } from "@/lib/file-kind";
 import { once } from "@/lib/once";
 import type { AwsAccess } from "@/lib/router/aws";
+import { presigner } from "@/lib/router/presign";
 import { adminClient } from "@/lib/supabase/admin";
 import { artifactKey, attachmentKey, type Attachment, type NewArtifact } from "@anvil/protocol";
 
 const LINK_SECONDS = 300;
 const TRANSFER_SECONDS = 3600;
 const PAGE_SIZE = 50;
-const SHOWN_INLINE = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "text/plain"]);
 
 export const attachment: z.ZodType<Attachment> = z.strictObject({
   id: z.uuid(),
@@ -35,47 +36,41 @@ export type ArtifactPage = {
 
 export function artifactStore(access: AwsAccess, bucket: string) {
   const storage = once(async () => {
-    const [{ GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client }, { getSignedUrl }] = await Promise.all([
-      import("@aws-sdk/client-s3"),
-      import("@aws-sdk/s3-request-presigner"),
-    ]);
-    return { GetObjectCommand, HeadObjectCommand, PutObjectCommand, getSignedUrl, s3: new S3Client({ ...access, requestChecksumCalculation: "WHEN_REQUIRED" }) };
+    const { HeadObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
+    return { HeadObjectCommand, s3: new S3Client(access) };
   });
+  const signing = presigner(access, bucket);
 
-  const download = async (key: string, { name, type }: Pick<Attachment, "name" | "type">, expiresIn: number) => {
-    const { s3, getSignedUrl, GetObjectCommand } = await storage();
-    const shown = SHOWN_INLINE.has(type) ? "inline" : "attachment";
-    const file = new GetObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      ResponseContentType: type,
-      ResponseContentDisposition: `${shown}; filename*=UTF-8''${encodeURIComponent(name.split("/").at(-1)!)}`,
+  const withLinks = async (threadId: string, rows: StoredArtifact[]): Promise<ArtifactPage["items"]> => {
+    if (!rows.length) return [];
+    const { sign, now } = await signing();
+    const expiresAt = new Date(now + LINK_SECONDS * 1000).toISOString();
+    return rows.map(({ id, name, type, size, sha256 }) => {
+      const url = sign({ method: "GET", key: artifactKey(threadId, id), seconds: LINK_SECONDS, query: answeredAs({ name, type }, false) });
+      return { name, type, size, sha256, url, expiresAt };
     });
-    return getSignedUrl(s3, file, { expiresIn });
-  };
-
-  const withLinks = (threadId: string, rows: StoredArtifact[]): Promise<ArtifactPage["items"]> => {
-    const expiresAt = new Date(Date.now() + LINK_SECONDS * 1000).toISOString();
-    return Promise.all(
-      rows.map(async ({ id, name, type, size, sha256 }) => {
-        const url = await download(artifactKey(threadId, id), { name, type }, LINK_SECONDS);
-        return { name, type, size, sha256, url, expiresAt };
-      }),
-    );
   };
 
   return {
-    withLinks,
-
     async uploadUrl(id: string) {
-      const { s3, getSignedUrl, PutObjectCommand } = await storage();
-      return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: attachmentKey(id) }), { expiresIn: TRANSFER_SECONDS });
+      const { sign } = await signing();
+      return sign({ method: "PUT", key: attachmentKey(id), seconds: TRANSFER_SECONDS });
     },
 
-    attachmentUrl: (item: Attachment) => download(attachmentKey(item.id), item, TRANSFER_SECONDS),
+    async attachmentUrl(item: Attachment) {
+      const { sign } = await signing();
+      return sign({ method: "GET", key: attachmentKey(item.id), seconds: TRANSFER_SECONDS, query: answeredAs(item, true) });
+    },
 
-    artifactUrl: (threadId: string, { id, ...file }: Pick<NewArtifact, "id" | "name" | "type">) =>
-      download(artifactKey(threadId, id), file, LINK_SECONDS),
+    // For the viewer: one address that the browser shows, and one that it saves.
+    async links() {
+      const { sign, now, endsAt } = await signing();
+      const expiresAt = new Date(Math.min(now + TRANSFER_SECONDS * 1000, endsAt)).toISOString();
+      return (key: string, file: Pick<Attachment, "name" | "type">) => {
+        const address = (saved: boolean) => sign({ method: "GET", key, seconds: TRANSFER_SECONDS, query: answeredAs(file, saved) });
+        return { url: address(false), download: address(true), expiresAt };
+      };
+    },
 
     async record(threadId: string, value: unknown) {
       const artifact = newArtifact.safeParse(value);

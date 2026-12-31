@@ -9,11 +9,13 @@ import { Check, CircleX, FileCheck, GitCommitHorizontal, GitPullRequest, Message
 import type { ComponentProps, ReactNode } from "react";
 import type { Step } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
+import { FileGroup } from "../file-group";
 import { AppLink } from "../going";
+import { useRuns } from "../run-store";
 import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { Elapsed } from "./elapsed";
-import { shownPictures } from "./files";
+import { inOrder, withWords } from "./files";
 import { stepLook } from "./looks";
 import { Question } from "./question";
 
@@ -57,7 +59,9 @@ const unused: Partial<Record<Step["state"], string>> = {
 
 // Everything there is to know about one step of a run.
 export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunView; onAnswer: ComponentProps<typeof Question>["onAnswer"] }) {
-  const { state, threadId, planOf, pullRequest, commit, checks, answer, pictures, startedAt, endedAt, cost } = step;
+  const { state, threadId, planOf, pullRequest, commit, checks, answer, startedAt, endedAt, cost } = step;
+  const { load } = useRuns();
+  const pictures = inOrder(step.pictures);
   const { icon, word } = stepLook(state, step.waitsFor);
   const ask = view.asks.find(({ wait }) => wait === step.id);
   const { repository, failure } = view;
@@ -109,7 +113,9 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
       {checks.length > 0 && <Checks checks={checks} />}
       {pictures.length > 0 && (
         <Disclosure title={`${pictures.length} ${pictures.length === 1 ? "picture" : "pictures"}`} defaultOpen>
-          <Pictures label={`Pictures of ${step.label}`} items={shownPictures(pictures)} />
+          <FileGroup name={`step ${view.id} ${step.id}`} files={pictures} renew={() => load(view.id)}>
+            <Pictures label={`Pictures of ${step.label}`} items={withWords(pictures)} />
+          </FileGroup>
         </Disclosure>
       )}
     </>

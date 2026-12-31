@@ -1,4 +1,5 @@
 import "server-only";
+import { presigner } from "@/lib/router/presign";
 import { invoker, type AwsAccess, type ThreadStorageAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
@@ -48,17 +49,10 @@ function invokeLambda(access: AwsAccess, name: string): InvokeAction {
 function signedBundles(storage: ThreadStorageAccess): BundleStore {
   return {
     async downloadUrl(threadId, commit) {
-      const [{ S3Client, GetObjectCommand }, { getSignedUrl }] = await Promise.all([
-        import("@aws-sdk/client-s3"),
-        import("@aws-sdk/s3-request-presigner"),
-      ]);
       const { expiration, ...credentials } = await storage.issue(threadId);
-      const s3 = new S3Client({
-        region: storage.region,
-        credentials: { ...credentials, expiration: new Date(expiration) },
-      });
-      const file = new GetObjectCommand({ Bucket: storage.bucket, Key: deliveryKey(threadId, commit) });
-      return getSignedUrl(s3, file, { expiresIn: LINK_SECONDS });
+      const access = { region: storage.region, credentials: async () => ({ ...credentials, expiration: new Date(expiration) }) };
+      const { sign } = await presigner(access, storage.bucket)();
+      return sign({ method: "GET", key: deliveryKey(threadId, commit), seconds: LINK_SECONDS });
     },
   };
 }

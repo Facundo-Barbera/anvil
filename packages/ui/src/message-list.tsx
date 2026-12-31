@@ -1,12 +1,13 @@
 "use client";
 
 import { isToolUIPart, type ChatStatus, type UIMessage } from "ai/ui";
-import { ArrowDown, File, LoaderCircle } from "lucide-react";
+import { ArrowDown, LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
 import { Markdown } from "./markdown";
 import { ToolCalls, type ToolPart } from "./tool-call";
+import { FileName } from "./viewer";
 
 type Part = UIMessage["parts"][number];
 
@@ -25,22 +26,8 @@ function MessagePart({ part, mine }: { part: Part; mine: boolean }) {
   if (part.type === "text") {
     return mine ? <p className="text-prose whitespace-pre-wrap wrap-anywhere">{part.text}</p> : <Markdown>{part.text}</Markdown>;
   }
-  if (part.type !== "file") return null;
-  const name = (
-    <>
-      <File aria-hidden className="size-4 shrink-0" />
-      {part.filename ?? "Open file"}
-    </>
-  );
-  const look = "inline-flex items-center gap-2 text-sm wrap-anywhere touch:min-h-11";
-  // A file that is still on its way has no address yet.
-  return part.url ? (
-    <a href={part.url} target="_blank" rel="noreferrer" className={look}>
-      {name}
-    </a>
-  ) : (
-    <span className={look}>{name}</span>
-  );
+  if (part.type !== "data-file") return null;
+  return <FileName {...(part.data as { id?: string; name: string })} />;
 }
 
 type MessageListProps<Message> = {

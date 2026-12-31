@@ -1,11 +1,12 @@
-import type { Credentials, STSClientConfig } from "@aws-sdk/client-sts";
+import type { Credentials } from "@aws-sdk/client-sts";
+import type { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import { threadSessionTag, type SecretCredentials, type StorageReply } from "@anvil/protocol";
 import { once } from "@/lib/once";
 
 const SHORTEST_SESSION = 900;
 const CHAINED_SESSION = 3600;
 
-export type AwsAccess = { region: string; credentials: STSClientConfig["credentials"] };
+export type AwsAccess = { region: string; credentials: ReturnType<typeof awsCredentialsProvider> };
 
 const tokenService = (access: AwsAccess) =>
   once(async () => {
