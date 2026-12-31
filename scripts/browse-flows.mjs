@@ -419,6 +419,10 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       await shoot("plan-to-decide", address, (other) => main(other).getByRole("button", { name: "Approve, run as a flow" }).scrollIntoViewIfNeeded());
       await page.goto(`${site}${address}`);
       await main(page).getByRole("button", { name: "Approve, run as a flow" }).click();
+      const preview = main(page).getByRole("region", { name: "The flow that will run" });
+      await preview.getByText(RUNS.plan.recipe).waitFor();
+      check("The flow of a plan shows the model of each step before it starts", (await preview.getByRole("button", { name: /^Model of / }).count()) === 5);
+      await main(page).getByRole("button", { name: "Approve and start the flow" }).click();
       await page.waitForURL(/\/flows\/run_/, { timeout: 60_000 });
       const id = new URL(page.url()).pathname.split("/").at(-1);
       runs.add(id);
@@ -444,7 +448,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
 
   // Every time, because one plan that cannot be drawn would take the whole list with it.
   async function openPlans() {
-    const listed = (page) => main(page).getByRole("listitem").first().waitFor().then(() => true, () => false);
+    const listed = (page) => main(page).getByRole("table", { name: "Plans" }).getByRole("cell").first().waitFor().then(() => true, () => false);
     const page = await openOn(false, "/plans");
     check("Plans lists every plan", await listed(page), (await main(page).innerText()).slice(0, 120));
     await page.context().close();

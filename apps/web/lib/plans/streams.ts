@@ -42,7 +42,7 @@ function needsInGraph(steps: PlanStep[], graph: DependencyGraph) {
 
 // What each step waits for: what the plan says in its steps, or else the arrows of its dependency graph, or else the
 // step before it.
-export function streamsOf({ steps, diagram, second_diagram }: PlanSpec): Stream[] {
+export function streamsOf({ steps, diagram, second_diagram }: Pick<PlanSpec, "steps"> & Partial<PlanSpec>): Stream[] {
   const graph = [diagram, second_diagram].find((item) => item?.layout === "dependency-graph");
   const needs = steps.some(({ after }) => after)
     ? steps.map(({ after }) => after ?? [])
@@ -73,7 +73,7 @@ export function splitChecks(streams: Stream[]) {
 const listed = new Intl.ListFormat("en");
 
 // How the steps go as a flow, for who decides it.
-export function flowInWords(spec: PlanSpec) {
+export function flowInWords(spec: Parameters<typeof streamsOf>[0]) {
   const waves = wavesOf(splitChecks(streamsOf(spec)).work).map((wave) => {
     const numbers = listed.format(wave.map(({ number }) => String(number)));
     return wave.length > 1 ? `steps ${numbers} at the same time` : `step ${numbers}`;
