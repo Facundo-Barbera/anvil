@@ -8,6 +8,7 @@ import { answer, bearer, isRecord } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
+import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
@@ -29,7 +30,7 @@ import type {
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
-import type { ClaudeSecretAccess, ThreadStorageAccess } from "./aws";
+import type { ClaudeSecretAccess, ThreadStorageAccess, TurnSecretAccess } from "./aws";
 import { CLAUDE_ACCOUNTS_URL } from "@/lib/mcp/links";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
@@ -46,6 +47,7 @@ type RouterOptions = {
   queue: ThreadQueue;
   machines: MachinesControl;
   claude: ClaudeSecretAccess;
+  secrets: TurnSecretAccess;
   storage: ThreadStorageAccess;
   artifacts: ArtifactStore;
   repositories: RepositoryAccess | null;
@@ -137,6 +139,7 @@ export function createRouter({
   queue,
   machines,
   claude,
+  secrets,
   storage,
   artifacts,
   repositories,
@@ -294,11 +297,12 @@ export function createRouter({
         workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),
+        secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
       };
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
-        message: "The machine could not get access to the Claude token or the attached files",
+        message: "The machine could not get access to the Claude token, the secrets or the attached files",
       });
       return null;
     }

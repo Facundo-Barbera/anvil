@@ -202,6 +202,17 @@ Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the 
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
+## Secrets
+
+Settings, Secrets has what commands of a person's threads get as environment variables, for every project or for one. One of a project wins over one with the same name for every project. A project belongs to one person, so two people have their own secrets for the same repository.
+
+- **Where they are:** Parameter Store of AWS, as SecureString, at `/anvil/people/<person>/env/<name>` and `/anvil/people/<person>/projects/<project>/env/<name>`. A value has at most 8 KB, and AWS charges for one over 4 KB. `secrets` in the database has names and dates, never a value.
+- **Who reads them:** the website stores and deletes them, and cannot read them. For each turn it gives the machine credentials for 15 minutes of the role in `SecretsRoleArn`, with a policy that names only the paths of that person and project. A change counts from the next turn.
+- **Names:** letters, digits and `_`. Refused are `PATH`, `HOME`, `BASH_ENV` and `LD_*`, which would break the machine, and the names that Bash cannot set (`UID`, `EUID`, `PPID`, `BASHOPTS`, `SHELLOPTS`).
+- **What is missing:** the page also lists the names in `secrets` of the workflow file that the latest thread of a project used and that nobody stored. Bots see all of these names with `list_secrets`, and can neither send nor get a value.
+
+anvil hides the values in what it shows and keeps, and does not deliver a commit that has one: see [the worker](../apps/worker/README.md#secrets). A value under 6 characters is not hidden, and the page says so. The agent can read every secret of its thread and could send it somewhere. If that may have happened, replace it where it came from and in Settings.
+
 ## Models
 
 `packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet` and `fable` stay when a version changes, because recipes and bots use them.

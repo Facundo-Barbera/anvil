@@ -2,6 +2,11 @@ import { spawn } from "node:child_process";
 import type { AgentUser } from "./environment.js";
 
 const OUTPUT_LIMIT = 1500;
+// More than is shown, so that a secret is whole when it is looked for.
+const KEPT = 64_000;
+
+// What a command of the agent gets, and what takes the secrets out of what it says.
+export type Commands = { env: Record<string, string>; clean: (text: string) => string };
 
 // If memory runs out, the kernel ends what the agent runs before the worker.
 export const FIRST_TO_END = ["-n", "500", "--"];
@@ -20,7 +25,7 @@ export type Isolated = {
   stop(): void;
 };
 
-export function isolated(user: AgentUser, command: string[], env: Record<string, string>): Isolated {
+export function isolated(user: AgentUser, command: string[], { env, clean }: Commands): Isolated {
   const child = spawn("choom", [...FIRST_TO_END, "bwrap", ...SANDBOX, ...command], {
     cwd: user.workspace,
     env: env as NodeJS.ProcessEnv,
@@ -31,7 +36,7 @@ export function isolated(user: AgentUser, command: string[], env: Record<string,
 
   let output = "";
   const keep = (chunk: string) => {
-    output = (output + chunk).slice(-OUTPUT_LIMIT);
+    output = (output + chunk).slice(-KEPT);
   };
   child.stdout.setEncoding("utf8").on("data", keep);
   child.stderr.setEncoding("utf8").on("data", keep);
@@ -39,7 +44,7 @@ export function isolated(user: AgentUser, command: string[], env: Record<string,
   return {
     ended: new Promise((resolve) => {
       child.once("error", (error) => resolve({ ok: false, output: error.message }));
-      child.once("close", (code) => resolve({ ok: code === 0, output: output.trim() }));
+      child.once("close", (code) => resolve({ ok: code === 0, output: clean(output).trim().slice(-OUTPUT_LIMIT) }));
     }),
     stop: () => void child.kill("SIGKILL"),
   };

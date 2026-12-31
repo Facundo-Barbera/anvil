@@ -21,6 +21,8 @@ export type ClaudeOfTurn = { name: string; secret_arn: string | null };
 
 export type RunningThread = QueuedThread & {
   workflow: Workflow;
+  ownerId: string;
+  projectId: string | null;
   turnId: string;
   steps: GrantedStep[];
   choice: ModelChoice;
@@ -192,6 +194,8 @@ export function threadQueue(changed: () => void) {
       return {
         ...queued(thread),
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
+        ownerId: thread.owner_id,
+        projectId: thread.project_id,
         turnId: String(thread.state_version),
         steps,
         choice: choiceOf(thread),

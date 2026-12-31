@@ -15,6 +15,8 @@ type AgentRun = {
   user: AgentUser;
   claudeToken: string;
   desktop: boolean;
+  // The names go into the instructions, and Bash runs the file before every command.
+  secrets: { names: string[]; file: string | null };
   prompt: string;
   // What the agent works with. A message can change it, and it stays for the rest of the turn.
   chosen: { now: ModelChoice };
@@ -118,6 +120,7 @@ async function runUntilTaken({
   user,
   claudeToken,
   desktop,
+  secrets,
   prompt,
   chosen,
   artifacts,
@@ -223,7 +226,7 @@ async function runUntilTaken({
     options: {
       abortController: abort,
       cwd: user.workspace,
-      env: agentEnvironment(user, desktop, claudeToken),
+      env: agentEnvironment(user, desktop, claudeToken, secrets.file),
       model: models[chosen.now.model].id,
       effort: chosen.now.effort,
       settings: { fastMode: chosen.now.fast },
@@ -233,7 +236,7 @@ async function runUntilTaken({
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: instructions(artifacts) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: instructions(artifacts, secrets.names) },
       permissionMode: "default",
       mcpServers: toolServers(tools),
       allowedTools: [

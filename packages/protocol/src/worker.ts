@@ -74,6 +74,8 @@ export type TurnGrant = Grant & {
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   claude: { secretId: string; region: string; credentials: SecretCredentials };
+  // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
+  secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
 };
 
 export type SaveGrant = Grant & { purpose: "save" };

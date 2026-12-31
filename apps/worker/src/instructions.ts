@@ -36,6 +36,9 @@ Somebody waits for your work. Most of the time of a thread goes to the steps bet
 const kept = (artifacts: string[]) => `
 - Files in ${artifacts.join(", ")} of the workspace are kept with the thread by themselves after every turn. Put reports and screenshots there, without save_artifacts, and do not commit them.`;
 
-export const instructions = (artifacts: string[]) => `${MACHINE}${artifacts.length ? kept(artifacts) : ""}
+const stored = (secrets: string[]) => `
+- Every command has these secrets as environment variables: ${secrets.join(", ")}. Use them by name. anvil hides their values in what it shows and keeps, so [redacted] in an output is one of them. Never write a value into a file of the repository: commits that have one are not delivered.`;
+
+export const instructions = (artifacts: string[], secrets: string[]) => `${MACHINE}${artifacts.length ? kept(artifacts) : ""}${secrets.length ? stored(secrets) : ""}
 
 ${TIME}`;

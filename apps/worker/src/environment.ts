@@ -77,11 +77,12 @@ export const commandEnvironment = (user: AgentUser, desktop: boolean): Record<st
   ...(desktop ? { DISPLAY } : {}),
 });
 
-export function agentEnvironment(user: AgentUser, desktop: boolean, claudeToken: string): Record<string, string> {
+export function agentEnvironment(user: AgentUser, desktop: boolean, claudeToken: string, secretsFile: string | null): Record<string, string> {
   return {
     ...commandEnvironment(user, desktop),
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+    ...(secretsFile ? { CLAUDE_ENV_FILE: secretsFile } : {}),
   };
 }

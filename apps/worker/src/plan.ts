@@ -3,20 +3,20 @@ import { answer, type WorkerTool } from "./tools.js";
 
 type PlanToolOptions = {
   schema: Record<string, unknown>;
-  redact(text: string): string;
+  clean(plan: Record<string, unknown>): Record<string, unknown>;
   check(plan: Record<string, unknown>): Promise<PlanCheck>;
   accept(plan: Record<string, unknown>): void;
 };
 
 
-export function planTool({ schema, redact, check, accept }: PlanToolOptions): WorkerTool {
+export function planTool({ schema, clean, check, accept }: PlanToolOptions): WorkerTool {
   return {
     name: "submit_plan",
     description:
       "Hand in your proposal for approval. anvil checks it and draws it. If it is refused, correct the errors and call this again. A later call replaces an earlier one.",
     inputSchema: schema,
     async run(input) {
-      const plan = JSON.parse(redact(JSON.stringify(input))) as Record<string, unknown>;
+      const plan = clean(input as Record<string, unknown>);
       let checked: PlanCheck;
       try {
         checked = await check(plan);

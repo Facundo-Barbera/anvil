@@ -8,7 +8,7 @@ import { ORIGIN } from "@/lib/mcp/links";
 import { turnPlans } from "@/lib/plans/turns";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
-import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, threadStorageAccess } from "./aws";
+import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
 import { createRouter } from "./router";
 
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
@@ -20,6 +20,7 @@ const VARIABLES = {
   appRole: "ANVIL_AWS_APP_ROLE_ARN",
   claudeRole: "ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN",
   claudeSecret: "ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN",
+  secretsRole: "ANVIL_AWS_SECRETS_ROLE_ARN",
   storageRole: "ANVIL_AWS_THREAD_STORAGE_ROLE_ARN",
   bucket: "ANVIL_AWS_FILES_BUCKET",
   machines: "ANVIL_AWS_MACHINES_NAME",
@@ -65,6 +66,7 @@ function connect(settings: Settings) {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
+    secrets: turnSecretAccess(access, settings.secretsRole),
     storage,
     artifacts,
     plans: turnPlans(threadChanged),
@@ -76,6 +78,7 @@ function connect(settings: Settings) {
     artifacts,
     repositories,
     claudeTokens: claudeTokenStore(access, settings.claudeSecret),
+    secrets: secretStore(access),
     router,
     cleanup: machineCleanup(queue, router.saveBoot),
     e2eTokenHash: e2eTokenHash(access),

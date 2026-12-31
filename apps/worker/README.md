@@ -75,6 +75,22 @@ The token of the worker lasts 12 hours and is renewed with every answer of web, 
 
 When anvil or its database does not answer, the worker keeps the turn and goes on asking, also to report it, until it gets an answer or is refused. The pauses grow to 30 seconds and are never the same for two workers, so they do not all come back in the same moment. Only one heartbeat is on its way at a time.
 
+## Secrets
+
+`src/secrets.ts` reads the [secrets](../../docs/deploy.md#secrets) of the person and the project once per turn. Commands get them, and the environment of the Claude process does not. `start_process`, the steps and the install of dependencies get them directly. What `start_process` started keeps the values it began with.
+
+For Bash they are in `/run/anvil/secrets.sh`, in memory and readable only by `anvil-agent`, until the turn ends. `CLAUDE_ENV_FILE` points at a second file that only sources it. This was tried with Claude Code 0.3.358 of the Agent SDK and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` on:
+
+| Tried | Result |
+| --- | --- |
+| `BASH_ENV`, in the environment or in the settings | The command itself does not have the variables. Only a shell that it starts does |
+| `CLAUDE_ENV_FILE` with the values in it | Works. But its text goes in front of every command, and with more than 128 KB no command runs |
+| `CLAUDE_ENV_FILE` with a line that sources the values | Works, also with 160 KB |
+
+`src/redact.ts` replaces a value with `[redacted]`: plain, in base64, as in a URL or in JSON, and each line of a value with several. It covers the live conversation, answers, outputs, plans, failures, the output of processes, the log of the worker, and text files kept as artifacts. Text is cleaned before it is cut, and the live text holds back an end that could be the start of a value. It does not cover what the agent itself reads: its conversation and its files are saved in S3 as they are, where only its thread reads them.
+
+Before a delivery, `findInCommits` in `repo/workspace.ts` looks for the values in what the new commits add, one by one, also in their messages. If one is there, nothing is uploaded and the same agent gets the names of the files and rewrites the commits. The worker then looks again. If the agent changes nothing or says that it cannot, the delivery fails and says where the value is.
+
 ## Delivery
 
 The worker saves the commits, and web has the publisher put them on top of the latest default branch and push them. If others push in the meantime, the publisher starts over until it is first. If the commits conflict, nothing is pushed and the answer to `finish` is the conflict: the turn stays open.
