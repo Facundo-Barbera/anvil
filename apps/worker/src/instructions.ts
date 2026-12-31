@@ -12,6 +12,8 @@ await page.getByRole("link", { name: "About" }).click();
 await page.screenshot({ path: "about.png" });
 JS
 
+- At the root of the workspace, scripts/, .github/, package.json, lockfiles, .npmrc, .env* and node_modules/.bin are read-only for Bash ("Read-only file system"). That is on purpose. Change these files with Edit or Write, or stage a patch with \`git apply --cached\` and commit it, which is delivered like any other change. Do not do both to the same file.
+- For the same reason \`npm ci\` and \`npm install\` fail in the workspace with EBUSY on node_modules/.bin. Do not work around it there: \`git clone . "$TMPDIR/copy"\`, copy what is not committed yet over it, and install and run the checks in the copy. Keep the edits and commits in the workspace.
 - Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.`;
 
 // A project declares in its workflow file which files are kept without asking for it.
