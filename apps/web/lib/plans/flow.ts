@@ -1,6 +1,6 @@
 import type { WantedModel } from "@anvil/protocol";
 import type { PlanSpec } from "./spec";
-import { isSmall, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
+import { isSmall, namesStep, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
 type FlowOfPlan = {
   threadId: string;
@@ -26,11 +26,9 @@ const part = (title: string, text: string) => (text ? [`# ${title}\n\n${text}`] 
 const jobOf = (number: number) => `stream-${number}`;
 
 // The sections of details that name a step by its number or its title are only for that step. The others are for all.
-function detailsFor(spec: PlanSpec, { number, title }: Stream) {
-  const names = (section: string, step: { number: number; title: string }) =>
-    new RegExp(`\\b(step|stream) ${step.number}\\b`, "i").test(section) || section.toLowerCase().includes(step.title.toLowerCase());
+function detailsFor(spec: PlanSpec, stream: Stream) {
   const steps = spec.steps.map((step, index) => ({ number: index + 1, title: step.title }));
-  return (spec.details ?? []).filter((section) => names(section.title, { number, title }) || !steps.some((step) => names(section.title, step)));
+  return (spec.details ?? []).filter((section) => namesStep(section.title, stream) || !steps.some((step) => namesStep(section.title, step)));
 }
 
 function sharedOf({ spec, version, note, rules }: FlowOfPlan) {
@@ -84,6 +82,11 @@ function streamCode(spec: PlanSpec, stream: Stream) {
 ${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (context) => work(context, { ${options.join(", ")}, task: TASKS[${number}] }),
     },`;
 }
+
+// The jobs that end in the integration: every one that changes something, for its commit and its branch, and every one that
+// no other waits for. One that only reads and has others after it passed on all it had.
+const joined = (work: Stream[]) =>
+  work.filter(({ number, changes }) => changes !== null || !work.some(({ needs }) => needs.includes(number))).map(({ number }) => jobOf(number));
 
 // What both ways to deliver share: put together, check, and start again from the newest default branch if that is needed.
 const integration = (names: string[], title: string, toDefaultBranch: boolean) => `    integrate: {
@@ -272,7 +275,7 @@ ${stepsCode(work, toDefaultBranch)}
   ],
   jobs: {
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
-${integration(work.map(({ number }) => jobOf(number)), spec.title, toDefaultBranch)}
+${integration(joined(work), spec.title, toDefaultBranch)}
 ${verification(spec.title, toDefaultBranch)}
   },
 };
