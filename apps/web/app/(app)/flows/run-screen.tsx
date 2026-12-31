@@ -2,12 +2,14 @@
 
 import { Beside } from "@anvil/ui/beside";
 import { Button } from "@anvil/ui/button";
+import { CodeView } from "@anvil/ui/code-view";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Facts } from "@anvil/ui/facts";
 import { Graph } from "@anvil/ui/graph";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { StatusBadge } from "@anvil/ui/status-badge";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isOpen, type Step } from "@/lib/recipes/steps";
@@ -25,6 +27,9 @@ import { StepDetails } from "./step-details";
 
 const OPEN_MS = 3_000;
 const ENDED_MS = 60_000;
+
+// The exact script a run was started with.
+type Code = { name: string; version: number; source: string };
 
 // Where the details stand next to the graph, as beside.tsx has it.
 const besideFits = () => matchMedia("(width >= 80rem)").matches;
@@ -46,8 +51,9 @@ const Answer = ({ choice, error }: Answered) =>
     </p>
   );
 
-function Everything({ view }: { view: RunView }) {
+function Everything({ view, code }: { view: RunView; code?: Code }) {
   const { layer, show, hide } = useGoing();
+  const [tab, setTab] = useState<"steps" | "code">("steps");
   const [picked, setPicked] = useState<string>();
   const [answered, setAnswered] = useState<Answered>();
   const { steps, lines } = view;
@@ -69,7 +75,7 @@ function Everything({ view }: { view: RunView }) {
   return (
     <Beside
       label="Details of the step"
-      open={sheet || layer === "details"}
+      open={tab === "steps" && (sheet || layer === "details")}
       onClose={() => {
         setSheet(false);
         if (layer === "details") hide();
@@ -82,30 +88,41 @@ function Everything({ view }: { view: RunView }) {
       }
     >
       <section className="grid gap-3 *:min-w-0">
-        <h2>Steps</h2>
-        <Graph
-          label="Steps"
-          lines={lines}
-          chosen={chosen?.id}
-          onChoose={(id) => {
-            setPicked(id);
-            setAnswered(undefined);
-            setSheet(false);
-            if (besideFits()) return;
-            show("details");
-          }}
-          nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt }) => {
-            const { icon, word, busy } = stepLook(state, waitsFor);
-            return {
-              id, icon, busy,
-              name: label,
-              state: word,
-              quiet: state === "pending" || state === "skipped",
-              strong: state === "failed" || state === "yours",
-              time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
-            };
-          })}
-        />
+        {code ? (
+          <ToggleGroup type="single" aria-label="Show" value={tab} onValueChange={(next: "steps" | "code" | "") => next && setTab(next)}>
+            <ToggleGroupItem value="steps">Steps</ToggleGroupItem>
+            <ToggleGroupItem value="code">Code</ToggleGroupItem>
+          </ToggleGroup>
+        ) : (
+          <h2>Steps</h2>
+        )}
+        {code && tab === "code" ? (
+          <CodeView {...code} language="ts" />
+        ) : (
+          <Graph
+            label="Steps"
+            lines={lines}
+            chosen={chosen?.id}
+            onChoose={(id) => {
+              setPicked(id);
+              setAnswered(undefined);
+              setSheet(false);
+              if (besideFits()) return;
+              show("details");
+            }}
+            nodes={steps.map(({ id, label, state, waitsFor, startedAt, endedAt }) => {
+              const { icon, word, busy } = stepLook(state, waitsFor);
+              return {
+                id, icon, busy,
+                name: label,
+                state: word,
+                quiet: state === "pending" || state === "skipped",
+                strong: state === "failed" || state === "yours",
+                time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
+              };
+            })}
+          />
+        )}
       </section>
       <section aria-label="About this run" className="text-sm">
         <Facts
