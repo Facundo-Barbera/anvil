@@ -8,6 +8,10 @@ export function threadUrl(threadId: string) {
   return `${ORIGIN}/threads/${encodeURIComponent(threadId)}`;
 }
 
+export function runUrl(runId: string) {
+  return `${ORIGIN}/flows/${encodeURIComponent(runId)}`;
+}
+
 export function reviewUrl(threadId: string, version: number) {
   return `${ORIGIN}/plans/${encodeURIComponent(threadId)}?version=${version}`;
 }

@@ -20,6 +20,7 @@ const recipeRefusals: Record<RecipeError["code"], string | null> = {
   not_found: "This is no longer there. Reload the page.",
   invalid_state: "This has an answer already, or the flow has ended.",
   idempotency_conflict: "This flow was already started with something else.",
+  owner_decides: null,
   stale_plan: "The pictures changed after you opened this. Look at them again.",
 };
 

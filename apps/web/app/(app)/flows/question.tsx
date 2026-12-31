@@ -6,8 +6,9 @@ import { Disclosure } from "@anvil/ui/disclosure";
 import { Field, Textarea } from "@anvil/ui/field";
 import { Markdown } from "@anvil/ui/markdown";
 import { Pictures } from "@anvil/ui/pictures";
-import { GitPullRequest, Pencil, Send, Workflow } from "lucide-react";
+import { Bot, GitPullRequest, Pencil, Send, Workflow } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { forYou } from "@/lib/recipes/steps";
 import type { Ask, RunSummary } from "@/lib/recipes/view";
 import { useDraft } from "../drafts";
 import { AppLink } from "../going";
@@ -51,6 +52,7 @@ export function Question({ run, ask, place, onAnswer }: Props) {
   const [noting, setNoting] = useState<string | null>(null);
   const [note, setNote] = useDraft(`answer ${run.id} ${wait}`);
   const question = plainAsk(ask.ask);
+  const yours = forYou(ask);
 
   async function give(choice: string, written?: string) {
     const answered = { question, choice: capital(choice) };
@@ -71,6 +73,12 @@ export function Question({ run, ask, place, onAnswer }: Props) {
           {run.by !== "you" && `, started by ${run.by}`}, asked <When at={ask.since} />
           {place && <>. {place}</>}
         </p>
+        {!yours && (
+          <p className="flex items-start gap-2 text-sm">
+            <Bot aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">Waiting for {ask.waitsFor}. You can answer it too, and the first answer counts.</span>
+          </p>
+        )}
       </div>
       {place && <Asked>{run.asked}</Asked>}
       {pictures.length > 0 && <Pictures label="Pictures" items={shownPictures(pictures)} />}
@@ -108,7 +116,7 @@ export function Question({ run, ask, place, onAnswer }: Props) {
               {capital(choice)}
             </Button>
           ) : (
-            <Button key={choice} variant={index === 0 && !noting ? "primary" : "soft"} onClick={() => void give(choice)}>
+            <Button key={choice} variant={yours && index === 0 && !noting ? "primary" : "soft"} onClick={() => void give(choice)}>
               {capital(choice)}
             </Button>
           ),

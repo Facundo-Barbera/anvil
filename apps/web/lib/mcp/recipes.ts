@@ -4,16 +4,18 @@ import { activeRecipes, answerWait, call, RecipeError, recordsOf, setActive, sta
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { ToolError } from "./errors";
-import { threadUrl } from "./links";
+import { runUrl, threadUrl } from "./links";
 import { findProject } from "./threads";
 
 type Listed = RecipeRun & { project: { name: string } };
 
-async function translated<T>(work: Promise<T>): Promise<T> {
+async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   try {
     return await work;
   } catch (error) {
-    if (error instanceof RecipeError) throw new ToolError(error.code, error.message);
+    if (error instanceof RecipeError) {
+      throw new ToolError(error.code, error.message, error.code === "owner_decides" && runId ? { reviewUrl: runUrl(runId) } : {});
+    }
     throw error;
   }
 }
@@ -35,6 +37,7 @@ function present(run: Listed, records: RecipeRecord[]) {
         {
           wait: stepId(record),
           ask: options.ask,
+          for: options.for ?? ("bot" as const),
           choices: options.choices,
           note_for: options.note_for ?? [],
           show: (options.show ?? []).map(({ thread_id, name, type, sha256 }) => ({ thread_id, name, type, sha256 })),
@@ -96,7 +99,7 @@ export const botRecipes = {
 
   async answer(bot: BotIdentity, id: string, wait: string, outputs: Outputs, shown?: string) {
     await load(bot, id);
-    await translated(answerWait({ runId: id, wait, outputs, shown, clientId: bot.id }));
+    await translated(answerWait({ runId: id, wait, outputs, shown, clientId: bot.id }), id);
     return get(bot, id);
   },
 

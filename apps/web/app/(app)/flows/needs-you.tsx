@@ -6,6 +6,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { Notice } from "@anvil/ui/notice";
 import { Check, FileCheck, MessageCircleQuestion } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { forYou } from "@/lib/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 import { AppLink } from "../going";
 import { useRuns } from "../run-store";
@@ -20,7 +21,7 @@ export function NeedsYou({ runs }: { runs: RunSummary[] }) {
   const [answered, setAnswered] = useState<Answered | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const open = runs
-    .flatMap((run) => run.asks.map((ask) => ({ key: `${run.id} ${ask.wait}`, run, ask })))
+    .flatMap((run) => run.asks.filter(forYou).map((ask) => ({ key: `${run.id} ${ask.wait}`, run, ask })))
     .sort((a, b) => a.ask.since.localeCompare(b.ask.since));
   const plans = runs.flatMap((run) => run.plans.map((thread) => ({ thread, run })));
   const current = open.find(({ key }) => key === chosen) ?? open[0];

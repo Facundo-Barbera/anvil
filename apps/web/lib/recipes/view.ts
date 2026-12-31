@@ -9,7 +9,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
 import { activeRecipes, answerWait, call, findRecipe, RecipeError, setActive, startRun, stepId, type RecipeRun } from "./runs";
-import { commitOf, failedStepOf, isOpen, picturesOf, plainFailure, pullRequestOf, stepsOf, titleOf, type JoinedRecord } from "./steps";
+import { answererOf, commitOf, failedStepOf, isOpen, picturesOf, plainFailure, pullRequestOf, stepsOf, titleOf, type JoinedRecord } from "./steps";
 
 type Row = RecipeRun & { project: { name: string; repository: string | null }; client: { name: string } | null };
 
@@ -38,7 +38,9 @@ function askedOf(run: RecipeRun) {
   return inputs?.success ? recipe!.asked(inputs.data) : String(run.inputs.request ?? run.inputs.spec ?? run.inputs.title ?? run.recipe);
 }
 
-function asksOf(run: RecipeRun, records: JoinedRecord[]) {
+const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client?.name ?? "an unknown bot"));
+
+function asksOf(run: Row, records: JoinedRecord[]) {
   if (!isOpen(run)) return [];
   const results = records.flatMap(({ result }) => result ?? []);
   return records.flatMap((record) => {
@@ -48,6 +50,7 @@ function asksOf(run: RecipeRun, records: JoinedRecord[]) {
       {
         wait: stepId(record),
         ask: options.ask,
+        waitsFor: answererOf(options, starterOf(run)),
         choices: options.choices,
         noteFor: options.note_for ?? [],
         shownSha256: options.shown_sha256 ?? null,
@@ -82,7 +85,7 @@ function present(run: Row, records: JoinedRecord[]) {
     state: run.state,
     projectName: run.project.name,
     repository: run.project.repository,
-    by: run.client_id === null ? "you" : (run.client?.name ?? "an unknown bot"),
+    by: starterOf(run),
     createdAt: run.created_at,
     updatedAt: run.updated_at,
     now: now.map((record) => titleOf(recipe, stepId(record), now.length)),
@@ -122,7 +125,7 @@ export async function getRun(owner: Owner, id: string) {
   const threadIds = [...new Set(records.flatMap(({ thread_id }) => thread_id ?? []))];
   const costOf = await threadCosts(threadIds);
   const nameOf = (by: string) => (by === "owner" ? "you" : (bots.find((bot) => by === `bot ${bot.id}`)?.name ?? "a bot"));
-  const steps = stepsOf({ run, recipe: findRecipe(run.recipe), records, nameOf });
+  const steps = stepsOf({ run, recipe: findRecipe(run.recipe), records, by: starterOf(run), nameOf });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps.flat()) {

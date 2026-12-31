@@ -32,8 +32,9 @@ type ThreadOptions = {
 type MachineCode = { runsOn: RunsOn; setup: Setup[]; commands: string[]; artifacts: string[] };
 
 export type WaitOptions =
-  // note_for names the choices that mean nothing without a note.
-  | { ask: string; choices: string[]; note_for?: string[]; show?: StoredArtifact[] }
+  // Whoever started the run answers, unless it is for the owner: then no bot can. note_for names the choices that mean
+  // nothing without a note.
+  | { ask: string; choices: string[]; for?: "owner"; note_for?: string[]; show?: StoredArtifact[] }
   | { event: string; match: Record<string, string> };
 
 export type Permissions = Record<string, string[]>;

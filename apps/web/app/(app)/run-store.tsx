@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/view";
-import { isOpen } from "@/lib/recipes/steps";
+import { forYou, isOpen } from "@/lib/recipes/steps";
 import { shortTitle } from "@/lib/threads/title";
 import type { ActionResult } from "./action-dialog";
 import { every, LOST_READ_MS, post, read, readSurely } from "./ask";
@@ -78,7 +78,7 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     plans: [],
     steps: recipe.steps.map((group) =>
       group.map(({ id: step, label }) => ({
-        id: step, label, state: "pending", startedAt: null, endedAt: null, threadId: null, planOf: null,
+        id: step, label, state: "pending", startedAt: null, endedAt: null, threadId: null, planOf: null, waitsFor: null,
         pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
       })),
     ),
@@ -234,7 +234,7 @@ export function RunStore({ children }: { children: ReactNode }) {
     () => Object.fromEntries(Object.entries({ ...starting, ...loaded }).map(([id, view]) => [id, view && shown(view)])),
     [starting, loaded, shown],
   );
-  const owed = useMemo(() => (runs ?? []).reduce((total, { asks, plans }) => total + asks.length + plans.length, 0), [runs]);
+  const owed = useMemo(() => (runs ?? []).reduce((total, { asks, plans }) => total + asks.filter(forYou).length + plans.length, 0), [runs]);
 
   const pace = path.startsWith("/flows") && runs?.some(isOpen) ? CLOSE_MS : LIST_MS;
   useEffect(() => every(pace, refresh, LOST_READ_MS), [refresh, pace]);

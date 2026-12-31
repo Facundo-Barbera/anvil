@@ -1,5 +1,5 @@
-// Runs every recipe once for real, as the person who answers its waits. A version of a recipe that passed is not run
-// again, so this costs nothing until a recipe changes. Everything happens on a scratch branch, never on main.
+// Runs every recipe once for real, as the bot that starts it and answers its waits. A version of a recipe that passed is
+// not run again, so this costs nothing until a recipe changes. Everything happens on a scratch branch, never on main.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -64,6 +64,17 @@ async function thread(title, prompt, branch) {
 
 const statusOf = async (id) => (await call("status", { recipe_run_id: id })).recipe_runs[0];
 
+// The bot is refused first. Then the owner answers, with the function behind the page Flows.
+async function answerAsOwner(reply) {
+  const { recipe_run_id: id, wait, outputs } = reply;
+  const refusal = await call("reply", reply).then(() => "no error", (error) => error.message);
+  expect(refusal.includes(`Only the owner can answer ${wait}`), `${id}: a bot that answered for the owner got ${refusal}`);
+  const [job, name] = wait.split("/");
+  const result = JSON.stringify({ outputs, artifacts: [], answered_by: "owner" });
+  const stored = sql("select public.answer_recipe_wait(:'id', :'job', :'name', :'result'::jsonb);", { id, job, name, result });
+  expect(stored === "t", `${id}: the answer of the owner to ${wait} was not stored`);
+}
+
 // Follows a run to its end and answers what it asks.
 async function follow(id, answer) {
   for (let last = "", started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
@@ -76,7 +87,8 @@ async function follow(id, answer) {
     for (const wait of run.waits) {
       const outputs = await answer(wait);
       console.log(`${id}: answered ${wait.wait} with ${JSON.stringify(outputs)}`);
-      await call("reply", { recipe_run_id: id, wait: wait.wait, outputs, ...(wait.shown_sha256 ? { shown_sha256: wait.shown_sha256 } : {}) });
+      const reply = { recipe_run_id: id, wait: wait.wait, outputs, ...(wait.shown_sha256 ? { shown_sha256: wait.shown_sha256 } : {}) };
+      await (wait.for === "owner" ? answerAsOwner(reply) : call("reply", reply));
     }
   }
   throw new Error(`${id} did not finish in time. It was at: ${(await statusOf(id)).records.filter(({ state }) => state === "pending").map(({ name }) => name)}`);

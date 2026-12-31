@@ -1,8 +1,8 @@
-import type { Outputs, StoredArtifact } from "@anvil/recipes";
+import type { Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
-export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "done" | "failed" | "canceled";
+export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "bot" | "done" | "failed" | "canceled";
 
 type PullRequest = { url: string; number: number };
 export type Picture = { id: string; name: string };
@@ -16,6 +16,8 @@ export type Step = {
   threadId: string | null;
   // Set when the thread waits for a decision about its plan.
   planOf: string | null;
+  // Who has to answer what it asks: you, or the name of a bot.
+  waitsFor: string | null;
   pictures: Picture[];
   commit: string | null;
   pullRequest: PullRequest | null;
@@ -31,6 +33,10 @@ type Named = { steps: { names: Record<string, string>; sometimes?: true }[] };
 
 const OPEN = ["queued", "running", "waiting"];
 export const isOpen = ({ state }: { state: ThreadState }) => OPEN.includes(state);
+
+// by is who started the run.
+export const answererOf = (options: WaitOptions, by: string) => ("ask" in options && options.for === "owner" ? "you" : by);
+export const forYou = ({ waitsFor }: { waitsFor: string | null }) => waitsFor === "you";
 
 const text = (value: unknown) => (typeof value === "string" && value ? value : null);
 const part = (value: unknown) => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
@@ -88,25 +94,25 @@ export const plainFailure = (failure: string) =>
     .replace(/ \(thr_\w+\)/g, "")
     .replace(commit, "$1");
 
-type About = { run: RecipeRun; recipe: (Named & { version: number }) | undefined; records: JoinedRecord[]; nameOf: (by: string) => string };
+type About = { run: RecipeRun; recipe: (Named & { version: number }) | undefined; records: JoinedRecord[]; by: string; nameOf: (by: string) => string };
 
-function stateOf(record: JoinedRecord, open: boolean, failed: boolean): StepState {
+function stateOf(record: JoinedRecord, open: boolean, failed: boolean, by: string): StepState {
   if (failed || record.state === "failed") return failed ? "failed" : open ? "failed" : "canceled";
   if (record.state === "done") return "done";
   if (!open) return "canceled";
-  if (record.kind === "wait") return "ask" in record.options ? "yours" : "waiting";
+  if (record.kind === "wait") return !("ask" in record.options) ? "waiting" : answererOf(record.options, by) === "you" ? "yours" : "bot";
   if (record.thread?.waiting_for === "approval") return "yours";
   return record.thread?.state === "queued" ? "starting" : "running";
 }
 
 const planned = (id: string, label: string, state: StepState): Step => ({
   id, label, state,
-  startedAt: null, endedAt: null, threadId: null, planOf: null, pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
+  startedAt: null, endedAt: null, threadId: null, planOf: null, waitsFor: null, pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
 });
 
 // The steps of a run in the order they came, with those that ran at the same time in one group, and then the ones that
 // are still to come, as far as the recipe can tell.
-export function stepsOf({ run, recipe, records, nameOf }: About): Step[][] {
+export function stepsOf({ run, recipe, records, by, nameOf }: About): Step[][] {
   const open = isOpen(run);
   const failedStep = failedStepOf(run, records);
   const groups: { records: JoinedRecord[]; until: number }[] = [];
@@ -125,7 +131,7 @@ export function stepsOf({ run, recipe, records, nameOf }: About): Step[][] {
     group.records.toSorted(byName).map((record): Step => {
       const id = `${record.job}/${record.name}`;
       const outputs = record.result?.outputs ?? {};
-      const state = stateOf(record, open, id === failedStep);
+      const state = stateOf(record, open, id === failedStep, by);
       const asks = "ask" in record.options;
       return {
         id,
@@ -136,6 +142,7 @@ export function stepsOf({ run, recipe, records, nameOf }: About): Step[][] {
         endedAt: record.settled_at ?? (open ? null : run.updated_at),
         threadId: record.thread_id,
         planOf: open && record.thread?.waiting_for === "approval" ? record.thread_id : null,
+        waitsFor: asks && open && record.state === "pending" ? answererOf(record.options, by) : null,
         pictures: picturesOf(record.result?.artifacts),
         commit: asks ? null : commitOf(outputs),
         pullRequest: pullRequestOf(outputs),

@@ -6,7 +6,7 @@ import type { ThreadState } from "@/lib/threads/types";
 
 export class RecipeError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan",
+    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan" | "owner_decides",
     message: string,
     // The step it happened at, as job/name.
     readonly step: string | null = null,
@@ -131,6 +131,9 @@ type Answer = { runId: string; wait: string; outputs: Outputs; shown?: string; c
 export async function answerWait({ runId, wait, outputs, shown, clientId }: Answer) {
   const record = (await recordsOf([runId])).find((item) => stepId(item) === wait && item.kind === "wait");
   if (!record || !("ask" in record.options)) throw new RecipeError("not_found", `This run asks nothing named ${wait}.`);
+  if (clientId && record.options.for === "owner") {
+    throw new RecipeError("owner_decides", `Only the owner can answer ${wait}, because the recipe asks for it. Leave it to them: they answer it at review_url.`);
+  }
   const { choices, note_for, shown_sha256 } = record.options;
   const choice = String(outputs.choice);
   if (!choices.includes(choice)) throw new RecipeError("invalid_input", `outputs.choice must be one of: ${choices.join(", ")}.`);

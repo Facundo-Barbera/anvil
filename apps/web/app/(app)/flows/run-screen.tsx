@@ -36,7 +36,7 @@ const outside = (href: string, icon: ReactNode, words: string) => (
 
 function RunStepRow({ step, repository }: { step: RunStep; repository: string | null }) {
   const { state, threadId, planOf, pullRequest, commit, checks, answer, pictures } = step;
-  const { icon, word, busy } = stepLook(state);
+  const { icon, word, busy } = stepLook(state, step.waitsFor);
   const failed = checks.filter(({ conclusion }) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion));
   const links = Boolean(threadId || planOf || pullRequest || (commit && repository) || checks.length);
   return (

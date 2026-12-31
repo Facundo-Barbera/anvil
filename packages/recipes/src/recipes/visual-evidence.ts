@@ -38,7 +38,7 @@ export const visualEvidence = recipe({
       .min(1)
       .default([{ name: "mobile", width: 390, height: 844 }, { name: "desktop", width: 1440, height: 900 }]),
     highlights: z.boolean().default(true).meta({ title: "Mark what differs", description: "Mark what differs" }),
-    approval: z.boolean().default(true).meta({ title: "Ask me before the pull request", description: "Wait for a person before the pull request" }),
+    approval: z.boolean().default(true).meta({ title: "Ask me before the pull request", description: "Wait for the owner before the pull request. No bot can answer it" }),
   }),
   concurrency: { group: "visual-evidence", limit: 1 },
   jobs: {
@@ -59,6 +59,7 @@ export const visualEvidence = recipe({
           if (input.approval) {
             const { outputs: review } = await wait(`review-${round}`, {
               ask: `Open the pull request for ${after}?`,
+              for: "owner",
               choices: input.thread_id ? ["open", "change", "stop"] : ["open", "stop"],
               note_for: input.thread_id ? ["change"] : [],
               show: evidence.artifacts,

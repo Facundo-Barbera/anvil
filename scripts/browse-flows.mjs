@@ -34,7 +34,8 @@ const PARTS = ["protocol", "git", "ui"].map(
 const SENT_BACK = "Make that sentence shorter: at most eight words. Commit it.";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const wordOf = ({ state, asks, plans }) => (asks.length || plans.length ? "Needs you" : WORDS[state]);
+const wordOf = ({ state, asks, plans }) =>
+  asks.some(({ waitsFor }) => waitsFor === "you") || plans.length ? "Needs you" : asks.length ? `Waiting for ${asks[0].waitsFor}` : WORDS[state];
 const stepsOf = (run) => run.steps.flat();
 
 export async function useFlows({ site, folder, headers, open, check, misfits, viewOf, nonce, wide, phone, themes, atOnce, threads }) {
@@ -450,6 +451,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         asks: [{
           wait: own ? "change/review-9" : "evidence/review-9",
           ask: own ? `Merge ${pullRequest?.url} at ${commit}?` : `Open the pull request for ${commit}?`,
+          waitsFor: "you",
           choices: own ? ["merge", "change", "leave open"] : ["open", "change", "stop"],
           noteFor: ["change"], shownSha256: null, pictures,
           // The one that waits longest is open, and that is the one with the pictures.

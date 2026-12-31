@@ -73,7 +73,7 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
     .single<RecipeRun & { project: { name: string } }>();
   if (error) throw new Error(`Loading the run of a webhook failed: ${error.code}`);
   const waits = (await recordsOf([runId])).flatMap(({ job, name, state, options }) =>
-    state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, choices: options.choices }] : [],
+    state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, for: options.for ?? "bot", choices: options.choices }] : [],
   );
   return JSON.stringify({
     ...heading(event),
