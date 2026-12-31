@@ -100,12 +100,12 @@ Every machine has the worker, Git, Node.js and Claude. A project can declare the
 
 Threads start and finish on their own. A thread waits for a decision only if it was created with `plan_first`, or at an `approval` step that its project declares in `.anvil/workflow.yml`. There the agent cannot use the editing tools and hands in a proposal. The thread then waits, and its machine is saved and stopped like after any other turn. Once the proposal is approved, the next turn gets the exact version that was approved. If changes are requested, the next turn is another planning turn.
 
-- A bot can only see and act on the threads it created. The token that the owner issues for it reaches every project.
+- A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.
-- The page of a plan and the MCP tool `plan` say who decided each version, a bot or the owner, and the audit log keeps it. A delegation, under "Approving for you" in Settings, is not needed for this. If there is one, it is recorded with the decision.
-- A bot can replace the proposal of a thread that is waiting, but can make a thread wait only when it creates it, with `plan_first`.
+- The page of a plan and the MCP tool `plan` say who wrote and who decided each version, a bot or the owner, and the audit log keeps it. A delegation, under "Approving for you" in Settings, is not needed for this. If there is one, it is recorded with the decision.
+- A plan can also be written by hand, without a thread that writes it: in Plans, or by a bot with `create_plan`, which then decides it like the plan of a thread it launched. Every edit, in Plans or with `update_plan`, is a new version that waits for a decision, also when the work already began. Editing a plan does not let a bot decide it.
 
 ## Bot tokens
 

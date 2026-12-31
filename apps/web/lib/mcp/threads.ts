@@ -8,7 +8,8 @@ import type { PlanContent } from "@/lib/plans";
 import type { PlanComment } from "@/lib/plans/outline";
 import { HANDED_OVER, prepareFlow } from "@/lib/plans/run";
 import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
-import { readPlan, submitPlan } from "@/lib/plans/store";
+import { contentOf } from "@/lib/plans/drawn";
+import { listPlanVersions, readPlan, submitPlan, type SubmitResult } from "@/lib/plans/store";
 import { listDecisions } from "@/lib/plans/threads";
 import { RecipeError } from "@/lib/recipes/runs";
 import { connection } from "@/lib/router/server";
@@ -52,7 +53,7 @@ function refusal(code: ToolErrorCode, thread: Thread) {
   return new ToolError(code, messages[code] ?? code, { currentState: thread.state });
 }
 
-async function translated<T>(work: Promise<T>): Promise<T> {
+export async function translated<T>(work: Promise<T>): Promise<T> {
   try {
     return await work;
   } catch (error) {
@@ -111,11 +112,11 @@ async function projectWork<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-async function botName(bot: BotIdentity) {
+async function botName(id: string) {
   const { data, error } = await adminClient()
     .from("clients")
     .select("name")
-    .eq("id", bot.id)
+    .eq("id", id)
     .single<{ name: string }>();
   if (error) throw new Error(`Loading the bot failed: ${error.code}`);
   return data.name;
@@ -129,7 +130,7 @@ async function decide(
     | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted" | "handOver">
     | Pick<Extract<Decision, { decision: "changes_requested" }>, "decision" | "comments">,
 ) {
-  const name = await botName(bot);
+  const name = await botName(bot.id);
   const decided = decidePlan({
     actor: { kind: "bot", bot: { id: bot.id, name } },
     threadId: thread.id,
@@ -184,6 +185,21 @@ async function flowWork<T>(work: Promise<T>, prefix = ""): Promise<T> {
 const NOT_STARTED = "The plan is approved, but its flow did not start. Call approve again with as_flow and the same values to start it. ";
 
 type ApprovalOfBot = { note?: string; wanted?: WantedModel; asFlow?: boolean; idempotencyKey?: string };
+
+// A plan belongs to its project, so every bot that reaches the project can read and change it, whoever wrote it.
+export async function loadPlanned(bot: BotIdentity, threadId: string) {
+  const thread = await translated(threadCore().get(threadId, { kind: "owner", id: bot.ownerId }));
+  if (!reaches(bot, thread.project_id) || (thread.client_id !== bot.id && !thread.latest_plan_version)) {
+    throw new ToolError("not_found", messages.not_found!);
+  }
+  if (!thread.latest_plan_version) throw new ToolError("no_plan", "This thread has no proposal.", { currentState: thread.state });
+  return thread;
+}
+
+export function submitted(result: SubmitResult, currentState?: Thread["state"]) {
+  if (result.ok) return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
+  throw new ToolError("invalid_input", result.errors.map(({ path, message }) => (path ? `${path}: ${message}` : message)).join("\n"), { currentState });
+}
 
 export function botThreads() {
   const core = threadCore();
@@ -254,40 +270,36 @@ export function botThreads() {
     },
 
     async plan(bot: BotIdentity, threadId: string, version?: number) {
-      const thread = await load(bot, threadId);
-      if (!thread.latest_plan_version) {
-        throw new ToolError("no_plan", "This thread has no proposal.", { currentState: thread.state });
-      }
-      const exists = !version || version <= thread.latest_plan_version;
+      const thread = await loadPlanned(bot, threadId);
+      const exists = !version || version <= thread.latest_plan_version!;
       const plan = exists ? await readPlan(adminClient(), thread.id, version) : null;
       if (!plan) {
         throw new ToolError("version_not_found", "There is no such plan version.", {
           currentState: thread.state,
         });
       }
-      const [decisions, name] = await Promise.all([listDecisions(thread.id), botName(bot)]);
+      // Only the bot that launched the thread decides, and that can be another one than the bot that reads.
+      const [decisions, versions, decider] = await Promise.all([
+        listDecisions(thread.id),
+        listPlanVersions(adminClient(), thread.id),
+        thread.client_id ? botName(thread.client_id) : null,
+      ]);
       return {
         version: plan.version,
         sha256: plan.sha256,
         html: plan.html,
         summary: plan.summary,
+        content: contentOf(plan.spec),
         approvedVersion: thread.approved_plan_version,
-        decisions: decisions.map(({ actor_kind, ...decision }) => ({ ...decision, by: actor_kind === "bot" ? ("bot" as const) : ("owner" as const), name: actor_kind === "bot" ? name : null })),
+        versions,
+        decisions: decisions.map(({ actor_kind, ...decision }) => ({ ...decision, by: actor_kind === "bot" ? ("bot" as const) : ("owner" as const), name: actor_kind === "bot" ? decider : null })),
       };
     },
 
     async submitPlan(bot: BotIdentity, threadId: string, content: PlanContent, baseCommit?: string) {
       const stored = await load(bot, threadId);
       if (stored.waiting_for !== "approval") throw refusal("invalid_state", stored);
-      const result = await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit));
-      if (!result.ok) {
-        throw new ToolError(
-          "invalid_input",
-          result.errors.map(({ path, message }) => (path ? `${path}: ${message}` : message)).join("\n"),
-          { currentState: stored.state },
-        );
-      }
-      return { thread: present(result.thread), version: result.version, sha256: result.sha256 };
+      return submitted(await translated(submitPlan(stored, content, { kind: "bot", id: bot.id }, baseCommit)), stored.state);
     },
 
     // The same as the owner on the page of the plan. The flow is prepared before the decision, so that a plan that cannot
@@ -298,7 +310,7 @@ export function botThreads() {
       if (asFlow && approved) {
         const flow = await flowOf(bot, stored, plan.version, { wanted, idempotencyKey });
         const [decision] = (await listDecisions(threadId)).filter(({ action }) => action === "approve");
-        const approvedBy = decision?.actor_kind === "bot" ? await botName(bot) : "owner";
+        const approvedBy = decision?.actor_kind === "bot" ? await botName(bot.id) : "owner";
         return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(flow.start()) };
       }
       const flow = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, idempotencyKey }) : null;

@@ -4,8 +4,8 @@ import { listSections, summarize, type PlanSection } from "./outline";
 import { renderPlan } from "./render";
 import { planSpec, type PlanSpec } from "./spec";
 
-export { planContent, planJsonSchema } from "./spec";
-export type { PlanContent, PlanSpec } from "./spec";
+export { planChanges, planContent, planDraft, planJsonSchema } from "./spec";
+export type { PlanChanges, PlanContent, PlanDraft, PlanSpec } from "./spec";
 export type { PlanSection } from "./outline";
 export type { PlanError } from "./checks";
 

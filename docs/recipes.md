@@ -25,7 +25,7 @@ A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_i
 
 ## Flows of plans
 
-An approved plan can run as a flow, from its page in Plans or with the decision itself, by its owner or by the bot that launched its thread (`approve` with `as_flow`). A run that the bot starts belongs to it, so it writes only with the write access of that bot, and it asks that bot. The thread of the plan is then done, because the flow does the work.
+An approved plan can run as a flow, whoever wrote it, from its page in Plans or with the decision itself, by its owner or by the bot that launched its thread or made it with `create_plan` (`approve` with `as_flow`). A run that the bot starts belongs to it, so it writes only with the write access of that bot, and it asks that bot. The thread of the plan is then done, because the flow does the work.
 
 - `apps/web/lib/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, one that puts their commits together, and one that checks the result. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
 - What each step waits for is its `after`. A plan without it uses the arrows of its dependency graph, if every step is one of its parts, and otherwise the steps go one after the other (`streams.ts`). Steps that do not wait for each other run at the same time. A step at the end that changes nothing is part of the last check.
