@@ -40,7 +40,7 @@ A machine that was started only to save says how it ended. A failure is in `mach
 
 People and bots can write to a thread at any time. Web keeps every message in `thread_messages`, and it stays undelivered until the worker reports that the agent read it.
 
-1. The grant of a turn has the messages that wait, and every heartbeat, one every 3 seconds, brings the new ones.
+1. The grant of a turn has the messages that wait, and every heartbeat, one every 5 seconds, brings the new ones.
 2. `src/agent.ts` gives them to Claude Code with streaming input, the way the Agent SDK supports for a session that is running. Claude Code reads them between two steps. Nothing is interrupted.
 3. Each message has its own id in the conversation. `src/inbox.ts` counts it as read when that id is in the stored conversation, and the next heartbeat reports it. The conversation is stored after every entry for this (`sessionStoreFlush: "eager"`).
 4. Before the agent ends, the worker asks for messages once more. One that arrives later starts the next turn, in the database transaction that ends this one (`continue_after_turn`).
