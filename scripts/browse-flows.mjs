@@ -661,7 +661,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   if (!projectId) return ["Flows: there is no project to start a run in"];
   try {
     const versions = Object.fromEntries(options.recipes.filter(({ id }) => options.projects[0].recipes.includes(id)).map(({ name, version }) => [name, version]));
-    const passed = (known, { recipe, ends, asked }) => known.find((run) => run.recipe === recipe && run.version === versions[recipe] && run.state === ends && run.asked.includes(asked));
+    // Verify runs the same recipes as this user. Only a run that a person started was started on the screen.
+    const passed = (known, { recipe, ends, asked }) => known.find((run) => run.by === "you" && run.recipe === recipe && run.version === versions[recipe] && run.state === ends && run.asked.includes(asked));
     const known = await viewOf("/recipes");
     const wanted = Object.keys(RUNS).filter((name) => !passed(known, RUNS[name]));
     console.log(wanted.length ? `Runs to start on the screen: ${wanted.join(", ")}` : "Every recipe ran on the screen with its current version");
