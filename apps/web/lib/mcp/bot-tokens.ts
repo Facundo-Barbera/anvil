@@ -2,6 +2,7 @@ import "server-only";
 import { hasWriteGrant } from "@/lib/github/write-grants";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
+import { botHandle } from "@/lib/tokens/bot-name";
 import { listNamedTokens } from "@/lib/tokens/named";
 import { createToken } from "@/lib/tokens/token";
 import { ToolError } from "./errors";
@@ -25,7 +26,8 @@ type Issuing = { bot: string; name: string; projects: string[]; writeAccess: boo
 
 export const botTokens = {
   // The only place that has the token is the answer.
-  async issue(caller: BotIdentity, { bot, name, projects, writeAccess }: Issuing) {
+  async issue(caller: BotIdentity, { bot: written, name, projects, writeAccess }: Issuing) {
+    const bot = botHandle(written);
     const found = await Promise.all(projects.map((project) => findProject(caller, project)));
     const chosen = [...new Map(found.map((project) => [project.id, project])).values()];
     const { token, hash, hint } = createToken();
@@ -55,7 +57,7 @@ export const botTokens = {
   },
 
   async revoke(caller: BotIdentity, bot: string, name: string): Promise<boolean> {
-    const { data, error } = await adminClient().rpc("revoke_bot_token", { p_token_id: caller.tokenId, p_bot: bot, p_name: name });
+    const { data, error } = await adminClient().rpc("revoke_bot_token", { p_token_id: caller.tokenId, p_bot: botHandle(bot), p_name: name });
     check(error, "Revoking a token");
     return data === true;
   },

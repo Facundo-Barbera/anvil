@@ -35,7 +35,7 @@ const claudeAccounts = z.object({
   ),
 });
 
-const botName = text.max(60).describe("Name of the bot, exactly as Settings shows it");
+const botName = text.max(60).describe("Handle of the bot, which Settings shows below its name, such as release-check. It is stored in lower case, with hyphens for spaces");
 const tokenName = text.max(60).describe("Name of the token, one for each place that uses it, such as ci");
 
 const threadStatus = z.object({

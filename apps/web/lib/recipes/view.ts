@@ -10,6 +10,7 @@ import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
 import { answererOf, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
@@ -34,7 +35,7 @@ async function joinedRecords(runIds: string[]) {
   return data;
 }
 
-const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client?.name ?? "an unknown bot"));
+const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client ? botLabel(run.client.name) : "an unknown bot"));
 
 function asksOf(run: Row, records: JoinedRecord[], files: FilesToView) {
   if (!isOpen(run)) return [];
@@ -128,7 +129,11 @@ export async function getRun(owner: Owner, id: string) {
     threadCosts(threadIds),
     filesToView(records.some(({ result, options }) => result?.artifacts.length || ("ask" in options && options.show?.length))),
   ]);
-  const nameOf = (by: string) => (by === "owner" ? "you" : (bots.find((bot) => by === `bot ${bot.id}`)?.name ?? "a bot"));
+  const nameOf = (by: string) => {
+    if (by === "owner") return "you";
+    const bot = bots.find(({ id }) => by === `bot ${id}`);
+    return bot ? botLabel(bot.name) : "a bot";
+  };
   const { steps, lines } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
@@ -276,7 +281,7 @@ export async function startForPerson(owner: Owner, { id, projectId, recipe: name
   }
 }
 
-const authorOf = ({ client_id, client }: { client_id: string | null; client: { name: string } | null }) => (client_id === null ? "you" : (client?.name ?? "an unknown bot"));
+const authorOf = ({ client_id, client }: { client_id: string | null; client: { name: string } | null }) => (client_id === null ? "you" : (client ? botLabel(client.name) : "an unknown bot"));
 
 // One recipe with the source of a version, the latest if none is asked for, and who saved each one. A deleted recipe
 // still shows, because its runs do.

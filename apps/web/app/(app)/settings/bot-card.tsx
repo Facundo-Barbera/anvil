@@ -7,6 +7,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { Bot } from "@/lib/tokens/bots";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
 import { issueToken, removeWebhook, revokeToken } from "./actions";
@@ -38,7 +39,8 @@ const events: Record<string, string> = {
   "recipe.failed": "A flow failed",
 };
 
-function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
+function Webhook({ bot: { id, name: handle, webhook } }: { bot: Bot }) {
+  const name = botLabel(handle);
   const failed = webhook?.undelivered.length ?? 0;
   return (
     <Disclosure
@@ -103,17 +105,19 @@ function Webhook({ bot: { id, name, webhook } }: { bot: Bot }) {
 export function BotCard({ bot, issued }: { bot: Bot; issued: number }) {
   const { token } = bot;
   const active = token?.state === "active";
+  const name = botLabel(bot.name);
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <BotIcon aria-hidden />
-          {bot.name}
+          {name}
         </CardTitle>
         <TokenBadge token={token} issued={issued} />
       </CardHeader>
       <Facts
         items={[
+          { label: "Handle", value: bot.name },
           ...(token
             ? [
                 { label: "Token", value: `Ends in ${token.hint}` },
@@ -130,7 +134,7 @@ export function BotCard({ bot, issued }: { bot: Bot; issued: number }) {
       />
       {active && (
         <Meter
-          label={`Token of ${bot.name}`}
+          label={`Token of ${name}`}
           valueText={`${token.daysLeft} of ${TOKEN_DAYS} days left`}
           value={token.daysLeft}
           max={TOKEN_DAYS}
@@ -141,21 +145,21 @@ export function BotCard({ bot, issued }: { bot: Bot; issued: number }) {
       <CardFooter>
         <ActionDialog
           trigger={active ? "Replace token" : "Issue token"}
-          about={bot.name}
+          about={name}
           icon={<KeyRound aria-hidden />}
           primary={active ? token.daysLeft <= SOON : !issued}
           title={active ? "Replace token" : "Issue token"}
-          description={`${active ? `The current token of ${bot.name} stops working at once. ` : ""}The new token lasts ${TOKEN_DAYS} days. You see it one time.`}
+          description={`${active ? `The current token of ${name} stops working at once. ` : ""}The new token lasts ${TOKEN_DAYS} days. You see it one time.`}
           passkey
           action={issueToken.bind(null, bot.id)}
         />
         {active && (
           <ActionDialog
             trigger="Revoke token"
-            about={bot.name}
+            about={name}
             icon={<Ban aria-hidden />}
             title="Revoke token?"
-            description={`${bot.name} loses access from its next call. Its open threads keep running.`}
+            description={`${name} loses access from its next call. Its open threads keep running.`}
             cancel="Keep token"
             action={revokeToken.bind(null, bot.id)}
           />

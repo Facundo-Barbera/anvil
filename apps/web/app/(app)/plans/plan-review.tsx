@@ -2,6 +2,7 @@ import { Button } from "@anvil/ui/button";
 import { DiffLegend } from "@anvil/ui/diff-view";
 import { FileText, GitCompare } from "lucide-react";
 import Link from "next/link";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan, type StoredPlan } from "@/lib/plans/store";
@@ -21,7 +22,7 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
 
   const sections = comparePlans(plan.spec, old?.spec);
   const count = (status: string) => sections.filter((section) => section.status === status).length;
-  const askedBy = request?.actor_kind === "bot" ? (thread.client?.name ?? "A bot") : "You";
+  const askedBy = request?.actor_kind === "bot" ? (thread.client ? botLabel(thread.client.name) : "A bot") : "You";
   const remarks = (request?.comments ?? []).map(({ section_id, text }) => ({
     sectionId: section_id,
     title:

@@ -1,5 +1,6 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
+import { botLabel } from "@/lib/tokens/bot-name";
 
 type TokenAction = "token_issued" | "token_revoked";
 type WriteAction =
@@ -56,44 +57,45 @@ export async function listAudit(owner: string, filter: { threadId?: string; befo
   return { entries, next: data.length > AUDIT_PAGE ? entries[entries.length - 1].id : null };
 }
 
-const writer = (entry: AuditEntry) => (entry.actor_kind === "bot" ? entry.actor_name : "You");
+const writer = (entry: AuditEntry) => (entry.actor_kind === "bot" ? botLabel(entry.actor_name) : "You");
 
-const who = ({ actor_kind, actor_name }: AuditEntry) => (actor_kind === "bot" ? actor_name : "You");
+const who = ({ actor_kind, actor_name }: AuditEntry) => (actor_kind === "bot" ? botLabel(actor_name) : "You");
 const behalf = ({ actor_kind }: AuditEntry) => (actor_kind === "bot" ? " on your behalf" : "");
 
 export function describeAudit(entry: AuditEntry): string {
   const project = entry.project_name ?? "no project";
+  const client = botLabel(entry.client_name ?? "an unknown bot");
   switch (entry.action) {
     case "approved":
       return entry.actor_kind === "bot"
-        ? `${entry.actor_name} approved on your behalf`
+        ? `${botLabel(entry.actor_name)} approved on your behalf`
         : "You approved";
     case "changes_requested":
       return entry.actor_kind === "bot"
-        ? `${entry.actor_name} requested changes on your behalf`
+        ? `${botLabel(entry.actor_name)} requested changes on your behalf`
         : "You requested changes";
     case "delegated":
-      return `You let ${entry.client_name} approve for ${project}`;
+      return `You let ${client} approve for ${project}`;
     case "revoked":
-      return `You revoked ${entry.client_name} for ${project}`;
+      return `You revoked ${client} for ${project}`;
     case "token_issued":
-      return `${who(entry)} issued a token for ${entry.client_name}${behalf(entry)}`;
+      return `${who(entry)} issued a token for ${client}${behalf(entry)}`;
     case "token_revoked":
-      return `${who(entry)} revoked ${entry.note ? "a" : "the"} token of ${entry.client_name}${behalf(entry)}`;
+      return `${who(entry)} revoked ${entry.note ? "a" : "the"} token of ${client}${behalf(entry)}`;
     case "write_granted":
-      return `${who(entry)} turned on write access for ${entry.client_name} on ${project}${behalf(entry)}`;
+      return `${who(entry)} turned on write access for ${client} on ${project}${behalf(entry)}`;
     case "write_revoked":
-      return `You turned off write access for ${entry.client_name} on ${project}`;
+      return `You turned off write access for ${client} on ${project}`;
     case "default_branch_allowed":
-      return `You let threads push to the default branch of ${project}`;
+      return `You let threads push straight to main in ${project}`;
     case "default_branch_blocked":
-      return `You stopped pushes to the default branch of ${project}`;
+      return `You stopped threads from pushing straight to main in ${project}`;
     case "machine_delete_requested":
       return "You asked to delete the machine and its disk, with work that was not saved";
     case "recipe_write":
-      return `${entry.actor_kind === "bot" ? `A flow of ${entry.actor_name}` : "Your flow"} changed the repository`;
+      return `${entry.actor_kind === "bot" ? `A flow of ${botLabel(entry.actor_name)}` : "Your flow"} changed the repository`;
     case "recipe_answered":
-      return entry.actor_kind === "bot" ? `${entry.actor_name} answered a flow on your behalf` : "You answered a flow";
+      return entry.actor_kind === "bot" ? `${botLabel(entry.actor_name)} answered a flow on your behalf` : "You answered a flow";
     case "write_started":
       return `${writer(entry)} started a push to branch ${entry.branch}`;
     case "write_published":

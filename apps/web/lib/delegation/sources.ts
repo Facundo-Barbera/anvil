@@ -10,6 +10,7 @@ import type { Pace } from "@/lib/threads/model-calls";
 import { modelOf } from "@/lib/threads/prompt";
 import { shortTitle } from "@/lib/threads/title";
 import type { Actor, ClaudeOfThread, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
+import { botLabel } from "@/lib/tokens/bot-name";
 
 export type DeliveryOutput = {
   status: "kept" | "published" | "failed" | "conflict";
@@ -155,7 +156,7 @@ function summary(row: SummaryRow, newMachine: number) {
     waitingFor: row.waiting_for,
     projectId: row.project_id,
     projectName: row.project?.name ?? null,
-    createdByName: row.client_id === null ? "you" : (row.client?.name ?? "an unknown bot"),
+    createdByName: row.client_id === null ? "you" : (row.client ? botLabel(row.client.name) : "an unknown bot"),
     updatedAt: row.updated_at,
     latestPlan: row.latest_plan_version,
     planApproved: row.latest_plan_version !== null && row.approved_plan_version === row.latest_plan_version,
@@ -228,7 +229,9 @@ export const threads = {
 
     const nameOf = ({ actor_kind, actor_id }: Pick<HistoryEntry, "actor_kind" | "actor_id">) => {
       if (actor_kind === "system") return null;
-      return actor_kind === "owner" ? "You" : (bots.find(({ id }) => id === actor_id)?.name ?? "An unknown bot");
+      if (actor_kind === "owner") return "You";
+      const bot = bots.find(({ id }) => id === actor_id);
+      return bot ? botLabel(bot.name) : "An unknown bot";
     };
     const thread = {
       ...summary(data, await newMachineFor([data])),
@@ -258,7 +261,7 @@ export const threads = {
     return versions.map((plan) => ({
       version: plan.version,
       sha256: plan.sha256,
-      createdByName: creators[plan.created_by_kind] ?? plan.created_by?.name ?? "an unknown bot",
+      createdByName: creators[plan.created_by_kind] ?? (plan.created_by ? botLabel(plan.created_by.name) : "an unknown bot"),
       createdAt: plan.created_at,
     }));
   },

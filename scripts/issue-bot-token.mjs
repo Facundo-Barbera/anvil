@@ -10,7 +10,9 @@ import { parseArgs } from "node:util";
 const E2E = "e2e@anvil.bixku.dev";
 
 const { values, positionals } = parseArgs({ options: { write: { type: "string" } }, allowPositionals: true });
-const [bot, secretId] = positionals;
+const [written, secretId] = positionals;
+// The same handle as botHandle of the website.
+const bot = written?.trim().toLowerCase().replace(/\s+/g, "-");
 if (!bot || !secretId) {
   throw new Error("Usage: node scripts/issue-bot-token.mjs <botName> <secretId> [--write <owner/repo>]");
 }

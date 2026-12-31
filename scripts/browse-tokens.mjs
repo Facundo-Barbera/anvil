@@ -4,6 +4,8 @@ import { call, E2E, newToken, REPOSITORY, sql } from "./production.mjs";
 
 const ADMIN = "token-check";
 const BOT = "token-check-issued";
+// How Settings shows that handle.
+const LABEL = "Token check issued";
 const NAME = "browser check";
 // A project of the e2e user without a repository, which its pages do not show. ADMIN never administers it.
 const OTHER = "token-check";
@@ -102,7 +104,7 @@ export async function useTokens({ open, check, shoot, wide }) {
     const row = page.getByRole("table", { name: "Tokens issued by bots" }).getByRole("row").filter({ hasText: NAME }).filter({ hasText: BOT });
     await row.waitFor();
     const text = (await row.innerText()).replace(/\s+/g, " ");
-    const revoke = row.getByRole("button", { name: `Revoke: ${NAME} of ${BOT}` });
+    const revoke = row.getByRole("button", { name: `Revoke: ${NAME} of ${LABEL}` });
     const shows = text.includes("Active") && !text.includes("Never") && (await revoke.isVisible()) && !(await page.content()).includes(token);
     check("Settings shows it with its bot, projects and last use", shows, text);
     await shoot(page, "11-tokens");

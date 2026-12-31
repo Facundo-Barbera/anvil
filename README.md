@@ -95,7 +95,7 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 ## Bot tokens
 
-The owner issues the token of a bot in Settings, "Bots and tokens". It reaches every project, and each bot has one.
+The owner issues the token of a bot in Settings, "Bots and tokens". It reaches every project, and each bot has one. A bot is stored with a handle, such as `release-check`: lower case, with hyphens for spaces. The screens show a name made from it, such as "Release check".
 
 A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tokens` and `revoke_bot_token`. Such a token has a name and a list of projects, and lasts 90 days too. A bot can have several.
 

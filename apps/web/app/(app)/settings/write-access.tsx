@@ -1,126 +1,151 @@
-import { DataTable } from "@anvil/ui/data-table";
+import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
+import { Disclosure } from "@anvil/ui/disclosure";
 import { Field, Input } from "@anvil/ui/field";
-import { StatusBadge } from "@anvil/ui/status-badge";
-import { Ban, CircleCheck, KeyRound } from "lucide-react";
+import { Item, ItemList } from "@anvil/ui/item-list";
+import { Bot, FolderGit2 } from "lucide-react";
+import Link from "next/link";
 import type { Named, Project } from "@/lib/delegation/sources";
 import type { WriteGrant } from "@/lib/github/write-grants";
-import { ActionButton } from "../action-button";
-import { ActionDialog } from "../action-dialog";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { When } from "../threads/when";
+import { AccessSwitch } from "./access-switch";
 import { deliverToDefault, grantWriteAccess, revokeWriteAccess } from "./actions";
 
-type Props = { bots: Named[]; projects: Project[]; grants: WriteGrant[] };
+type Granted = { bot: Named; grant?: WriteGrant };
 
-function Access({ bot, project, grant }: { bot: Named; project: Project; grant?: WriteGrant }) {
-  if (!project.repository) return <span className="text-sm text-muted-foreground">Needs a repository</span>;
-  const about = `write access for ${bot.name} on ${project.name}`;
+// Who can write to it issues tokens for other bots too. private.administers_anvil of the database names the same one.
+const ANVIL = "facundo-barbera/anvil";
+
+const list = new Intl.ListFormat("en-GB");
+
+function BotAccess({ project, access }: { project: Project; access: Granted[] }) {
   return (
-    <div className="grid justify-items-start gap-2">
-      {grant ? (
-        <>
-          <StatusBadge icon={CircleCheck}>On</StatusBadge>
-          <span className="text-sm text-muted-foreground">
-            Since <When at={grant.granted_at} show="day" />.{" "}
-            {grant.expires_at ? (
-              <>
-                Ends <When at={grant.expires_at} show="day" />
-              </>
-            ) : (
-              "No end date"
-            )}
-          </span>
-          <ActionButton
-            label="Turn off"
-            about={about}
-            icon={<Ban aria-hidden />}
-            action={revokeWriteAccess.bind(null, grant.id)}
-          />
-        </>
-      ) : (
-        <>
-          <StatusBadge icon={Ban} tone="closed">Off</StatusBadge>
-          <ActionDialog
-            trigger="Turn on"
-            about={about}
-            icon={<KeyRound aria-hidden />}
-            title="Turn on write access"
-            description={`Threads from ${bot.name} will be able to push branches and open pull requests in ${project.repository}. This is recorded in the audit log.`}
-            passkey
-            action={grantWriteAccess.bind(null, project.id, bot.id)}
+    <ItemList>
+      {access.map(({ bot, grant }) => {
+        const name = botLabel(bot.name);
+        return (
+          <Item
+            key={bot.id}
+            icon={Bot}
+            title={name}
+            action={
+              <AccessSwitch
+                on={grant !== undefined}
+                state={grant ? <>Write: On since <When at={grant.granted_at} show="day" /></> : "Write: Off"}
+                about={`${name} on ${project.name}`}
+                title={`Let ${name} write to ${project.name}`}
+                description={`Its threads will be able to push branches and open pull requests in ${project.repository}, and it will be able to issue bot tokens for this project. This is recorded in the audit log.`}
+                turnOn={grantWriteAccess.bind(null, project.id, bot.id)}
+                turnOff={revokeWriteAccess.bind(null, grant?.id ?? "")}
+              >
+                <Field label="Last day" note="optional">
+                  <Input type="date" name="until" />
+                </Field>
+              </AccessSwitch>
+            }
           >
-            <Field label="Last day" note="optional">
-              <Input type="date" name="until" />
-            </Field>
-          </ActionDialog>
-        </>
-      )}
-    </div>
+            <p className="text-sm text-muted-foreground">
+              {bot.name}
+              {grant && (grant.expires_at ? <>, ends <When at={grant.expires_at} show="day" /></> : ", no end date")}
+            </p>
+          </Item>
+        );
+      })}
+    </ItemList>
   );
 }
 
-function DefaultBranch({ project: { id, name, repository, deliver_to_default: allowed } }: { project: Project }) {
-  if (!repository) return <span className="text-sm text-muted-foreground">Needs a repository</span>;
-  const about = `pushes to the default branch of ${name}`;
+function MainBranch({ project: { id, name, repository, deliver_to_default: allowed } }: { project: Project }) {
   return (
-    <div className="grid justify-items-start gap-2">
-      {allowed ? (
-        <>
-          <StatusBadge icon={CircleCheck}>Allowed</StatusBadge>
-          <ActionButton
-            label="Stop"
-            about={about}
-            icon={<Ban aria-hidden />}
-            action={deliverToDefault.bind(null, id, false)}
-          />
-        </>
+    <section className="grid justify-items-start gap-1">
+      <h3>Pushing straight to main</h3>
+      <p className="text-sm text-muted-foreground">
+        {allowed
+          ? "A thread that is asked to can push to the main branch, without a pull request."
+          : "Threads push to other branches. Their work reaches the main branch with a pull request."}
+      </p>
+      <AccessSwitch
+        on={allowed}
+        state={`Straight to main: ${allowed ? "On" : "Off"}`}
+        about={name}
+        title={`Let threads push straight to main in ${name}`}
+        description={`Threads that can write to ${repository} will be able to push to its main branch without a pull request, when whoever starts them asks for it. This is recorded in the audit log.`}
+        turnOn={deliverToDefault.bind(null, id, true)}
+        turnOff={deliverToDefault.bind(null, id, false)}
+      />
+    </section>
+  );
+}
+
+function TokenIssuers({ writers, admins }: { writers: Named[]; admins: Named[] }) {
+  const names = (bots: Named[]) => list.format(bots.map(({ name }) => botLabel(name)));
+  const others = admins.filter(({ id }) => !writers.some((writer) => writer.id === id));
+  return (
+    <section className="grid gap-1">
+      <h3>Who can issue bot tokens</h3>
+      <p className="text-sm text-muted-foreground">
+        {writers.length > 0 && <>{names(writers)}, because write access includes it. </>}
+        {others.length > 0 && (
+          <>{names(others)}, because of write access to anvil, but only for bots that can already use this project. </>
+        )}
+        {writers.length + others.length > 0 ? "Each needs a working token that reaches this project. You can too, in " : "Only you, in "}
+        <Link href="/settings/tokens">Bots and tokens</Link>.
+      </p>
+    </section>
+  );
+}
+
+function ProjectCard({ project, access, admins }: { project: Project; access: Granted[]; admins: Named[] }) {
+  const on = access.filter(({ grant }) => grant);
+  const off = access.filter(({ grant }) => !grant);
+  return (
+    <Card aria-label={project.name}>
+      <CardHeader>
+        <CardTitle>
+          <FolderGit2 aria-hidden />
+          {project.name}
+        </CardTitle>
+        <span className="text-sm text-muted-foreground wrap-anywhere">{project.repository ?? "No repository"}</span>
+      </CardHeader>
+      {project.repository ? (
+        <div className="grid items-start gap-x-10 gap-y-6 *:min-w-0 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <section>
+            <h3>Bots that can write</h3>
+            {on.length > 0 ? (
+              <BotAccess project={project} access={on} />
+            ) : (
+              <p className="py-2 text-sm text-muted-foreground">No bot can write here.</p>
+            )}
+            {off.length > 0 && (
+              <Disclosure title={`${off.length} ${off.length === 1 ? "bot" : "bots"} without write access`}>
+                <BotAccess project={project} access={off} />
+              </Disclosure>
+            )}
+          </section>
+          <div className="grid gap-6">
+            <MainBranch project={project} />
+            <TokenIssuers writers={on.map(({ bot }) => bot)} admins={admins} />
+          </div>
+        </div>
       ) : (
-        <>
-          <StatusBadge icon={Ban} tone="closed">Not allowed</StatusBadge>
-          <ActionDialog
-            trigger="Allow"
-            about={about}
-            icon={<KeyRound aria-hidden />}
-            title="Allow pushes to the default branch"
-            description={`Threads that can write to ${repository} will be able to push to its default branch without a pull request, when whoever starts them asks for it. This is recorded in the audit log.`}
-            passkey
-            action={deliverToDefault.bind(null, id, true)}
-          />
-        </>
+        <p className="text-sm text-muted-foreground">Bots can only write to a project with a repository.</p>
       )}
-    </div>
+    </Card>
   );
 }
 
-export function WriteAccess({ bots, projects, grants }: Props) {
-  return (
-    <DataTable
-      label="Write access by project and bot"
-      stacked
-      rows={projects}
-      rowKey={({ id }) => id}
-      columns={[
-        {
-          header: "Project",
-          onSmall: "title",
-          cell: ({ name, repository }) => (
-            <>
-              <strong>{name}</strong>
-              <p className="text-sm text-muted-foreground">{repository ?? "No repository"}</p>
-            </>
-          ),
-        },
-        { header: "Default branch", cell: (project) => <DefaultBranch project={project} /> },
-        ...bots.map((bot) => ({
-          header: bot.name,
-          cell: (project: Project) => (
-            <Access
-              bot={bot}
-              project={project}
-              grant={grants.find((item) => item.project_id === project.id && item.client_id === bot.id)}
-            />
-          ),
-        })),
-      ]}
+export function WriteAccess({ bots, projects, grants }: { bots: Named[]; projects: Project[]; grants: WriteGrant[] }) {
+  const anvil = projects.find(({ repository }) => repository?.toLowerCase() === ANVIL);
+  const admins = bots.filter(({ id }) => grants.some((item) => item.project_id === anvil?.id && item.client_id === id));
+  return projects.map((project) => (
+    <ProjectCard
+      key={project.id}
+      project={project}
+      admins={admins}
+      access={bots.map((bot) => ({
+        bot,
+        grant: grants.find((item) => item.project_id === project.id && item.client_id === bot.id),
+      }))}
     />
-  );
+  ));
 }

@@ -17,6 +17,7 @@ import { grantWrite, revokeWrite, setDeliverToDefault, type GrantWriteError } fr
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { setSettleAfterDays } from "@/lib/threads/settling";
+import { botHandle } from "@/lib/tokens/bot-name";
 import { createToken } from "@/lib/tokens/token";
 import { removeEndpoint } from "@/lib/webhooks/endpoints";
 import type { ActionResult } from "../action-dialog";
@@ -112,7 +113,7 @@ export async function addBot(form: FormData) {
   return change("Adding a bot", async () => {
     const { error } = await (await serverClient())
       .from("clients")
-      .insert({ name: String(form.get("name") ?? "").trim() });
+      .insert({ name: botHandle(written(form, "name")) });
     return insertResult("bot", error);
   });
 }

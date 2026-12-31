@@ -1,5 +1,5 @@
 import { Button } from "@anvil/ui/button";
-import { Choice } from "@anvil/ui/choice";
+import { Choice, type Option } from "@anvil/ui/choice";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Field, Input } from "@anvil/ui/field";
 import { PageHeader } from "@anvil/ui/page-header";
@@ -9,13 +9,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { e2e } from "@/lib/access";
 import { listAudit } from "@/lib/audit/log";
-import type { Named } from "@/lib/delegation/sources";
 import { listDelegations } from "@/lib/delegation/delegations";
 import { directory } from "@/lib/delegation/sources";
 import { listActiveWriteGrants } from "@/lib/github/write-grants";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { listBots } from "@/lib/tokens/bots";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { listNamedTokens } from "@/lib/tokens/named";
 import { ActionDialog } from "../../action-dialog";
 import { AddProject } from "../../add-project";
@@ -54,10 +54,10 @@ function AddBot({ primary }: { primary?: boolean }) {
   );
 }
 
-function NamedField({ label, name, options }: { label: string; name: string; options: Named[] }) {
+function NamedField({ label, name, options }: { label: string; name: string; options: Option[] }) {
   return (
     <Field label={label}>
-      <Choice label={label} name={name} options={options.map((option) => ({ value: option.id, label: option.name }))} />
+      <Choice label={label} name={name} options={options} />
     </Field>
   );
 }
@@ -100,16 +100,13 @@ async function Write() {
     <>
       <div className={intro}>
         <p className="max-w-[72ch]">
-          With write access, a bot&apos;s threads can push branches and open pull requests. It is off until you
-          turn it on with your passkey. Threads can push to the default branch only in the projects where you allow it.
+          With write access, a bot&apos;s threads can push branches and open pull requests. Turning it on asks for your
+          passkey. Turning it off works at once, and blocks the next push of a running thread too. Reading needs no write
+          access.
         </p>
         <AddProject />
       </div>
       <WriteAccess bots={bots} projects={projects} grants={grants} />
-      <p className="text-sm text-muted-foreground">
-        Turning it off blocks the next push, even while a thread is running. Reading a repository does not need
-        write access.
-      </p>
     </>
   ) : (
     <EmptyState
@@ -141,8 +138,8 @@ async function Approving({ email }: { email: string }) {
             passkey
             action={delegate}
           >
-            <NamedField label="Bot" name="bot" options={bots} />
-            <NamedField label="Project" name="project" options={projects} />
+            <NamedField label="Bot" name="bot" options={bots.map(({ id, name }) => ({ value: id, label: botLabel(name) }))} />
+            <NamedField label="Project" name="project" options={projects.map(({ id, name }) => ({ value: id, label: name }))} />
             <Field label="Last day" note="optional">
               <Input type="date" name="until" />
             </Field>

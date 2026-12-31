@@ -3,6 +3,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot, CircleCheck, Clock } from "lucide-react";
 import { delegationStatus, type Delegation } from "@/lib/delegation/delegations";
+import { botLabel } from "@/lib/tokens/bot-name";
 import { ActionButton } from "../action-button";
 import { When } from "../threads/when";
 import { revokeApproval } from "./actions";
@@ -28,7 +29,7 @@ export function Approvals({ items }: { items: Delegation[] }) {
     <ItemList>
       {items.map((item) => {
         const status = delegationStatus(item);
-        const subject = `${item.client_name} for ${item.project_name}`;
+        const subject = `${botLabel(item.client_name)} for ${item.project_name}`;
         return (
           <Item
             key={item.id}

@@ -2,6 +2,7 @@ import { DataTable } from "@anvil/ui/data-table";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, CircleCheck, Clock } from "lucide-react";
 import type { NamedToken } from "@/lib/tokens/named";
+import { botLabel } from "@/lib/tokens/bot-name";
 import type { TokenState } from "@/lib/tokens/state";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
@@ -24,10 +25,10 @@ function State({ token: { id, name, bot, state, expires_at, revoked_at } }: { to
       {state === "active" && (
         <ActionDialog
           trigger="Revoke"
-          about={`${name} of ${bot}`}
+          about={`${name} of ${botLabel(bot)}`}
           icon={<Ban aria-hidden />}
           title="Revoke token?"
-          description={`Whoever uses the token ${name} of ${bot} loses access from the next call. Its open threads keep running.`}
+          description={`Whoever uses the token ${name} of ${botLabel(bot)} loses access from the next call. Its open threads keep running.`}
           cancel="Keep token"
           action={revokeNamedToken.bind(null, id)}
         />
@@ -62,8 +63,13 @@ export function NamedTokens({ tokens }: { tokens: NamedToken[] }) {
                 </>
               ),
             },
-            { header: "Bot", cell: ({ bot }) => <span className="wrap-anywhere">{bot}</span> },
-            { header: "Issued by", cell: ({ issued_by }) => <span className="wrap-anywhere">{issued_by ?? "Unknown"}</span> },
+            { header: "Bot", cell: ({ bot }) => (
+              <span className="wrap-anywhere">
+                {botLabel(bot)}
+                <span className="block text-muted-foreground">{bot}</span>
+              </span>
+            ) },
+            { header: "Issued by", cell: ({ issued_by }) => <span className="wrap-anywhere">{issued_by ? botLabel(issued_by) : "Unknown"}</span> },
             { header: "Projects", cell: ({ projects }) => <span className="wrap-anywhere">{projects.join(", ")}</span> },
             { header: "Created", cell: ({ created_at }) => <When at={created_at} show="day" /> },
             { header: "Last used", cell: ({ last_used_at }) => (last_used_at ? <When at={last_used_at} /> : "Never") },
