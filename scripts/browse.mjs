@@ -11,7 +11,8 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "p
 
 const SITE = process.env.SITE ?? "https://anvil.bixku.dev";
 const FOLDER = process.argv[2] ?? "browse";
-const RUNS = 7;
+// Each round opens six pages of its own, and a page costs the website more than anything else that this check asks.
+const RUNS = 3;
 const IDLE_MS = 3000;
 const ANSWER_MS = 10 * 60_000;
 const OFF_MS = 5 * 60_000;
