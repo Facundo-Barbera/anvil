@@ -1,4 +1,4 @@
-import { computeTypes } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes } from "@anvil/protocol";
 import { DataTable } from "@anvil/ui/data-table";
 import { Disclosure } from "@anvil/ui/disclosure";
 
@@ -16,12 +16,11 @@ export function About() {
         columns={[
           { header: "Type", cell: ([name]) => name },
           { header: "Size", cell: ([, type]) => `${type.instanceType}, ${type.diskGiB} GB` },
-          { header: "Per hour", numeric: true, cell: ([, type]) => `$${type.hourlyUsd}` },
+          { header: "Per hour", numeric: true, cell: ([, type]) => `$${(type.hourlyUsd + addressHourlyUsd).toFixed(4)}` },
         ]}
       />
       <p className="text-sm text-muted-foreground">
-        A project chooses its type in .anvil/workflow.yml; the default is ec2-small. Costs are estimates from list prices
-        for machines and disks only.
+        A project chooses its type in .anvil/workflow.yml; the default is ec2-small. The price per hour has the public address in it.
       </p>
     </Disclosure>
   );

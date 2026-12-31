@@ -1,53 +1,61 @@
 "use client";
 
 import { Button } from "@anvil/ui/button";
-import { EmptyState } from "@anvil/ui/empty-state";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionResult } from "../action-dialog";
-import { usd } from "../threads/format";
 import { About } from "./about";
+import { Cost, monthSoFar } from "./cost";
 import { MachineNotices } from "./machine-notices";
 import { MachineTable } from "./machine-table";
-import { isOn, type MachineAction, type Snapshot } from "./types";
+import type { Filter, MachineAction, MachineView, Snapshot } from "./types";
 
 const REFRESH_MS = 15_000;
+// A change of the table waits for the next letter of a search.
+const SETTLE_MS = 200;
 
-function monthSoFar(total: number, now: number) {
-  const today = new Date(now);
-  const days = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
-  const month = today.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
-  return `${month} so far: ${usd(total)}. Expected by month end: ${usd((total / today.getUTCDate()) * days)}.`;
-}
-
-type Props = { initial: Snapshot; loadedAt: number };
-
-export function Machines({ initial, loadedAt }: Props) {
-  const [{ snapshot, at }, setLoaded] = useState({ snapshot: initial, at: loadedAt });
+export function Machines({ initial, first }: { initial: Snapshot; first: MachineView }) {
+  const [snapshot, setSnapshot] = useState(initial);
+  const [view, setView] = useState(first);
   const [stale, setStale] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const asked = useRef(0);
+  const table = useRef<HTMLElement>(null);
 
   const refresh = useCallback(async () => {
-    const response = await fetch("/api/machines", { cache: "no-store" }).catch(() => null);
+    const turn = ++asked.current;
+    const query = new URLSearchParams(Object.entries(view).map(([key, value]) => [key, String(value)]));
+    const response = await fetch(`/api/machines?${query}`, { cache: "no-store" }).catch(() => null);
     const next: Snapshot | null = response?.ok ? await response.json().catch(() => null) : null;
+    // Somebody changed the table meanwhile, and the answer to that is on its way.
+    if (turn !== asked.current) return;
     setStale(!next);
-    if (next) setLoaded({ snapshot: next, at: Date.now() });
-  }, []);
+    if (next) setSnapshot(next);
+  }, [view]);
 
   useEffect(() => {
     const look = () => {
       if (!document.hidden) void refresh();
     };
     // The page may have been fetched ahead a while ago.
-    const first = setTimeout(look, Math.max(0, loadedAt + REFRESH_MS - Date.now()));
+    const wait = view === first ? Math.max(0, initial.at + REFRESH_MS - Date.now()) : SETTLE_MS;
+    const soon = setTimeout(look, wait);
     const timer = setInterval(look, REFRESH_MS);
     return () => {
-      clearTimeout(first);
+      clearTimeout(soon);
       clearInterval(timer);
     };
-  }, [refresh, loadedAt]);
+  }, [refresh, view, first, initial]);
+
+  const change = (part: Partial<MachineView>) => setView((now) => ({ ...now, ...part }));
+
+  function show(filter: Filter) {
+    change({ state: "all", search: "", page: 0, ...filter });
+    table.current?.focus({ preventScroll: true });
+    table.current?.scrollIntoView({ block: "start" });
+  }
 
   async function act(action: MachineAction): Promise<ActionResult> {
     const response = await fetch("/api/machines", {
@@ -66,9 +74,6 @@ export function Machines({ initial, loadedAt }: Props) {
     setFailure(error);
   }
 
-  const on = snapshot.machines.filter(isOn);
-  const off = snapshot.machines.filter((machine) => !isOn(machine));
-
   return (
     <>
       <PageHeader title="Machines" />
@@ -83,22 +88,11 @@ export function Machines({ initial, loadedAt }: Props) {
       )}
       {failure && <Notice kind="error" title={failure} />}
       <MachineNotices notices={snapshot.notices} />
-      <section className="grid gap-3">
-        <h2>Running now</h2>
-        {on.length > 0 ? (
-          <MachineTable label="Running machines" machines={on} now={at} onAction={act} onRun={run} />
-        ) : (
-          <EmptyState title="No machines running" description="Every thread gets its own machine when it starts." />
-        )}
+      <p>{monthSoFar(snapshot)}</p>
+      <section ref={table} tabIndex={-1} aria-label="Machines of the month" className="scroll-mt-4 outline-none">
+        <MachineTable snapshot={snapshot} view={view} onView={change} onAction={act} onRun={run} />
       </section>
-      {off.length > 0 && (
-        <section className="grid gap-3">
-          <h2>Stopped</h2>
-          <p className="text-sm text-muted-foreground">Only their disk costs money until they are removed.</p>
-          <MachineTable label="Stopped machines" machines={off} now={at} onAction={act} onRun={run} />
-        </section>
-      )}
-      <p className="text-sm text-muted-foreground">{monthSoFar(snapshot.spend, at)}</p>
+      <Cost snapshot={snapshot} tests={snapshot.uses.some(({ grp }) => grp !== "mine") || snapshot.bill !== null} onShow={show} />
       <About />
     </>
   );

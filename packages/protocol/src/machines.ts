@@ -15,12 +15,17 @@ export const threadSessionTag = "thread_id";
 export const tickPath = "/api/internal/tick";
 export const desktopPort = 5901;
 
+// On-demand Linux prices of us-east-1, from the price list of AWS.
 export const computeTypes = {
-  "ec2-small": { instanceType: "t4g.large", diskGiB: 20, hourlyUsd: 0.0722 },
-  "ec2-large": { instanceType: "m7g.xlarge", diskGiB: 60, hourlyUsd: 0.1682 },
+  "ec2-small": { instanceType: "t4g.large", diskGiB: 20, hourlyUsd: 0.0672 },
+  "ec2-large": { instanceType: "m7g.xlarge", diskGiB: 60, hourlyUsd: 0.1632 },
 } as const;
 
-export const diskGiBHourlyUsd = 0.08 / 730;
+// Each machine has a public IPv4 address while it is on, and AWS charges it apart.
+export const addressHourlyUsd = 0.005;
+// Disks are gp3 and files are in S3 Standard. A part of a month costs that part of the price.
+export const diskGiBMonthUsd = 0.08;
+export const fileGiBMonthUsd = 0.023;
 
 export type RunsOn = keyof typeof computeTypes;
 

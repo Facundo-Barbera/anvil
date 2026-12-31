@@ -4,7 +4,7 @@ import { Facts } from "@anvil/ui/facts";
 import type { Loss } from "@/lib/machines/losses";
 import { When } from "./when";
 
-const gb = (mb: number) => (mb / 1024).toFixed(1);
+export const gb = (mb: number) => (mb / 1024).toFixed(1);
 
 const memoryOf = ({ memory }: Partial<Vitals>) => memory && `${gb(memory.freeMb)} of ${gb(memory.totalMb)} GB free`;
 const diskOf = ({ disk }: Partial<Vitals>) => disk && `${gb(disk.freeMb)} of ${gb(disk.totalMb)} GB free`;
@@ -29,7 +29,7 @@ function killedOf({ oomKills, lastOomKill }: Partial<Vitals>) {
 }
 
 // What is known about the end of a machine. It says "Unknown" when that proves no cause.
-export function LossCard({ loss }: { loss: Loss }) {
+export function LossCard({ loss, open }: { loss: Loss; open?: boolean }) {
   const vitals = loss.vitals ?? {};
   const facts = [
     { label: "Cause", value: loss.cause },
@@ -51,7 +51,7 @@ export function LossCard({ loss }: { loss: Loss }) {
     { label: "Console", value: loss.console && <Lines text={loss.console} /> },
   ];
   return (
-    <Disclosure title={loss.cause === "Unknown" ? "Machine lost, cause unknown" : `Machine lost. ${loss.cause}`}>
+    <Disclosure defaultOpen={open} title={loss.cause === "Unknown" ? "Machine lost, cause unknown" : `Machine lost. ${loss.cause}`}>
       <Facts items={facts.filter(({ value }) => value)} />
     </Disclosure>
   );

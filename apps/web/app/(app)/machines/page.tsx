@@ -1,15 +1,13 @@
 import type { Metadata } from "next";
-import { listMachines } from "@/lib/machines/owner";
+import { machineReport, machineView } from "@/lib/machines/report";
 import { requireAccess } from "@/lib/session";
 import { Machines } from "./machines";
 
 export const metadata: Metadata = { title: "Machines - anvil" };
 
-async function load(ownerId: string) {
-  return { initial: await listMachines(ownerId), loadedAt: Date.now() };
-}
-
 export default async function MachinesPage() {
-  const { id } = await requireAccess("passkey");
-  return <Machines {...await load(id)} />;
+  const owner = await requireAccess("passkey");
+  const view = machineView.parse({ size: 25 });
+  const initial = await machineReport(owner, view);
+  return <Machines initial={initial} first={{ ...view, month: initial.month }} />;
 }

@@ -1,7 +1,9 @@
-import type { listMachines } from "@/lib/machines/owner";
+import type { Machine, MachineView } from "@/lib/machines/report";
 
-export type Snapshot = Awaited<ReturnType<typeof listMachines>>;
-export type Machine = Snapshot["machines"][number];
+export type { Machine, MachineView, Snapshot, Use } from "@/lib/machines/report";
+
+// Where the filters of the table point.
+export type Filter = Partial<Pick<MachineView, "by" | "state">>;
 
 export type MachineAction =
   | { action: "stop" | "delete"; thread_id: string }
