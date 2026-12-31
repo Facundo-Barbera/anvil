@@ -2,8 +2,9 @@
 
 import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
+import { CodeEditor } from "@anvil/ui/code-editor";
 import { CodeView } from "@anvil/ui/code-view";
-import { Field, Input, Textarea } from "@anvil/ui/field";
+import { Field, Input } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
@@ -48,14 +49,12 @@ export function Loaded<Found>({ found, failed, load, what, children }: LoadedPro
 const save = (projectId: string | null, name: string, baseVersion: number | null, source: string) =>
   post<{ id: string; version: number }>("/api/recipes/stored", { action: "save", projectId, name, baseVersion, source });
 
-// Its lines stay as they are, so that a wide one scrolls inside and not the page.
 function Editor({ value, busy, onChange }: { value: string; busy: boolean; onChange: (value: string) => void }) {
   return (
     <Field label="Script">
-      <Textarea
+      <CodeEditor
         required
         readOnly={busy}
-        wrap="off"
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
