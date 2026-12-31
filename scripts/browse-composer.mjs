@@ -49,9 +49,10 @@ const select = (page, words) =>
     throw new Error(`Nothing to quote has the words ${text}`);
   }, words);
 
-async function quote(page, words) {
+// In a review the same button starts a comment.
+async function quote(page, words, button = "Quote") {
   await select(page, words);
-  await page.getByRole("button", { name: "Quote", exact: true }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
 }
 
 export async function useComposer({ open, check, shoot, misfits, site, headers, wide, narrow, nonce, works }) {
@@ -130,16 +131,19 @@ export async function useComposer({ open, check, shoot, misfits, site, headers, 
     await page.goto(`${site}/plans/${planned}`);
     const note = page.getByLabel(/omment on the whole plan/);
     await note.waitFor();
-    await quote(page, GOAL);
-    const noted = await becomes(() => note.inputValue(), Boolean);
-    check("A quote of a plan that waits goes into the comment of its review", noted === `> ${GOAL}\n\n`, JSON.stringify(noted));
+    await quote(page, GOAL, "Comment");
+    const comment = page.locator('textarea[data-comment="goal"]');
+    const noted = await becomes(() => comment.inputValue(), Boolean);
+    check("A quote of a plan that waits goes into a comment on its section", noted === `> ${GOAL}\n\n`, JSON.stringify(noted));
     await shoot(page, "13-quote-of-a-plan", { sizes: both });
     await page.goto(`${site}/threads/${planned}`);
     await page.getByText("waits for your approval").waitFor();
     await quote(page, "is ready");
     await page.waitForURL(`${site}/plans/${planned}`);
     const more = await becomes(() => note.inputValue(), (value) => value.includes("is ready"));
-    check("So does a quote from the thread of that plan", more === `> ${GOAL}\n\n> is ready\n\n`, JSON.stringify(more));
+    check("A quote from the thread of that plan goes into the comment on the whole plan", more === "> is ready\n\n", JSON.stringify(more));
+    const still = await comment.inputValue();
+    check("The comment on the section is still there", still === noted, JSON.stringify(still));
     await page.context().close();
   }
 
