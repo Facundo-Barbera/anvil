@@ -133,6 +133,20 @@ function together(records: JoinedRecord[], recipe: Named | undefined) {
   return groups.map((group) => group.records.toSorted((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })));
 }
 
+// A line that others say already, by way of steps in between, is left out.
+function direct(lines: Line[]) {
+  const nextOf = Map.groupBy(lines, ({ from }) => from);
+  const reached = new Map<string, Set<string>>();
+  const allAfter = (id: string): Set<string> => {
+    const known = reached.get(id);
+    if (known) return known;
+    const found = new Set((nextOf.get(id) ?? []).flatMap(({ to }) => [to, ...allAfter(to)]));
+    reached.set(id, found);
+    return found;
+  };
+  return lines.filter(({ from, to }) => !nextOf.get(from)!.some((other) => other.to !== to && allAfter(other.to).has(to)));
+}
+
 // The graph of a run: every step, and a line to each one from what it comes after. Inside a job, a group of steps comes
 // after the group before it. The first group of a job comes after the last one of every job it needs. What happened has
 // its place by job and time, and what the recipe declares and did not happen yet follows it.
@@ -213,5 +227,5 @@ export function graphOf({ recipe, run, records = [], by = "you", nameOf = String
       return group.flatMap(({ id: to }) => before.map(({ id: from }) => ({ from, to })));
     }),
   );
-  return { steps: jobs.flatMap((job) => chainOf(job).flat()), lines };
+  return { steps: jobs.flatMap((job) => chainOf(job).flat()), lines: direct(lines) };
 }
