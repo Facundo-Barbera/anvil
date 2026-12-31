@@ -99,10 +99,14 @@ The owner issues the token of a bot in Settings, "Bots and tokens". It reaches e
 
 A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tokens` and `revoke_bot_token`. Such a token has a name and a list of projects, and lasts 90 days too. A bot can have several.
 
-- The caller has to administer every project of the token: the owner turned on its write access there. Any other bot gets `not_project_admin`. A caller whose own token has a list of projects administers only those.
+- There are two ways to issue one, and any other call gets `not_project_admin`:
+  - The caller administers every project of the token: the owner turned on its write access there.
+  - The caller administers the project of anvil itself, `Facundo-Barbera/anvil`. It can then issue a token for any bot that exists, in projects where the write access of that bot is already on, or that one of its working tokens already reaches. This never turns on write access: `write_access` true is refused unless the bot already has it in every project.
+- A caller whose own token has a list of projects administers only those, and issues tokens only for those.
+- `list_bot_tokens` and `revoke_bot_token` cover the tokens whose projects the caller all administers and, for who administers anvil, those issued the second way. The list says who issued each one, as Settings does.
 - The answer of `issue_bot_token` is the only place that ever has the token. The database keeps its SHA-256 and its last 4 characters, and the audit log says who issued it, for which bot and projects.
 - The token sees only the threads, runs and recipes of its projects. It cannot do what reaches further, such as registering projects or changing Claude accounts: that is `out_of_scope`. It never approves a plan, even if its bot may, because a bot could then approve its own plan through another one.
-- `write_access` also turns on the write access of the bot in those projects, until that of the caller ends. It belongs to the bot, so revoking the token does not turn it off. A bot with write access administers the project, so it can issue tokens too.
+- The first way, `write_access` also turns on the write access of the bot in those projects, until that of the caller ends. It belongs to the bot, so revoking the token does not turn it off. A bot with write access administers the project, so it can issue tokens too.
 - Turning off the write access of a bot does not revoke the tokens it issued. Settings lists them under "Tokens issued by bots", where the owner can revoke each one.
 
 ## Webhooks and the skill

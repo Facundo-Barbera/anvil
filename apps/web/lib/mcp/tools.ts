@@ -391,12 +391,12 @@ export const tools = [
   tool({
     name: "issue_bot_token",
     description:
-      "Issue a token for a bot, which is created if there is none with that name. The token works in this MCP for 90 days, only in the projects you name. You have to administer all of them: the owner turned on your write access there, as write_access in list_projects shows. Another token with the same bot and name stops working at once, and every other token stays. token is shown only this once: save it directly to a secret store and never log it or put it in a message or a prompt.",
+      "Issue a token for a bot. It works in this MCP for 90 days, only in the projects you name. There are two ways. If you administer all of them, which means that the owner turned on your write access there, as write_access in list_projects shows, the bot is created if there is none with that name. If you administer the project anvil itself, you can issue one for any bot that exists, in projects where its write access is already on or that it can already read. Another token with the same bot and name stops working at once, and every other token stays. token is shown only this once: save it directly to a secret store and never log it or put it in a message or a prompt.",
     input: z.strictObject({
       bot: botName,
       token_name: tokenName,
       projects: z.array(projectName).min(1),
-      write_access: z.boolean().default(false).describe("true: also turn on write access of the bot in those projects, until yours ends. It belongs to the bot, so it stays after the token is revoked, until the owner turns it off"),
+      write_access: z.boolean().default(false).describe("true: also turn on write access of the bot in those projects, until yours ends. If you do not administer them all, nothing is turned on, and true is refused unless the bot already has it in every one. It belongs to the bot, so it stays after the token is revoked, until the owner turns it off"),
     }),
     output: z.object({
       token: z.string(),
@@ -414,7 +414,7 @@ export const tools = [
   tool({
     name: "list_bot_tokens",
     description:
-      "List the tokens issued with issue_bot_token whose projects you all administer, with their bot, projects, last use and state. No tool shows a token again. The token that the owner issues for a bot reaches every project and is only in Settings.",
+      "List the tokens issued with issue_bot_token whose projects you all administer and, if you administer the project anvil itself, those issued that way, with their bot, who issued them, projects, last use and state. No tool shows a token again. The token that the owner issues for a bot reaches every project and is only in Settings.",
     input: z.strictObject({}),
     output: z.object({
       tokens: z.array(
@@ -422,6 +422,7 @@ export const tools = [
           bot: z.string(),
           token_name: z.string(),
           ends_in: z.string().describe("Its last 4 characters"),
+          issued_by: z.string().nullable().describe("The bot that issued it, or null if that was before this was kept"),
           projects: z.array(z.string()),
           state: z.enum(["active", "expired", "revoked"]),
           created_at: z.string(),
@@ -439,7 +440,7 @@ export const tools = [
   tool({
     name: "revoke_bot_token",
     description:
-      "Revoke a token that list_bot_tokens shows. It stops working from its next call, and the open threads of its bot keep running. You have to administer all its projects. revoked is false if it was revoked before.",
+      "Revoke a token that list_bot_tokens shows. It stops working from its next call, and the open threads of its bot keep running. revoked is false if it was revoked before.",
     input: z.strictObject({ bot: botName, token_name: tokenName }),
     output: z.object({ revoked: z.boolean() }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },

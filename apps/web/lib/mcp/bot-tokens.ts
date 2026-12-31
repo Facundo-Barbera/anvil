@@ -11,7 +11,7 @@ import { findProject } from "./threads";
 const notAdmin = () =>
   new ToolError(
     "not_project_admin",
-    `Only a bot that administers every project of the token can do this. A bot administers the projects where the owner turned on its write access, at ${WRITE_ACCESS_URL}. list_projects shows yours as write_access.`,
+    `There are two ways to do this. One: administer every project of the token, which means that the owner turned on your write access there, at ${WRITE_ACCESS_URL}. list_projects shows yours as write_access. Two: administer the project anvil itself. You can then issue a token for any bot that exists, in projects where its write access is already on, or that it can already read if write_access is false, and list and revoke the tokens issued this way. This never turns on write access. A token with the same bot and token_name that you cannot revoke is not replaced: choose another token_name.`,
   );
 
 function check(error: { code: string; message: string } | null, what: string) {
@@ -62,17 +62,16 @@ export const botTokens = {
 
   async list(caller: BotIdentity) {
     const admin = adminClient();
-    const [administered, tokens] = await Promise.all([
-      admin.rpc("administered_projects", { p_token_id: caller.tokenId }),
+    const [manageable, tokens] = await Promise.all([
+      admin.rpc("manageable_tokens", { p_token_id: caller.tokenId }),
       listNamedTokens(admin, caller.ownerId),
     ]);
-    check(administered.error, "Loading the projects of a token");
-    const ids = administered.data as string[];
-    if (!ids.length) throw notAdmin();
+    check(manageable.error, "Loading the tokens of bots");
+    const ids = manageable.data as string[];
     return tokens
-      .filter(({ project_ids }) => project_ids.every((id) => ids.includes(id)))
-      .map(({ bot, name, hint, projects, state, created_at, expires_at, last_used_at, revoked_at }) => ({
-        bot, token_name: name, ends_in: hint, projects, state, created_at, expires_at, last_used_at, revoked_at,
+      .filter(({ id }) => ids.includes(id))
+      .map(({ bot, name, hint, issued_by, projects, state, created_at, expires_at, last_used_at, revoked_at }) => ({
+        bot, token_name: name, ends_in: hint, issued_by, projects, state, created_at, expires_at, last_used_at, revoked_at,
       }));
   },
 };

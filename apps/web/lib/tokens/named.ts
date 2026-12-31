@@ -8,6 +8,7 @@ type Row = TokenDates & {
   name: string;
   hint: string;
   project_ids: string[];
+  issued_by: string | null;
   created_at: string;
   last_used_at: string | null;
   bot: { name: string };
@@ -18,7 +19,7 @@ export async function listNamedTokens(client: SupabaseClient, ownerId: string) {
   const [tokens, projects] = await Promise.all([
     client
       .from("client_tokens")
-      .select("id, client_id, name, hint, project_ids, created_at, expires_at, revoked_at, last_used_at, bot:clients(name)")
+      .select("id, client_id, name, hint, project_ids, issued_by, created_at, expires_at, revoked_at, last_used_at, bot:clients(name)")
       .eq("owner_id", ownerId)
       .not("name", "is", null)
       .order("created_at", { ascending: false })

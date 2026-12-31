@@ -41,8 +41,9 @@ export function NamedTokens({ tokens }: { tokens: NamedToken[] }) {
     <section className="grid gap-3 pt-2">
       <h2>Tokens issued by bots</h2>
       <p className="max-w-[72ch] text-sm text-muted-foreground">
-        A bot with write access to a project can issue tokens for it with the issue_bot_token tool. They work only in the
-        projects shown here.
+        A bot with write access to a project can issue tokens for it with the issue_bot_token tool. One with write access to
+        anvil can also issue them for other bots, in projects they can already use. They work only in the projects shown
+        here.
       </p>
       {tokens.length > 0 && (
         <DataTable
@@ -62,6 +63,7 @@ export function NamedTokens({ tokens }: { tokens: NamedToken[] }) {
               ),
             },
             { header: "Bot", cell: ({ bot }) => <span className="wrap-anywhere">{bot}</span> },
+            { header: "Issued by", cell: ({ issued_by }) => <span className="wrap-anywhere">{issued_by ?? "Unknown"}</span> },
             { header: "Projects", cell: ({ projects }) => <span className="wrap-anywhere">{projects.join(", ")}</span> },
             { header: "Created", cell: ({ created_at }) => <When at={created_at} show="day" /> },
             { header: "Last used", cell: ({ last_used_at }) => (last_used_at ? <When at={last_used_at} /> : "Never") },

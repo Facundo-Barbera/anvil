@@ -5,8 +5,10 @@ import { call, E2E, newToken, REPOSITORY, sql } from "./production.mjs";
 const ADMIN = "token-check";
 const BOT = "token-check-issued";
 const NAME = "browser check";
+// A project of the e2e user without a repository, which its pages do not show. ADMIN never administers it.
+const OTHER = "token-check";
 
-const ask = (query, variables) => sql(query, { e2e: E2E, admin: ADMIN, bot: BOT, repository: REPOSITORY, ...variables });
+const ask = (query, variables) => sql(query, { e2e: E2E, admin: ADMIN, bot: BOT, repository: REPOSITORY, other: OTHER, ...variables });
 
 // The e2e user has no way to make the first token or its write access, so neither of them outlives the check.
 const end = () =>
@@ -28,6 +30,8 @@ function begin() {
      insert into public.projects (owner_id, name, repository)
      select u.id, 'anvil', :'repository' from auth.users u
      where u.email = :'e2e' and not exists (select 1 from public.projects where owner_id = u.id and repository = :'repository');
+     insert into public.projects (owner_id, name) select id, :'other' from auth.users where email = :'e2e'
+     on conflict (owner_id, name) do nothing;
      insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select c.id, c.owner_id, :'hash', :'hint', now() + interval '1 hour'
      from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name = :'admin';`,
@@ -36,13 +40,14 @@ function begin() {
   return token;
 }
 
-const administer = () =>
+const allowWrites = (client, project) =>
   ask(
     `insert into public.repository_write_grants (owner_id, project_id, client_id, granted_by, expires_at)
      select c.owner_id, p.id, c.id, :'admin', now() + interval '1 hour'
      from public.clients c join auth.users u on u.id = c.owner_id
-     join public.projects p on p.owner_id = c.owner_id and p.repository = :'repository'
-     where u.email = :'e2e' and c.name = :'admin';`,
+     join public.projects p on p.owner_id = c.owner_id and :'project' in (p.name, p.repository)
+     where u.email = :'e2e' and c.name = :'client';`,
+    { client, project },
   );
 
 const refusal = (work) => work.then(() => "nothing refused", ({ code, status, message }) => code ?? (status ? `HTTP ${status}` : message));
@@ -58,7 +63,7 @@ export async function useTokens({ open, check, shoot, wide }) {
     ]);
     check("A bot that administers no project cannot issue, list or revoke tokens", refused.every((code) => code === "not_project_admin"), refused.join(", "));
 
-    administer();
+    allowWrites(ADMIN, REPOSITORY);
     const { token, ...issued } = await call("issue_bot_token", wanted, admin);
     check("A bot issues a token for a project it administers", issued.projects.length === 1 && !issued.projects[0].write_access, JSON.stringify(issued));
 
@@ -74,6 +79,24 @@ export async function useTokens({ open, check, shoot, wide }) {
     const listed = await call("list_bot_tokens", {}, admin);
     const mine = listed.tokens.find(({ bot, token_name }) => bot === BOT && token_name === NAME);
     check("The list has it with its last use and without the token", mine?.state === "active" && mine.last_used_at !== null && !JSON.stringify(listed).includes(token));
+
+    const elsewhere = { bot: BOT, token_name: "through anvil", projects: [OTHER] };
+    const without = await Promise.all([
+      refusal(call("issue_bot_token", elsewhere, admin)),
+      refusal(call("issue_bot_token", { ...elsewhere, write_access: true }, admin)),
+    ]);
+    check("Who administers anvil cannot give a bot access it does not have", without.every((code) => code === "not_project_admin"), without.join(", "));
+
+    allowWrites(BOT, OTHER);
+    const through = await call("issue_bot_token", { ...elsewhere, write_access: true }, admin);
+    const reached = (await call("list_projects", {}, through.token)).projects.map(({ project, write_access }) => ({ project, write_access }));
+    const theirs = (await call("list_bot_tokens", {}, admin)).tokens.find(({ token_name }) => token_name === elsewhere.token_name);
+    const gone = await call("revoke_bot_token", { bot: BOT, token_name: elsewhere.token_name }, admin);
+    check(
+      "Who administers anvil issues, lists and revokes a token where the bot already has write access",
+      reached.length === 1 && reached[0].project === OTHER && reached[0].write_access && theirs?.issued_by === ADMIN && gone.revoked,
+      JSON.stringify({ reached, theirs }),
+    );
 
     const page = await open(wide, "/settings/tokens");
     const row = page.getByRole("table", { name: "Tokens issued by bots" }).getByRole("row").filter({ hasText: NAME }).filter({ hasText: BOT });

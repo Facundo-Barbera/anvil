@@ -26,4 +26,4 @@ Without write access, `create_thread` with `access` "write" fails with `write_no
 
 ## Updating
 
-Repeat steps 1 and 2 of the installation when `SKILL.md` changes. Each bot needs its own token: from Settings, or from a bot with write access to the project, with `issue_bot_token`.
+Repeat steps 1 and 2 of the installation when `SKILL.md` changes. Each bot needs its own token: from Settings, or from another bot with `issue_bot_token`: one with write access to the project, or one with write access to anvil if the bot can already use the project.
