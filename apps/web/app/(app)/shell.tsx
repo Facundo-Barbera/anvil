@@ -24,8 +24,14 @@ function Screen({ children }: { children: ReactNode }) {
   const thread = threadIn(path);
   if (thread) return <ThreadScreen key={thread} id={decodeURIComponent(thread)} />;
   const run = runIn(path);
-  if (run) return <RunScreen key={run} id={decodeURIComponent(run)} />;
-  if (path === "/flows") return <FlowsScreen />;
+  if (run || path === "/flows") {
+    return (
+      <>
+        <title>Flows - anvil</title>
+        {run ? <RunScreen key={run} id={decodeURIComponent(run)} /> : <FlowsScreen />}
+      </>
+    );
+  }
   if (arrived) return children;
   const label = [...sections, ...pages].find(({ href }) => href === path)?.label ?? "New thread";
   return (
