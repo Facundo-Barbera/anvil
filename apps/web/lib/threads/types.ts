@@ -38,6 +38,8 @@ export type Thread = {
   prompt: string;
   repository: string | null;
   access: ThreadAccess;
+  // A plan has to be approved before the work, also when the workflow asks for none.
+  ask_first: boolean;
   delivery: DeliveryRequest | null;
   model: string | null;
   idempotency_key: string | null;
@@ -68,6 +70,7 @@ export type NewThread = {
   project_id?: string;
   repository?: string;
   access?: ThreadAccess;
+  ask_first?: boolean;
   delivery?: DeliveryRequest;
   model?: Model;
   attachments?: Attachment[];

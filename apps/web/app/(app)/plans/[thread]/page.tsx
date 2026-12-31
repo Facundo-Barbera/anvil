@@ -8,13 +8,14 @@ import { notFound } from "next/navigation";
 import { threads } from "@/lib/delegation/sources";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
-import { listPlannedThreads } from "@/lib/plans/threads";
+import { listPlannedThreads, readResponse } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
 import { PlanReview } from "../plan-review";
 import { PlanStatus } from "../plan-status";
+import { PlanWork } from "../plan-work";
 import { SectionBody } from "../section-body";
 import { WatchPlans } from "../watch-plans";
 
@@ -29,6 +30,8 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(await serverClient(), id, shown.version));
   if (!thread || !plan) notFound();
+  // Before the decision there is no work to show.
+  const [work, response] = thread.waiting_for === "approval" ? [null, null] : await Promise.all([threads.get(owner.id, id), readResponse(id)]);
   const waiting = thread.waiting_for === "approval";
   const latest = plan.version === thread.latest_plan_version;
 
@@ -79,7 +82,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         </nav>
       )}
       <p className="text-sm text-muted-foreground">
-        Written by {shown.createdByName}, <When at={shown.createdAt} />. Type {plan.spec.plan_type}.
+        Written by {shown.createdByName}, <When at={shown.createdAt} />. Type {plan.spec.plan_type.replace("-", " ")}.
         {plan.spec.identity.base_commit && (
           <>
             {" "}
@@ -88,6 +91,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         )}{" "}
         sha256 <CopyText label="sha256" value={plan.sha256} />
       </p>
+      {work && latest && <PlanWork thread={work.thread} response={response} />}
       {waiting && latest ? (
         <PlanReview
           thread={thread}

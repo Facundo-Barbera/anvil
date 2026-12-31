@@ -26,6 +26,13 @@ export async function listPlannedThreads(ownerId: string): Promise<PlannedThread
   return data;
 }
 
+// What the thread answered at the end of its last turn.
+export async function readResponse(threadId: string) {
+  const { data, error } = await adminClient().from("threads").select("response").eq("id", threadId).single<Pick<Thread, "response">>();
+  if (error) throw new Error(`The result could not be loaded: ${error.code}`);
+  return data.response;
+}
+
 export type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
 
 export async function readChangeRequest(threadId: string, version: number): Promise<ChangeRequest | null> {

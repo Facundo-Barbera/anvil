@@ -1,5 +1,5 @@
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Check, CircleStop, Clock } from "lucide-react";
+import { Check, CircleStop, Clock, Pencil } from "lucide-react";
 import type { PlannedThread } from "@/lib/plans/threads";
 
 type Props = { thread: PlannedThread; version?: number };
@@ -18,6 +18,8 @@ export function PlanStatus({ thread, version = thread.latest_plan_version }: Pro
         Version {version} waits for approval
       </StatusBadge>
     );
+  if (thread.state === "queued" || thread.state === "running")
+    return <StatusBadge icon={Pencil}>Version {version + 1} being written</StatusBadge>;
   return (
     <StatusBadge icon={CircleStop} tone="closed">
       Version {version} not approved

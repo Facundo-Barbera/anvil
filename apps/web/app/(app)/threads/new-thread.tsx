@@ -19,13 +19,14 @@ export function NewThread({ projects, asked }: { projects: Named[]; asked?: stri
     const wanted = asked ?? (threads.find(({ place }) => place === "current") ?? threads[0])?.projectId;
     return projects.find(({ id }) => id === wanted)?.id ?? "";
   });
+  const [planFirst, setPlanFirst] = useState(false);
   const [adding, setAdding] = useState(false);
 
   // The browser names the thread, so that it has its address and takes more text from this moment.
   async function send(written: Written) {
     const id = `thr_${crypto.randomUUID().replaceAll("-", "")}`;
     const project = projects.find((item) => item.id === projectId);
-    start(id, written, { projectId: project?.id ?? null, projectName: project?.name ?? null });
+    start(id, written, { projectId: project?.id ?? null, projectName: project?.name ?? null, planFirst });
     go(`/threads/${id}`);
     return {};
   }
@@ -41,6 +42,15 @@ export function NewThread({ projects, asked }: { projects: Named[]; asked?: stri
             onChange={setProjectId}
             options={[...projects.map(({ id, name }) => ({ value: id, label: name })), { value: "", label: "No project" }]}
             action={{ label: "Add project", icon: Plus, onSelect: () => setAdding(true) }}
+          />
+          <Choice
+            label="How it starts"
+            value={planFirst ? "plan" : "work"}
+            onChange={(value) => setPlanFirst(value === "plan")}
+            options={[
+              { value: "work", label: "Work now", note: "no plan" },
+              { value: "plan", label: "Plan first", note: "you approve it" },
+            ]}
           />
         </ThreadComposer>
         <AddProject open={adding} onOpenChange={setAdding} onAdded={setProjectId} />

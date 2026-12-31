@@ -26,7 +26,7 @@ artifacts: [screenshots/]
 | `steps` | In order: `run` a command, ask the `agent`, or wait for `approval` of a plan. A `background` command runs until the turn ends |
 | `artifacts` | Files or folders kept after each turn |
 
-A new message runs the steps again from the first one. `approval` is the only thing that makes a thread wait for a person; without it everything runs on its own. An approval continues with the next step. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.
+A new message runs the steps again from the first one. Only `approval` and `plan_first` make a thread wait for a person; without them everything runs on its own. An approval continues with the next step. A thread created with `plan_first`, or with "Plan first" on the website, asks for approval of a plan once before the first step, also without an `approval` step; if the file has one, only that step asks. A longer proposal has `details`: sections in Markdown, whose tables, code and `mermaid` blocks the page Plans shows. A failed command fails the thread. Commands run without root, without credentials, and cannot see the Claude process.
 
 ## Dependencies
 

@@ -38,7 +38,7 @@ It costs machines and computing time of the website, so what can share a thread 
 
 ### Real threads
 
-The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token lasts for that run only. It starts 8 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
+The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token lasts for that run only. It starts 9 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
 
 | Thread | What it checks |
 | --- | --- |
@@ -50,6 +50,7 @@ The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token l
 | Full check | `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
 | No room, then messages | `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS. The thread waits through four tries, says why, and starts by itself. One message arrives while it is queued and one while it runs, and both are done in that same turn. Meanwhile it cannot be settled |
 | Late message | The turn ends before the message is read, and it starts the next one |
+| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the owner of the test bot, and then does the work without asking again |
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 

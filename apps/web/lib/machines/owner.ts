@@ -17,7 +17,7 @@ function connected() {
   return current;
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "model" | "attachments" | "idempotency_key">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
@@ -32,7 +32,7 @@ export async function launchThread(ownerId: string, task: Launch) {
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id">,
+  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id" | "ask_first">,
 ) {
   const { router } = connected();
   await threadCore().send(threadId, { message, model, attachments, idempotency_key }, { kind: "owner", id: ownerId });

@@ -18,8 +18,9 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - `delivery`: only with "write", and only if Facundo wants the commits on GitHub. `{}` pushes a branch; `{"pull_request": {}}` also opens a pull request. The result is in `outputs.delivery`.
 - `{"branch": "main"}` pushes straight to the default branch, without a pull request. It works only if `deliver_to_default` is true for the project in `list_projects` or `register_project`. Only Facundo can change it, at https://anvil.bixku.dev/settings/write. If it is false, the delivery fails with `branch_not_allowed`.
 - If the default branch moved, anvil puts the commits on top of it first, so `outputs.delivery.commit` can differ from the thread's commit. If that conflicts, the commits go to `anvil/<thread id>` and `outputs.delivery` has `code` "rebase_conflict", the real `branch` and a `message`. Tell Facundo that they are not on the default branch.
-- What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread.
-- It starts and finishes on its own. It waits for a decision only if the project declares an `approval` step, see below.
+- What the machine installs and runs comes from the project's repository, see below. You cannot choose it per thread. Only `plan_first` is yours to choose.
+- It starts and finishes on its own. It waits for a decision only if you pass `plan_first` or the project declares an `approval` step, see below.
+- `plan_first`: true makes the thread propose a plan and wait for its approval before it works, without changing the project's workflow. Use it when Facundo wants to see a plan first. It asks once, also if the project declares an `approval` step. For a long proposal, such as a research, ask in the prompt for sections with tables and Mermaid diagrams: the page Plans draws them.
 - Send an `idempotency_key`, and reuse it if you retry the same `create_thread` call.
 - Never put passwords, tokens or keys in a prompt.
 
@@ -148,7 +149,7 @@ Facundo's list shows what matters now. A settled thread is folded away in it, an
 
 # When a thread is waiting
 
-It waits only for approval, at a step its project declares.
+It waits only for approval, because it was created with `plan_first` or at a step its project declares.
 
 - Call `plan` and check goal, steps, risks and open questions. Then:
   - You hold a delegation for this project: use `approve`, or `request_changes` with comments. It is recorded as approved on Facundo's behalf.

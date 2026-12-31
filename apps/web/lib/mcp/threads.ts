@@ -21,6 +21,7 @@ type NewThread = {
   title?: string;
   project?: string;
   access?: ThreadAccess;
+  planFirst?: boolean;
   model?: Model;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
@@ -182,6 +183,7 @@ export function botThreads() {
             project_id: project?.id,
             repository: project?.repository ?? undefined,
             access,
+            ask_first: input.planFirst,
             model: input.model,
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
