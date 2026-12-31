@@ -1,13 +1,19 @@
 // Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
-// a lane of its own in each column between, so it stays straight and never passes behind a node.
+// a lane of its own in each column between, so it stays straight and never passes behind a node. A loop goes back, so it
+// has no say in any of that: it returns above all the rest.
 
-export type Line = { from: string; to: string };
+export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string };
+// `rows` is how many lines of text a node has more than the others.
+type Item = { id: string; rows?: number };
+// `head` is the drawing of its arrowhead, and x and y are the middle of its label.
+export type Loop = { from: string; to: string; label?: string; d: string; head: string; x: number; y: number; width: number };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
 const WIDTH = 208;
 const HEIGHT = 96;
+const ROW = 20;
 const SPACE = 20;
 const LANE = 14;
 const GAP = 36;
@@ -16,18 +22,25 @@ const STEP = 10;
 const HEAD = 14;
 const AROUND = 12;
 const TURN = 8;
+// The height that each loop takes above the nodes, the one of its label, how far from a corner of a node it starts or
+// ends, and how far next to a node it passes when another one is above.
+const RETURN = 40;
+export const LABEL = 28;
+const INSET = 20;
+const ASIDE = 10;
 // A line that is almost straight looks like a mistake.
 const ALMOST = 20;
 const STARTS = 6;
 const SWEEPS = 12;
 
-type Spot = { id: string; column: number; lane: boolean; before: Spot[]; after: Spot[] };
+type Spot = { id: string; column: number; lane: boolean; height: number; before: Spot[]; after: Spot[] };
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-const heightOf = ({ lane }: Spot) => (lane ? LANE : HEIGHT + SPACE);
+const heightOf = ({ lane, height }: Spot) => (lane ? LANE : height + SPACE);
 
-function columnsOf(ids: string[], lines: Line[]) {
-  const spots = new Map<string, Spot>(ids.map((id) => [id, { id, column: 0, lane: false, before: [], after: [] }]));
+function columnsOf(items: Item[], lines: Line[]) {
+  const ids = items.map(({ id }) => id);
+  const spots = new Map<string, Spot>(items.map(({ id, rows = 0 }) => [id, { id, column: 0, lane: false, height: HEIGHT + rows * ROW, before: [], after: [] }]));
   const known = new Set<string>();
   const depthOf = (id: string): number => {
     const spot = spots.get(id)!;
@@ -45,7 +58,7 @@ function columnsOf(ids: string[], lines: Line[]) {
     const goal = spots.get(to)!;
     while (last.column < goal.column) {
       const column = last.column + 1;
-      const next: Spot = column === goal.column ? goal : { id: `${from} ${to} ${column}`, column, lane: true, before: [], after: [] };
+      const next: Spot = column === goal.column ? goal : { id: `${from} ${to} ${column}`, column, lane: true, height: 0, before: [], after: [] };
       if (next !== goal) columns[column]!.push(next);
       last.after.push(next);
       next.before.push(last);
@@ -247,22 +260,50 @@ function draw(points: Point[]) {
     .join("");
 }
 
-export function layout(ids: string[], lines: Line[]) {
+// Each loop has a height of its own, the shortest one nearest to the nodes. It leaves and arrives at the top of a node, or
+// at its side when another node is above it.
+function loopsOf(lines: Line[], boxes: Map<string, Box>, top: number): Loop[] {
+  const spanOf = ({ from, to }: Line) => Math.abs(boxes.get(from)!.x - boxes.get(to)!.x);
+  const isTop = (box: Box) => ![...boxes.values()].some(({ x, y }) => x === box.x && y < box.y);
+  return lines
+    .toSorted((a, b) => spanOf(a) - spanOf(b))
+    .map(({ from, to, label }, index) => {
+      const [start, end] = [boxes.get(from)!, boxes.get(to)!];
+      const y = top - (index + 1) * RETURN + LABEL / 2;
+      const right = start.x + start.width;
+      const out: Point[] = isTop(start) ? [[right - INSET, start.y], [right - INSET, y]] : [[right, start.y + INSET], [right + ASIDE, start.y + INSET], [right + ASIDE, y]];
+      const back: Point[] = isTop(end) ? [[end.x + INSET, y], [end.x + INSET, end.y]] : [[end.x - ASIDE, y], [end.x - ASIDE, end.y + INSET], [end.x, end.y + INSET]];
+      const [x1, x2] = [out.at(-1)![0], back[0]![0]];
+      const [headX, headY] = back.at(-1)!;
+      return {
+        from, to, label, y,
+        d: draw([...out, ...back]),
+        head: `M${headX} ${headY}${isTop(end) ? "l-5 -8h10z" : "l-8 -5v10z"}`,
+        x: (x1 + x2) / 2,
+        width: Math.abs(x1 - x2) - 4 * TURN,
+      };
+    });
+}
+
+export function layout(items: Item[], all: Line[]) {
   const boxes = new Map<string, Box>();
-  if (!ids.length) return { boxes, path: "", heads: [], width: 0, height: 0 };
-  const found = columnsOf(ids, lines);
+  if (!items.length) return { boxes, path: "", heads: [], loops: [], width: 0, height: 0 };
+  const lines = all.filter(({ kind }) => kind !== "loop");
+  const returns = all.filter(({ kind }) => kind === "loop");
+  const found = columnsOf(items, lines);
   const columns = withoutCrossings(found) ?? nearlyBest(found);
   const middles = heightsOf(columns);
   const nodes = columns.flat().filter(({ lane }) => !lane);
   // A lane can be the highest or the lowest of all.
-  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - (spot.lane ? 0 : HEIGHT / 2), middles.get(spot)! + (spot.lane ? 0 : HEIGHT / 2)]);
+  const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - spot.height / 2, middles.get(spot)! + spot.height / 2]);
   const highest = Math.min(...edges);
-  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + AROUND]));
+  const top = AROUND + returns.length * RETURN;
+  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + top]));
 
   const paths: string[] = [];
   let left = AROUND;
   for (const column of columns) {
-    for (const spot of column) if (!spot.lane) boxes.set(spot.id, { x: left, y: y.get(spot)! - HEIGHT / 2, width: WIDTH, height: HEIGHT });
+    for (const spot of column) if (!spot.lane) boxes.set(spot.id, { x: left, y: y.get(spot)! - spot.height / 2, width: WIDTH, height: spot.height });
     const right = left + WIDTH;
     const { straight, row } = uprightsOf(column, y);
     const gap = Math.max(GAP, 2 * HEAD + (row.length - 1) * STEP);
@@ -279,7 +320,7 @@ export function layout(ids: string[], lines: Line[]) {
     }
     left = right + gap;
   }
-  const heads = nodes.filter(({ before }) => before.length).map(({ id }) => ({ x: boxes.get(id)!.x, y: boxes.get(id)!.y + HEIGHT / 2 }));
+  const heads = nodes.filter(({ before }) => before.length).map((spot) => ({ x: boxes.get(spot.id)!.x, y: y.get(spot)! }));
   const width = Math.max(...[...boxes.values()].map((box) => box.x + box.width)) + AROUND;
-  return { boxes, path: paths.join(""), heads, width, height: Math.max(...edges) - highest + 2 * AROUND };
+  return { boxes, path: paths.join(""), heads, loops: loopsOf(returns, boxes, top), width, height: Math.max(...edges) - highest + top + AROUND };
 }
