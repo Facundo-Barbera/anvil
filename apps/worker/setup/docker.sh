@@ -86,9 +86,11 @@ UNIT
 
 systemctl daemon-reload
 systemctl enable --now anvil-docker || {
-  # The last lines are what the log of a container keeps, so the journal, which has the reason, comes at the end.
-  systemctl status --no-pager --full --lines=0 anvil-docker >&2 || true
-  journalctl --no-pager --output=cat --lines=30 -u anvil-docker >&2 || true
+  # The log of a container keeps its last 4000 bytes. The status and the end of the journal, which has the reason, fit in
+  # them together.
+  systemctl status --no-pager --full --lines=0 anvil-docker | head -c 1200 >&2 || true
+  echo >&2
+  journalctl --no-pager --output=cat --lines=30 -u anvil-docker | tail -c 2500 >&2 || true
   exit 1
 }
 
