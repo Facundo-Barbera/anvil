@@ -26,7 +26,7 @@ export class GitHubAction extends Construct {
     const accounts = new StringListParameter(this, "Accounts", {
       parameterName: "/anvil/github-accounts",
       description: "GitHub accounts whose installations of the App anvil uses. It ignores every other one",
-      stringListValue: ["Facundo-Barbera", "focaltec", "NuSkills-Inc"],
+      stringListValue: ["Facundo-Barbera", "focaltec", "NuSkills-Inc", "ozom-ai"],
     });
 
     this.action = new DockerImageFunction(this, "Action", {

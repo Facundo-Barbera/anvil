@@ -199,13 +199,13 @@ A usage limit makes only the threads of that account wait, until the time that C
 
 ## GitHub accounts
 
-The GitHub App is public, so anyone can install it. anvil only uses installations on the accounts in the parameter `/anvil/github-accounts`: `Facundo-Barbera`, `focaltec` and `NuSkills-Inc`. The publisher, the only holder of the App key, reads it every time and compares it with the account that GitHub gives for the installation. For any other account it creates no token and answers `account_not_allowed`, and its repositories are not in "Add project", `list_available_repos`, `register_project` or `register_all`. If it cannot read the list, it creates no token at all.
+The GitHub App is public, so anyone can install it. anvil only uses installations on the accounts in the parameter `/anvil/github-accounts`: `Facundo-Barbera`, `focaltec`, `NuSkills-Inc` and `ozom-ai`. The publisher, the only holder of the App key, reads it every time and compares it with the account that GitHub gives for the installation. For any other account it creates no token and answers `account_not_allowed`, and its repositories are not in "Add project", `list_available_repos`, `register_project` or `register_all`. If it cannot read the list, it creates no token at all.
 
 To change the list, write all of it, in CloudShell. It applies at once, without a release:
 
 ```sh
 aws ssm put-parameter --region us-east-1 --name /anvil/github-accounts --type StringList --overwrite \
-  --value Facundo-Barbera,focaltec,NuSkills-Inc
+  --value Facundo-Barbera,focaltec,NuSkills-Inc,ozom-ai
 ```
 
 - The first value is in `infra/stacks/github.ts`. A release keeps what was changed in AWS, unless that value changes too.
