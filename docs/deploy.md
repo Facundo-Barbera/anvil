@@ -208,6 +208,8 @@ A usage limit makes only the threads of that account wait, until the time that C
 
 The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
 
+Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
+
 ## GitHub accounts
 
 The GitHub App is public, so anyone can install it. anvil only uses installations on the accounts in the parameter `/anvil/github-accounts`: `Facundo-Barbera`, `focaltec`, `NuSkills-Inc` and `ozom-ai`. The publisher, the only holder of the App key, reads it every time and compares it with the account that GitHub gives for the installation. For any other account it creates no token and answers `account_not_allowed`, and its repositories are not in "Add project", `list_available_repos` or `register_project`. If it cannot read the list, it creates no token at all.

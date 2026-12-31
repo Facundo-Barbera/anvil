@@ -272,9 +272,10 @@ export async function mergePr({ step }: Pick<Verbs, "step">, { pr, commit }: { p
 export async function pushMain({ step }: Pick<Verbs, "step">, { commit }: { commit: string }) {
   return step("push-main", async ({ github }) => {
     const branch = await github.defaultBranch();
-    const { refused } = await github.change({ kind: "forward-branch", branch, commit });
-    if (refused) throw new Error(`${branch} did not take the commit: ${refused}`);
-    return { outputs: { branch, commit } };
+    // If the branch moved, anvil brings the commit up to date in this step and says which one landed. See land.ts.
+    const landed = await github.change({ kind: "forward-branch", branch, commit });
+    if (landed.refused) throw new Error(`${branch} did not take the commit: ${landed.refused}`);
+    return { outputs: { branch, commit: landed.commit } };
   });
 }
 

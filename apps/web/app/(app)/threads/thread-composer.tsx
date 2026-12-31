@@ -8,7 +8,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
 import { post } from "../ask";
 import { composer, joined, sentFrom, useAwaited, useDraft, useDraftFiles, useStash, writeIn, type Held } from "../drafts";
-import { modelChoices } from "../model-choice";
+import { modelChoices, usable } from "../model-choice";
 import type { ThreadMessage } from "./[id]/messages";
 
 export type Draft = ModelChoice & { message: string; attachments: Attachment[] };
@@ -66,12 +66,14 @@ type Props = {
   disabled?: boolean;
   // What it uses until another one is chosen here.
   choice: ModelChoice;
+  // The Claude account that will do the work has no usage credits.
+  noCredits?: boolean;
   onSend: (written: Written) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, onSend, onStop, children }: Props) {
+export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, noCredits, onSend, onStop, children }: Props) {
   const [chosen, setChosen] = useState<ModelChoice>();
   const value = chosen ?? choice;
   const [text, setText] = useDraft(place);
@@ -115,7 +117,7 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
 
   async function send(message: string, files: Held[]) {
     recalled.current = -1;
-    const result = await onSend({ ...value, message: message || "See the attached files.", files });
+    const result = await onSend({ ...usable(value, noCredits), message: message || "See the attached files.", files });
     // From here on the thread says it.
     if (!result.error) setChosen((now) => (now === chosen ? undefined : now));
     return result;
@@ -139,7 +141,7 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
       <Composer
         label={label}
         placeholder={placeholder}
-        model={modelChoices({ value, onChange: setChosen })}
+        model={modelChoices({ value, onChange: setChosen, noCredits })}
         autoFocus={autoFocus}
         disabled={disabled}
         text={text}

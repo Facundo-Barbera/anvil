@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { land } from "./land.js";
 import { openScript, ScriptError, type Code } from "./sandbox.js";
 import { NAME, request, verbs, type Definition, type MachineCode, type Outputs, type Permissions, type Request, type StoredArtifact, type ThreadOptions, type WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
@@ -85,7 +86,18 @@ export async function advance(
       const github = host.github((Object.hasOwn(jobs, asked.job) && jobs[asked.job]?.permissions) || {});
       if (asked.method === "defaultBranch") return github.defaultBranch();
       if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
-      return github.change(checked(verbs.change, asked.argument, `github.change in ${id}`));
+      const change = checked(verbs.change, asked.argument, `github.change in ${id}`);
+      if (change.kind !== "forward-branch" || asked.name !== "push-main") return github.change(change);
+      const landed = await land(github, change, {
+        exists: (name) => stored.has(`${asked.job}/${name}`),
+        async run(name, options) {
+          const thread = { job: asked.job, name };
+          const known = resultOf(thread);
+          if (!known) await keep(host.startThread(thread, options));
+          return known === HELD ? null : known;
+        },
+      });
+      return landed ?? HELD;
     }
     if (asked.kind === "save") {
       if (!stepping.delete(id)) throw new Error(`${id} is not running`);

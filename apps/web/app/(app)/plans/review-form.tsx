@@ -7,7 +7,7 @@ import { Notice } from "@anvil/ui/notice";
 import { Check, Send, Workflow } from "lucide-react";
 import { useActionState, useState } from "react";
 import { addQuote, reviewOf, useAwaited, useDraft, useSectionTexts, writeIn } from "../drafts";
-import { ModelChoice } from "../model-choice";
+import { ModelChoice, usable } from "../model-choice";
 import { PlanView, type PlanViewProps } from "./plan-view";
 import { review } from "./actions";
 
@@ -20,12 +20,13 @@ const written = (texts: Record<string, string>) =>
 type Props = Omit<PlanViewProps, "flow"> & {
   threadId: string;
   plan: { version: number; sha256: string };
+  noCredits: boolean;
   // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
   flow: string | null;
 };
 
 // The plan and one review of all of it: comments where they belong, answers, and one decision that sends everything.
-export function ReviewForm({ threadId, plan, sections, choice, before, remarks, flow }: Props) {
+export function ReviewForm({ threadId, plan, sections, choice, noCredits, before, remarks, flow }: Props) {
   // It is kept, because a quote can come from the page of the thread.
   const place = reviewOf(threadId, plan.version);
   const [note, setNote] = useDraft(place);
@@ -86,8 +87,8 @@ export function ReviewForm({ threadId, plan, sections, choice, before, remarks, 
         </Field>
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>Model for the work</span>
-          <ModelChoice label="Model for the work" value={work} onChange={setWork} className="max-w-full bg-tint text-foreground" />
-          <input type="hidden" name="model" value={JSON.stringify(work)} />
+          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+          <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
           {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet.</p>}
         </div>
         {state.error && (

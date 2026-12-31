@@ -1,5 +1,7 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
+import { accountOf } from "@/lib/claude/account-of";
+import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { connection } from "@/lib/router/server";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { RecipeError } from "@/lib/recipes/runs";
@@ -39,6 +41,8 @@ export async function prepareFlow(owner: Owner, { threadId, version, note, wante
 
   // Without another choice it works with the one of the thread, which is what was chosen when the plan was approved.
   const choice = chooseModel(choiceOf(thread), asked);
+  // The flow works with the account of the project, which can be another one than that of the thread.
+  if (choice.fast && accountOf(await listClaudeAccounts(owner.id), project.name)?.no_usage_credits) choice.fast = false;
   const recipes = (await recipesOf(owner.id)).filter(({ project_id }) => project_id === project.id);
   const mine = recipes.find((recipe) => planOf(recipe)?.thread_id === threadId);
   const start = async (recipe: { id: string; name: string }, latest: number) => {

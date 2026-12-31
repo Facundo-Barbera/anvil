@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
+import { Ban, Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { ReactNode } from "react";
 import { Button } from "./button";
@@ -80,7 +80,7 @@ export function ChoicesMenu({ label, shown, groups, toggle, note, trigger, class
             onSelect={stay}
             className={cn(menuItem, "items-start data-disabled:cursor-default data-disabled:text-muted-foreground")}
           >
-            {mark}
+            {toggle.onChange ? mark : <Ban aria-hidden className="size-4 shrink-0" />}
             <span className="grid gap-0.5">
               {toggle.label}
               <span className="text-xs text-muted-foreground">{toggle.note}</span>

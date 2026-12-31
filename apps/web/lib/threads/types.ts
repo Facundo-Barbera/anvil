@@ -27,6 +27,8 @@ export type ClaudeState = {
   until: string | null;
   // What Claude said when it failed.
   problem: string | null;
+  // Claude last refused fast mode because the account has no usage credits.
+  no_usage_credits: boolean;
 };
 
 // A message somebody wrote to a thread, as the table keeps it.

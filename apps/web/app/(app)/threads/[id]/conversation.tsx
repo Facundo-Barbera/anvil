@@ -162,6 +162,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             // Both fit beside the buttons of the narrowest phone.
             placeholder={working ? "Write more" : "Ask a follow-up"}
             choice={choice}
+            noCredits={view.thread.claude?.no_usage_credits}
             onSend={send}
             onStop={working ? onStop : undefined}
           />
