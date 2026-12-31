@@ -311,13 +311,39 @@ async function checkLatest(page, state) {
   await page.setViewportSize(WIDE);
 }
 
+const whatIsStored = (id) =>
+  sql(
+    `select jsonb_build_object(
+       'state', t.state, 'version', t.state_version, 'failure', t.failure, 'waits_for_claude', public.waits_for_claude(t),
+       'history', (select jsonb_agg(concat_ws(' ', h.action, h.created_at) order by h.state_version) from public.thread_history h where h.thread_id = t.id),
+       'answer_ends_with', (select right(h.detail ->> 'response', 200) from public.thread_history h
+         where h.thread_id = t.id and h.action = 'finish' order by h.state_version desc limit 1),
+       'parts', (select count(*) from public.thread_parts p where p.thread_id = t.id),
+       'start', (select jsonb_build_object('attempts', r.attempts, 'heartbeat_at', r.heartbeat_at, 'retry_at', r.retry_at, 'last_error', r.last_error, 'no_room', r.no_room)
+         from public.thread_runs r where r.thread_id = t.id),
+       'machines', (select jsonb_agg(concat_ws(' ', m.id, m.state, 'started', m.started_at, 'seen', m.seen_at) order by m.started_at) from public.machines m where m.thread_id = t.id))
+     from public.threads t where t.id = :'id';`,
+    { id },
+  );
+
+// An answer that never shows can be missing on the machine, in the database or only on the page. The failure says which.
+async function seeAnswer(page, href, answer) {
+  await claudeIn(page).filter({ hasText: answer }).waitFor({ timeout: ANSWER_MS }).catch(async (error) => {
+    const attempt = (look) => look().catch((problem) => `unknown, ${problem.message}`);
+    const stored = await attempt(async () => whatIsStored(path.basename(href)));
+    const shown = await attempt(async () => (await page.getByRole("log").innerText({ timeout: 5000 })).slice(-300));
+    await page.screenshot({ path: path.join(FOLDER, "no-answer.png") }).catch(() => {});
+    throw new Error(`${error.message}\nThe database has: ${stored}\nThe page ends with: ${shown}`);
+  });
+}
+
 // A conversation that is longer than the screen, with a follow-up, the details and the palette.
 async function readALongAnswer() {
   const first = sumOf();
   const { page, path: href } = await create(
     `Browser check ${nonce} long: explain how a pull request works, in markdown and without tools. Use three headings, a numbered list, a table of its states and a TypeScript code block of ten lines. Write at least 400 words. End with the sum ${first.sum}.`,
   );
-  await claudeIn(page).filter({ hasText: first.answer }).waitFor({ timeout: ANSWER_MS });
+  await seeAnswer(page, href, first.answer);
   await headerOf(page).getByText("Done").waitFor({ timeout: 30_000 });
   const row = await rowOf(page, href).last().getAttribute("title");
   check("The sidebar says Done when the thread does", /\. Done/.test(row), row);
@@ -325,7 +351,7 @@ async function readALongAnswer() {
   const second = sumOf();
   const ms = await send(page, "Ask for a follow-up", `And what is ${second.sum}? Reply only with the sum.`);
   check("A follow-up shows at once and leaves the composer empty", ms <= AT_ONCE_MS, `${ms} ms`);
-  await claudeIn(page).filter({ hasText: second.answer }).waitFor({ timeout: ANSWER_MS });
+  await seeAnswer(page, href, second.answer);
 
   check("The details are closed at first", (await page.getByRole("complementary", { name: "Details" }).count()) === 0);
   await page.getByRole("log").evaluate((log) => (log.scrollTop = 0));
@@ -411,7 +437,7 @@ async function writeWhileItWorks(href) {
   await shoot(page, "08-message-waiting", { sizes: [WIDE, NARROW], themes: ["light"] });
   await mine.filter({ hasText: "Delivered" }).waitFor({ timeout: ANSWER_MS });
   await page.getByRole("button", { name: "Stop", exact: true }).waitFor({ timeout: 1_000 });
-  await claudeIn(page).filter({ hasText: answer }).waitFor({ timeout: ANSWER_MS });
+  await seeAnswer(page, href, answer);
   if ((await mine.count()) !== 1) throw new Error(`The message is shown ${await mine.count()} times`);
   await headerOf(page).getByText("Done").waitFor({ timeout: 30_000 });
   // What is inside a group shows up once the group is open.
