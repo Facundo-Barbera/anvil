@@ -13,11 +13,14 @@ type PullRequest = { url: string; number: number };
 type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null };
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
+// Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
+export type StepKind = NonNullable<Definition["jobs"][string]["kind"]> | "decision";
+
 export type Step = {
   id: string;
   label: string;
-  // Who does it: a thread with a model, or code, a machine or a wait. Null while only the script knows, before it starts.
-  kind: "agent" | "automation" | null;
+  // Null while only the script knows, before it starts.
+  kind: StepKind | null;
   // The name of the model of a thread, null when it is not known.
   model: string | null;
   // What came out of it, in one line.
@@ -200,7 +203,7 @@ function summaryOf({ result, error, options }: JoinedRecord, checks: Step["check
   if (answer) return `“${answer.choice}”${answer.note ? `: ${plainLine(answer.note)}` : `, by ${answer.by}`}`;
   if (checks.length) return checksInWords(checks);
   const { outputs, response } = result;
-  const said = plainLine(text(response) ?? text(outputs.summary));
+  const said = plainLine(text(response) ?? text(outputs.summary) ?? (outputs.passed === false ? text(outputs.feedback) : null));
   if (said) return said;
   if ("event" in options) return text(outputs.conclusion);
   const [commit, branch] = [commitOf(outputs)?.slice(0, 7), text(part(outputs.delivery).branch) ?? text(outputs.branch)];
@@ -294,12 +297,19 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
   const failedNode = failedStep && nodeOf(failedStep);
 
   // A flow made from a plan names every step that has a thread in its input `models`. Others can have one input `model` for
-  // all of them. A thread for which neither names one has the model of the run.
+  // all of them. A thread for which neither names one has the model of the run. A job without an agent has no thread, and in
+  // one with an agent any step can be code.
   const inputs = run?.inputs ?? Object.fromEntries(Object.entries(recipe?.inputs ?? {}).map(([name, input]) => [name, input.default]));
   const named = typeof inputs.models === "object" && inputs.models !== null ? part(inputs.models) : null;
   const madeBy = (id: string, record?: JoinedRecord): Pick<Step, "kind" | "model"> => {
     const own = named && (named[id] ?? named[id.replace(ROUND, "")]);
-    const kind = record ? (record.kind === "thread" ? "agent" : "automation") : named ? (own ? "agent" : "automation") : null;
+    const before = (): Step["kind"] => {
+      if (own) return "agent";
+      if (inputs.plan && id.endsWith("/decide")) return "decision";
+      return named || shape?.jobs[id.split("/")[0]!]?.kind === "automation" ? "automation" : null;
+    };
+    const after = ({ kind, options }: JoinedRecord) => (kind === "thread" ? "agent" : "ask" in options ? "decision" : "automation");
+    const kind = record ? after(record) : before();
     const choice = readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
     return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
   };

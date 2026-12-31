@@ -6,7 +6,7 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
+import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { checksInWords, isBad, type Step, type StepRound } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
@@ -99,6 +99,7 @@ function Rounds({ rounds, waitsFor }: { rounds: StepRound[]; waitsFor: string | 
 const kinds = {
   agent: { icon: Bot, word: "Agent" },
   automation: { icon: Cog, word: "Automation" },
+  decision: { icon: MessageCircleQuestion, word: "Decision" },
   unknown: { icon: CircleHelp, word: "Known when it starts" },
 };
 

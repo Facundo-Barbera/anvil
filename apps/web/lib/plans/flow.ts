@@ -63,16 +63,6 @@ function modelsOf(work: Stream[]): StepModels {
   };
 }
 
-// Who does a step: an agent, which has a model, code that always does the same, or a person who decides. Only the script
-// knows it when it does not say which steps have a model.
-export type StepKind = "agent" | "automation" | "decision";
-
-export function kindOf(id: string, models: StepModels | null): StepKind | null {
-  if (id.endsWith("/decide")) return "decision";
-  if (!models) return null;
-  return id in models ? "agent" : "automation";
-}
-
 const modelsCode = (models: StepModels) =>
   `default: {\n${Object.entries(models).map(([step, model]) => `        ${quoted(step)}: ${quoted(model)},`).join("\n")}\n      }`;
 

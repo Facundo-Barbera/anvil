@@ -14,7 +14,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
-import { changeModels, flowName, flowSource, kindOf, type StepModels } from "./flow";
+import { changeModels, flowName, flowSource, type StepModels } from "./flow";
 import { readPlan } from "./store";
 import { readApproval, readPlannedThread } from "./threads";
 
@@ -163,7 +163,7 @@ export async function prepareFlow(
 export async function previewFlow(owner: Pick<Owner, "id">, plan: Pick<FlowWanted, "threadId" | "version">) {
   const { name, definition, models, noCredits, version, changedVersion, stored } = await prepareFlow(owner, plan);
   const { steps, lines } = graphOf({ recipe: { ...definition, version } });
-  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label }) => ({ id, label, kind: kindOf(id, models) })), lines };
+  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label, kind }) => ({ id, label, kind })), lines };
 }
 
 export type FlowPreview = Awaited<ReturnType<typeof previewFlow>>;

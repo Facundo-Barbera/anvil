@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, CircleHelp, Cog, Maximize, MessageSquareText, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, MessageSquareText, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -13,7 +13,7 @@ type Node = {
   name: string;
   icon: LucideIcon;
   // Null while nobody knows it, and left out where the graph is not about who does each step.
-  kind?: "agent" | "automation" | null;
+  kind?: "agent" | "automation" | "decision" | null;
   model?: string | null;
   // What came out of it, in one line.
   summary?: string | null;
@@ -71,7 +71,12 @@ function nextTo(from: Box, boxes: Map<string, Box>, [wayX, wayY]: [number, numbe
 }
 
 // Each kind has a shape and a word.
-const kinds = { agent: { icon: Bot, word: "Agent" }, automation: { icon: Cog, word: "Automation" }, unknown: { icon: CircleHelp, word: "Type unknown" } };
+const kinds = {
+  agent: { icon: Bot, word: "Agent" },
+  automation: { icon: Cog, word: "Automation" },
+  decision: { icon: MessageCircleQuestion, word: "Decision" },
+  unknown: { icon: CircleHelp, word: "Type unknown" },
+};
 
 // In a narrow window two nodes share the width of a phone, so long words get another line there.
 const LONG = { name: 24, state: 12 };

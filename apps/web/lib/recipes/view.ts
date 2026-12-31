@@ -79,11 +79,13 @@ function readableTitle(asked: string, flow: string) {
 // Errors of the engine and of GitHub, in words about what happened. Others are shown as they are.
 const EXPLANATIONS: [RegExp, string | ((...found: string[]) => string)][] = [
   [/^The job does not declare (.+), which [\w-]+ needs$/, (_, missing) => `Recipe was missing the ${missing} GitHub ${missing.includes(",") ? "permissions" : "permission"}`],
+  // What a job without an agent says first. See automate in helpers.ts of packages/recipes.
+  [/^anvil\/(?:land|merge) of [0-9a-f]+ did not pass:\n/, ""],
   [/^(?:(?:main|master) did not take the commit: )?Update is not a fast forward\.?$/i, "Default branch moved before landing"],
   [/^(\S+) did not take the commit: Update is not a fast forward\.?$/i, "Branch $1 moved before landing"],
   [/^(\S+) did not take the commit: /, "Branch $1 did not accept the commit: "],
   [/Resource not accessible by integration/, "The GitHub App of anvil is not allowed to do this"],
-  [/^CI did not pass for [0-9a-f]+:/, "Checks on GitHub did not pass:"],
+  [/^CI (?:did not pass for [0-9a-f]+|of \S+ did not pass):/, "Checks on GitHub did not pass:"],
   [/^The script waits for something that never comes: .*$/, "The recipe waited for something that could never happen"],
   [/^There is no stored version (\d+) of .+$/, "Version $1 of this recipe is no longer stored"],
   [/^\S+ has no result$/, "A step ended without a result"],
