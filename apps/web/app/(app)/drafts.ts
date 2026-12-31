@@ -69,6 +69,7 @@ function changeAt<T>(store: ReturnType<typeof kept<Places<T>>>, place: string, e
 const drafts = kept<Places<string>>({}, "anvil.drafts");
 const stashes = kept<Places<string[]>>({}, "anvil.stash");
 const wanted = kept<Places<Places<"remove" | "edit">>>({}, "anvil.wanted");
+const reviews = kept<Places<Places<string>>>({}, "anvil.reviews");
 const files = kept<Places<Held[]>>({});
 const history = kept<{ place: string; text: string }[]>([], "anvil.sent");
 
@@ -78,6 +79,7 @@ export type Held = File | Attachment;
 const NO_FILES: Held[] = [];
 const NO_TEXTS: string[] = [];
 const NONE: Places<"remove" | "edit"> = {};
+const NO_REMARKS: Places<string> = {};
 // What a browser stores for a website is little, and drafts need some of it too.
 const REMEMBERED = 300;
 
@@ -106,6 +108,9 @@ export const quoteInto = (place: string, text: string) => changeAt(drafts, place
 
 // Where the comment on a whole plan is written.
 export const reviewOf = (thread: string, version: number | null) => `review:${thread}:${version}`;
+
+// What a review says about sections of its plan and did not send yet, by section.
+export const useSectionTexts = (place: string) => useAt(reviews, place, NO_REMARKS);
 
 // The end of what is written, a moment later, when it shows.
 export function writeIn(find: () => HTMLTextAreaElement | null) {

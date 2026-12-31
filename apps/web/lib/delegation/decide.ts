@@ -29,8 +29,9 @@ export type Decision = {
   planSha256: string;
 } & (
   // The model is for the work, instead of the one that wrote the plan. With handOver something else does the work, so the
-  // thread is done, and that is what it answers.
-  | { decision: "approved"; note?: string; wanted?: WantedModel; handOver?: string }
+  // thread is done, and that is what it answers. The answers are the ones that differ from the plan. The note says them
+  // too, because it is what the thread reads.
+  | { decision: "approved"; note?: string; answers?: PlanComment[]; wanted?: WantedModel; handOver?: string }
   | { decision: "changes_requested"; comments: PlanComment[] }
 );
 
@@ -67,10 +68,11 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     }
   }
 
-  if (input.decision === "changes_requested") {
+  const sections = input.decision === "changes_requested" ? input.comments : (input.answers ?? []);
+  if (sections.length) {
     const plan = await readPlan(adminClient(), input.threadId, input.planVersion);
     const known = [WHOLE_PLAN, ...(plan?.sections ?? []).map(({ id }) => id)];
-    if (plan && input.comments.some(({ section_id }) => !known.includes(section_id))) {
+    if (plan && sections.some(({ section_id }) => !known.includes(section_id))) {
       return { ok: false, code: "unknown_section" };
     }
   }
@@ -87,7 +89,7 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     p_plan_sha256: input.planSha256,
     p_decision: input.decision,
     p_note: input.decision === "approved" ? input.note?.trim() || null : null,
-    p_comments: input.decision === "changes_requested" ? input.comments : null,
+    p_comments: input.decision === "changes_requested" ? input.comments : input.answers?.length ? input.answers : null,
     p_hand_over: input.decision === "approved" ? (input.handOver ?? null) : null,
     ...choiceArgs(choice),
   });

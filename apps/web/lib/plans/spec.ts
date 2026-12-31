@@ -144,7 +144,7 @@ export const planSpec = z.strictObject({
   steps: z
     .array(
       z.strictObject({
-        title: text(120),
+        title: text(120).describe("What the step does, in a few words. The plan shows each step in one line, and the rest when it is opened"),
         changes: text(400).nullable().describe("What the step changes, or null when it changes nothing"),
         check: text(400),
         after: z
@@ -168,7 +168,12 @@ export const planSpec = z.strictObject({
         way_back: text(400).nullable().describe("How to undo it, or null when there is no way back"),
       }),
     ),
-  questions: z.array(z.strictObject({ question: text(400), recommendation: text(400) })),
+  questions: z.array(
+    z.strictObject({
+      question: text(400),
+      recommendation: text(400).describe("Your answer, written as a decision. The owner finds it filled in, and it holds unless they write another one"),
+    }),
+  ),
 });
 
 export const planContent = planSpec.omit({ identity: true });

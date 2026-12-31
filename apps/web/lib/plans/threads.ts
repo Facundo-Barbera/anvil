@@ -2,6 +2,7 @@ import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE } from "@/lib/threads/choice";
 import type { Actor, Thread } from "@/lib/threads/types";
+import { botLabel } from "@/lib/tokens/bot-name";
 import type { PlanSpec } from "./index";
 import type { PlanComment } from "./outline";
 
@@ -35,13 +36,13 @@ export async function readResponse(threadId: string) {
   return data.response;
 }
 
-export type Approval = { state_version: number; note: string | null; handed_over: boolean | null };
+export type Approval = { state_version: number; note: string | null; handed_over: boolean | null; answers: PlanComment[] | null };
 
-// The last approval: what the owner wrote with it, and whether a flow does the work and not the thread.
+// The last approval: what the owner wrote with it, the answers that differ from the plan, and whether a flow does the work and not the thread.
 export async function readApproval(threadId: string): Promise<Approval | null> {
   const { data, error } = await adminClient()
     .from("thread_history")
-    .select("state_version, note:detail->>note, handed_over:detail->handed_over")
+    .select("state_version, note:detail->>note, handed_over:detail->handed_over, answers:detail->comments")
     .eq("thread_id", threadId)
     .eq("action", "approve")
     .order("state_version", { ascending: false })
@@ -51,9 +52,12 @@ export async function readApproval(threadId: string): Promise<Approval | null> {
   return data;
 }
 
-export type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
+type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
 
-export async function readChangeRequest(threadId: string, version: number): Promise<ChangeRequest | null> {
+// A comment that sent a version back, whether it was written here or came over MCP.
+export type Remark = PlanComment & { by: string; version: number };
+
+export async function readRemarks({ id: threadId, client }: Pick<PlannedThread, "id" | "client">, version: number): Promise<Remark[]> {
   const { data, error } = await adminClient()
     .from("thread_history")
     .select("actor_kind, comments:detail->comments")
@@ -64,5 +68,7 @@ export async function readChangeRequest(threadId: string, version: number): Prom
     .limit(1)
     .maybeSingle<ChangeRequest>();
   if (error) throw new Error(`The earlier comments could not be loaded: ${error.code}`);
-  return data;
+  if (!data) return [];
+  const by = data.actor_kind !== "bot" ? "You" : client ? botLabel(client.name) : "A bot";
+  return data.comments.map((comment) => ({ ...comment, by, version }));
 }

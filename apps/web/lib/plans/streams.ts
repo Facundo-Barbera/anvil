@@ -70,6 +70,24 @@ export function splitChecks(streams: Stream[]) {
   return work.length ? { work, checks: streams.filter(isCheck) } : { work: streams, checks: [] };
 }
 
+// Small work, and a step that only checks, use the smaller model in a flow.
+export const isSmall = ({ simple, changes }: Pick<PlanStep, "simple" | "changes">) => simple === true || changes === null;
+
+const letters = (index: number): string => (index < 26 ? "" : letters(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
+
+// The line of work that each step belongs to, as a letter. Its steps go one after the other, and lines go side by side.
+// The checks at the end of a flow belong to none.
+export function lanesOf(streams: Stream[]) {
+  const lanes: number[][] = [];
+  for (const { number, needs } of wavesOf(splitChecks(streams).work).flat()) {
+    const lane = lanes.find((steps) => needs.includes(steps.at(-1)!));
+    if (lane) lane.push(number);
+    else lanes.push([number]);
+  }
+  lanes.sort(([one], [other]) => one! - other!);
+  return new Map(lanes.flatMap((steps, index) => steps.map((number) => [number, letters(index)] as const)));
+}
+
 const listed = new Intl.ListFormat("en");
 
 // How the steps go as a flow, for who decides it.

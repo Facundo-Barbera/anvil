@@ -2,12 +2,10 @@ import { Button } from "@anvil/ui/button";
 import { DiffLegend } from "@anvil/ui/diff-view";
 import { FileText, GitCompare } from "lucide-react";
 import Link from "next/link";
-import { botLabel } from "@/lib/tokens/bot-name";
-import { WHOLE_PLAN } from "@/lib/plans/outline";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan, type StoredPlan } from "@/lib/plans/store";
 import { flowInWords } from "@/lib/plans/streams";
-import { readChangeRequest, type PlannedThread } from "@/lib/plans/threads";
+import { readRemarks, type PlannedThread } from "@/lib/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
 import { choiceOf } from "@/lib/threads/choice";
 import { ReviewForm } from "./review-form";
@@ -18,22 +16,12 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
   const { id } = thread;
   const client = await serverClient();
   const base = from === undefined ? older[0] : older.find((version) => version === Number(from));
-  const [old, request] = base
-    ? await Promise.all([readPlan(client, id, base), readChangeRequest(id, base)])
-    : [null, null];
+  const [old, asked] = base ? await Promise.all([readPlan(client, id, base), readRemarks(thread, base)]) : [null, []];
 
   const sections = comparePlans(plan.spec, old?.spec);
   const count = (status: string) => sections.filter((section) => section.status === status).length;
-  const askedBy = request?.actor_kind === "bot" ? (thread.client ? botLabel(thread.client.name) : "A bot") : "You";
-  const remarks = (request?.comments ?? []).map(({ section_id, text }) => ({
-    sectionId: section_id,
-    title:
-      section_id === WHOLE_PLAN
-        ? "Whole plan"
-        : (old?.sections.find((section) => section.id === section_id)?.title ?? section_id),
-    text,
-  }));
-  const general = remarks.filter(({ sectionId }) => !sections.some(({ previousId }) => previousId === sectionId));
+  // Below the sections that these are now.
+  const remarks = asked.map((remark) => ({ ...remark, section_id: sections.find(({ previousId }) => previousId === remark.section_id)?.id ?? remark.section_id }));
 
   return (
     <>
@@ -64,14 +52,6 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
               <DiffLegend />
             </>
           )}
-          {general.map(({ sectionId, title, text }) => (
-            <blockquote
-              key={`${sectionId}:${text}`}
-              className="border-l-2 border-tint-strong px-4 py-1 whitespace-pre-wrap wrap-anywhere"
-            >
-              {askedBy} asked in version {base}, {title}: {text}
-            </blockquote>
-          ))}
         </section>
       )}
       <ReviewForm
@@ -82,7 +62,8 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
         choice={choiceOf(thread)}
         // A flow that is waiting for this thread needs its work, so that one cannot go to another flow.
         flow={thread.project?.repository && !thread.recipe_run_id ? flowInWords(plan.spec) : null}
-        before={old && { version: old.version, askedBy, remarks }}
+        before={old?.version}
+        remarks={remarks}
       />
     </>
   );

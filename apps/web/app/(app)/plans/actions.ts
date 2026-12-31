@@ -5,19 +5,20 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
-import { WHOLE_PLAN } from "@/lib/plans/outline";
+import { commentsOf, noteOf } from "@/lib/plans/review";
 import { prepareFlow } from "@/lib/plans/run";
+import { readPlan } from "@/lib/plans/store";
 import { RecipeError } from "@/lib/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
 import { connection } from "@/lib/router/server";
 import { requireAccess } from "@/lib/session";
+import { serverClient } from "@/lib/supabase/server";
 import { wantedModel } from "@/lib/threads/requests";
 
 type ReviewState = { error?: string };
 
-const messages: Record<DecisionError | "empty_comment", string> = {
-  empty_comment: "Write what should change in every section marked as needing changes.",
-  invalid_input: "Write at least one comment before requesting changes.",
+const messages: Record<DecisionError, string> = {
+  invalid_input: "Write at least one comment, or change an answer, before requesting changes.",
   not_found: "This thread no longer exists.",
   not_delegated: "This approval is not allowed.",
   own_plan: "This approval is not allowed.",
@@ -32,6 +33,10 @@ const reasonOf = (error: unknown) => {
   return "Try again.";
 };
 
+// What was written about sections of the plan.
+const sectionTexts = z.array(z.object({ section_id: z.string(), text: z.string().trim().min(1) }));
+const textsIn = (form: FormData, name: string) => sectionTexts.parse(JSON.parse(String(form.get(name) ?? "[]")));
+
 export async function review(_: ReviewState, form: FormData): Promise<ReviewState> {
   const { id, email } = await requireAccess("passkey");
 
@@ -43,7 +48,10 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     planSha256: String(form.get("plan_sha256")),
   } as const;
 
-  const note = String(form.get("note") ?? "").trim();
+  const plan = await readPlan(await serverClient(), threadId, target.planVersion);
+  if (!plan) return { error: messages.not_found };
+  const said = { comments: textsIn(form, "comments"), answers: textsIn(form, "answers"), note: String(form.get("note") ?? "").trim() };
+  const note = noteOf(said, plan.sections);
   const decision = form.get("decision");
   // For the work, whether the thread does it or a flow.
   const wanted = z.object(wantedModel).parse(JSON.parse(String(form.get("model") ?? "{}")));
@@ -56,16 +64,11 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     } catch (error) {
       return { error: `The flow could not be made. ${reasonOf(error)}` };
     }
-    input = { ...target, decision: "approved", note, wanted, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
+    input = { ...target, decision: "approved", note, answers: said.answers, wanted, handOver: "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run." };
   } else if (decision === "approved") {
-    input = { ...target, decision: "approved", note, wanted };
+    input = { ...target, decision: "approved", note, answers: said.answers, wanted };
   } else {
-    const comments = [...form.entries()]
-      .filter(([name]) => name.startsWith("comment:"))
-      .map(([name, value]) => ({ section_id: name.slice("comment:".length), text: String(value).trim() }));
-    if (comments.some(({ text }) => !text)) return { error: messages.empty_comment };
-    if (note) comments.push({ section_id: WHOLE_PLAN, text: note });
-    input = { ...target, decision: "changes_requested", comments };
+    input = { ...target, decision: "changes_requested", comments: commentsOf(said, plan.sections) };
   }
 
   try {

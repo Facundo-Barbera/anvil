@@ -1,5 +1,4 @@
 import { Button } from "@anvil/ui/button";
-import { Card, CardTitle } from "@anvil/ui/card";
 import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, FileCheck, MessagesSquare } from "lucide-react";
@@ -10,17 +9,18 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan } from "@/lib/plans/store";
 import { runsOfPlan } from "@/lib/plans/run";
 import { flowInWords } from "@/lib/plans/streams";
-import { listPlannedThreads, readApproval, readResponse } from "@/lib/plans/threads";
+import { listPlannedThreads, readApproval, readRemarks, readResponse } from "@/lib/plans/threads";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
+import { choiceOf } from "@/lib/threads/choice";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
 import { PlanFlow } from "../plan-flow";
 import { PlanQuotes } from "../plan-quotes";
 import { PlanReview } from "../plan-review";
 import { PlanStatus } from "../plan-status";
+import { PlanView } from "../plan-view";
 import { PlanWork } from "../plan-work";
-import { SectionBody } from "../section-body";
 import { WatchPlans } from "../watch-plans";
 
 // Starting a flow also moves its run on, and that can take as long as GitHub does.
@@ -123,12 +123,14 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       ) : (
         <div className="grid gap-4">
           {thread.state !== "canceled" && <PlanQuotes threadId={id} waiting={waiting} latest={thread.latest_plan_version} />}
-          {comparePlans(plan.spec).map((section) => (
-            <Card key={section.id}>
-              <CardTitle>{section.title}</CardTitle>
-              <SectionBody section={section} />
-            </Card>
-          ))}
+          <PlanView
+            key={plan.version}
+            sections={comparePlans(plan.spec)}
+            remarks={await readRemarks(thread, plan.version)}
+            choice={choiceOf(thread)}
+            flow={Boolean(thread.project?.repository)}
+            answered={approved ? Object.fromEntries((approval?.answers ?? []).map(({ section_id, text }) => [section_id, text])) : undefined}
+          />
         </div>
       )}
     </>

@@ -1,5 +1,5 @@
 import type { PlanSpec } from "./spec";
-import { splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
+import { isSmall, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
 type FlowOfPlan = {
   threadId: string;
@@ -50,12 +50,12 @@ const taskOf = (spec: PlanSpec, stream: Stream) =>
   ].join("\n\n");
 
 function streamCode(spec: PlanSpec, stream: Stream) {
-  const { number, title, needs, simple, changes, owner_decides: decision } = stream;
+  const { number, title, needs, changes, owner_decides: decision } = stream;
   const options = [
     `title: ${quoted(title)}`,
     `access: ${quoted(changes === null ? "read" : "write")}`,
     // The others use the model that was chosen for the work.
-    ...(simple || changes === null ? [`model: ${quoted("sonnet")}`] : []),
+    ...(isSmall(stream) ? [`model: ${quoted("sonnet")}`] : []),
     ...(decision ? [`decision: ${quoted({ ask: decision.question, choices: decision.choices, for: "owner" })}`] : []),
   ];
   return `    ${quoted(jobOf(number))}: {

@@ -55,8 +55,8 @@ export const diagramStyles = [
   ".mark{fill:var(--color-text)}",
   ".line{fill:none;stroke:var(--color-text);stroke-width:1}",
   ".line-new{stroke-width:3}",
-  ".icon{color:var(--color-accent)}",
-  ".glyph{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}",
+  // On the use and not on its symbol, which rules below the id of a figure do not reach.
+  ".icon{color:var(--color-accent);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}",
   ".stripe{stroke:var(--color-muted);stroke-width:1.6}",
   ".speck{fill:var(--color-muted)}",
 ].join("");
