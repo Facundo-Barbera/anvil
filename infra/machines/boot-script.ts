@@ -1,4 +1,4 @@
-import type { Boot } from "@anvil/protocol";
+import type { Boot, WantedTemplate } from "@anvil/protocol";
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -12,7 +12,7 @@ rm /run/anvil/worker.tgz
 /opt/anvil/scripts/install.sh
 echo ${quote(sha256)} > /opt/anvil/.release`;
 
-function script({ url, code, release }: Boot) {
+export function bootScript({ url, code, release }: Boot) {
   if (!/^[0-9a-f]{64}$/.test(release.sha256)) throw new Error("The worker release needs a SHA-256");
   if (![url, release.url].every((address) => new URL(address).protocol === "https:")) {
     throw new Error("Machines only use HTTPS");
@@ -42,14 +42,34 @@ systemctl start --no-block anvil-worker
 `;
 }
 
-export function userData(boot: Boot) {
+// Makes the disk of a machine ready to be an image, and turns it off. It has no role and no secrets, and the setup of the
+// project cannot read the links, because it reaches neither this script nor the metadata. Its result is what counts: a
+// machine that is off without one has failed.
+export const buildScript = ({ key, url, resultUrl }: Pick<WantedTemplate, "key" | "url" | "resultUrl">) => `#!/bin/bash
+set -uo pipefail
+umask 077
+trap 'systemctl poweroff' EXIT
+iptables -I OUTPUT -d 169.254.169.254 -m owner --uid-owner anvil-agent -j REJECT || exit 1
+mkdir -p /run/anvil
+ok=false
+/opt/anvil/scripts/apply-environment.sh ${quote(key)} ${quote(url)} && ok=true
+jq -n --argjson ok "$ok" --arg log "$(tail -c 4000 /var/log/anvil-environment.log)" '{ok: $ok, log: $log}' > /run/anvil/result.json
+curl -fsS --proto '=https' --retry 3 --max-time 60 -o /dev/null -T /run/anvil/result.json ${quote(resultUrl)} || exit 1
+dnf clean all > /dev/null
+rm -rf /tmp/* /var/tmp/* /home/anvil-agent/workspace /var/lib/cloud /var/lib/amazon/ssm /var/log/journal/* /var/log/cloud-init* \
+  /var/log/anvil-environment.log /etc/ssh/ssh_host_* /root/.bash_history
+truncate -s 0 /etc/machine-id
+sync
+`;
+
+export function userData(script: string) {
   const boundary = "anvil-boot";
   const part = (type: string, body: string) =>
     `--${boundary}\nContent-Type: ${type}; charset="utf-8"\nMIME-Version: 1.0\n\n${body}\n`;
   return [
     `Content-Type: multipart/mixed; boundary="${boundary}"\nMIME-Version: 1.0\n\n`,
     part("text/cloud-config", "#cloud-config\ncloud_final_modules:\n- [scripts-user, always]"),
-    part("text/x-shellscript", script(boot)),
+    part("text/x-shellscript", script),
     `--${boundary}--\n`,
   ].join("");
 }

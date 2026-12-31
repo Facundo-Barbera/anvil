@@ -1,6 +1,7 @@
 import "server-only";
 import type { Boot, MachineChange, MachineFacts, ReviewReply, Tick } from "@anvil/protocol";
 import { directAccess } from "@/lib/direct";
+import { recordBuild, unusedEnvironments } from "@/lib/environments";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadQueue } from "@/lib/threads/queue";
 
@@ -35,6 +36,11 @@ export function machineCleanup(
     if (message.kind === "review") {
       const reply: ReviewReply = { machines: await review(message), direct: message.direct ? await directAccess() : undefined };
       return reply;
+    }
+    if (message.kind === "environments") return unusedEnvironments(message.repositories);
+    if (message.kind === "build") {
+      await recordBuild(message.build);
+      return { ok: true };
     }
     await Promise.all(message.losses.map(({ id, evidence }) => queue.recordEvidence(id, evidence)));
     await Promise.all(message.changes.map(record));

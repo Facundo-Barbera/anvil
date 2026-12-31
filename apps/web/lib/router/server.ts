@@ -1,6 +1,7 @@
 import "server-only";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import { artifactStore } from "@/lib/artifacts";
+import { environmentStore } from "@/lib/environments";
 import { gitHubRepositories } from "@/lib/github/server";
 import { machineCleanup } from "@/lib/machines/cleanup";
 import { machinesControl } from "@/lib/machines/control";
@@ -67,6 +68,7 @@ function connect(settings: Settings) {
     }),
     storage,
     artifacts,
+    environments: environmentStore(access, settings.bucket),
     plans: turnPlans(threadChanged),
     repositories,
   });

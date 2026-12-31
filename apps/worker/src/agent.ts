@@ -8,7 +8,6 @@ import { efforts, models, readChoice, type Effort, type FinishReport, type Model
 import type { Inbox } from "./inbox.js";
 import { FIRST_TO_END } from "./isolated.js";
 import type { ThreadSession } from "./session.js";
-import { instructions } from "./instructions.js";
 import { allowedNames, toolServers, type WorkerTool } from "./tools.js";
 
 type AgentRun = {
@@ -20,7 +19,8 @@ type AgentRun = {
   prompt: string;
   // What the agent works with. A message can change it, and it stays for the rest of the turn.
   chosen: { now: ModelChoice };
-  artifacts: string[];
+  // What it is told about its machine.
+  instructions: string;
   taken: AbortSignal;
   signal: AbortSignal;
   session: ThreadSession;
@@ -123,7 +123,7 @@ async function runUntilTaken({
   repository,
   prompt,
   chosen,
-  artifacts,
+  instructions,
   taken,
   signal,
   session,
@@ -236,7 +236,7 @@ async function runUntilTaken({
       ...(session.sessionId ? { resume: session.sessionId } : {}),
       settingSources: [],
       strictMcpConfig: true,
-      systemPrompt: { type: "preset", preset: "claude_code", append: instructions(artifacts) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: instructions },
       permissionMode: "default",
       mcpServers: toolServers(tools),
       allowedTools: [

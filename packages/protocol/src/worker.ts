@@ -1,4 +1,5 @@
 import type { Direct } from "./direct.js";
+import type { Environment } from "./environment.js";
 import type { Effort, Model } from "./models.js";
 
 // The address of the GitHub proxy of anvil, and the ticket of the worker as its token. An earlier website sends the address
@@ -9,7 +10,7 @@ export interface RepositoryGrant {
   token: string;
 }
 
-export type Setup = "docker";
+export type Setup = "docker" | "postgres" | "redis";
 
 export type Step = { run: string; background?: boolean } | { agent: string } | { approval: string };
 
@@ -67,6 +68,8 @@ export type TurnGrant = Grant & {
   purpose: "turn";
   steps: GrantedStep[];
   setup: Setup[];
+  // Missing from an earlier website.
+  environment?: Pick<Environment, "install" | "secrets" | "dev"> & { template: { key: string; url: string } | null };
   desktop: boolean;
   artifacts: string[];
   attachments: AttachedFile[];

@@ -17,6 +17,7 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `sessions/<thread>/` | The thread storage role, for the thread in its `thread_id` session tag |
 | `plans/` | The app role |
 | `artifacts/<thread>/` | The thread writes, the app reads |
+| `environments/` | The app role, which gives signed links to one template. `machines` reads the results |
 
 ## Turbo cache
 
@@ -48,7 +49,7 @@ Without a stored sweeper token no machine starts, because nothing could clean it
 
 The page of the machines adds up a month from the hours that anvil measured, which are in the database, and the prices that AWS publishes, which are in `packages/protocol/src/machines.ts`. **It is an estimate, and the page says so.** anvil never asks AWS for the bill: AWS tells costs apart by a tag only if the management account of the organization allows it, and it does not.
 
-The stack, the machines, their disks and their network interfaces have the tag `anvil:managed`. It costs nothing, and the permissions of `machines` and the search for images depend on it. The images have it too, but not the stack `AnvilImages`, the machines that build images and the snapshots: a builder with it would be taken for a machine of a thread.
+The stack, the machines, their disks and their network interfaces have the tag `anvil:managed`. It costs nothing, and the permissions of `machines` and the search for images depend on it. The images have it too, but not the stack `AnvilImages`, the machines of Image Builder and their snapshots: a builder with it would be taken for a machine of a thread.
 
 ### No room in AWS
 
@@ -64,7 +65,7 @@ The types that `runs-on` accepts, with their prices, are in `packages/protocol/s
 
 ### Images
 
-The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, gh, bun, pnpm, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
 
 | Newest image | A new machine |
 | --- | --- |
@@ -73,3 +74,16 @@ The stack `AnvilImages` holds one machine image for each type in `computeTypes`:
 | Does not exist, or cannot be looked up | Starts from Amazon Linux and installs everything |
 
 After a release, the [`Images` workflow](../docs/deploy.md) builds new images if the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.
+
+### Images of environments
+
+A project with [`.anvil/environment.yml`](../docs/environment.md) gets an image of its own. `machines` makes it, without Image Builder (`machines/environments.ts`):
+
+1. When a thread starts and no image has the key of its template, the thread starts from the base image and installs the template itself, and a second machine of type `ec2-small` starts to build the image. It has the tags `anvil:environment` and `anvil:repository`, by which the cleanup of threads leaves it alone.
+2. That machine has no role, no secrets and no GitHub token. It gets the template over a signed link, runs `scripts/apply-environment.sh` of the worker, as the thread does, writes its result over another signed link, removes its traces and turns off.
+3. The cleanup of each minute makes the image from its disk, deletes the earlier images of the repository with their snapshots once the new one is ready, and destroys the machine. It tells web how it ended. A machine that is not ready after an hour has failed.
+4. Once an hour, images go whose repository is nobody's project any more, or has no template any more.
+
+The key is the hash of the template with the tag `anvil:base` of the base image: a hash of the files in `apps/worker/scripts` that decide what is installed. So another worker does not change it, and a new package list does. A base image without that tag gets no images of environments. While EC2 still shows the machine of a build, about an hour, no other starts for the same key, so a template that fails is not tried by every thread.
+
+Only images with the tag `anvil:environment` can be deleted by `machines`. The templates in S3 are small and stay, because a thread can come back to an earlier one. The hours of these machines are in `environment_builds` and count for the person whose thread caused them. The storage of the images is not in the estimate.
