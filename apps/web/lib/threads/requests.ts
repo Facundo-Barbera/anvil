@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { attachment } from "@/lib/artifacts";
 import { answer, isOwnPage } from "@/lib/http";
+import { ClaudeAccountError } from "@/lib/claude/accounts";
 import { OwnerError } from "@/lib/machines/owner";
 import { RecipeError } from "@/lib/recipes/runs";
 import { requireAccess, type Owner } from "@/lib/session";
@@ -28,7 +29,7 @@ const recipeRefusals: Record<RecipeError["code"], string | null> = {
 
 function refusalOf(error: unknown) {
   if (error instanceof RecipeError) return recipeRefusals[error.code] ?? error.message;
-  if (error instanceof OwnerError) return error.message;
+  if (error instanceof OwnerError || error instanceof ClaudeAccountError) return error.message;
   if (!(error instanceof ThreadError) || error.code === "internal") return null;
   if (error.code === "owned_by_recipe") return "A flow is using this thread. Continue it when the flow has ended.";
   return "This thread changed. Reload the page.";

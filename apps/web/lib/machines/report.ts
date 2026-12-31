@@ -22,6 +22,8 @@ const states = {
 export const machineView = z.object({
   month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional(),
   by: z.string().max(40).default("mine"),
+  // The id of a Claude account.
+  account: z.union([z.literal("all"), z.uuid()]).default("all"),
   state: z.enum(Object.keys(states) as (keyof typeof states)[]).default("all"),
   search: z.string().trim().max(100).default(""),
   sort: z.enum(["name", "by", "type", "state", "memory", "disk", "load", "started", "stopped", "hours", "cost"]).default("state"),
@@ -40,6 +42,8 @@ export type Machine = Costs & {
   // False for a machine of the test account, whose thread only that account can open.
   own: boolean;
   asked_by: string;
+  // The name of the one it used last.
+  claude_account: string;
   runs_on: string;
   state: "starting" | "running" | "stopping" | "stopped" | "destroyed";
   thread_state: string;
@@ -56,12 +60,26 @@ export type Machine = Costs & {
 
 export type Use = Costs & { grp: "mine" | "checks" | "e2e"; removed: boolean; machines: number; disk_hours: number };
 
+// A machine counts for the account it used last, and a call for the account whose token made it.
+type AccountUse = {
+  id: string;
+  name: string;
+  machines: number;
+  on_hours: number;
+  usd: number;
+  calls: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+};
+
 type Report = {
   machines: Machine[];
   page: number;
   total: Costs & { machines: number };
   askers: { value: string; name: string }[];
   uses: Use[];
+  claude: AccountUse[];
   files: { bytes: number; usd: number };
   notices: {
     id: number;
@@ -87,7 +105,7 @@ export async function machineReport({ id, email }: Owner, asked: z.output<typeof
   const at = Date.now();
   const month = asked.month ?? new Date(at).toISOString().slice(0, 7);
   const [from, to] = [startOf(month), startOf(month, 1)];
-  const { state, order, by, search, sort, page, size } = asked;
+  const { state, order, by, account, search, sort, page, size } = asked;
   const { data, error } = await adminClient().rpc(
     "machines_of_month",
     {
@@ -96,7 +114,7 @@ export async function machineReport({ id, email }: Owner, asked: z.output<typeof
       p_from: from.toISOString(),
       p_to: to.toISOString(),
       p_prices: JSON.stringify(prices),
-      p_view: JSON.stringify({ by, search, sort, page, size, states: states[state], down: order === "down" }),
+      p_view: JSON.stringify({ by, account, search, sort, page, size, states: states[state], down: order === "down" }),
     },
     // As a read, so that it is asked again when the connection broke.
     { get: true },

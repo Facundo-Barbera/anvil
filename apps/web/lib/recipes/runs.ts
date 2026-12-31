@@ -29,6 +29,8 @@ export type RecipeRun = {
   // What it was asked, in the words of the recipe.
   asked: string | null;
   event: RecipeEvent | null;
+  // Null is the one of the project.
+  claude_account_id: string | null;
   state: ThreadState;
   state_version: number;
   outputs: Record<string, Outputs>;

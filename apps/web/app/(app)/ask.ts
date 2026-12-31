@@ -106,7 +106,7 @@ export async function post<T>(path: string, value: unknown): Promise<Posted<T>> 
 
 // What a person asked of a thread and anvil did not confirm yet. It is in the browser until then, so that closing the
 // page does not lose it.
-export type Errand = { key: string; thread: string; at: number; body: { action: "start" | "send" | "stop" | "cancel" | "place"; message?: string; [field: string]: unknown } };
+export type Errand = { key: string; thread: string; at: number; body: { action: "start" | "send" | "stop" | "cancel" | "place" | "account"; message?: string; [field: string]: unknown } };
 
 const KEY = "anvil.outbox";
 // A stop, or a place in the list, was meant for the thread of that moment, and not for what it does much later.

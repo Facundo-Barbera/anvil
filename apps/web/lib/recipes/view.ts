@@ -1,4 +1,5 @@
 import "server-only";
+import { listClaudeAccounts } from "@/lib/claude/accounts";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { e2e } from "@/lib/access";
@@ -217,9 +218,10 @@ export type InputField = Offered["fields"][number];
 // Everything a person needs to start a run: the projects, what each one can use and has on, and the threads that pushed
 // something a recipe can work with.
 export async function startOptions({ id, email }: Owner) {
-  const [projects, recipes, pushed] = await Promise.all([
+  const [projects, recipes, accounts, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
+    listClaudeAccounts(id),
     adminClient()
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
@@ -233,6 +235,7 @@ export async function startOptions({ id, email }: Owner) {
   const active = await activeRecipes(projects.map((project) => project.id));
   return {
     recipes: recipes.map(offeredOf),
+    accounts,
     projects: projects
       .filter(({ repository }) => repository)
       .map((project) => ({
@@ -261,11 +264,11 @@ export async function turn(owner: Owner, projectId: string, recipe: string, on: 
   await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs }: { id: string; projectId: string; recipe: string; inputs: Outputs }) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string }) {
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

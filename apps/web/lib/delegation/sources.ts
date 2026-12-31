@@ -9,7 +9,7 @@ import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
 import type { Pace } from "@/lib/threads/model-calls";
 import { modelOf } from "@/lib/threads/prompt";
 import { shortTitle } from "@/lib/threads/title";
-import type { Actor, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
+import type { Actor, ClaudeOfThread, HistoryEntry, SentMessage, Thread } from "@/lib/threads/types";
 
 export type DeliveryOutput = {
   status: "kept" | "published" | "failed" | "conflict";
@@ -29,9 +29,9 @@ export type Named = { id: string; name: string };
 export type Project = Named & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
-  `mark:view_mark, pace:thread_pace, prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
+  `mark:view_mark, pace:thread_pace, claude, prompt, repository, access, delivery, model, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, model, attachments, actor_kind, actor_id, delivered_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 // What only a thread that is not over yet says about itself.
 const WORK = "machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
@@ -65,6 +65,7 @@ type SummaryRow = Pick<
   project: { name: string } | null;
   client: { name: string } | null;
   waits_for_room: { reason: string; since: string } | null;
+  waits_for_claude: { name: string; until: string } | null;
   machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
   notices: { kind: string; state_version: number }[];
   failure_code: string | null;
@@ -93,7 +94,7 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "model"
     | "latest_plan_sha256"
     | "failure"
-  > & { mark: string | null; pace: Pace | null; runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { mark: string | null; pace: Pace | null; claude: ClaudeOfThread; runs_on: string | null; lost_machines: Loss[]; sent: SentMessage[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -147,6 +148,8 @@ function summary(row: SummaryRow, newMachine: number) {
     // What came back is as new as what just changed.
     lastAt: latest(row.updated_at, row.used_at, asleep ? null : row.snoozed_until),
     noRoom: row.waits_for_room,
+    // Its Claude account is out of limit.
+    outOfLimit: row.waits_for_claude,
     // To the database a stopped thread failed. To a person it did what they asked.
     stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
     waitingFor: row.waiting_for,
@@ -161,7 +164,7 @@ function summary(row: SummaryRow, newMachine: number) {
     conflict: row.undelivered?.files ?? null,
     turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
-    startSeconds: row.waits_for_room ? null : startSeconds(row, now, newMachine),
+    startSeconds: row.waits_for_room || row.waits_for_claude ? null : startSeconds(row, now, newMachine),
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
@@ -231,6 +234,8 @@ export const threads = {
       ...summary(data, await newMachineFor([data])),
       prompt: data.prompt,
       runsOn: data.runs_on,
+      // Null only for a thread that this page is still starting.
+      claude: data.claude as ClaudeOfThread | null,
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,

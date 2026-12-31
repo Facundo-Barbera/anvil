@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { Elapsed } from "../../elapsed";
 import { duration } from "../format";
+import { until } from "../place";
 import { When } from "../when";
 import type { ThreadView } from "./load";
 
@@ -46,7 +47,10 @@ const wasStopped = ({ action, detail }: HistoryItem) =>
 function noteOf({ action, detail }: HistoryItem) {
   if (action === "approve") return detail.note;
   if (action === "cancel") return detail.reason;
-  if (action === "fail" || action === "requeue") return (detail.failure as { message?: string } | undefined)?.message;
+  if (action === "fail" || action === "requeue") {
+    const { message, account, detail: said } = (detail.failure ?? {}) as { message?: string; account?: string; detail?: string };
+    return account ? `Claude account ${account}: ${said}` : message;
+  }
   if (action === "request_changes") {
     return ((detail.comments ?? []) as { text: string }[]).map(({ text }) => text).join("\n");
   }
@@ -70,7 +74,7 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
-function Now({ thread: { state, silentMs, startSeconds, noRoom } }: { thread: ThreadDetail }) {
+function Now({ thread: { state, silentMs, startSeconds, noRoom, outOfLimit } }: { thread: ThreadDetail }) {
   if (state === "running") {
     return silentMs === null ? (
       <TimelineItem time="Now" icon={Play} title="Working" />
@@ -79,6 +83,13 @@ function Now({ thread: { state, silentMs, startSeconds, noRoom } }: { thread: Th
     );
   }
   if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
+  if (outOfLimit) {
+    return (
+      <TimelineItem time="Now" icon={Hourglass} title={`Waiting, the Claude account ${outOfLimit.name} is out of limit`}>
+        <p className="text-sm text-muted-foreground">Until {until(outOfLimit.until)}</p>
+      </TimelineItem>
+    );
+  }
   if (noRoom) {
     return (
       <TimelineItem time="Now" icon={Hourglass} title="Waiting for room in AWS">

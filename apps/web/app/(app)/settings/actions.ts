@@ -1,6 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { e2e } from "@/lib/access";
+import {
+  addClaudeAccount,
+  chooseClaudeAccount,
+  ClaudeAccountError,
+  removeClaudeAccount,
+  renameClaudeAccount,
+  replaceClaudeToken,
+} from "@/lib/claude/accounts";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
@@ -37,6 +46,7 @@ async function change(name: string, work: (email: string, id: string) => Promise
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
+    if (error instanceof ClaudeAccountError) return { error: error.message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
   }
@@ -57,6 +67,43 @@ function lastDay(form: FormData) {
 export async function settleAfter(days: number | null) {
   return change("Changing when threads settle", async (_, id) => {
     await setSettleAfterDays(id, days);
+    return {};
+  });
+}
+
+const written = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
+
+export async function addClaude(form: FormData) {
+  return change("Adding a Claude account", async (_, id) => {
+    await addClaudeAccount(id, written(form, "name"), written(form, "token"));
+    return {};
+  });
+}
+
+export async function renameClaude(accountId: string, form: FormData) {
+  return change("Renaming a Claude account", async (_, id) => {
+    await renameClaudeAccount(id, accountId, written(form, "name"));
+    return {};
+  });
+}
+
+export async function replaceClaude(accountId: string, form: FormData) {
+  return change("Replacing the token of a Claude account", async (email, id) => {
+    await replaceClaudeToken(id, accountId, written(form, "token"), email !== e2e.email);
+    return {};
+  });
+}
+
+export async function removeClaude(accountId: string) {
+  return change("Removing a Claude account", async (_, id) => {
+    await removeClaudeAccount(id, accountId);
+    return {};
+  });
+}
+
+export async function chooseClaude(projectId: string, accountId: string | null) {
+  return change("Choosing the Claude account of a project", async (_, id) => {
+    await chooseClaudeAccount(id, { project: projectId }, accountId);
     return {};
   });
 }

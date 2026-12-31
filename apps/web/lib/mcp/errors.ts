@@ -20,7 +20,8 @@ export type ToolErrorCode =
   | "version_conflict"
   | "owner_decides"
   | "approval_pending"
-  | "owned_by_recipe";
+  | "owned_by_recipe"
+  | "claude_account_refused";
 
 export class ToolError extends Error {
   constructor(

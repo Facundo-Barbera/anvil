@@ -1,3 +1,4 @@
+export * from "./claude.js";
 export * from "./direct.js";
 export * from "./machines.js";
 export * from "./publisher.js";

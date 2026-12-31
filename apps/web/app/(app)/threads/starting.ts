@@ -7,6 +7,7 @@ export type Starting = Pick<Written, "message" | "model"> & {
   projectId: string | null;
   projectName: string | null;
   planFirst: boolean;
+  claudeAccountId?: string;
 };
 
 // What there is to see of a thread that was sent and that anvil did not store yet. No turn has the version 0.
@@ -22,6 +23,7 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
       opening,
       state: "queued",
       noRoom: null,
+      outOfLimit: null,
       stopped: false,
       waitingFor: null,
       projectId,
@@ -47,6 +49,7 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
       longTask: false,
       prompt: message,
       runsOn: null,
+      claude: null,
       repository: null,
       access: "none",
       delivery: null,
@@ -64,5 +67,6 @@ export function viewOf(id: string, { message, model, files, projectId, projectNa
     pushes: [],
     messages: [outgoing(id, { message, files })],
     sent: [],
+    accounts: [],
   };
 }

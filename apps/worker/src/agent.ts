@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { query, type SDKMessage, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query, type SDKAssistantMessageError, type SDKMessage, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { OwnerControl } from "./control.js";
 import { agentEnvironment, type AgentUser } from "./environment.js";
 import type { FinishReport, Model } from "@anvil/protocol";
@@ -31,6 +31,15 @@ type AgentRun = {
 const MODELS: Record<Model, string> = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6" };
 const INTERRUPT_LIMIT = 5_000;
 const ANSWER_LIMIT = 60_000;
+
+// Claude does not take the token of the account, so no other try would work.
+const REFUSED = new Set<SDKAssistantMessageError | undefined>([
+  "authentication_failed",
+  "oauth_org_not_allowed",
+  "account_on_hold",
+  "verification_required",
+  "billing_error",
+]);
 
 const ALLOWED_TOOLS = [
   "Agent",
@@ -77,16 +86,20 @@ const userMessage = (content: string, uuid: string = randomUUID()): SDKUserMessa
   message: { role: "user", content },
 });
 
-function reportOf(message: SDKResultMessage, limit: { rejected: boolean; until: number | undefined }): FinishReport {
+type Refusal = { rejected: boolean; until: number | undefined; session: boolean };
+
+function reportOf(message: SDKResultMessage, limit: Refusal): FinishReport {
   if (message.subtype === "success" && !message.is_error && message.result.trim()) {
     return { outcome: "done", response: message.result };
   }
-  const limited = limit.rejected || ("api_error_status" in message && message.api_error_status === 429);
+  const status = "api_error_status" in message ? message.api_error_status : null;
+  const limited = limit.rejected || status === 429;
+  const refused = limit.session || status === 401;
   const detail = message.subtype === "success" ? message.result : message.errors.join("; ");
   return {
     outcome: "failed",
     failure: {
-      code: limited ? "rate_limited" : "agent_error",
+      code: limited ? "rate_limited" : refused ? "session_failed" : "agent_error",
       message: detail || "The agent ended without a response",
       ...(limited && limit.until ? { resetsAt: new Date(limit.until * 1000).toISOString() } : {}),
     },
@@ -115,7 +128,7 @@ async function runUntilTaken({
   const end = () => ended.abort();
   const handed = new Set<string>();
   let started = false;
-  const limit = { rejected: false, until: undefined as number | undefined };
+  const limit: Refusal = { rejected: false, until: undefined, session: false };
 
   // Claude Code reads what comes during its work between two steps, and starts another answer for the rest.
   async function* input() {
@@ -183,7 +196,10 @@ async function runUntilTaken({
       if (message.type === "stream_event") clearTimeout(silent);
       await session.observe(message);
       observe(message);
-      if (message.type === "assistant") started = true;
+      if (message.type === "assistant") {
+        started = true;
+        limit.session = REFUSED.has(message.error);
+      }
       if (message.type === "rate_limit_event") {
         limit.rejected = message.rate_limit_info.status === "rejected";
         limit.until = message.rate_limit_info.resetsAt;

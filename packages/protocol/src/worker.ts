@@ -129,6 +129,7 @@ export type FailureCode =
   | "step_failed"
   | "stopped_by_owner"
   | "rate_limited"
+  | "session_failed"
   | "workflow_invalid"
   | "access_unavailable"
   | "delivery_conflict";
@@ -137,6 +138,9 @@ export type Failure = {
   code: FailureCode;
   message: string;
   resetsAt?: string;
+  // The Claude account that is out of limit or whose session failed, and what Claude said.
+  account?: string;
+  detail?: string;
   workerEnd?: WorkerEnd;
   // What could not be delivered, for "delivery_conflict".
   delivery?: { status: "conflict"; commit: string; branch: string; files: string[]; message?: string };

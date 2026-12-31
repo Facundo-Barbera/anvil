@@ -130,6 +130,7 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
       version,
       inputs: {},
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
+      claudeAccountId: run.claude_account_id,
       idempotencyKey: `after:${run.id}:${name}`,
     }).catch((error) => {
       // What this run did is done, whether another recipe can follow it or not.

@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { e2e } from "@/lib/access";
 import { listAudit } from "@/lib/audit/log";
 import type { Named } from "@/lib/delegation/sources";
 import { listDelegations } from "@/lib/delegation/delegations";
@@ -21,6 +22,7 @@ import { AuditList } from "../../threads/audit-list";
 import { addBot, delegate } from "../actions";
 import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
+import { ClaudeAccounts } from "../claude-accounts";
 import { General } from "../general";
 import { SectionList } from "../section-list";
 import { sections } from "../sections";
@@ -211,6 +213,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
+        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesDefault={email !== e2e.email} />}
         {current.id === "tokens" && <BotTokens />}
         {current.id === "write" && <Write />}
         {current.id === "approving" && <Approving email={email} />}

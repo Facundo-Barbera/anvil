@@ -4,7 +4,7 @@ import type { Workflow } from "@/lib/workflow/declaration";
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
 export type ThreadAccess = "none" | "read" | "write";
 type Outputs = Record<string, unknown>;
-type Failure = { code: string; message: string } & Pick<WorkerFailure, "delivery">;
+type Failure = { code: string; message: string; account?: string; detail?: string; resetsAt?: string } & Pick<WorkerFailure, "delivery">;
 
 export type Actor = { kind: "owner"; id: string } | { kind: "bot"; id: string } | { kind: "system" };
 export type Caller = Exclude<Actor, { kind: "system" }>;
@@ -12,6 +12,21 @@ export type Caller = Exclude<Actor, { kind: "system" }>;
 export type DeliveryRequest = {
   branch?: string;
   pullRequest?: { title?: string; body?: string; base?: string; draft?: boolean };
+};
+
+// The account that the next turn uses, and what the earlier turns did with each one, as the function claude says it.
+export type ClaudeOfThread = ClaudeState & {
+  id: string;
+  name: string;
+  used: { id: string; name: string; turns: number; calls: number; input_tokens: number; output_tokens: number }[];
+};
+
+export type ClaudeState = {
+  state: "connected" | "session_failed" | "out_of_limit";
+  // Until when it is out of limit.
+  until: string | null;
+  // What Claude said when it failed.
+  problem: string | null;
 };
 
 // A message somebody wrote to a thread, as the table keeps it.
@@ -56,6 +71,7 @@ export type Thread = {
   workflow: Workflow | null;
   workflow_step: number;
   recipe_run_id: string | null;
+  claude?: ClaudeOfThread;
   settled_at: string | null;
   machine_report?: string | null;
   undelivered?: Pick<SentMessage, "id" | "message" | "created_at">[];
@@ -73,6 +89,7 @@ export type NewThread = {
   ask_first?: boolean;
   delivery?: DeliveryRequest;
   model?: Model;
+  claude_account_id?: string;
   attachments?: Attachment[];
   idempotency_key?: string;
 };

@@ -10,6 +10,8 @@ import { Elapsed } from "../../elapsed";
 import { LossCard } from "../losses";
 import { settledBecause, until } from "../place";
 import { When } from "../when";
+import { AccountFacts } from "./claude-account";
+import type { ThreadView } from "./load";
 import { duration, fileSize, models, totalMs, usd } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
@@ -70,7 +72,9 @@ function paceFacts(pace: Pace) {
   ];
 }
 
-export function Details({ thread, cost, pace }: { thread: ThreadDetail; cost: number; pace: Pace | null }) {
+type DetailsProps = { thread: ThreadDetail; cost: number; pace: Pace | null; accounts: ThreadView["accounts"] };
+
+export function Details({ thread, cost, pace, accounts }: DetailsProps) {
   const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
   const last = turns.at(-1);
   return (
@@ -98,6 +102,7 @@ export function Details({ thread, cost, pace }: { thread: ThreadDetail; cost: nu
           ...whereItIs(thread),
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
+          { label: "Claude account", value: <AccountFacts thread={thread} accounts={accounts} /> },
           { label: "Last model", value: models[thread.model].name },
           ...(pace ? paceFacts(pace) : []),
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },

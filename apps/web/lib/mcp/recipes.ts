@@ -4,11 +4,12 @@ import { activeRecipes, answerWait, call, RecipeError, recordsOf, stepId, type R
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
+import { accountId } from "./claude-accounts";
 import { ToolError } from "./errors";
 import { runUrl, threadUrl } from "./links";
 import { findProject } from "./threads";
 
-type Listed = RecipeRun & { project: { name: string } };
+type Listed = RecipeRun & { project: { name: string }; claude_account: { name: string } | null };
 
 async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   try {
@@ -31,6 +32,7 @@ function present(run: Listed, records: RecipeRecord[]) {
     state_version: run.state_version,
     outputs: run.outputs,
     failure: run.failure,
+    claude_account: run.claude_account?.name ?? null,
     waits: records.flatMap((record) => {
       const { options } = record;
       if (record.state !== "pending" || !("ask" in options)) return [];
@@ -62,7 +64,7 @@ function present(run: Listed, records: RecipeRecord[]) {
 }
 
 const runsOf = (bot: BotIdentity) =>
-  adminClient().from("recipe_runs").select("*, project:projects(name)").eq("client_id", bot.id);
+  adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("client_id", bot.id);
 
 async function load(bot: BotIdentity, id: string) {
   const { data, error } = await runsOf(bot).eq("id", id).maybeSingle<Listed>();
@@ -153,11 +155,12 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
     const { inputs, idempotencyKey, version = recipe.latest_version } = input;
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, idempotencyKey }));
+    const claudeAccountId = await accountId(bot, input.claudeAccount);
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, idempotencyKey }));
     return get(bot, run.id);
   },
 

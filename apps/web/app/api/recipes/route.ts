@@ -18,7 +18,7 @@ export const GET = () => withTimes(async () => {
 
 const about = { projectId: z.uuid(), recipe: z.string() };
 const change = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()) }),
+  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()), claudeAccountId: z.uuid().optional() }),
   z.object({ action: z.literal("turn"), ...about, on: z.boolean() }),
 ]);
 

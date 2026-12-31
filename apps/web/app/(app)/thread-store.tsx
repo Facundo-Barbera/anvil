@@ -20,7 +20,7 @@ type Store = {
   // A thread that does not exist is null, and one that was not loaded yet is missing.
   views: Record<string, ThreadView | null>;
   // Begins a thread. It is there at once, and what is asked of it meanwhile follows when anvil has it.
-  start: (id: string, written: Written, choices: Pick<Starting, "projectId" | "projectName" | "planFirst">) => void;
+  start: (id: string, written: Written, choices: Pick<Starting, "projectId" | "projectName" | "planFirst" | "claudeAccountId">) => void;
   // Why a thread could not begin, and how to try it again or take back what was written.
   refused: Record<string, { error: string; again: () => void; takeBack: () => string }>;
   load: (id: string) => Promise<void>;
@@ -47,8 +47,8 @@ function withThread(list: ThreadSummary[], thread: ThreadSummary) {
   return olderThan(thread, known) ? list : list.map((item) => (item === known ? { ...known, ...summaryOf(thread) } : item));
 }
 
-const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
-  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask,
+const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
+  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask,
 });
 
 const without = <Kept,>(all: Record<string, Kept>, id: string) =>

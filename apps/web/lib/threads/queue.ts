@@ -15,6 +15,9 @@ export type QueuedThread = {
   rehearsedAwsError: string | null;
 };
 
+// The Claude account of a turn. Without a secret of its own it is the default one.
+export type ClaudeOfTurn = { name: string; secret_arn: string | null };
+
 export type RunningThread = QueuedThread & {
   workflow: Workflow;
   turnId: string;
@@ -22,6 +25,7 @@ export type RunningThread = QueuedThread & {
   model: Model;
   attachments: Attachment[];
   messages: SentMessage[];
+  claude: ClaudeOfTurn;
 };
 
 type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: "worker" | "machine" | null };
@@ -91,6 +95,17 @@ export function threadQueue(changed: () => void) {
     return data;
   }
 
+  async function claudeOf(threadId: string, stateVersion: number) {
+    const { data, error } = await admin
+      .from("claude_turns")
+      .select("account:claude_accounts(name, secret_arn)")
+      .eq("thread_id", threadId)
+      .eq("state_version", stateVersion)
+      .single<{ account: ClaudeOfTurn }>();
+    if (error) throw new Error(`Loading the Claude account of the turn failed: ${error.code}`);
+    return data.account;
+  }
+
   const exchangeMessages = (threadId: string, stateVersion: number, delivered: string[] = []) =>
     call<SentMessage[]>("exchange_messages", {
       p_thread_id: threadId,
@@ -148,7 +163,17 @@ export function threadQueue(changed: () => void) {
 
     adopt: (threadId: string, workflow: Workflow) => call<void>("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
 
-    hold: (until: Date) => call<void>("hold_dispatch", { p_until: until.toISOString() }),
+    claudeOf,
+
+    // What the turn found out about its account. One that is out of limit holds back the threads that use it, and no others.
+    reportClaude: (threadId: string, stateVersion: number, state: "connected" | "session_failed" | "out_of_limit", problem?: string, until?: Date) =>
+      call<void>("report_claude_account", {
+        p_thread_id: threadId,
+        p_state_version: stateVersion,
+        p_state: state,
+        p_until: until?.toISOString() ?? null,
+        p_problem: problem ?? null,
+      }),
 
     async start(threadId: string, stateVersion: number, by: "boot" | "waiting"): Promise<RunningThread | null> {
       const [thread] = await call<Thread[]>(by === "boot" ? "start_turn" : "take_turn", {
@@ -156,7 +181,7 @@ export function threadQueue(changed: () => void) {
         p_state_version: stateVersion,
       });
       if (!thread) return null;
-      const [history, sent] = await Promise.all([historyOf(thread), messagesOf(thread.id)]);
+      const [history, sent, claude] = await Promise.all([historyOf(thread), messagesOf(thread.id), claudeOf(thread.id, thread.state_version)]);
       const steps = await stepsOf(thread, history);
       // The conversation of a turn that lost its machine may be gone, and its messages with it.
       const lastTurn = versionOfLastTurn(history);
@@ -169,6 +194,7 @@ export function threadQueue(changed: () => void) {
         steps,
         model: modelOf(history, sent, thread.model),
         attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments }) => attachments)],
+        claude,
         messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],
       };
     },

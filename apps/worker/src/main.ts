@@ -9,7 +9,7 @@ import { downloadAttachments } from "./attachments.js";
 import { anvilClient, databaseClient, pause, pauseAfter, Refused } from "./anvil.js";
 import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
-import { readClaudeToken } from "./claude-token.js";
+import { NoClaudeToken, readClaudeToken } from "./claude-token.js";
 import { ownerControl, type OwnerControl } from "./control.js";
 import { installDependencies } from "./dependencies.js";
 import { desktopOf } from "./desktop.js";
@@ -316,7 +316,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, open }: 
       },
     });
   } catch (error) {
-    report = { outcome: "failed", failure: { code: "agent_error", message: describe(error) } };
+    report = { outcome: "failed", failure: { code: error instanceof NoClaudeToken ? "session_failed" : "agent_error", message: describe(error) } };
   }
 
   await shown.flush();

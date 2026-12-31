@@ -1,6 +1,7 @@
 import "server-only";
 import type { Model } from "@anvil/protocol";
 import type { ArtifactPage } from "@/lib/artifacts";
+import { chooseClaudeAccount } from "@/lib/claude/accounts";
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
 import { hasWriteGrant, projectAccess } from "@/lib/github/write-grants";
 import type { PlanContent } from "@/lib/plans";
@@ -13,6 +14,7 @@ import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, DeliveryRequest, Thread, ThreadAccess } from "@/lib/threads/types";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
+import { accountId, accountWork } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
 import { reviewUrl, WRITE_ACCESS_URL } from "./links";
 
@@ -23,6 +25,7 @@ type NewThread = {
   access?: ThreadAccess;
   planFirst?: boolean;
   model?: Model;
+  claudeAccount?: string;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
 };
@@ -77,6 +80,7 @@ function present(thread: Thread) {
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
+    claude: thread.claude && { name: thread.claude.name, state: thread.claude.state, until: thread.claude.until },
     undelivered: (thread.undelivered ?? []).map(({ id, message, created_at }) => ({ id, message, sentAt: created_at })),
   };
 }
@@ -185,6 +189,7 @@ export function botThreads() {
             access,
             ask_first: input.planFirst,
             model: input.model,
+            claude_account_id: await accountId(bot, input.claudeAccount),
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
           },
@@ -262,7 +267,12 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string, idempotencyKey?: string) {
+    async reply(bot: BotIdentity, threadId: string, message: string, idempotencyKey?: string, claudeAccount?: string) {
+      const account = await accountId(bot, claudeAccount);
+      if (account) {
+        await load(bot, threadId);
+        await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
+      }
       const sent = await translated(
         core.send(threadId, { message, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );

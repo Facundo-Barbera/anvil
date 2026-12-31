@@ -14,6 +14,7 @@ import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from 
 import { useEffect, useState, type FormEvent } from "react";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
+import { ClaudeChoice } from "../claude-choice";
 import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
@@ -110,7 +111,10 @@ function inputsOf(fields: InputField[], valueOf: (field: InputField) => unknown)
 
 const ANOTHER = "";
 
-function StartForm({ recipe, project, pushed }: { recipe: Offered; project: Project; pushed: StartOptions["pushed"] }) {
+type StartFormProps = { recipe: Offered; project: Project } & Pick<StartOptions, "pushed" | "accounts">;
+
+function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
+  const [claudeAccountId, setAccount] = useState<string>();
   const { start, forms, write } = useRuns();
   const { go } = useGoing();
   const key = `${project.id} ${recipe.name}`;
@@ -140,7 +144,7 @@ function StartForm({ recipe, project, pushed }: { recipe: Offered; project: Proj
     const [first] = needed.length ? needed.filter(({ from }) => !from || from === "title") : [];
     const said = first && inputs[first.name];
     const asked = Array.isArray(said) ? said.join("\n") : String(said ?? recipe.title);
-    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked })}`);
+    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId })}`);
   }
 
   return (
@@ -158,6 +162,12 @@ function StartForm({ recipe, project, pushed }: { recipe: Offered; project: Proj
         </div>
       )}
       {needed.map(control)}
+      {accounts.length > 1 && (
+        <div className="grid justify-items-start gap-1.5 text-sm font-medium">
+          <span>Claude account</span>
+          <ClaudeChoice accounts={accounts} project={project.name} value={claudeAccountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
+        </div>
+      )}
       {extra.length > 0 && <Disclosure title="More choices">{extra.map(control)}</Disclosure>}
       <Button type="submit" variant="primary" className="justify-self-start">
         <Play aria-hidden />
@@ -172,12 +182,13 @@ type CardProps = {
   recipe: Offered;
   project: Project;
   pushed: StartOptions["pushed"];
+  accounts: StartOptions["accounts"];
   open: Part | null;
   onOpen: (part: Part | null) => void;
   onDeleted: (deleted: Deleted) => void;
 };
 
-function RecipeCard({ recipe, project, pushed, open, onOpen, onDeleted }: CardProps) {
+function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted }: CardProps) {
   const { turn } = useRuns();
   const [error, setError] = useState<string>();
   const on = recipe.name in project.active;
@@ -224,7 +235,7 @@ function RecipeCard({ recipe, project, pushed, open, onOpen, onDeleted }: CardPr
           </Button>
         )}
       </div>
-      {open === "start" && <StartForm recipe={recipe} project={project} pushed={pushed} />}
+      {open === "start" && <StartForm recipe={recipe} project={project} pushed={pushed} accounts={accounts} />}
       {open === "script" && <ScriptOf recipe={recipe} onDeleted={onDeleted} />}
     </Card>
   );
@@ -315,6 +326,7 @@ export function Start() {
           recipe={recipe}
           project={project}
           pushed={options.pushed}
+          accounts={options.accounts}
           open={open?.id === recipe.id ? open.part : null}
           onOpen={(part) => setOpen(part && { id: recipe.id, part })}
           onDeleted={(gone) => void deleted(gone)}

@@ -1,6 +1,6 @@
 import type { Credentials } from "@aws-sdk/client-sts";
 import type { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
-import { threadSessionTag, type SecretCredentials, type StorageReply } from "@anvil/protocol";
+import { claudeAccountSecrets, threadSessionTag, type StorageReply, type TurnGrant } from "@anvil/protocol";
 import { once } from "@/lib/once";
 
 const SHORTEST_SESSION = 900;
@@ -42,14 +42,14 @@ function issued(credentials: Credentials | undefined) {
 
 export function claudeSecretAccess(
   access: AwsAccess,
-  { roleArn, secretArn }: { roleArn: string; secretArn: string },
+  { roleArn, secretArn: defaultArn }: { roleArn: string; secretArn: string },
 ) {
   const tokens = tokenService(access);
 
   return {
-    secretId: secretArn,
-    region: access.region,
-    async issue(threadId: string): Promise<SecretCredentials> {
+    // The access to the token of one account, and to no other. Without a secret of its own it is the default one.
+    async grant(threadId: string, ownArn: string | null): Promise<TurnGrant["claude"]> {
+      const secretArn = ownArn ?? defaultArn;
       const { AssumeRoleCommand, sts } = await tokens();
       const { Credentials } = await sts.send(
         new AssumeRoleCommand({
@@ -62,7 +62,33 @@ export function claudeSecretAccess(
           }),
         }),
       );
-      return issued(Credentials);
+      return { secretId: secretArn, region: access.region, credentials: issued(Credentials) };
+    },
+  };
+}
+
+// Stores and removes the tokens of the accounts. Nothing here can read one.
+export function claudeTokenStore(access: AwsAccess, defaultArn: string) {
+  const secrets = once(async () => {
+    const { SecretsManagerClient, ...commands } = await import("@aws-sdk/client-secrets-manager");
+    return { ...commands, client: new SecretsManagerClient(access) };
+  });
+
+  return {
+    async create(accountId: string, token: string) {
+      const { client, CreateSecretCommand } = await secrets();
+      const { ARN } = await client.send(new CreateSecretCommand({ Name: `${claudeAccountSecrets}${accountId}`, SecretString: token }));
+      if (!ARN) throw new Error("The secret has no ARN");
+      return ARN;
+    },
+    async replace(ownArn: string | null, token: string) {
+      const { client, PutSecretValueCommand } = await secrets();
+      await client.send(new PutSecretValueCommand({ SecretId: ownArn ?? defaultArn, SecretString: token }));
+    },
+    // One that is already gone is no error.
+    async remove(arn: string) {
+      const { client, DeleteSecretCommand } = await secrets();
+      await client.send(new DeleteSecretCommand({ SecretId: arn, ForceDeleteWithoutRecovery: true }));
     },
   };
 }

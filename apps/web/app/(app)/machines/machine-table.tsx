@@ -83,6 +83,7 @@ function Actions({ machine, onAction, onRun }: Handlers & { machine: Machine }) 
 function Details({ machine, now, ...handlers }: Handlers & { machine: Machine; now: number }) {
   const [time, address, disk] = splitCents([machine.time_usd, machine.address_usd, machine.disk_usd]);
   const facts = [
+    { label: "Claude account", value: machine.claude_account },
     { label: "Machine", value: `${machine.id}, ${machine.runs_on}` },
     {
       label: "Last answer",
@@ -207,13 +208,15 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
             {name}
           </span>
         );
-        if (!machine.own) return text("");
+        const account = machine.claude_account && <span className="block text-muted-foreground">Claude: {machine.claude_account}</span>;
+        if (!machine.own) return <>{text("")}{account}</>;
         return (
           <>
             <Link href={threadOf(machine)} title={machine.title} className="line-clamp-2 font-medium phone:hidden">
               {name}
             </Link>
             {text("desk:hidden")}
+            {account}
           </>
         );
       },
@@ -272,6 +275,14 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
           onChange={(state) => onView({ state: state as MachineView["state"], page: 0 })}
         />
         <Pick label="Asked by" options={askerOptions(snapshot)} value={view.by} onChange={(by) => onView({ by, page: 0 })} />
+        {snapshot.claude.length > 1 && (
+          <Pick
+            label="Claude account"
+            options={[{ value: "all", label: "All" }, ...snapshot.claude.map(({ id, name }) => ({ value: id, label: name }))]}
+            value={view.account}
+            onChange={(account) => onView({ account, page: 0 })}
+          />
+        )}
         {months.length > 1 && <Pick label="Month" options={months} value={view.month} onChange={(month) => onView({ month, page: 0 })} />}
         {/* Cards have no headers to press. */}
         <div className="flex flex-wrap gap-2 desk:hidden">

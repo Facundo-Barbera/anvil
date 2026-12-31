@@ -11,7 +11,7 @@ import {
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { threadSessionTag } from "@anvil/protocol";
+import { claudeAccountSecrets, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
   readonly vercelTeam: string;
@@ -134,7 +134,7 @@ export class Access extends Construct {
     return role;
   }
 
-  private createAppRole({ vercelTeam, vercelProject, bucket }: AccessProps) {
+  private createAppRole({ vercelTeam, vercelProject, bucket, claudeToken }: AccessProps) {
     const issuer = `oidc.vercel.com/${vercelTeam}`;
     const provider = new OidcProviderNative(this, "Vercel", {
       url: `https://${issuer}`,
@@ -165,17 +165,32 @@ export class Access extends Construct {
         resources: [this.e2eToken()],
       }),
     );
+    // It stores and removes the tokens of Claude accounts, and cannot read them.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue", "secretsmanager:DeleteSecret"],
+        resources: [this.claudeAccountTokens()],
+      }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({ actions: ["secretsmanager:PutSecretValue"], resources: [claudeToken.ref] }),
+    );
     return role;
   }
 
+  private claudeAccountTokens() {
+    return Stack.of(this).formatArn({ service: "secretsmanager", resource: `secret:${claudeAccountSecrets}*` });
+  }
+
+  // anvil takes it for one turn with a policy that names only the secret of the account of that turn.
   private createClaudeTokenRole(claudeToken: CfnSecret) {
     const role = new Role(this, "ClaudeTokenRole", {
-      description: "Reads the Claude token once per boot",
+      description: "Reads the token of one Claude account, once per turn",
       maxSessionDuration: Duration.hours(1),
       assumedBy: new ArnPrincipal(this.appRole.roleArn),
     });
     role.addToPrincipalPolicy(
-      new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [claudeToken.ref] }),
+      new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [claudeToken.ref, this.claudeAccountTokens()] }),
     );
     role.grantAssumeRole(this.appRole);
     return role;

@@ -30,6 +30,7 @@ import type {
   TurnMessage,
 } from "@anvil/protocol";
 import type { ClaudeSecretAccess, ThreadStorageAccess } from "./aws";
+import { CLAUDE_ACCOUNTS_URL } from "@/lib/mcp/links";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
 const MINUTE = 60_000;
@@ -51,7 +52,7 @@ type RouterOptions = {
   plans: TurnPlans;
 };
 
-const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited"]);
+const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
 
 // What became of the commits: delivered or not, back to the worker with a conflict, or given up because of one.
 type Delivered = {
@@ -267,7 +268,6 @@ export function createRouter({
       return null;
     }
     try {
-      const credentials = await claude.issue(thread.id);
       const { setup, desktop, artifacts: paths } = thread.workflow;
       return {
         purpose: "turn",
@@ -284,7 +284,7 @@ export function createRouter({
         repository,
         workerToken: workerToken({ threadId: thread.id, stateVersion: thread.stateVersion }),
         storage: files,
-        claude: { secretId: claude.secretId, region: claude.region, credentials },
+        claude: await claude.grant(thread.id, thread.claude.secret_arn),
       };
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
@@ -436,6 +436,27 @@ export function createRouter({
     return answer({ ok: true });
   }
 
+  // Only what is about the Claude account of the turn is told to it, and the thread then says which one it is.
+  async function failureOf(threadId: string, stateVersion: number, failure: Failure): Promise<Failure> {
+    const { code, message, resetsAt } = failure;
+    const detail = message.replace(/\.$/, "");
+    if (code !== "rate_limited" && code !== "session_failed") return failure;
+    const { name: account } = await queue.claudeOf(threadId, stateVersion);
+    if (code === "session_failed") {
+      await queue.reportClaude(threadId, stateVersion, "session_failed", detail);
+      return {
+        code, account, detail,
+        message: `Claude refused the session of the Claude account "${account}": ${detail}. The owner has to store a new token for it at ${CLAUDE_ACCOUNTS_URL}. Or continue this thread with another account: claude_account in reply.`,
+      };
+    }
+    const until = pauseEnd(resetsAt);
+    await queue.reportClaude(threadId, stateVersion, "out_of_limit", detail, until);
+    return {
+      code, account, detail, resetsAt: until.toISOString(),
+      message: `The Claude account "${account}" is out of limit until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC, and its threads wait until then. To go on now, continue this thread with another account: claude_account in reply. Claude said: ${detail}`,
+    };
+  }
+
   async function finish(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -482,9 +503,9 @@ export function createRouter({
         }
       }
     } else {
-      if (report.failure.code === "rate_limited") await queue.hold(pauseEnd(report.failure.resetsAt));
-      await queue.fail(threadId, stateVersion, report.failure);
+      await queue.fail(threadId, stateVersion, await failureOf(threadId, stateVersion, report.failure));
     }
+    if (report.outcome !== "failed") await queue.reportClaude(threadId, stateVersion, "connected");
     return answer({ ok: true });
   }
 

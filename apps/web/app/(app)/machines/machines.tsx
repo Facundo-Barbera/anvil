@@ -7,6 +7,7 @@ import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ActionResult } from "../action-dialog";
 import { About } from "./about";
+import { ByAccount } from "./by-account";
 import { Cost, monthSoFar } from "./cost";
 import { MachineNotices } from "./machine-notices";
 import { MachineTable } from "./machine-table";
@@ -52,7 +53,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
   const change = (part: Partial<MachineView>) => setView((now) => ({ ...now, ...part }));
 
   function show(filter: Filter) {
-    change({ state: "all", search: "", page: 0, ...filter });
+    change({ state: "all", account: "all", search: "", page: 0, ...filter });
     table.current?.focus({ preventScroll: true });
     table.current?.scrollIntoView({ block: "start" });
   }
@@ -92,6 +93,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
       <section ref={table} tabIndex={-1} aria-label="Machines of the month" className="scroll-mt-4 outline-none">
         <MachineTable snapshot={snapshot} view={view} onView={change} onAction={act} onRun={run} />
       </section>
+      <ByAccount snapshot={snapshot} onShow={show} />
       <Cost snapshot={snapshot} onShow={show} />
       <About />
     </>

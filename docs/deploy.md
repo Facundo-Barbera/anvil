@@ -44,7 +44,7 @@ The first job (`scripts/verify.mjs`) uses the bot `release-check`, whose token l
 | --- | --- |
 | Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the stop of an idle machine, settle and unsettle, and a follow-up after the stop |
 | Like the composer | The live conversation, and that a "work not saved" notice selects the owner. Only its address is replaced, with `threads.rehearsed_recipient`, by one of Resend that reaches nobody |
-| Memory and dev server | A command that runs out of memory leaves the worker working. Then a dev server is opened in Chromium in a later command, is still there in a follow-up, and is started again after the idle machine stopped. The screenshot is in the artifact `recipe-evidence` |
+| Memory and dev server | A command that runs out of memory leaves the worker working. Then a dev server is opened in Chromium in a later command, is still there in a follow-up, and is started again after the idle machine stopped. The screenshot is in the artifact `recipe-evidence`. Then it gets a Claude account with a made-up token: the thread names the account that Claude refused, and goes on with the default one |
 | Killed worker | `machines.crash_requested = 'worker'`. The thread says why, recovers the same disk and conversation, and does not get a message again that the lost turn had read |
 | Machine turned off | `'machine'`. Its status has the last figures, the state and reason in EC2, and the log of the earlier start. Then it stops and stays off, which shows that its work was saved, and its notice is emailed to nobody |
 | Full check | `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
@@ -149,7 +149,7 @@ Step 4 writes the stack outputs, the worker address and its hash to the Vercel p
 
 Only the owner stores these, in CloudShell. Each command asks for the value without showing it, so it stays out of the command history.
 
-The Claude token, from `claude setup-token`:
+The Claude token of the default account, from `claude setup-token`. The first release needs it here; later it can also be replaced in Settings, Claude accounts:
 
 ```sh
 read -rsp 'Claude token: ' VALUE; echo
@@ -178,6 +178,20 @@ jq -Rs --arg appId "$APP_ID" '{appId: $appId, privateKey: .}' | aws secretsmanag
   --region us-east-1 --secret-id "$SECRET" --secret-string file:///dev/stdin
 stty echo
 ```
+
+## Claude accounts
+
+anvil works with one or more Claude accounts. The first one, "Facundo (personal)", is the default and its token is `anvil/claude-token`. The owner adds the others, without a release:
+
+1. On a computer with Claude Code, run `claude setup-token` and sign in with the account to add. If the browser opens with another account, open the link in a private window.
+2. In anvil: Settings, Claude accounts, Add account. Give it a name and paste the token, which starts with `sk-ant-oat`. It lasts one year.
+3. In the same section, under Projects, choose the account of each project. A thread or a flow can use another one: on the screen, or with `claude_account` over MCP.
+
+The account of a thread is its own, else that of its project, else the default. It is looked up at the start of each turn, and the thread keeps which one each turn used.
+
+Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the website creates, replaces and deletes but cannot read. The database has only the name of the secret. For each turn the website gives the machine credentials for 15 minutes that read the secret of that account and no other. Only the owner replaces the token of the default account. A bot can add accounts, but nothing gives a token back.
+
+A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
 ## Cost alert
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { after } from "next/server";
+import { chooseClaudeAccount } from "@/lib/claude/accounts";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
@@ -17,7 +18,7 @@ function connected() {
   return current;
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "attachments" | "idempotency_key">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "claude_account_id" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
@@ -32,10 +33,17 @@ export async function launchThread(ownerId: string, task: Launch) {
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id" | "ask_first">,
+  { prompt: message, model, attachments, idempotency_key }: Omit<Launch, "project_id" | "ask_first" | "claude_account_id">,
 ) {
   const { router } = connected();
   await threadCore().send(threadId, { message, model, attachments, idempotency_key }, { kind: "owner", id: ownerId });
+  after(() => router.dispatch());
+}
+
+// A thread that waits because its account is out of limit starts at once with another one.
+export async function changeAccount(ownerId: string, threadId: string, accountId: string) {
+  const { router } = connected();
+  await chooseClaudeAccount(ownerId, { thread: threadId }, accountId);
   after(() => router.dispatch());
 }
 

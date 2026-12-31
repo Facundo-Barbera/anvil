@@ -15,9 +15,9 @@ export const GET = (request: Request) =>
     return answer(await threads.list(id, rehearsals), 200, { [MARK]: mark });
   });
 
-const start = draft.extend({ id: z.string().regex(/^thr_[0-9a-f]{32}$/), projectId: z.uuid().optional(), planFirst: z.boolean().optional() });
+const start = draft.extend({ id: z.string().regex(/^thr_[0-9a-f]{32}$/), projectId: z.uuid().optional(), planFirst: z.boolean().optional(), claudeAccountId: z.uuid().optional() });
 
 export const POST = (request: Request) =>
-  perform(request, start, (owner, { id, message, projectId, planFirst, ...task }) =>
-    launchThread(owner.id, { ...task, prompt: message, project_id: projectId, ask_first: planFirst, idempotency_key: id }),
+  perform(request, start, (owner, { id, message, projectId, planFirst, claudeAccountId, ...task }) =>
+    launchThread(owner.id, { ...task, prompt: message, project_id: projectId, ask_first: planFirst, claude_account_id: claudeAccountId, idempotency_key: id }),
   );

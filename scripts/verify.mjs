@@ -748,9 +748,34 @@ async function devServer(id) {
   ].join("\n"));
 }
 
+// Another Claude account, with a token that Claude does not know. The secret, the access of the machine to it and what
+// Claude Code says are real, and the thread has to name the account.
+async function refusedAccount(id) {
+  const name = "Rehearsal";
+  const message = "Answer only with: ready. Use no tools.";
+  const accounts = async () => (await call("list_claude_accounts", {})).claude_accounts;
+  const remove = () => call("remove_claude_account", { claude_account: name });
+  const listed = await accounts();
+  const standard = listed.find(({ is_default }) => is_default).claude_account;
+  if (listed.some(({ claude_account }) => claude_account === name)) await remove();
+  await call("add_claude_account", { name, token: `sk-ant-oat01-${randomBytes(48).toString("hex")}` });
+  try {
+    await call("reply", { thread_id: id, message, claude_account: name });
+    const refusal = await finished(id, viaMcp).then(() => "It ended without a failure", ({ message: said }) => said);
+    expect(refusal.includes(`Claude account "${name}"`), `${id}: the failure does not name the account: ${refusal}`);
+    const { state } = (await accounts()).find(({ claude_account }) => claude_account === name);
+    expect(state === "session_failed", `${id}: the account shows as ${state}`);
+    await call("reply", { thread_id: id, message, claude_account: standard });
+    const answer = await finished(id, viaMcp);
+    publish("A Claude account with a refused token was named, and its thread went on with another account", `${refusal}\nThen: ${answer}`);
+  } finally {
+    await remove();
+  }
+}
+
 const memoryAndDevServer = () =>
   rehearse("Rehearsal: a command runs out of memory, and then a dev server and a browser", EXHAUST, (id) =>
-    oneAfterAnother(() => outOfMemory(id), () => devServer(id)),
+    oneAfterAnother(() => outOfMemory(id), () => devServer(id), () => refusedAccount(id)),
   );
 
 const PLANNED = `Write the file planned.txt with the word planned in your workspace, and print it with cat.

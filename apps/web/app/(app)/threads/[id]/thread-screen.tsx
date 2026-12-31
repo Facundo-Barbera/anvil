@@ -8,7 +8,7 @@ import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { usePhone } from "@anvil/ui/phone";
 import type { ViewerFile } from "@anvil/ui/viewer";
-import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw } from "lucide-react";
+import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
@@ -22,9 +22,11 @@ import { useGoing } from "../../going";
 import { useLook } from "../../look";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
+import { until } from "../place";
 import { PlaceLabel, StateLabel } from "../state-label";
 import { SettleButton, ThreadMenu } from "../thread-menu";
 import { When } from "../when";
+import { ChooseAccount } from "./claude-account";
 import { Conversation } from "./conversation";
 import { Details, Files, Losses } from "./facts";
 import { History } from "./history";
@@ -76,15 +78,63 @@ const reasons: Record<FailureCode, string> = {
   step_failed: "A step of the project failed",
   stopped_by_owner: "You stopped this thread",
   rate_limited: "Claude reached its usage limit",
+  session_failed: "Claude refused the session of its account",
   workflow_invalid: "The project's workflow file has a mistake",
   access_unavailable: "The repository could not be opened",
   delivery_conflict: "Not delivered: conflict",
 };
 
-function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom } }: { thread: ThreadDetail }) {
+type NoticesProps = { thread: ThreadDetail; accounts: ThreadView["accounts"] };
+
+// The Claude account of the last turn cannot work: which one it is, and what to do about it.
+function AccountFailure({ thread, accounts }: NoticesProps) {
+  const { code, account, detail, resetsAt } = thread.failure!;
+  const limited = code === "rate_limited";
+  // Somebody may have chosen another account since, or stored a new token.
+  const { claude } = thread;
+  const solved = claude !== null && (claude.name !== account || claude.state === "connected");
+  return (
+    <Notice kind="error" title={limited ? `The Claude account ${account} ${solved ? "was" : "is"} out of limit` : `The session of the Claude account ${account} failed`}>
+      {detail && <p>Claude said: {detail}</p>}
+      {solved ? (
+        <p>{claude.name === account ? `${account} is connected again.` : `This thread now uses ${claude.name}.`} Write a message to continue it.</p>
+      ) : limited ? (
+        <p>
+          It can work again {resetsAt ? `from ${until(resetsAt)}` : "later"}. A message you send before waits until then.
+          {accounts.length > 1 && " To go on now, choose another account and write a message."}
+        </p>
+      ) : (
+        <p>
+          Store a new token for {account}{accounts.length > 1 && ", or choose another account"}. Then write a message to continue. What was done is kept.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <ChooseAccount thread={thread} accounts={accounts} />
+        <Button asChild>
+          <Link href="/settings/claude">
+            <UserRound aria-hidden />
+            Claude accounts
+          </Link>
+        </Button>
+      </div>
+    </Notice>
+  );
+}
+
+function Notices({ thread, accounts }: NoticesProps) {
+  const { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom, outOfLimit } = thread;
   const turn = turns.at(-1);
   return (
     <>
+      {outOfLimit && (
+        <Notice kind="warning" title={`Waiting: the Claude account ${outOfLimit.name} is out of limit`}>
+          <p>
+            It can work again from {until(outOfLimit.until)}, and this thread starts by itself then.
+            {accounts.length > 1 && " Choose another account to start it now."}
+          </p>
+          <ChooseAccount thread={thread} accounts={accounts} />
+        </Notice>
+      )}
       {waitingFor === "approval" && (
         <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
           <p>The work goes on when you approve it. If you ask for changes, Claude writes a new version.</p>
@@ -114,7 +164,8 @@ function Notices({ thread: { id, waitingFor, latestPlan, silentMs, longTask, tur
           <p>It keeps going by itself.</p>
         </Notice>
       )}
-      {failure && (
+      {failure?.account && <AccountFailure thread={thread} accounts={accounts} />}
+      {failure && !failure.account && (
         <Notice
           kind={failure.code === "stopped_by_owner" ? "info" : "error"}
           title={reasons[failure.code as FailureCode] ?? "The work stopped before it was done"}
@@ -179,7 +230,7 @@ export function ThreadScreen({ id }: { id: string }) {
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {
     setError(undefined);
-    void act(id, { startSeconds: null, silentMs: null, noRoom: null, ...change }, work).then((result) => setError(result.error));
+    void act(id, { startSeconds: null, silentMs: null, noRoom: null, outOfLimit: null, ...change }, work).then((result) => setError(result.error));
   };
 
   if (view === null && !summary) {
@@ -206,6 +257,7 @@ export function ThreadScreen({ id }: { id: string }) {
               <span className="truncate">
                 {known.projectName ?? "No project"}
                 {known.createdByName !== "you" && `, by ${known.createdByName}`}
+                {view?.thread.claude && `, Claude: ${view.thread.claude.name}`}
               </span>
             </>
           ) : (
@@ -225,7 +277,7 @@ export function ThreadScreen({ id }: { id: string }) {
         details={
           view ? (
             <>
-              <Details thread={view.thread} cost={view.cost} pace={view.pace} />
+              <Details thread={view.thread} cost={view.cost} pace={view.pace} accounts={view.accounts} />
               <Losses losses={view.thread.losses} />
               <Files files={view.files} />
               <History thread={view.thread} pushes={view.pushes} />
@@ -269,7 +321,7 @@ export function ThreadScreen({ id }: { id: string }) {
                 </div>
               </Notice>
             )}
-            <Notices thread={view.thread} />
+            <Notices thread={view.thread} accounts={view.accounts} />
           </Conversation>
         ) : (
           <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />

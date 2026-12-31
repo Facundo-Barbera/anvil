@@ -48,7 +48,7 @@ export function toThreadError(error: PostgrestError) {
 }
 
 // A thread with the messages that did not reach its agent yet.
-const THREAD = "*, machine_report, undelivered:thread_messages(id, message, created_at)";
+const THREAD = "*, machine_report, claude, undelivered:thread_messages(id, message, created_at)";
 
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
@@ -94,6 +94,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_repository: input.repository,
         p_delivery: input.delivery,
         p_attachments: input.attachments,
+        p_claude_account_id: input.claude_account_id,
       });
       let { data, error } = await create();
       // The same thread was asked for twice at once, and the other one made it. Asking again finds it.

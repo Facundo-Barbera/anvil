@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { loadView } from "@/app/(app)/threads/[id]/load";
 import { answer } from "@/lib/http";
-import { continueThread, stopMachine } from "@/lib/machines/owner";
+import { changeAccount, continueThread, stopMachine } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
 import { draft, perform } from "@/lib/threads/requests";
 import { threadCore } from "@/lib/threads/server";
@@ -29,6 +29,7 @@ const change = z.discriminatedUnion("action", [
       read: z.int().positive().optional(),
     }),
   }),
+  z.object({ action: z.literal("account"), account: z.uuid() }),
   z.object({ action: z.literal("stop") }),
   z.object({ action: z.literal("cancel"), reason: z.string().trim().optional() }),
 ]);
@@ -36,6 +37,7 @@ const change = z.discriminatedUnion("action", [
 export async function POST(request: Request, { params }: Context) {
   const { id } = await params;
   return perform(request, change, async (owner, input) => {
+    if (input.action === "account") return changeAccount(owner.id, id, input.account);
     if (input.action === "stop") return stopMachine(owner.id, id);
     if (input.action === "cancel") {
       return void (await threadCore().transition(id, { action: "cancel", reason: input.reason || undefined }, { kind: "owner", id: owner.id }));

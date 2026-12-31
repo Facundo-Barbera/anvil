@@ -4,14 +4,16 @@ import { Choice } from "@anvil/ui/choice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { Plus } from "lucide-react";
 import { useState } from "react";
+import type { ClaudeAccount } from "@/lib/claude/accounts";
 import type { Named } from "@/lib/delegation/sources";
 import { AddProject } from "../add-project";
+import { ClaudeChoice } from "../claude-choice";
 import { useGoing } from "../going";
 import { ThreadList } from "../thread-list";
 import { useThreads } from "../thread-store";
 import { ThreadComposer, type Written } from "./thread-composer";
 
-export function NewThread({ projects, asked }: { projects: Named[]; asked?: string }) {
+export function NewThread({ projects, accounts, asked }: { projects: Named[]; accounts: ClaudeAccount[]; asked?: string }) {
   const { go } = useGoing();
   const { threads, start } = useThreads();
   // Without a project in the address it is that of the last thread.
@@ -20,13 +22,14 @@ export function NewThread({ projects, asked }: { projects: Named[]; asked?: stri
     return projects.find(({ id }) => id === wanted)?.id ?? "";
   });
   const [planFirst, setPlanFirst] = useState(false);
+  const [claudeAccountId, setAccount] = useState<string>();
   const [adding, setAdding] = useState(false);
 
   // The browser names the thread, so that it has its address and takes more text from this moment.
   async function send(written: Written) {
     const id = `thr_${crypto.randomUUID().replaceAll("-", "")}`;
     const project = projects.find((item) => item.id === projectId);
-    start(id, written, { projectId: project?.id ?? null, projectName: project?.name ?? null, planFirst });
+    start(id, written, { projectId: project?.id ?? null, projectName: project?.name ?? null, planFirst, claudeAccountId });
     go(`/threads/${id}`);
     return {};
   }
@@ -52,6 +55,7 @@ export function NewThread({ projects, asked }: { projects: Named[]; asked?: stri
               { value: "plan", label: "Plan first", note: "you approve it" },
             ]}
           />
+          <ClaudeChoice accounts={accounts} project={projects.find(({ id }) => id === projectId)?.name} value={claudeAccountId} onChange={setAccount} />
         </ThreadComposer>
         <AddProject open={adding} onOpenChange={setAdding} onAdded={setProjectId} />
         <section aria-label="Your threads" className="grid gap-3 pt-2 desk:hidden">

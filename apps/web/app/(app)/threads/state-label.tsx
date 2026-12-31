@@ -19,7 +19,7 @@ const looks: Record<ThreadSummary["state"], Look> = {
 // How many files of a conflict have room next to a thread. Its page says all of them.
 const NAMED = 3;
 
-export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, conflict, startSeconds, noRoom }: ThreadSummary): Look {
+export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, conflict, startSeconds, noRoom, outOfLimit }: ThreadSummary): Look {
   if (stopped) return { icon: Square, word: "Stopped", short: "Stopped" };
   if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
   if (notPushed) return { icon: TriangleAlert, word: "Done, not pushed", short: "Not pushed" };
@@ -29,6 +29,7 @@ export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, confli
     return { icon: GitMerge, word: `Not delivered: conflict${files && ` in ${files}`}`, short: "Not delivered" };
   }
   if (state === "running") return looks.running;
+  if (outOfLimit) return { icon: Hourglass, word: `Waiting, ${outOfLimit.name} is out of limit`, short: "Out of limit" };
   if (noRoom) return { icon: Hourglass, word: "Waiting for room in AWS", short: "No room" };
   if (startSeconds !== null) return { ...looks.queued, word: `Starting, about ${startSeconds} s` };
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];

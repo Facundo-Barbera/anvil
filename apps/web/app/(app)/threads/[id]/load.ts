@@ -1,4 +1,5 @@
 import "server-only";
+import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { describeAudit, listAudit } from "@/lib/audit/log";
 import { threads } from "@/lib/delegation/sources";
 import { filesToView } from "@/lib/files";
@@ -10,10 +11,11 @@ export async function loadView(owner: Owner, id: string) {
   const found = await threads.get(owner.id, id);
   if (!found) return null;
   const { mark, pace, thread, parts, artifacts, cost } = found;
-  const [files, pushes] = await Promise.all([
+  const [files, pushes, accounts] = await Promise.all([
     filesToView(artifacts.length > 0 || attachedTo(thread)),
     // Only a thread that may write has pushed.
     thread.access === "write" ? listAudit(owner.email, { threadId: id }) : null,
+    listClaudeAccounts(owner.id),
   ]);
   return {
     mark,
@@ -26,6 +28,7 @@ export async function loadView(owner: Owner, id: string) {
       .map((entry) => ({ id: entry.id, at: entry.occurred_at, title: describeAudit(entry) })),
     messages: messagesOf(thread, parts, files),
     sent: sentOf(thread, files),
+    accounts,
   };
 }
 

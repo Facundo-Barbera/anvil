@@ -8,7 +8,7 @@ import { ORIGIN } from "@/lib/mcp/links";
 import { turnPlans } from "@/lib/plans/turns";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
-import { claudeSecretAccess, e2eTokenHash, threadStorageAccess } from "./aws";
+import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, threadStorageAccess } from "./aws";
 import { createRouter } from "./router";
 
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
@@ -75,6 +75,7 @@ function connect(settings: Settings) {
     machines,
     artifacts,
     repositories,
+    claudeTokens: claudeTokenStore(access, settings.claudeSecret),
     router,
     cleanup: machineCleanup(queue, router.saveBoot),
     e2eTokenHash: e2eTokenHash(access),
