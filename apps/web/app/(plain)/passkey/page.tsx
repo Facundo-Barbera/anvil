@@ -3,10 +3,10 @@ import { Card } from "@anvil/ui/card";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, KeyRound, LogOut, Trash2 } from "lucide-react";
+import { ArrowLeft, KeyRound, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { When } from "@/app/(app)/threads/when";
-import { signOut } from "@/app/actions";
+import { SignOut } from "@/app/sign-out";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
@@ -62,12 +62,7 @@ export default async function Passkey() {
             </Link>
           </Button>
         ) : (
-          <form action={signOut}>
-            <Button type="submit">
-              <LogOut aria-hidden />
-              Cancel and sign out
-            </Button>
-          </form>
+          <SignOut>Cancel and sign out</SignOut>
         )}
       </Card>
     </>

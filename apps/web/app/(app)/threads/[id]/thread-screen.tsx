@@ -10,7 +10,7 @@ import { usePhone } from "@anvil/ui/phone";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
@@ -20,6 +20,7 @@ import { useDraft } from "../../drafts";
 import { FileGroup } from "../../file-group";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
+import { useLooking } from "../../news";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { until } from "../place";
@@ -184,11 +185,6 @@ function filesOf({ messages, sent, files }: ThreadView) {
   return [...new Map([...attached, ...files].map((file) => [file.id, file])).values()];
 }
 
-function watchPage(changed: () => void) {
-  document.addEventListener("visibilitychange", changed);
-  return () => document.removeEventListener("visibilitychange", changed);
-}
-
 export function ThreadScreen({ id }: { id: string }) {
   const { threads, views, refused, load, act, see } = useThreads();
   const { go, layer, show, hide } = useGoing();
@@ -203,7 +199,7 @@ export function ThreadScreen({ id }: { id: string }) {
   const files = useMemo(() => (view ? filesOf(view) : []), [view]);
   const renew = useCallback(() => load(id), [id, load]);
 
-  const looking = useSyncExternalStore(watchPage, () => !document.hidden, () => false);
+  const looking = useLooking();
   const unread = view?.thread.unread ? view.thread.version : null;
 
   const missing = view === undefined || (view !== null && summary !== undefined && view.thread.updatedAt < summary.updatedAt);

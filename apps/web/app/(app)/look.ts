@@ -38,16 +38,19 @@ async function renewed() {
   await read("/api/session", AbortSignal.timeout(LOST_READ_MS));
 }
 
-// Asks the database and not the website, whose computing time is limited. This is what every open page asks all the time.
-async function askLook({ marks, rehearsals, thread, turn, from, seen, run }: Asked): Promise<Look | null> {
+// Asks the database and not the website, whose computing time is limited.
+export async function askAsMe<T>(name: string, args: Record<string, unknown>): Promise<T | null> {
   const mine = () => openSession(sessionIn(cookies()));
   if ((mine()?.endsAt ?? 0) - Date.now() < RENEW_MS && Date.now() - renewedAt >= RENEW_MS) await renewed();
   const { url, key } = supabaseConfig();
-  const args = { p_marks: marks, p_rehearsals: rehearsals, p_thread_id: thread, p_turn: turn, p_from: from, p_seen: seen, p_run_id: run };
-  const response = await askDatabase({ url, apikey: key }, "look_as_me", args, LOST_READ_MS, mine()?.token).catch(() => null);
+  const response = await askDatabase({ url, apikey: key }, name, args, LOST_READ_MS, mine()?.token).catch(() => null);
   if (response && [401, 403].includes(response.status)) await renewed();
   return response?.ok ? await response.json().catch(() => null) : null;
 }
+
+// What every open page asks all the time.
+const askLook = ({ marks, rehearsals, thread, turn, from, seen, run }: Asked) =>
+  askAsMe<Look>("look_as_me", { p_marks: marks, p_rehearsals: rehearsals, p_thread_id: thread, p_turn: turn, p_from: from, p_seen: seen, p_run_id: run });
 
 async function look() {
   clearTimeout(timer);
@@ -79,8 +82,8 @@ export function lookNow() {
 
 const back = () => document.hidden || lookNow();
 
-// One question for everything that an open page shows, while somebody looks at it. A page in the background asks nothing,
-// and catches up in the moment it is seen again.
+// One question for everything that an open page shows, while somebody looks at it. A page in the background asks
+// nothing here, see news.ts, and catches up in the moment it is seen again.
 export function useLook(watch: Watch | null) {
   const latest = useRef(watch);
   useEffect(() => {

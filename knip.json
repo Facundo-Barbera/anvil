@@ -9,7 +9,11 @@
         "psql"
       ]
     },
-    "apps/web": {},
+    "apps/web": {
+      "entry": [
+        "public/sw.js"
+      ]
+    },
     "apps/worker": {
       "entry": [
         "src/main.ts",

@@ -43,5 +43,5 @@ export async function proxy(request: NextRequest) {
 
 // Every route under /api asks who calls by itself, so this would only do the same work twice.
 export const config = {
-  matcher: ["/((?!api/|_next/static/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|manifest\\.webmanifest$|icon-[a-z0-9-]+\\.png$).*)"],
+  matcher: ["/((?!api/|_next/static/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|manifest\\.webmanifest$|sw\\.js$|icon-[a-z0-9-]+\\.png$).*)"],
 };
