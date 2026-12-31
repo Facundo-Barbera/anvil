@@ -1,3 +1,3 @@
 # Review loop note
 
-A review gate is a job that checks the work of an earlier job and, while it returns `passed: false`, holds back the jobs that need it and can send the work back to be redone.
+A review gate with `on_fail: { goto: "build" }` sends the work back to the earlier step with feedback until it approves.
