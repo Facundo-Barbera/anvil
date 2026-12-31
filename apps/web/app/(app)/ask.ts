@@ -24,12 +24,13 @@ async function leftOut(response: Response | null) {
   await new Promise(() => {});
 }
 
-export async function read<T>(path: string): Promise<{ data: T | null } | null> {
-  const response = await fetch(path, { cache: "no-store" }).catch(() => null);
+// `mark` says which state of a list the answer is, see look.ts.
+export async function read<T>(path: string, signal?: AbortSignal): Promise<{ data: T | null; mark?: string | null } | null> {
+  const response = await fetch(path, { cache: "no-store", signal }).catch(() => null);
   await leftOut(response);
   if (response?.status === 404) return { data: null };
   const data = response?.ok ? await response.json().catch(() => null) : null;
-  return data && { data };
+  return data && { data, mark: response!.headers.get("x-anvil-mark") };
 }
 
 // One request that fails would leave a person in front of an empty thread until the next look, 10 s later.

@@ -11,6 +11,7 @@ import { FlowsScreen } from "./flows/flows-screen";
 import { RunScreen } from "./flows/run-screen";
 import { AppLink, Going, runIn, threadIn, useGoing } from "./going";
 import { Jump } from "./jump";
+import { lookNow } from "./look";
 import { addressOf, pages } from "./pages";
 import { RunStore, useRuns } from "./run-store";
 import { sections } from "./settings/sections";
@@ -51,7 +52,7 @@ type FrameProps = { projects: Named[]; collapsed: boolean; children: ReactNode }
 function Frame({ projects, collapsed: left, children }: FrameProps) {
   const [collapsed, setCollapsed] = useCollapsed(left);
   const { path, layer, show, hide } = useGoing();
-  const { threads, refresh, see } = useThreads();
+  const { threads, see } = useThreads();
   const { owed } = useRuns();
   const mac = useSyncExternalStore(never, () => navigator.platform.startsWith("Mac"), () => false);
   const shown = useRef(path);
@@ -63,9 +64,9 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
     for (const { id, version } of takeSeen(threads)) see(id, version);
   }, [threads, see]);
   useEffect(() => {
-    if (shown.current !== path) void refresh();
+    if (shown.current !== path) lookNow();
     shown.current = path;
-  }, [path, refresh]);
+  }, [path]);
 
   return (
     <>
@@ -145,12 +146,12 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
   );
 }
 
-type ShellProps = FrameProps & { threads: ThreadSummary[] };
+type ShellProps = FrameProps & { threads: ThreadSummary[]; mark: string };
 
-export function Shell({ threads, projects, collapsed, children }: ShellProps) {
+export function Shell({ threads, mark, projects, collapsed, children }: ShellProps) {
   return (
     <Going>
-      <ThreadStore initial={threads}>
+      <ThreadStore initial={threads} mark={mark}>
         <RunStore>
           <Frame projects={projects} collapsed={collapsed}>
             {children}

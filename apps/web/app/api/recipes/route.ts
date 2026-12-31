@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { answer } from "@/lib/http";
+import { MARK, runsMark } from "@/lib/look";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { listRuns, startForPerson, turn } from "@/lib/recipes/view";
 import { requireAccess } from "@/lib/session";
@@ -9,7 +10,11 @@ import { withTimes } from "@/lib/timing";
 // A start also moves the run on, and that can take as long as GitHub does.
 export const maxDuration = 300;
 
-export const GET = () => withTimes(async () => answer(await listRuns(await requireAccess("passkey"))));
+export const GET = () => withTimes(async () => {
+    const owner = await requireAccess("passkey");
+    const mark = await runsMark(owner);
+    return answer(await listRuns(owner), 200, { [MARK]: mark });
+  });
 
 const about = { projectId: z.uuid(), recipe: z.string() };
 const change = z.discriminatedUnion("action", [

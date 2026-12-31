@@ -12,12 +12,12 @@ import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } 
 import { answererOf, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
-type Row = RecipeRun & { project: { name: string; repository: string | null }; client: { name: string } | null };
+type Row = RecipeRun & { mark?: string; project: { name: string; repository: string | null }; client: { name: string } | null };
 
-const runsOf = ({ id }: Owner) =>
+const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
-    .select("*, project:projects(name, repository), client:clients(name)")
+    .select(`*, project:projects(name, repository), client:clients(name)${more}`)
     .eq("owner_id", id);
 
 async function joinedRecords(runIds: string[]) {
@@ -109,7 +109,7 @@ export async function listRuns(owner: Owner): Promise<RunSummary[]> {
 }
 
 async function ownRun(owner: Owner, id: string) {
-  const { data, error } = await runsOf(owner).eq("id", id).maybeSingle<Row>();
+  const { data, error } = await runsOf(owner, ", mark:run_mark").eq("id", id).maybeSingle<Row>();
   if (error) throw new Error(`Loading the run failed: ${error.code}`);
   return data;
 }
@@ -132,7 +132,7 @@ export async function getRun(owner: Owner, id: string) {
   }
   // One from before anvil stored the scripts has no code to show.
   const stored = run.recipe_id !== null;
-  return { ...present(run, recipe, records), stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  return { ...present(run, recipe, records), mark: run.mark ?? null, stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;

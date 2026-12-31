@@ -4,18 +4,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import type { Placing } from "@/lib/threads/types";
 import type { ActionResult } from "./action-dialog";
-import { errand, every, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
+import { errand, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
+import { useLook } from "./look";
 import type { ThreadView } from "./threads/[id]/load";
 import { changeOf, whereItWas, wordsOf } from "./threads/place";
 import { viewOf, type Starting } from "./threads/starting";
 import { deliver, type Written } from "./threads/thread-composer";
 
-const LIST_MS = 10_000;
-const RECENT = 8;
-const AT_ONCE = 4;
-// Who leaves a page before this does not need them. The server would finish them all the same, and the next page would
-// wait behind them.
-const STAYS_MS = 1_000;
 const UNDO_MS = 10_000;
 
 export type Change = Partial<ThreadView["thread"]>;
@@ -66,7 +61,7 @@ export function useThreads() {
 }
 
 // Keeps the threads in the browser, so that opening one never waits for the server.
-export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; children: ReactNode }) {
+export function ThreadStore({ initial, mark, children }: { initial: ThreadSummary[]; mark: string; children: ReactNode }) {
   const [known, setThreads] = useState(initial);
   const [loaded, setViews] = useState<Store["views"]>({});
   // Threads that were sent from here. What anvil says about them takes their place.
@@ -81,6 +76,8 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   const [moved, setMoved] = useState<Store["moved"]>(null);
   const [rehearsals, setRehearsals] = useState<Store["rehearsals"]>("left out");
   const withRehearsals = useRef(false);
+  // Which state of the list this is.
+  const listed = useRef<string | null>(mark);
 
   const load = useCallback((id: string) => {
     const under = loading.current.get(id);
@@ -105,6 +102,7 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
     const answer = await read<ThreadSummary[]>(all ? "/api/threads?rehearsals" : "/api/threads");
     const { data } = answer ?? {};
     if (!data || asked !== changes.current || all !== withRehearsals.current) return;
+    listed.current = answer?.mark ?? null;
     if (all) setRehearsals("here");
     setThreads((current) => {
       const known = new Map(current.map((thread) => [thread.id, thread]));
@@ -257,29 +255,12 @@ export function ThreadStore({ initial, children }: { initial: ThreadSummary[]; c
   }, [known, starting]);
   const views = useMemo(() => ({ ...starting, ...loaded }), [starting, loaded]);
 
-  useEffect(() => every(LIST_MS, refresh), [refresh]);
-
-  // The most recent threads are ready before they are opened. A slow one holds back only its own place, and not the ones after it.
-  useEffect(() => {
-    const waiting = initial.filter(({ place }) => place === "current").slice(0, RECENT);
-    const next = async () => {
-      for (let thread = waiting.shift(); thread; thread = waiting.shift()) await load(thread.id);
-    };
-    const stays = setTimeout(() => {
-      for (let place = 0; place < AT_ONCE; place += 1) void next();
-    }, STAYS_MS);
-    return () => clearTimeout(stays);
-    // Only what the page came with.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // A kept thread that moved on is loaded again.
-  useEffect(() => {
-    for (const { id, updatedAt } of known) {
-      const view = loaded[id];
-      if (view && view.thread.updatedAt < updatedAt) void load(id);
-    }
-  }, [known, loaded, load]);
+  useLook({
+    ask: () => (withRehearsals.current ? { rehearsals: "1" } : {}),
+    hear: (look, asked) => {
+      if (look && asked.marks && Boolean(asked.rehearsals) === withRehearsals.current && look.threads !== listed.current) void refresh();
+    },
+  });
 
   const store = useMemo(
     () => ({ threads, views, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals }),

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { threads } from "@/lib/delegation/sources";
 import { answer } from "@/lib/http";
+import { MARK, threadsMark } from "@/lib/look";
 import { launchThread } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
 import { draft, perform } from "@/lib/threads/requests";
@@ -9,7 +10,9 @@ import { withTimes } from "@/lib/timing";
 export const GET = (request: Request) =>
   withTimes(async () => {
     const { id } = await requireAccess("passkey");
-    return answer(await threads.list(id, new URL(request.url).searchParams.has("rehearsals")));
+    const rehearsals = new URL(request.url).searchParams.has("rehearsals");
+    const mark = await threadsMark(id, rehearsals);
+    return answer(await threads.list(id, rehearsals), 200, { [MARK]: mark });
   });
 
 const start = draft.extend({ id: z.string().regex(/^thr_[0-9a-f]{32}$/), projectId: z.uuid().optional() });
