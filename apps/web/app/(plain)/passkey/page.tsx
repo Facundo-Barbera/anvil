@@ -1,7 +1,6 @@
 import { Button } from "@anvil/ui/button";
 import { Card } from "@anvil/ui/card";
 import { Item, ItemList } from "@anvil/ui/item-list";
-import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, KeyRound, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -17,19 +16,20 @@ import { EnrollPasskey } from "./enroll-passkey";
 export default async function Passkey() {
   const { access, email, id: userId } = await requireAccess("code", "passkey");
   const supabase = await serverClient();
-  const [{ data: passkeys, error }, { data: person }] = await Promise.all([
+  const [{ data: passkeys, error }, { data: person, error: unknown }] = await Promise.all([
     supabase.auth.passkey.list(),
     adminClient().from("people").select("github_login").eq("user_id", userId).maybeSingle<{ github_login: string | null }>(),
   ]);
+  if (error) throw new Error(`The passkeys could not be loaded: ${error.code ?? error.name}`);
+  if (unknown) throw new Error(`The person could not be loaded: ${unknown.code}`);
 
   return (
     <>
       <PageHeader title="Your passkeys" />
       <Card>
         <p>{person?.github_login ? `@${person.github_login}` : email}</p>
-        {error && <Notice kind="error" title="Your passkeys could not be loaded" />}
-        {passkeys?.length === 0 && <p className="text-sm text-muted-foreground">You have no passkeys yet.</p>}
-        {passkeys && passkeys.length > 0 && (
+        {passkeys.length === 0 && <p className="text-sm text-muted-foreground">You have no passkeys yet.</p>}
+        {passkeys.length > 0 && (
           <ItemList>
             {passkeys.map(({ id, friendly_name, created_at }) => (
               <Item
@@ -58,7 +58,7 @@ export default async function Passkey() {
             ))}
           </ItemList>
         )}
-        {access === "code" && passkeys && passkeys.length > 0 && <PasskeyButton />}
+        {access === "code" && passkeys.length > 0 && <PasskeyButton />}
         <EnrollPasskey />
         {access === "passkey" ? (
           <Button asChild>

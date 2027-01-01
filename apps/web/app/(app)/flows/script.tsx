@@ -14,7 +14,7 @@ import type { Offered, StartOptions } from "@/lib/recipes/view";
 import { every, LOST_READ_MS, post, readSurely } from "../ask";
 import { useDraft } from "../drafts";
 import { useRuns } from "../run-store";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 
 const AGAIN_MS = 3_000;
 

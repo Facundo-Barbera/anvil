@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { readAccess, type Access } from "@/lib/access";
-import { claimsOf, SessionUnknown, type Claims } from "@/lib/claims";
+import { claimsOf, type Claims } from "@/lib/claims";
 import { notAnswering } from "@/lib/not-answering";
 import { supabaseConfig } from "@/lib/supabase/config";
 import { supabaseFetch } from "@/lib/supabase/fetch";
@@ -41,8 +41,8 @@ export async function proxy(request: NextRequest) {
   try {
     claims = await claimsOf(request.cookies.getAll(), connect);
   } catch (error) {
-    if (!(error instanceof SessionUnknown)) throw error;
-    console.error(error.message);
+    // Whatever it was, an error that leaves here is a plain text to the person.
+    console.error(error instanceof Error ? error.message : "The session could not be checked");
     // A session that was renewed on the way goes with it. The one before it is no longer good.
     return withCookies(notAnswering(), response);
   }

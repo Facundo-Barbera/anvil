@@ -23,7 +23,7 @@ import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
 

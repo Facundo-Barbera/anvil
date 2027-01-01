@@ -54,7 +54,7 @@ export async function listSecrets(ownerId: string): Promise<Secret[]> {
 }
 
 export async function missingSecrets(ownerId: string): Promise<MissingSecret[]> {
-  const { data, error } = await adminClient().rpc("missing_secrets", { p_owner: ownerId });
+  const { data, error } = await adminClient().rpc("missing_secrets", { p_owner: ownerId }, { get: true });
   if (error) throw new Error(`Loading the missing secrets failed: ${error.code}`);
   return data;
 }
