@@ -96,7 +96,7 @@ function present(thread: ListedThread) {
 
 export type BotThread = ReturnType<typeof present>;
 
-const actor = (bot: BotIdentity): Actor => ({ kind: "bot", id: bot.id });
+const actor = (bot: BotIdentity): Actor => (bot.verifying ? { kind: "owner", id: bot.ownerId } : { kind: "bot", id: bot.id });
 
 export async function findProject(bot: BotIdentity, name: string) {
   let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId).is("access_lost_at", null);

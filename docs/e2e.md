@@ -39,7 +39,7 @@ A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` ne
 
 - **Who gets it:** only a step that its run still waits for, of a job that declares it, in a run with write access to the project (`getsSession` in the same file).
 - **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
-- **What it opens:** only the two test people, and nothing else of anvil. Deleting `anvil/e2e-token` turns it off too.
+- **What it opens:** the two test people. In the last check of a plan it also [reads the MCP](recipes.md#what-the-last-check-reads). Deleting `anvil/e2e-token` turns the sessions off too.
 - **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).
 
 | Status | Meaning |

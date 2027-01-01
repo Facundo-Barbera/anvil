@@ -64,6 +64,20 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 - Only a step with `owner_decides` asks the owner something.
 - The input `plan` of the recipe has the thread and version of the plan, and is how its page finds the runs. A recipe that was already made from that version is started as it is, so an edit stays. A newer version of the plan is a newer version of the recipe.
 
+### What the last check reads
+
+The last check of a flow made from a plan for anvil can read anvil over MCP without a passkey or a bot token. The ticket in `ANVIL_TEST_SESSION`, which also opens its [test sessions](e2e.md#in-a-job-of-a-flow), is its bearer at `/api/mcp`. anvil tells the check how (`READS_ANVIL` in `packages/server/src/recipes/session.ts`).
+
+- It reads as the owner of the run: the test account for a run of its own, otherwise the person whose recipes it is about. Only the project of the run, and the recipes for every project.
+- It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this check has `flow_history`: a thread has a tool with the same name on its machine.
+- It works while the turn of the check runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
+
+```bash
+printf 'header = "Authorization: Bearer %s"\n' "$ANVIL_TEST_SESSION" | curl --config - -sS https://anvil.bixku.dev/api/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"flow_history","arguments":{}}}'
+```
+
 ## Stored recipes
 
 | Table | What it keeps |

@@ -6,6 +6,7 @@ import { planChanges, planContent, planDraft } from "../plans/index";
 import { WHOLE_PLAN } from "../plans/outline";
 import type { BotIdentity } from "../tokens/authenticate";
 import { botTokens } from "./bot-tokens";
+import { flowHistory } from "../recipes/history";
 import { botClaudeAccounts } from "./claude-accounts";
 import { reviewUrl, runUrl, threadUrl } from "./links";
 import { botPlans } from "./plans";
@@ -703,6 +704,21 @@ export const tools = [
         recipe_run_id ? botRecipes.get(bot, recipe_run_id).then((run) => [run]) : all ? botRecipes.listOpen(bot) : [],
       ]);
       return { threads: found.map(statusOf), recipe_runs: runs };
+    },
+  }),
+  tool({
+    name: "flow_history",
+    description:
+      "Read how long the flows of this project took, in minutes:seconds. Without runs it lists the newest ones, 20 at a time. With runs it gives for each one its total, its gaps and every step and round.",
+    input: z.strictObject({
+      runs: z.array(z.string()).default([]).describe("Ids of flows, such as run_..."),
+      before: z.iso.datetime({ offset: true }).optional().describe("For older ones in the list: the started_at of the last one you got"),
+    }),
+    output: z.object({ runs: z.array(z.looseObject({ id: z.string() })) }),
+    annotations: reads,
+    async run({ runs, before = null }, { bot }) {
+      // Only offered to a check, whose thread says which flows it reads.
+      return flowHistory(bot.verifying!.threadId, { runs, before });
     },
   }),
   tool({
