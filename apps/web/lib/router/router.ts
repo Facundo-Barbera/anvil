@@ -77,7 +77,7 @@ const after = (ms: number) => new Date(Date.now() + ms);
 
 // A worker from before the choice knows opus and sonnet, in medium.
 const knowsChoices = (value: unknown) => isRecord(value) && value.choices === true;
-const isEarlier = ({ model, effort }: Pick<ModelChoice, "model" | "effort">) => model !== "fable" && effort === defaultChoice.effort;
+const isEarlier = ({ model, effort }: Pick<ModelChoice, "model" | "effort">) => (model === "opus" || model === "sonnet") && effort === defaultChoice.effort;
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 

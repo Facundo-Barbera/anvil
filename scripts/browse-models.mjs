@@ -29,6 +29,8 @@ export async function useModels({ open, check, shoot, wide, nonce }) {
     const fast = page.getByRole("menuitemcheckbox", { name: /^Fast mode/ });
     check("Fast mode is not available for Opus", (await fast.getAttribute("aria-disabled")) === "true", await fast.innerText());
     await shoot(page, "12-models");
+    const mythos = page.getByRole("menuitemradio", { name: /^Mythos/ });
+    check("Mythos can be chosen", (await mythos.count()) === 1 && (await mythos.getAttribute("aria-disabled")) !== "true");
     await page.getByRole("menuitemradio", { name: /^Fable/ }).click();
     const said = await fast.innerText();
     check("Fast mode of Fable says that it takes usage credits before it is on", said.includes("usage credits") && (await fast.getAttribute("aria-checked")) === "false", said);

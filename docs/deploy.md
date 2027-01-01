@@ -51,7 +51,7 @@ Both jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recip
 | No room, then messages | `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS. The thread waits through four tries, says why, and starts by itself. One message arrives while it is queued and one while it runs, and both are done in that same turn. Meanwhile it cannot be settled |
 | Late message | The turn ends before the message is read, and it starts the next one |
 | Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the e2e user, with Sonnet in low for the work, and then does it without asking again |
-| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Fast mode on Fable is not tried, because it is paid with usage credits |
+| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Mythos is not tried, because it needs a verified account. Fast mode on Fable is not tried, because it is paid with usage credits |
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 
@@ -224,7 +224,7 @@ anvil hides the values in what it shows and keeps, and does not deliver a commit
 
 ## Models
 
-`packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet` and `fable` stay when a version changes, because recipes and bots use them.
+`packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
 
 The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
 
