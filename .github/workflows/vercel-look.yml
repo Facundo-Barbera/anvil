@@ -1,0 +1,33 @@
+name: Vercel look
+
+# Reads the CPU that Vercel counts and how long its functions took. It is temporary. Its log is public, so it prints only numbers.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions: {}
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      TEAM: ${{ vars.VERCEL_ORG_ID }}
+      PROJECT: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - run: |
+          npm install --global --ignore-scripts --no-audit --no-fund --silent vercel@69.10.0
+          until="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; since="$(date -u -d "-29 minutes" +%Y-%m-%dT%H:%M:%SZ)"; echo "From $since to $until"
+          ask() { { echo "== $*"; vercel metrics "$@" --project "$PROJECT" --scope "$TEAM" --token "$VERCEL_TOKEN" --since "$since" --until "$until" --limit 30 2>&1 | head -50; } > "$RUNNER_TEMP/$RANDOM$RANDOM" || true; }
+          ask vercel.function_invocation.function_cpu_time_ms --aggregation sum &
+          ask vercel.function_invocation.count --group-by http_status &
+          ask vercel.function_invocation.function_duration_ms --aggregation p95 --group-by route &
+          ask vercel.request.count --group-by http_status &
+          { echo "== usage"; vercel billing usage --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | head -60; } > "$RUNNER_TEMP/usage" &
+          { echo "== project"; printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - -sS "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" | jq -c '{paused, live, softBlock: .softBlock}'; 
+            printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - -sS "https://api.vercel.com/v2/teams/$TEAM" | jq -c '{plan: .billing.plan, status: .billing.status, softBlock: .softBlock}'; } > "$RUNNER_TEMP/project" &
+          wait
+          find "$RUNNER_TEMP" -maxdepth 1 -type f -size +0 -exec grep -l '^== ' {} + | xargs cat
