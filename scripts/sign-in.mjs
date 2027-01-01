@@ -163,8 +163,9 @@ async function checkTestPeople() {
   check("A session that was signed out cannot be renewed", left.ok && !replayed.ok, `${left.status}, ${replayed.status}`);
 }
 
+// CloudFront sends this address to the backend, so the website has no part in it.
 const listProjects = (as) =>
-  fetch(`${SITE}/api/mcp`, {
+  fetch(`http://127.0.0.1:${MCP_PORT}/api/mcp`, {
     method: "POST",
     headers: { ...(as && { Authorization: `Bearer ${as}` }), "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
