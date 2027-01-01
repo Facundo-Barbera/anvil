@@ -7,6 +7,7 @@ import { useAccess } from "./browse-access.mjs";
 import { useFlows } from "./browse-flows.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
 import { useTokens } from "./browse-tokens.mjs";
+import { chosenOf, isChosen, markFailed, sayHowToRepeat } from "./checks.mjs";
 import { E2E, e2eToken, KEEP_MACHINE, query, signInAs } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
@@ -62,6 +63,7 @@ function deployed() {
   return `${tag.replace("refs/tags/", "")} (${commit})`;
 }
 
+sayHowToRepeat("browser");
 const browser = await chromium.launch();
 const nonce = randomInt(100_000, 1_000_000);
 const crashes = [];
@@ -1058,35 +1060,53 @@ const problems = [];
 try {
   const [first, second] = [await answered("one"), await answered("two")];
   const attempt = (what, work) => work().catch((error) => void problems.push(`${what}: ${error.message}`));
-  // One machine for the whole check. It is still on for the picture of the machines, and the last part stops it.
-  const long = await attempt("A long answer", readALongAnswer);
-  if (long) await attempt("Writing while it works", () => writeWhileItWorks(long.path));
-  await attempt("The pictures", () => photograph(first));
-  if (long) await attempt("Stopping it", () => stopWhileItWorks(long.path));
-  // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
-  // A failure here does not keep the phones from being looked at.
-  const times = (await attempt("Measuring", () => measure(first, second))) ?? [];
-  await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
-  await attempt("What a thread can reach", () => useAccess({ site: SITE, open, check, wide: WIDE, nonce, sessionOf }));
-  await attempt("Signing in", openSignIn);
-  await attempt("Signed-in pages", openSignedIn);
-  await attempt("New threads", beginOnAPhone);
-  await attempt("Before a thread exists", useBeforeItExists);
-  const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS, works: long && path.basename(long.path) };
-  problems.push(...(await usePlaces(places)));
-  if (long) {
+  // Every failure while a part runs is of the check with that name, which then has to run again.
+  const broken = () => problems.length + crashes.length + checks.filter(({ passed }) => !passed).length;
+  if (broken()) markFailed(...chosenOf("browser"));
+  const part = async (name, work) => {
+    if (!isChosen(name)) return;
+    const before = broken();
+    await work();
+    if (broken() > before) markFailed(name);
+  };
+  // One machine for the whole conversation. It is still on for the picture of the machines, and the last part stops it.
+  let long;
+  await part("conversation", async () => {
+    long = await attempt("A long answer", readALongAnswer);
+    if (long) await attempt("Writing while it works", () => writeWhileItWorks(long.path));
+    await attempt("The pictures", () => photograph(first));
+    if (long) await attempt("Stopping it", () => stopWhileItWorks(long.path));
+  });
+  let times = [];
+  await part("pages", async () => {
+    // Before the phones start threads of their own: anvil keeps the newest threads ready, and this measures one of those.
+    // A failure here does not keep the phones from being looked at.
+    times = (await attempt("Measuring", () => measure(first, second))) ?? [];
+    await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
+    await attempt("Signing in", openSignIn);
+    await attempt("Signed-in pages", openSignedIn);
+    await attempt("New threads", beginOnAPhone);
+    await attempt("Before a thread exists", useBeforeItExists);
+  });
+  await part("access", () => attempt("What a thread can reach", () => useAccess({ site: SITE, open, check, wide: WIDE, nonce, sessionOf })));
+  await part("conversation", async () => {
+    const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS, works: long && path.basename(long.path) };
+    problems.push(...(await usePlaces(places)));
+    if (!long) return;
     const copy = await copyOf(long.path);
     // One after the other, because they write to the same thread.
     for (const phone of PHONES) {
       await attempt(`At ${phone.viewport.width}x${phone.viewport.height}`, () => useOnAPhone(phone, copy, long.path));
     }
-  }
-  problems.push(
-    ...(await useFlows({
-      site: SITE, folder: FOLDER, headers, open, check, misfits, viewOf, nonce,
-      wide: WIDE, phone: PHONES[0], themes: THEMES, atOnce: AT_ONCE_MS, threads: flowThreads,
-    })),
-  );
+  });
+  await part("flows", async () => {
+    problems.push(
+      ...(await useFlows({
+        site: SITE, folder: FOLDER, headers, open, check, misfits, viewOf, nonce,
+        wide: WIDE, phone: PHONES[0], themes: THEMES, atOnce: AT_ONCE_MS, threads: flowThreads,
+      })),
+    );
+  });
   report(version, times);
   // Every push to main deploys, so this is no defect of anvil. It is told for whoever compares the timings.
   const now = deployed();

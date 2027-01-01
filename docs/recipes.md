@@ -56,7 +56,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 | Output | What it is |
 | --- | --- |
 | `verdict` | `pass`, `defect` or `could_not_verify` |
-| `findings` | Each with `id`, `criterion`, `part` (the number of the step), `blocks` and `evidence`. One with `blocks` false sends nothing back, and stays as `later` in the outputs of the job |
+| `findings` | Each with `id`, `part` (the number of the step), `blocks` and `evidence`. Only one whose `blocks` names a check of the plan by the number of its step, such as `check 2`, or is `regression`, `lost data` or `security` sends the work back. One with `false` stays as `later` in the outputs of the job. One that gives no such reason sends nothing back either: the check is asked again |
 | `missing` | What could not be checked, and what is missing for it |
 
 - `could_not_verify` sends nothing back, and [the engine checks it again](#what-a-check-could-not-verify). Whoever answers `send-back` can name the step in the note, such as "step 2", and it goes to that one.
