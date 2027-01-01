@@ -14,8 +14,16 @@ task="$(aws ecs run-task --cluster "$cluster" --task-definition "$(output DataTa
   --network-configuration "awsvpcConfiguration={subnets=[$(output MachinesSubnet)],securityGroups=[$(output DataTaskSecurityGroup)],assignPublicIp=ENABLED}" \
   --query 'tasks[0].taskArn' --output text)"
 tunnel=
+# The CLI starts the plugin that listens, which would go on without it.
+close() {
+  [ -n "$tunnel" ] || return 0
+  pkill -P "$tunnel" || true
+  kill "$tunnel" 2> /dev/null || true
+  wait "$tunnel" 2> /dev/null || true
+  tunnel=
+}
 finish() {
-  [ -z "$tunnel" ] || kill "$tunnel" 2> /dev/null || true
+  close
   aws ecs stop-task --cluster "$cluster" --task "$task" > /dev/null
 }
 trap finish EXIT
@@ -29,17 +37,22 @@ done
 [ "$agent" = RUNNING ] || { echo "The task next to the database did not start" >&2; exit 1; }
 
 secret="$(aws secretsmanager get-secret-value --secret-id anvil/database/postgres --query SecretString --output text)"
-export PGHOST=127.0.0.1 PGPORT="${PGPORT:-15432}" PGDATABASE="$database" PGSSLMODE=require PGUSER PGPASSWORD
+export PGHOST=127.0.0.1 PGPORT PGDATABASE="$database" PGSSLMODE=require PGUSER PGPASSWORD
 PGUSER="$(jq -r .username <<< "$secret")"
 PGPASSWORD="$(jq -r .password <<< "$secret")"
 log="$(mktemp)"
-aws ssm start-session --target "ecs:${cluster}_${task##*/}_$runtime" --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "$(jq -c --arg local "$PGPORT" '{host: [.host], portNumber: [.port | tostring], localPortNumber: [$local]}' <<< "$secret")" > "$log" 2>&1 &
-tunnel=$!
-for _ in $(seq 60); do
-  ! grep -q "Waiting for connections" "$log" || break
-  kill -0 "$tunnel" 2> /dev/null || break
-  sleep 0.5
+# A session can end before it listens, also because somebody else took the port. Then the next one has another port.
+for _ in 1 2 3 4 5; do
+  PGPORT=$((20000 + RANDOM % 20000))
+  aws ssm start-session --target "ecs:${cluster}_${task##*/}_$runtime" --document-name AWS-StartPortForwardingSessionToRemoteHost \
+    --parameters "$(jq -c --arg local "$PGPORT" '{host: [.host], portNumber: [.port | tostring], localPortNumber: [$local]}' <<< "$secret")" > "$log" 2>&1 &
+  tunnel=$!
+  for _ in $(seq 40); do
+    ! grep -q "Waiting for connections" "$log" || break 2
+    kill -0 "$tunnel" 2> /dev/null || break
+    sleep 0.5
+  done
+  close
 done
 grep -q "Waiting for connections" "$log" || { cat "$log" >&2; exit 1; }
 "$@"
