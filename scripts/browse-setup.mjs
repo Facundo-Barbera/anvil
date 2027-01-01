@@ -20,6 +20,9 @@ const THREAD_MS = 20 * MINUTE;
 // The container of an environment is made once, and takes the longest.
 const SERVER_MS = 30 * MINUTE;
 const OFF_MS = 5 * MINUTE;
+// The website reads the branch and the file of the project from GitHub before a start has a number. The host ends a request
+// after this time, so no start comes later.
+const BEGIN_MS = Number(process.env.BEGIN_S ?? 300) * 1000;
 // Within this the page has to say what the database does.
 const LATE_MS = 20_000;
 // A new machine needs up to a minute from one step to the next.
@@ -180,6 +183,17 @@ async function compareWithMcp(name, id, shown, bot) {
   return setup;
 }
 
+// The steps of a start that is over. The last report can come a moment after the end.
+async function endOf(name, stored) {
+  for (const from = Date.now(); ; await pause(1000)) {
+    const end = await stored();
+    if (end?.endedAt || Date.now() - from > LATE_MS) {
+      if (!end) check(`${name}: its steps are stored`, false, "anvil recorded nothing about this start");
+      return end;
+    }
+  }
+}
+
 const inOrder = ({ steps }) => steps.every(({ beganAt, endedAt }) => !endedAt || Date.parse(endedAt) >= Date.parse(beganAt));
 const threads = [];
 const stateOf = (id) => query("select state from public.threads where id = :'id';", { id });
@@ -206,7 +220,8 @@ async function watchThread(browser, bot, name, needsEstimate) {
     },
   });
   evidence.starts[name].mcpEstimates = guesses;
-  const end = await stored();
+  const end = await endOf(name, stored);
+  if (!end) return;
   check(`${name}: the thread is done and its setup too`, (await stateOf(id)) === "done" && end.endedAt && end.steps.every(({ state }) => state === "done" || state === "skipped"), end.steps.map(({ step, state }) => `${step} ${state}`).join(", "));
   check(`${name}: the steps were seen while they went on`, seen.changes.length > 3, `${seen.changes.length} changes`);
   check(`${name}: no step ends before it began`, inOrder(end));
@@ -248,6 +263,7 @@ async function watchCancel(browser, bot) {
   });
   check(`${name}: it was canceled during its setup`, asked && (await stateOf(id)) === "canceled");
   await quiet(stored);
+  if (!(await endOf(name, stored))) return;
   await page.reload();
   const shown = await compare(page, name, stored);
   const failed = shown?.steps.filter(({ state }) => state === "Failed") ?? [];
@@ -259,31 +275,66 @@ async function watchCancel(browser, bot) {
   await page.context().close();
 }
 
-const serverState = () => query(`select coalesce((select state from public.dev_servers where project_id = ${PROJECT}), 'none');`, about);
+// The row of a dev server stays from one start to the next, and only its number says which start its state is about.
+async function serverNow() {
+  const [run = "0", state = "none"] = (await query(`select run || ' ' || state from public.dev_servers where project_id = ${PROJECT};`, about)).split(" ").filter(Boolean);
+  return { run: Number(run), state };
+}
 const SETTINGS = "/settings/servers";
-let startedServer = false;
+// The start that this check asked for, with the number of the one before it.
+let asked = null;
+
+// Why anvil did not start it. That it could not be reached says nothing: it can still be starting it.
+const refusalOn = (page) =>
+  page.evaluate(() => document.querySelector("[role=dialog] [role=alert]")?.textContent ?? null).then(
+    (said) => (said?.includes("could not be reached") ? null : said),
+    () => null,
+  );
+
+// The number of that start, or why there is none. Until one of them is known, the state is still about the one before.
+async function begun({ page, before, from }) {
+  for (;;) {
+    // In this order, because a start that failed has a number and says so in the same place.
+    const refused = await refusalOn(page);
+    const { run } = await serverNow();
+    if (run > before) return { run };
+    if (refused) return { refused };
+    if (Date.now() - from > BEGIN_MS) return {};
+    await pause(1000);
+  }
+}
 
 async function watchServer(browser) {
   const name = "fargate";
   if ((await query("select is_on from public.dev_server_switch;")) !== "t") return void unseen.push("Fargate: the switch for dev servers is off, and only the admin of anvil can turn it on");
-  if (ON.includes(await serverState())) return void unseen.push("Fargate: the dev server of the e2e user was already on, and this check did not start it");
+  const { run: before, state } = await serverNow();
+  if (ON.includes(state)) return void unseen.push("Fargate: the dev server of the e2e user was already on, and this check did not start it");
   const page = await open(browser, SETTINGS);
   const start = page.getByRole("button", { name: /^Start: / });
   if (!(await start.first().waitFor({ timeout: 30_000 }).then(() => true, () => false))) return void unseen.push("Fargate: Settings offers no dev server to start");
-  const before = await query(`select coalesce(max(version), 0) from public.setups where project_id = ${PROJECT};`, about);
-  const stored = () => storedOf(`s.project_id = ${PROJECT} and s.version > :'before'::int`, { ...about, before });
   await start.first().click();
-  startedServer = true;
-  await page.getByRole("dialog").getByRole("button", { name: "Start", exact: true }).click();
-  await follow(page, name, { stored, within: SERVER_MS, isOver: async () => Boolean((await stored())?.endedAt) || (await serverState()) === "failed" });
-  const end = await stored();
-  check(`${name}: it runs on Fargate and its setup is over`, end?.machine === "fargate" && Boolean(end.endedAt), end?.steps.map(({ step, state }) => `${step} ${state}`).join(", "));
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "Start", exact: true });
+  await confirm.waitFor({ timeout: 30_000 });
+  asked = { page, before, from: Date.now() };
+  await confirm.click();
+  const { run, refused } = await begun(asked);
+  check(`${name}: anvil starts it`, run, run ? `start ${run}, after ${Math.round((Date.now() - asked.from) / 1000)} s` : refused ? `anvil refused: ${refused}` : `no start was recorded within ${BEGIN_MS / 1000} s`);
+  if (!run) return;
+  const stored = () => storedOf(`s.project_id = ${PROJECT} and s.version = :'run'::int`, { ...about, run });
+  const isOff = async () => {
+    const now = await serverNow();
+    return now.run !== run || !ON.includes(now.state);
+  };
+  await follow(page, name, { stored, within: SERVER_MS, isOver: async () => Boolean((await stored())?.endedAt) || isOff() });
+  const end = await endOf(name, stored);
+  if (!end) return;
+  // One that went off without a word has no end of its own.
+  check(`${name}: it runs on Fargate and its setup is over`, end.machine === "fargate" && (end.endedAt || (await isOff())), end.steps.map(({ step, state: how }) => `${step} ${how}`).join(", "));
   // The project decides whether its dev server works without secrets. What counts here is that a failure is told.
-  check(`${name}: a step that failed says why`, end.steps.every(({ state, note }) => state !== "failed" || note), end.steps.filter(({ state }) => state === "failed").map(({ step, note }) => `${step}: ${note}`).join("; "));
+  check(`${name}: a step that failed says why`, end.steps.every(({ state: how, note }) => how !== "failed" || note), end.steps.filter(({ state: how }) => how === "failed").map(({ step, note }) => `${step}: ${note}`).join("; "));
   check(`${name}: what ECS said is in the steps`, end.steps.some(({ note }) => /^ECS (says|said) /.test(note ?? "")), end.steps.map(({ note }) => note).filter((note) => note?.startsWith("ECS")).join("; "));
   check(`${name}: no step ends before it began`, inOrder(end));
   await compare(page, name, stored);
-  await page.context().close();
 }
 
 // Threads are never deleted. Canceling ends the work, and anvil destroys the machine of an ended thread by itself.
@@ -306,8 +357,11 @@ async function cleanUp() {
 }
 
 async function stopServer(browser) {
-  if (!startedServer) return;
-  for (const from = Date.now(); ON.includes(await serverState()); await pause(5_000)) {
+  if (!asked) return;
+  const { run, refused } = await begun(asked);
+  if (refused) return void console.log("The dev server was not started, so there is nothing to stop");
+  if (!run) throw new Error("It is not known whether the dev server started. Look at it in Settings");
+  for (const from = Date.now(); ON.includes((await serverNow()).state); await pause(5_000)) {
     if (Date.now() - from > OFF_MS) throw new Error("The dev server is still on");
     const page = await open(browser, SETTINGS);
     const stop = page.getByRole("button", { name: /^Stop: / }).first();
@@ -316,7 +370,7 @@ async function stopServer(browser) {
     await stop.waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await page.context().close();
   }
-  console.log("The dev server is off");
+  console.log(`The dev server is off, start ${run}`);
 }
 
 const browser = await chromium.launch();
