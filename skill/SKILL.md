@@ -235,7 +235,19 @@ A plan does not need a thread that writes it. Use `create_plan` when you already
 
 # Recipes
 
-A recipe runs several threads, code and waits in order, such as "change it, wait for CI, ask, merge". Use one when the owner asks for it by name or for that whole sequence. For anything else, one thread is enough.
+A recipe runs several threads, code and waits in order, such as "change it, wait for CI, ask, merge". Choose the smallest form that fits:
+
+| Work | Form | What it has |
+| --- | --- | --- |
+| Look into something, answer, report | One thread | No review, CI, release or check in production |
+| One clear change | The recipe `minimal-flow`, if `list_recipes` has it | Build, review, land, CI and release. It looks in production only at what the review could not see |
+| Several layers or parts | A plan that runs as a flow: `create_plan`, then `approve` with `as_flow` | A thread for each step, side by side where `after` allows it |
+
+Use another recipe when the owner asks for it by name or for its sequence.
+
+Write the criteria before the work starts, as the input `criteria` of the recipe or the `check` of each step of the plan. They are what has to be true at the end, each one something that a person can see or run, such as "a canceled run shows Canceled in the list and on its page". The review answers each of them in every round and adds none, so what you leave out is not asked for later. Do not repeat the base list, which a recipe has itself: the request works, failures say why, canceling and retrying are safe, what is shown is true, screens agree, leftovers are cleaned up, and `AGENTS.md` is kept.
+
+When a run ends, read `for_later` in the outputs of its review: what was found and did not block. Start other work for what is worth it, and tell the owner about the rest.
 
 - `list_recipes` with `project` shows what that project can use, with the inputs of each one. Look there first.
 - `start_recipe` with `project`, `recipe`, `inputs` and an `idempotency_key` starts a run and returns its `recipe_run_id`. `invalid_input` says which inputs are wrong. `version` starts an earlier one.
@@ -290,6 +302,9 @@ Mistakes that cost a run:
 - There is no `fetch`, `require`, `process`, `setTimeout` or `console`. Work belongs in a thread, or in commands on a machine.
 - A name that repeats in a loop fails: use `fix-${round}`. In `steps` it is `job/fix`, without the number.
 - A wait for `github.checks` in a repository without checks never ends.
+- After landing, `github.checks` waits for every check of the commit, also those of workflows that follow the release, such as one that builds images. Name the workflow: `anvil/wait-ci` with `workflow`, then `anvil/wait-release`. Wait for images only if the change is about them.
+- A review without fixed criteria finds something new each round. Give it the criteria, ask for everything in round 1, and let only a criterion that fails, a regression, lost data or security block. `docs/recipes.md` of anvil and the source of `minimal-flow` have the shape: each answer is `pass`, `defect` or `could_not_verify`, and each finding has `id`, `criterion`, `part`, `blocks` and `evidence`.
+- A build that rebases what it delivered cannot be delivered again. Tell it to commit on top, and not to merge the default branch because it moved: landing does that.
 
 ## When a run asks something
 

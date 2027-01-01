@@ -123,6 +123,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - A commit that lands as it is keeps the runs and checks of its pull request. So anvil asks GitHub at every look if the default branch has the commit of a wait with only `sha`, and then waits for what runs there. A wait in the job that landed it, or in one that needs that job, also gets the branch in its `match`, which covers the other branches too. Checks of other apps do not say which of the two they are about, so they count, but not before GitHub started the workflows of the push.
 - Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
 - A wait that cannot end as GitHub is now shows as **Stuck** on its step, with why: a commit, branch or workflow that does not exist, a workflow that is turned off or that nothing starts for this commit, a commit whose message has `[skip ci]` or another of the [words that GitHub skips](https://docs.github.com/actions/managing-workflow-runs/skipping-workflow-runs), or a release that was skipped because CI failed. No time limit decides this. Every look reads it again, and the wait still ends by itself when what it is about comes. Where GitHub does not show enough to be sure, such as another app that can still report a check, or an environment that does not exist yet and that its first deployment makes, it stays Waiting for GitHub. The code is in `packages/recipes/src/actions.ts`.
+- On the default branch, name the workflow: `github.workflow_run`, or `anvil/wait-ci` with `workflow: "CI"`. `github.checks` waits for every check of the commit, and workflows that start after a release, such as `Images` here, put theirs on the same commit. Wait for `Images` only in a recipe whose change is about the images.
 - Wait for CI before you wait for the release, because a release does not start when CI failed.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). To see in a private repository that a required status of a commit failed, `github.checks` with `pull` also needs Commit statuses (read), which anvil does not ask for: there it waits until GitHub no longer holds the pull request back. `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
@@ -215,7 +216,7 @@ jobs: {
   review: {
     needs: ["build"],
     on_fail: { goto: "build", on_stall: "escalate" },
-    run: async ({ thread, needs }) => thread("review", { prompt: `Review ${needs.build.delivery.commit}. Set the outputs passed, feedback and findings.` }),
+    run: async ({ thread, input, needs }) => thread("review", { access: "read", prompt: `Review ${needs.build.delivery.commit} against these criteria: ${input.criteria.join("; ")}. Set the outputs passed, feedback and findings.` }),
   },
   land: { needs: ["review"], run: ... },
 }
@@ -235,6 +236,24 @@ A round stalls when it finds the same as any earlier round of that gate. Upper c
 | `retry-with-guidance` | Another round, with the note added to `feedback` |
 | `accept-anyway` | Opens the gate. Its outputs still say `passed: false` |
 | `abort` | Fails the run |
+
+#### A review with fixed criteria
+
+What a review asks for is fixed before the work starts, so a later round cannot bring new demands. The bot that starts the run writes it in the input `criteria`, a list of texts. In a flow made from a plan it is the `check` of each step. The stored recipe `minimal-flow` does all of this: build, review, land, CI and release, and a check in production only of what the review could not see. Start from it with `get_recipe`.
+
+Each review also answers a base list: what was asked works, whatever can fail says why, canceling and trying again leave everything right, what is shown is true, all screens agree, what was created and is not needed is cleaned up, and the rules of `AGENTS.md` are kept.
+
+| Part | Rule |
+| --- | --- |
+| Build | Gets the same criteria as the review. Commits on top of what it delivered, and never rebases, amends or squashes it. Can decline a finding with a reason |
+| Round 1 | Answers every criterion and lists everything it finds, all together. One that was left out is asked for again |
+| Round 2 on | The same thread, with `continue: previousThreadId`. Looks only at what is open and what changed, and gives all answers again |
+| `answer` | `pass`, `defect` or `could_not_verify`, for each criterion and for the whole review |
+| A finding | `id`, `criterion`, `part`, `blocks` and `evidence` |
+| `blocks` | True for a criterion that fails, a regression, lost data and security, also if they are found late. The rest stays in the outputs as `for_later` and sends nothing back |
+| No finding | That the default branch moved, because [the landing brings both together](#when-the-branch-moved), and what only production can show, which is `could_not_verify` and is checked after the release |
+
+The job works out `passed` from the answers, so a thread cannot close the gate with an opinion. It also gives `feedback` in words, because that is what the build and the page of the run show.
 
 #### Access that is missing
 
