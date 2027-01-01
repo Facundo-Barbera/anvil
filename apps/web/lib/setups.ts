@@ -28,7 +28,7 @@ export function beginSetup(of: Of, version: number): { key: Direct; reports: Set
 }
 
 export async function serverSetups(ownerId: string) {
-  const { data, error } = await adminClient().rpc("server_setups", { p_owner: ownerId });
+  const { data, error } = await adminClient().rpc("server_setups", { p_owner: ownerId }, { get: true });
   if (error) throw new Error(`Loading the starts of the dev servers failed: ${error.code}`);
   return new Map((data as { project_id: string; setup: StoredSetup }[]).map(({ project_id, setup }) => [project_id, setup]));
 }
