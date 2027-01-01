@@ -341,7 +341,7 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. thread.finished wakes you when it ends, and its result says if the thread did what it was asked. Call status with no id first, so you do not duplicate an open thread. With access write in the repository of anvil it gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and is told how to use it: do not ask for it or send one. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. thread.finished wakes you when it ends, and its result says if the thread did what it was asked. Call status with no id first, so you do not duplicate an open thread. With access write in the repository of anvil it gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and a token that reads this MCP as the test account, in ANVIL_TEST_BOT_TOKEN, and is told how to use it: do not ask for them or send one. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: text,
       title: text.optional(),
@@ -654,7 +654,7 @@ export const tools = [
   tool({
     name: "start_recipe",
     description:
-      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. In the repository of anvil, every thread and machine of a run with write access gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and the recipe declares nothing for it. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner. recipe.finished is always sent, and its wake is what follow says.",
+      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. In the repository of anvil, every thread and machine of a run with write access gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and a token that reads this MCP as the test account, in ANVIL_TEST_BOT_TOKEN. The recipe declares nothing for them. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner. recipe.finished is always sent, and its wake is what follow says.",
     input: z.strictObject({
       project: projectName,
       recipe: recipeName,
@@ -718,7 +718,7 @@ export const tools = [
     annotations: reads,
     async run({ runs, before = null }, { bot }) {
       // Only offered to a thread on anvil itself, which says which flows it reads.
-      return flowHistory(bot.verifying!.threadId, { runs, before });
+      return flowHistory(bot.verifying!.threadId!, { runs, before });
     },
   }),
   tool({
@@ -1075,6 +1075,8 @@ export const tools = [
   }),
 ];
 
-// What a thread that works on anvil itself gets, which is all reads. flow_history is only for it: a bot has no one project.
-const OF_A_CHECK = ["list_recipes", "status", "flow_history"];
-export const toolsFor = ({ verifying }: BotIdentity) => tools.filter(({ name }) => (verifying ? OF_A_CHECK.includes(name) : name !== "flow_history"));
+// What a thread that works on anvil itself gets, which is all reads. flow_history is only for the ticket of its own
+// project: neither a bot nor the test person has one project.
+const OF_A_CHECK = ["list_recipes", "status"];
+export const toolsFor = ({ verifying }: BotIdentity) =>
+  tools.filter(({ name }) => (name === "flow_history" ? Boolean(verifying?.threadId) : !verifying || OF_A_CHECK.includes(name)));

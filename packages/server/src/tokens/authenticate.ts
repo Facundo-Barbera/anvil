@@ -3,15 +3,24 @@ import { bearer } from "../http";
 import { databaseError } from "../passing";
 import { connection } from "../router/server";
 import { adminClient } from "../supabase/admin";
+import { e2e } from "../test-people";
 import { hashToken, isToken } from "./token";
 
 // projectIds is null for a token that reaches every project.
-// With verifying it is no bot: a thread that works on anvil itself, which only reads what its owner has in its project.
-export type BotIdentity = { id: string; ownerId: string; tokenId: string; projectIds: string[] | null; verifying?: { threadId: string } };
+// With verifying it is no bot: a thread that works on anvil itself, which only reads what its owner has in its project,
+// or without threadId what the test person has.
+export type BotIdentity = { id: string; ownerId: string; tokenId: string; projectIds: string[] | null; verifying?: { threadId: string | null } };
 
-// The ticket that the thread has for its test sessions, for as long as its turn runs.
+// The tickets that the thread has, for as long as its turn runs: the one that is for the test person, and the one that also
+// opens its test sessions.
 async function authenticateCheck(token: string): Promise<BotIdentity | null> {
-  const ticket = await connection()?.router.testSessionOf(token);
+  const router = connection()?.router;
+  if (await router?.testTicketOf("test-bot", token)) {
+    const { data: person, error } = await adminClient().rpc("test_person", { p_email: e2e.emails[0] });
+    if (error) throw databaseError("Loading the test person", error);
+    return person && { id: "", ownerId: person as string, tokenId: "", projectIds: null, verifying: { threadId: null } };
+  }
+  const ticket = await router?.testTicketOf("test-session", token);
   if (!ticket) return null;
   const { data: thread, error } = await adminClient()
     .from("threads")

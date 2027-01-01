@@ -69,6 +69,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 Every thread of anvil with write access, such as the last check of a flow made from a plan, can read anvil over MCP without a passkey or a bot token. The ticket in `ANVIL_TEST_SESSION`, which also opens its [test sessions](e2e.md#in-a-thread-of-anvil), is its bearer at `/api/mcp`. anvil tells the agent how (`READS_ANVIL` in `packages/server/src/recipes/session.ts`).
 
 - It reads as the owner of the thread: the test account for a thread of its own, otherwise the person whose work it is. Only the project of the thread, and the recipes for every project.
+- To read as the test account whoever owns the thread, use [`ANVIL_TEST_BOT_TOKEN`](e2e.md#in-a-thread-of-anvil) instead.
 - It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this ticket has `flow_history` there, and no bot: a thread also has a tool with the same name on its machine.
 - It works while the turn of the thread runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
 
