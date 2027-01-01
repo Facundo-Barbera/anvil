@@ -77,6 +77,8 @@ const ofPullRequest = ({ event }: Run) => event.startsWith("pull_request");
 // before the branch had it. Without a branch the wait is about a commit that did not land, and they count.
 export const countsFor = (branch: string | undefined, main: string) => (run: Run) =>
   !branch || !ofPullRequest(run) || (branch !== main && run.head_branch === branch);
+// What somebody started by hand or a clock did, such as a migration, says nothing about the commit it happened to run on.
+export const isAside = ({ event }: Run) => ["workflow_dispatch", "schedule"].includes(event);
 export const runsAt = (github: GitHub, sha: string) => runsOf(github, `actions/runs?head_sha=${sha}`);
 const isOver = ({ status }: Run) => status === "completed";
 const saysNothing = ({ conclusion }: Run) => ["skipped", "cancelled"].includes(conclusion ?? "");

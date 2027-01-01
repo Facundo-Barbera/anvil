@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { branchOf, committedAt, countsFor, headOf, isBefore, isPushStarting, leftToNewer, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
+import { branchOf, committedAt, countsFor, headOf, isAside, isBefore, isPushStarting, leftToNewer, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -145,11 +145,12 @@ async function checksOfPull(github: GitHub, number: number, commit: string, know
 }
 
 // What the checks of a commit say, "open" while one runs, or null if none says anything. With a branch, they are those it
-// got there, without the ones of a pull request it was in before. Those of the workflows in without never count.
+// got there, without the ones of a pull request it was in before. Runs started by hand or by a clock never count, nor do
+// those of the workflows in without.
 async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string, without: string[]): Promise<Outputs | "open" | null> {
-  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), branch || without.length ? runsAt(github, commit) : []]);
+  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), runsAt(github, commit)]);
   const ofBranch = countsFor(branch, main);
-  const counts = (run: Run) => ofBranch(run) && !without.includes(run.name ?? "");
+  const counts = (run: Run) => ofBranch(run) && !isAside(run) && !without.includes(run.name ?? "");
   const others = new Set(ofActions.filter((run) => !counts(run)).map((run) => run.check_suite_id));
   const runs = all.filter(({ check_suite: suite }) => !suite || !others.has(suite.id));
   if (ofActions.some((run) => counts(run) && run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
