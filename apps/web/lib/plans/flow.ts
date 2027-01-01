@@ -124,29 +124,11 @@ const integration = (names: string[], title: string) => `    integrate: {
     },`;
 
 // From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
-// branch.
+// branch. If the branch moved, pushMain checks both together first.
 const landing = (releases: string[]) => `    land: {
       needs: ["integrate"],
       permissions: { github: ["contents:write"] },
-      on_fail: { goto: "integrate" },
-      async run({ needs, round, step }) {
-        const { commit } = needs.integrate;
-        if (!commit) return { outputs: { commit } };
-        const { outputs } = await step("push", async ({ github }) => {
-          const branch = await github.defaultBranch();
-          let moved = await github.change({ kind: "forward-branch", branch, commit });
-          if (moved.refused) {
-            // Another round would only be refused again.
-            if (!/not a fast forward/i.test(moved.refused)) throw new Error(\`\${branch} did not take the commit: \${moved.refused}\`);
-            moved = await github.change({ kind: "merge-into-branch", branch, commit });
-          }
-          return { outputs: { branch, commit: moved.commit, refused: moved.refused } };
-        });
-        if (!outputs.refused) return { outputs };
-        const summary = \`\${outputs.branch} moved and conflicts with this work\`;
-        // It has the round, because each time it is another commit that conflicts.
-        return { outputs: { passed: false, summary, feedback: \`\${summary}.\`, findings: [\`Round \${round}: \${summary}\`] } };
-      },
+      run: ({ needs, step }) => (needs.integrate.commit ? pushMain({ step }, { commit: needs.integrate.commit }) : { outputs: { commit: null } }),
     },
     ci: {
       needs: ["land"],
@@ -311,7 +293,7 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[])
           entry({ "integrate/merge": "Put the steps together" }),
           ...(toDefaultBranch
             ? [
-                entry({ "land/push": "Push to the default branch" }),
+                entry({ "land/push-main": "Push to the default branch" }),
                 entry({ "ci/checks": "Wait for CI" }),
                 entry({ "ci/newer": "Look for a newer commit" }, true),
                 entry({ "ci/checks-newer": "Wait for CI of a newer commit" }, true),
@@ -349,7 +331,7 @@ export function flowSource(plan: FlowOfPlan) {
     `# What has to work\n\n${bullets([...work, ...checks].map(({ title, check }) => `${title}: ${check}`))}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
-  return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed"].join(", ")} } from "anvil";
+  return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
 
 // Made from version ${version} of the plan of thread ${threadId}.
 

@@ -1,5 +1,5 @@
 import "server-only";
-import type { Definition } from "@anvil/recipes";
+import { isPartOf, type Definition } from "@anvil/recipes";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { failedStepOf } from "./steps";
 import { versionOf } from "./stored";
@@ -19,8 +19,8 @@ function recordsFrom(step: string, records: RecipeRecord[], jobs: Definition["jo
   return records.filter(
     (record) =>
       record === own ||
-      // The threads that solve the conflicts of a landing are part of its step. See land.ts of packages/recipes.
-      stepId(record).startsWith(`${step}-resolve-`) ||
+      // What a landing did when the branch moved is part of its step. See land.ts of packages/recipes.
+      isPartOf(step, stepId(record)) ||
       (after.has(record.job) && Date.parse(record.created_at) >= ended),
   );
 }

@@ -277,7 +277,7 @@ Helpers to import from "anvil". All but the first two are steps or waits with na
 - `openPr({ step }, { branch, base, title, body })`: opens a pull request. Its outputs are `url`, `number`, `branch` and `base`.
 - `mergePr({ step }, { pr, commit })`: merges what `openPr` returned, if it is still at that commit, and deletes its branch.
 - `checkCommit({ step, wait }, { commit, base })`: runs CI on a commit without a pull request of its own, and fails if CI does.
-- `pushMain({ step }, { commit })`: moves the default branch to a commit, if the project allows it.
+- `pushMain({ step }, { commit })`: moves the default branch to a commit, if the project allows it. If the branch moved, anvil brings both together and checks the result before it lands, in this and in any other step that lands something.
 - `discard({ step }, { branches, name })`: deletes branches. Give a `name` to use it twice.
 - `enqueue({ step }, { commit, target })` and `mergeQueue({ step, wait }, { target, max })`: a queue of commits that land together.
 
