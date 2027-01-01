@@ -43,13 +43,15 @@ const trigger = z.object({
 });
 
 // The workflows that release the default branch after every push to it, with the names of their jobs. A flow waits for
-// them, so a release that may not start, such as one for tags or for some paths, is not one of them.
-async function releasesOf(ownerId: string, repository: string): Promise<Release[]> {
+// them, so a release that may not start, such as one for tags or for some paths, is not one of them. afterCi has those that
+// no push starts: these releases, and what starts after one, such as a build of images.
+async function releasesOf(ownerId: string, repository: string): Promise<{ releases: Release[]; afterCi: string[] }> {
+  const none = { releases: [], afterCi: [] };
   const repositories = connection()?.repositories;
-  if (!repositories) return [];
+  if (!repositories) return none;
   const folder = async (path: string) => (await repositories.read(ownerId, repository, `/contents${path}`)) as { name: string; path: string }[];
   const has = (files: { name: string }[], name: string) => files.some((file) => file.name === name);
-  if (!has(await folder(""), ".github") || !has(await folder("/.github"), "workflows")) return [];
+  if (!has(await folder(""), ".github") || !has(await folder("/.github"), "workflows")) return none;
   const paths = (await folder("/.github/workflows")).map(({ path }) => path).filter((path) => /\.ya?ml$/.test(path));
   const [{ default_branch: branch }, files] = await Promise.all([
     repositories.read(ownerId, repository, "") as Promise<{ default_branch: string }>,
@@ -64,22 +66,30 @@ async function releasesOf(ownerId: string, repository: string): Promise<Release[
     const { data } = trigger.safeParse(event ?? {});
     return data && (!data.branches || data.branches.some((name) => [branch, "*", "**"].includes(name))) ? data : null;
   };
+  const startedBy = (on: Record<string, unknown>) => ("workflow_run" in on ? (onBranch(on.workflow_run)?.workflows ?? []) : []);
   // Each push starts it, or a workflow that each push starts.
   function followsPush({ name, on }: (typeof workflows)[number], after: string[] = []): boolean {
     if ("push" in on) {
       const narrowed = Object.keys(on.push ?? {}).some((key) => key !== "branches");
       if (!narrowed && onBranch(on.push)) return true;
     }
-    const before = "workflow_run" in on ? (onBranch(on.workflow_run)?.workflows ?? []) : [];
+    const before = startedBy(on);
     return workflows.some((other) => before.includes(other.name) && !after.includes(other.name) && followsPush(other, [...after, name]));
   }
-  return workflows
+  const releases = workflows
     .filter((workflow) => /\b(release|deploy)/i.test(`${workflow.name} ${workflow.path}`) && followsPush(workflow))
     .flatMap(({ name: workflow, jobs }) => {
       // What GitHub fills in later is not known here, only the words before it.
       const names = Object.entries(jobs).map(([id, { name = id }]) => name.replace(/(^|\s+)\$\{\{.*$/s, ""));
       return names.every((name) => name && !name.includes("${{")) ? [{ workflow, jobs: names }] : [];
     });
+  const isRelease = (name: string) => releases.some(({ workflow }) => workflow === name);
+  function followsRelease({ name, on }: (typeof workflows)[number], after: string[] = []): boolean {
+    const before = startedBy(on);
+    return before.some(isRelease) || workflows.some((other) => before.includes(other.name) && !after.includes(other.name) && followsRelease(other, [...after, name]));
+  }
+  const afterCi = workflows.filter((workflow) => !("push" in workflow.on) && (isRelease(workflow.name) || followsRelease(workflow))).map(({ name }) => name);
+  return { releases, afterCi };
 }
 
 // What checks a commit that is put together, from what the default branch has. The script fills in which commit it is.
@@ -138,7 +148,7 @@ export async function prepareFlow(
         note: note ?? (await readApproval(threadId))?.note ?? null,
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,
-        releases: toDefaultBranch ? await releasesOf(owner.id, project.repository) : [],
+        ...(toDefaultBranch ? await releasesOf(owner.id, project.repository) : { releases: [], afterCi: [] }),
         ofAnvil: isAnvil(project.repository),
         commands: toDefaultBranch ? await commandsOf(owner.id, project.repository) : null,
       });
