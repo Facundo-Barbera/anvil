@@ -78,6 +78,36 @@ function renew(input: RequestInfo | URL, init: RequestInit, token: string) {
   return asked.then((response) => response.clone());
 }
 
+// Each question that the database has at the same moment as others takes a process of its own there, and with more than about 15
+// the server has no memory left and stands still: on 2027-01-01 it did with 18. So a page or a flow that asks many things at
+// once asks two at a time, and the next one as soon as one is answered, which takes some 50 ms. One that waited for a second is asked
+// anyway, so that nothing hangs behind a question without an answer.
+const AT_ONCE = 2;
+const TURN_MS = 1_000;
+let asking = 0;
+const queue = new Set<() => void>();
+
+async function myTurn() {
+  if (asking >= AT_ONCE) {
+    await new Promise<void>((resolve) => {
+      const go = () => {
+        clearTimeout(patience);
+        queue.delete(go);
+        resolve();
+      };
+      const patience = setTimeout(go, TURN_MS);
+      queue.add(go);
+    });
+  }
+  asking += 1;
+}
+
+function nextTurn() {
+  asking -= 1;
+  const [next] = queue;
+  if (asking < AT_ONCE) next?.();
+}
+
 async function asked(input: RequestInfo | URL, init?: RequestInit) {
   if (["GET", "HEAD"].includes(init?.method ?? "GET")) return read(input, init);
   if (init && typeof init.body === "string" && String(input).includes("grant_type=refresh_token")) return renew(input, init, init.body);
@@ -86,6 +116,8 @@ async function asked(input: RequestInfo | URL, init?: RequestInit) {
 }
 
 export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const queues = pathOf(input).startsWith("/rest/");
+  if (queues) await myTurn();
   const from = performance.now();
   let failed = true;
   try {
@@ -93,6 +125,7 @@ export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit
     failed = response.status >= 500;
     return response;
   } finally {
+    if (queues) nextTurn();
     const ms = performance.now() - from;
     timed.call(ms);
     if (!init?.signal?.aborted && (failed || ms > SLOW_MS)) tellTrouble();
