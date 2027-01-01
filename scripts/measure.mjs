@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { jobs, sayHowToRepeat } from "./checks.mjs";
 import { askMcp, borrowBot, E2E, E2E_ID, e2eToken, mcpAnswer, ORIGIN, pause, query, signInAs } from "./production.mjs";
 
 const FOLDER = process.argv[2] ?? "measure-evidence";
@@ -12,14 +13,17 @@ const CALLS = 10;
 // A review comes once a minute, so this has several of them.
 const WINDOW_MS = Number(process.env.WINDOW_S ?? 300) * 1000;
 const SAMPLE_MS = 250;
+// Alone, only machines that somebody uses send heartbeats, and without one the locks are not looked at.
+const ALONE = jobs.length === 1;
 // The machines of the other jobs of Verify need a minute or two until they answer.
-const HEARTBEAT_WITHIN_MS = 15 * 60_000;
+const HEARTBEAT_WITHIN_MS = (ALONE ? 2 : 15) * 60_000;
 const BEATS = ["worker_beat", "exchange_beat", "beat_worker"];
 const REVIEWS = ["watch_machines", "review_machines", "record_machines"];
 const WATCHED = [...BEATS, ...REVIEWS];
 // The name of the function or table in a request of the website or of a worker.
 const NAME = `substring(query from '"public"\\."(\\w+)"')`;
 
+sayHowToRepeat("measure");
 const problems = [];
 const evidence = { site: ORIGIN, startedAt: new Date().toISOString() };
 
@@ -243,9 +247,14 @@ async function heartbeat(schema) {
   const from = Date.now();
   const before = callsOf(await counters(schema), BEATS);
   while (callsOf(await counters(schema), BEATS) <= before) {
-    if (Date.now() - from > HEARTBEAT_WITHIN_MS) throw new Error("no worker sent a heartbeat, so there is nothing to watch");
+    if (Date.now() - from > HEARTBEAT_WITHIN_MS) {
+      if (!ALONE) throw new Error("no worker sent a heartbeat, so there is nothing to watch");
+      console.log('::warning::The locks were not looked at, because no machine was on. To look at them too: gh workflow run verify.yml -f checks="measure hot-follow-up"');
+      return false;
+    }
     await pause(5000);
   }
+  return true;
 }
 
 const machinesHeard = (since) => query("select count(*) from public.machines where seen_at >= :'since'::timestamptz;", { since }).then(Number);
@@ -392,7 +401,7 @@ async function run() {
   const ways = bot ? waysOf(cookie, bot) : [];
   try {
     for (const way of ways) way.without = (await attempt(`${way.name} without a session`, () => stranger(way))) ?? "no answer";
-    const before = known?.schema && (await attempt("The database", () => heartbeat(known.schema).then(() => counters(known.schema))));
+    const before = known?.schema && (await attempt("The database", async () => (await heartbeat(known.schema)) && counters(known.schema)));
     const stop = before && watch();
     const calls = [];
     const from = Date.now();

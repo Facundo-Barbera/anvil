@@ -4,6 +4,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { sayHowToRepeat } from "./checks.mjs";
 import { call, E2E, E2E_ID, e2eToken, FINAL, issue, ORIGIN, pause, query, REPOSITORY, revoke, signInAs } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
@@ -32,6 +33,7 @@ const ON = ["building", "starting", "running"];
 // It starts the threads, because status shows a bot only its own.
 const BOT = "setup-check";
 
+sayHowToRepeat("setup");
 const checks = [];
 const problems = [];
 const unseen = [];
