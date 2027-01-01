@@ -847,7 +847,14 @@ const click = (page, target) =>
   page.evaluate(async ({ href, inside, texts }) => {
     const frame = () => new Promise(requestAnimationFrame);
     const link = () => [...document.querySelectorAll(`a[href="${href}"]`)].find((found) => found.offsetParent);
-    const listens = (element) => element && Object.keys(element).some((key) => key.startsWith("__reactProps$"));
+    const marked = (element, mark) => Object.keys(element).find((key) => key.startsWith(mark));
+    // React marks an element while it prepares the page, and takes clicks once all of that is in place. Until the code of
+    // the page is there, a click on a link is left to the browser, which loads the whole page and ends this script.
+    const isLive = () => {
+      const root = marked(document, "__reactContainer$");
+      return root !== undefined && !document[root].stateNode.current.memoizedState.isDehydrated;
+    };
+    const listens = (element) => element && isLive() && marked(element, "__reactProps$") !== undefined;
     const shown = () => {
       const area = [...document.querySelectorAll(inside)].find((found) => found.offsetParent);
       return area && texts.every((text) => area.innerText.includes(text));
