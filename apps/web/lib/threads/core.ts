@@ -54,7 +54,7 @@ const THREAD = "*, machine_report, claude, models_used, undelivered:thread_messa
 
 // The ones of a list say less, because a bot asks for it again and again: not their prompts and workflows, and of the Claude
 // account only what it is now.
-const LISTED = `id, title, project_id, state, state_version, waiting_for, response, outputs, failure, settled_at, ${CHOICE}, machine_report, claude:next_claude, models_used, undelivered:thread_messages(id, message, created_at)`;
+const LISTED = `id, title, project_id, state, state_version, waiting_for, response, outputs, failure, follow, settled_at, ${CHOICE}, machine_report, claude:next_claude, models_used, undelivered:thread_messages(id, message, created_at)`;
 
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
@@ -106,6 +106,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_delivery: input.delivery,
         p_attachments: input.attachments,
         p_claude_account_id: input.claude_account_id,
+        p_follow: input.follow,
       });
       let { data, error } = await create();
       // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
@@ -124,6 +125,7 @@ export function createThreadCore(client: SupabaseClient) {
         ...choiceArgs(changedChoice(choiceOf(thread), input)),
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,
+        p_follow: input.follow,
       });
       if (error) throw toThreadError(error);
       return data;

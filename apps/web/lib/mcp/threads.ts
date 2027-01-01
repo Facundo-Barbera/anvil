@@ -18,6 +18,7 @@ import { choiceOf } from "@/lib/threads/choice";
 import { setupOfThread, type ShownSetup } from "@/lib/setup";
 import { threadSetup } from "@/lib/setups";
 import { ThreadError } from "@/lib/threads/core";
+import { whyNotAchieved } from "@/lib/threads/result";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "@/lib/threads/types";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -34,6 +35,7 @@ type NewThread = {
   planFirst?: boolean;
   wanted: WantedModel;
   claudeAccount?: string;
+  follow: boolean;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
 };
@@ -78,6 +80,8 @@ function present(thread: ListedThread) {
     waitingFor: thread.waiting_for,
     response: thread.response,
     outputs: thread.failure?.delivery ? { delivery: thread.failure.delivery } : thread.outputs,
+    achieved: thread.state === "done" ? whyNotAchieved(thread.outputs) === null : null,
+    follow: thread.follow === true,
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     // Only looked up for one thread at a time.
@@ -131,7 +135,7 @@ async function decide(
   thread: Thread,
   plan: { version: number; sha256: string },
   decision:
-    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted" | "handOver">
+    | Pick<Extract<Decision, { decision: "approved" }>, "decision" | "note" | "wanted" | "handOver" | "follow">
     | Pick<Extract<Decision, { decision: "changes_requested" }>, "decision" | "comments">,
 ) {
   const name = await botName(bot.id);
@@ -245,6 +249,7 @@ export function botThreads() {
             ...input.wanted,
             claude_account_id: await accountId(bot, input.claudeAccount),
             delivery: input.delivery,
+            follow: input.follow,
             idempotency_key: input.idempotencyKey,
           },
           { kind: "bot", id: bot.id },
@@ -320,7 +325,7 @@ export function botThreads() {
         return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(flow.start()) };
       }
       const flow = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, follow, idempotencyKey }) : null;
-      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, handOver: flow ? HANDED_OVER : undefined });
+      const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, follow, handOver: flow ? HANDED_OVER : undefined });
       return { thread, approvedBy: decidedBy, onBehalfOf, delegationId, runId: flow && (await flowWork(flow.start(), NOT_STARTED)) };
     },
 
@@ -337,12 +342,12 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string, wanted: WantedModel, idempotencyKey?: string, claudeAccount?: string) {
+    async reply(bot: BotIdentity, threadId: string, message: string, { wanted, follow, idempotencyKey, claudeAccount }: { wanted: WantedModel; follow: boolean; idempotencyKey?: string; claudeAccount?: string }) {
       const account = await accountId(bot, claudeAccount);
       await load(bot, threadId);
       if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
       const sent = await translated(
-        core.send(threadId, { message, ...wanted, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
+        core.send(threadId, { message, ...wanted, follow, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );
       let thread = await load(bot, threadId);
       const until = Date.now() + READ_WITHIN;

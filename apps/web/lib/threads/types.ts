@@ -87,6 +87,8 @@ export type Thread = StoredChoice & {
   response: string | null;
   outputs: Outputs;
   failure: Failure | null;
+  // Its bot wants to be woken when it finishes. Null on one from before this was kept.
+  follow: boolean | null;
   workflow: Workflow | null;
   // Null until its first machine started.
   environment: Environment | null;
@@ -107,7 +109,7 @@ export type Thread = StoredChoice & {
 export type ListedThread = StoredChoice &
   Pick<
     Thread,
-    "id" | "title" | "project_id" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "settled_at" | "machine_report" | "models_used" | "undelivered"
+    "id" | "title" | "project_id" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "follow" | "settled_at" | "machine_report" | "models_used" | "undelivered"
   > & { claude?: Pick<ClaudeOfThread, "name" | "state" | "until"> };
 
 export type NewThread = WantedModel & {
@@ -121,12 +123,15 @@ export type NewThread = WantedModel & {
   claude_account_id?: string;
   attachments?: Attachment[];
   idempotency_key?: string;
+  // Left out, a new thread of a bot is followed, and any other one stays as it is.
+  follow?: boolean;
 };
 
 export type NewMessage = WantedModel & {
   message: string;
   attachments?: Attachment[];
   idempotency_key?: string;
+  follow?: boolean;
 };
 
 // How a thread should be in the list of its owner. What is missing stays as it is.

@@ -135,8 +135,11 @@ export const askMcp = (name, args, as) =>
 
 export const mcpAnswer = (text) => JSON.parse(text.startsWith("{") ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "{}"));
 
+// No check wakes a bot when one of its threads finishes.
+const unfollowed = (name, args) => (name === "create_thread" || (name === "reply" && args.thread_id) ? { follow: false, ...args } : args);
+
 export async function call(name, args, as = token) {
-  const response = await askMcp(name, args, as);
+  const response = await askMcp(name, unfollowed(name, args), as);
   const { result, error } = mcpAnswer(await response.text());
   if (!result || result.isError) {
     const { code, message = error?.message } = result?.structuredContent ?? {};

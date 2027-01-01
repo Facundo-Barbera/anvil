@@ -101,6 +101,8 @@ const threadStatus = z.object({
   waiting_for: z.enum(["approval"]).nullable(),
   response: z.string().nullable(),
   outputs: z.record(z.string(), z.unknown()),
+  result: z.enum(["achieved", "not_achieved"]).nullable().describe("How a done thread ended. not_achieved: it said that it did not do what it was asked, and outputs.not_achieved says why, or its commits were not delivered, and outputs.delivery says why. null while it is not done"),
+  follow: z.boolean().describe("Whether thread.finished of this thread has wake true also when it achieved its task"),
   settled: z.boolean().describe("Put away in the owner's list. A new message brings it back"),
   machine: z.string().nullable(),
   setup: threadSetup.nullable().describe("The last start of its machine, step by step, also after it ended. Only when you ask for one thread; null in a list and for a thread whose machine never started"),
@@ -272,7 +274,7 @@ function nextFor(thread: BotThread): z.input<typeof nextAction> {
     case "waiting":
       return { tool: "plan", args };
     case "done":
-      return { tool: "artifacts", args };
+      return { tool: thread.achieved ? "artifacts" : "reply", args };
     case "failed":
       return { tool: "reply", args };
     case "canceled":
@@ -311,6 +313,8 @@ function statusOf(thread: BotThread): z.input<typeof threadStatus> {
     waiting_for: thread.waitingFor,
     response: thread.response,
     outputs: thread.outputs,
+    result: thread.achieved === null ? null : thread.achieved ? "achieved" : "not_achieved",
+    follow: thread.follow,
     settled: thread.settled,
     machine: thread.machine,
     setup: thread.setup && setupOf(thread.setup),
@@ -333,7 +337,7 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. thread.finished wakes you when it ends, and its result says if the thread did what it was asked. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: text,
       title: text.optional(),
@@ -356,6 +360,7 @@ export const tools = [
         })
         .optional()
         .describe("Push the commits to a branch, and open a pull request only if pull_request is given. Needs access write. Without it nothing is pushed. branch can be the default branch only without pull_request, when deliver_to_default is true in list_projects"),
+      follow: followRun.describe("false: you do not want to be woken when this thread finishes. It still wakes you when its plan is ready, when it fails and when it ends without doing what it was asked. A repeat with the same idempotency_key keeps the first value"),
       idempotency_key: z.string().min(1).optional(),
     }),
     output: stateChange.extend({ url: z.string() }),
@@ -373,6 +378,7 @@ export const tools = [
           branch: input.delivery.branch,
           pullRequest: input.delivery.pull_request,
         },
+        follow: input.follow,
         idempotencyKey: input.idempotency_key,
       });
       if (thread.state === "queued") wake();
@@ -822,7 +828,7 @@ export const tools = [
       note: text.optional().describe("For whoever does the work"),
       as_flow: z.boolean().default(false).describe("true: run the plan as a flow. It needs a project with a repository, and your write access there if a step changes files. With a version that is approved already, it only starts the flow, also again"),
       idempotency_key: z.string().min(1).optional().describe("With as_flow: send the same one if you repeat the call, so the flow starts once"),
-      follow: followRun.describe("With as_flow: false if you do not want to be woken when the flow finishes. It still wakes you when it asks something or fails"),
+      follow: followRun.describe("Replaces the follow of the thread, or with as_flow is that of the run. false: you do not want to be woken when that work finishes. A question, a failure or a thread that did not achieve its task still wakes you"),
       ...wantedModel,
     }).refine(({ as_flow, idempotency_key }) => as_flow || !idempotency_key, { error: "idempotency_key goes with as_flow." }),
     output: stateChange.extend({
@@ -877,6 +883,7 @@ export const tools = [
         message: text.optional().describe("For a thread"),
         idempotency_key: z.string().min(1).optional().describe("For a thread: send the same one if you repeat the call, so the message is stored once"),
         claude_account: accountName.optional().describe("For a thread: go on with this Claude account, from its next turn on"),
+        follow: z.boolean().optional().describe("For a thread: replaces its follow, and is true unless you send false, when you do not want to be woken once it finishes. A repeat with the same idempotency_key changes nothing"),
         ...wantedModel,
         wait: text.optional().describe("For a recipe run: which of its waits"),
         outputs: values.optional().describe("For a recipe run: choice is one of the choices, and note says what to change"),
@@ -885,6 +892,7 @@ export const tools = [
       .refine(oneId, ONE_ID)
       .refine(({ thread_id, message }) => !thread_id === !message, { error: "message goes with thread_id." })
       .refine((input) => !input.recipe_run_id || !wantsModel(input), { error: "model, effort and fast go with thread_id." })
+      .refine(({ recipe_run_id, follow }) => !recipe_run_id || follow === undefined, { error: "follow goes with thread_id. relaunch_step sets the one of a run." })
       .refine(({ recipe_run_id, wait, outputs }) => !recipe_run_id === !(wait && outputs), { error: "wait and outputs go with recipe_run_id." }),
     output: eitherChange.extend({
       message_id: z.string().optional(),
@@ -897,7 +905,9 @@ export const tools = [
         wakeRecipes();
         return stateOfRun(run);
       }
-      const thread = await threads.reply(bot, input.thread_id!, input.message!, wantedOf(input), input.idempotency_key, input.claude_account);
+      const thread = await threads.reply(bot, input.thread_id!, input.message!, {
+        wanted: wantedOf(input), follow: input.follow ?? true, idempotencyKey: input.idempotency_key, claudeAccount: input.claude_account,
+      });
       wake();
       const { id, delivered } = thread.message;
       return { ...changeOf(thread), message_id: id, message_state: delivered ? ("delivered" as const) : ("waiting" as const) };
@@ -974,7 +984,7 @@ export const tools = [
   tool({
     name: "register_webhook",
     description:
-      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. Every event has wake: true when it needs you (input.needed, plan.ready, recipe.failed, thread.failed, and recipe.finished of a run with follow true), and false when it is only news. All of them are sent. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
+      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. Every event has wake: true when it needs you (input.needed, plan.ready, recipe.failed, thread.failed, recipe.finished of a run and thread.finished of a thread with follow true, and thread.finished with result not_achieved of a thread that no run started), and false when it is only news. All of them are sent. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
     input: z.strictObject({
       url: text.describe("https address that takes a POST with JSON and answers 2xx within 10 seconds"),
       auth_header: text

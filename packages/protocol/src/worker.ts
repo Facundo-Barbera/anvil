@@ -197,6 +197,9 @@ export type PlanProblem = { path: string; message: string };
 
 export type PlanCheck = { errors: PlanProblem[] };
 
+// The output with which an agent says that it ended without doing what it was asked, and why.
+export const NOT_ACHIEVED = "not_achieved";
+
 export type FinishReport =
   | { outcome: "done"; response: string; outputs?: Record<string, unknown>; delivery?: Delivery; artifacts?: SavedArtifacts }
   | { outcome: "planned"; plan: Record<string, unknown> }

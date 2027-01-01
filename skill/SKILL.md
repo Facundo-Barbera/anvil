@@ -90,7 +90,7 @@ You can issue a token for another bot, or for a program that uses this MCP, with
 
 # After creating a thread
 
-After creating a thread, tell the owner its title and url, then stop. An event wakes you when something needs you. Do not poll. If `list_webhooks` returns no endpoint, nothing wakes you: register one, or tell the owner to ask you for news.
+After creating a thread, tell the owner its title and url, then stop. An event wakes you when something needs you and when the thread finishes. Send `follow` false in `create_thread`, `approve` or `reply` if you do not have to act on its end. Each of them sets it again, and it is true unless you send false. `status` shows it. Do not poll. If `list_webhooks` returns no endpoint, nothing wakes you: register one, or tell the owner to ask you for news.
 
 # Registering your webhook
 
@@ -110,7 +110,7 @@ anvil sends a `POST` with this JSON:
 {
   "type": "thread.finished",
   "id": "evt_...",
-  "wake": false,
+  "wake": true,
   "occurred_at": "2026-12-29T12:00:00Z",
   "thread": {
     "id": "thr_...",
@@ -120,15 +120,18 @@ anvil sends a `POST` with this JSON:
     "state": "done",
     "waiting_for": null,
     "state_version": 3,
+    "result": "achieved",
     "summary": "The login page works again.",
-    "delivery": { "status": "published", "branch": "main", "commit": "...", "pull_request_url": null }
+    "delivery": { "status": "published", "branch": "main", "commit": "...", "pull_request_url": null },
+    "follow": true
   },
   "next": { "tool": "status", "args": { "thread_id": "thr_..." } }
 }
 ```
 
-- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` of a run with `follow` true. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
+- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, for `recipe.finished` of a run and `thread.finished` of a thread with `follow` true, and for `thread.finished` with `result` "not_achieved" unless a run started the thread. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
+- `result` says how a done thread ended, and is null for any other state. "not_achieved" means that it said that it did not do what it was asked, or that its commits were not pushed. `summary` then says why.
 - `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why. When it is `conflict`, the event is `thread.failed` and `files` are the ones in conflict with the default branch.
 - Any 2xx answer within 10 seconds counts as delivered. Otherwise anvil tries again after about 5 minutes, 15 minutes, 1 hour and 6 hours.
 - `webhook-id`, `webhook-timestamp` and `webhook-signature` follow Standard Webhooks, signed with `signing_secret`. Checking them is optional.
@@ -146,7 +149,7 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | --- | --- |
 | `plan.ready` | A thread you launched has a proposal waiting. Review and decide it, see When a thread is waiting |
 | `approval.needed` | The same, from before you could decide it. Review and decide |
-| `thread.finished` | The thread is done. Report it, and say so if `delivery.status` is `failed` |
+| `thread.finished` | The thread is done. Report it. If `result` is "not_achieved", say so with the reason, and decide whether to `reply` with what was missing |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
 | `input.needed` | A recipe run asks something. Review and answer the waits with `for` "bot" yourself. Leave those with `for` "owner" to the owner. See Recipes |

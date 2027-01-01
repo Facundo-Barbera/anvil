@@ -41,6 +41,7 @@ export function viewOf(id: string, { message, model, effort, fast, files, projec
       updatedAt: now,
       latestPlan: null,
       planApproved: false,
+      notAchieved: false,
       notPushed: false,
       conflict: null,
       turns: [],
