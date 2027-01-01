@@ -3,7 +3,7 @@
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Progress, StepItem, StepList } from "@anvil/ui/progress";
 import { Check, Circle, CircleSlash, LoaderCircle, OctagonX, TriangleAlert, type LucideIcon } from "lucide-react";
-import { currentStep, stepsOver, type ShownSetup, type ShownStep } from "@/lib/setup";
+import { stepsOver, whereIn, type ShownSetup, type ShownStep } from "@/lib/setup";
 import { Elapsed, useSecond } from "./elapsed";
 import { duration } from "./threads/format";
 
@@ -55,13 +55,6 @@ function Steps({ setup }: { setup: ShownSetup }) {
       })}
     </StepList>
   );
-}
-
-// "Step 4 of 11: Load the worker"
-export function whereIn(setup: ShownSetup) {
-  const step = currentStep(setup);
-  if (!step) return "All steps are over";
-  return `Step ${setup.steps.indexOf(step) + 1} of ${setup.steps.length}${step.state === "failed" ? " failed" : ""}: ${step.label}`;
 }
 
 // While it goes on, and between two attempts.

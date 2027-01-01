@@ -194,7 +194,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     }
   }
 
-  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared, { key: reportsTo, setup, isNew }: { key: Direct; setup: SetupReports; isNew: boolean }) {
+  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared, { key: reportsTo, setup, madeAt }: { key: Direct; setup: SetupReports; madeAt: number | null }) {
     const key = environment.template?.key;
     if (key && template) await environments.keep(key, template);
     const reply = await ask({
@@ -215,7 +215,8 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     setup.end("request");
     if (reply.outcome === "building") setup.begin("container", "Once for each version of its environment");
     else {
-      if (isNew) setup.skip("container", "It is already made");
+      if (madeAt === null) setup.skip("container", "It is already made");
+      else setup.set("container", { state: "done", ended: madeAt });
       setup.begin("provision");
       later(() => followTask(reply.task, setup));
     }
@@ -233,15 +234,17 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
 
   async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>, isNew: boolean) {
     const { key, reports: setup } = beginSetup({ project: at.project }, at.run);
+    // When the container that it waited for was made. AWS can still ask for another one, so the step only ends with the answer.
+    const madeAt = isNew ? null : Date.now();
     if (isNew) setup.begin("request");
-    else {
-      setup.end("container");
-      setup.begin("provision");
-    }
     try {
-      await launch(at, row, await declared(), { key, setup, isNew });
+      await launch(at, row, await declared(), { key, setup, madeAt });
     } catch (error) {
       const log = known(error) ? (error as Error).message : "anvil could not start it.";
+      if (madeAt !== null) {
+        setup.set("container", { state: "done", ended: madeAt });
+        setup.begin("provision");
+      }
       setup.fail(log);
       await record(at, { state: "failed", log });
       throw known(error) ? new ServerError(log) : error;

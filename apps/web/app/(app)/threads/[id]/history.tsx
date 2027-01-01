@@ -21,9 +21,8 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
-import type { ShownSetup } from "@/lib/setup";
+import { whereIn, type ShownSetup } from "@/lib/setup";
 import { Elapsed } from "../../elapsed";
-import { whereIn } from "../../setup-progress";
 import { duration } from "../format";
 import { until } from "../place";
 import { When } from "../when";

@@ -112,7 +112,14 @@ export function setupOfServer(setup: StoredSetup, { state, updated_at }: { state
 }
 
 // The one that is going on, or the one that failed and is not followed by another yet.
-export const currentStep = ({ steps }: ShownSetup) =>
+const currentStep = ({ steps }: ShownSetup) =>
   steps.find(({ state }) => state === "running") ?? steps.findLast(({ state }) => state === "failed") ?? steps.find(({ state }) => state === "pending") ?? null;
+
+// "Step 4 of 11: Load the worker"
+export function whereIn(setup: ShownSetup) {
+  const step = currentStep(setup);
+  if (!step) return "All steps are over";
+  return `Step ${setup.steps.indexOf(step) + 1} of ${setup.steps.length}${step.state === "failed" ? " failed" : ""}: ${step.label}`;
+}
 
 export const stepsOver = ({ steps }: ShownSetup) => steps.filter(({ state }) => state === "done" || state === "skipped" || state === "failed").length;
