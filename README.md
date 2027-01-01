@@ -40,7 +40,7 @@ Settings turns on notifications for one browser. They are off until then. One of
 
 ## Threads in the browser
 
-The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects, and pinned ones come next. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Which groups and details are open, and what you wrote and did not send, is kept in that browser only.
+The sidebar groups threads by project. The newest ones come first, opening one does not move it, and a project shows its first 8 until you ask for the rest. Threads that wait for you are above all projects, and pinned ones come next. Under the name of a project, a line says how many threads work, how many finished or failed that you did not open yet, and when the last one did. The name of a thread is a short part of its first message (`lib/threads/title.ts`); the whole message is in the conversation. A thread you stopped says "Stopped", not "Failed". Which groups and details are open, and what you wrote and did not send, is kept in that browser only.
 
 The list has what matters now, and nothing is ever deleted (`app/(app)/thread-list.tsx`):
 
