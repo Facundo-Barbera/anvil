@@ -904,8 +904,8 @@ async function refusedAccount(id) {
 const PLANNED = `Write the file planned.txt with the word planned in your workspace, and print it with cat.
 Your proposal has one entry in details, with a Mermaid flowchart of the two steps.`;
 
-// Each message names its effort, because the work of the plan left the thread in low.
-const ask = (id, message, more = {}) => call("reply", { thread_id: id, message, effort: "medium", ...more });
+// Each message names its model and effort, because the work of the plan left the thread on Opus in low.
+const ask = (id, message, more = {}) => call("reply", { thread_id: id, message, model: "sonnet", effort: "medium", ...more });
 
 // Of the first turn, which has the model that the thread was created with.
 async function askedForSonnet(id) {
@@ -915,10 +915,10 @@ async function askedForSonnet(id) {
 }
 
 // The same decision as the button of the page Plans, in the name of the e2e user, whose bot asked for the plan. It
-// chooses less effort for the work, which the database stores together with the model.
+// chooses another model than the thread has, and less effort: with the same model, a lost choice would not show.
 const approve = (id) =>
   sql(
-    `select public.decide_plan(null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
+    `select public.decide_plan(null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'opus', 'low', false)
      from public.threads t where t.id = :'id';`,
     { id },
   );
@@ -939,8 +939,8 @@ async function planFirst(id) {
   const { actions, printed } = recordOf(id);
   expect(actions === "create start propose approve start finish", `${id}: it did not plan once and then work: ${actions}`);
   expect(printed.some((text) => text.trim() === "planned"), `${id}: it did not do the work: ${printed.join("\n")}`);
-  const used = expectUsed(id, "1 claude-sonnet-5-6 medium, 2 claude-sonnet-5-6 low");
-  publish("A bot asked for a plan first, and the work started after its approval, with the effort chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
+  const used = expectUsed(id, "1 claude-sonnet-5-6 medium, 2 claude-opus-5-6 low");
+  publish("A bot asked for a plan first, and the work started after its approval, with the model and effort chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
 }
 
 // What each shared thread checks, in this order.
