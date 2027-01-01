@@ -6,8 +6,6 @@ import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import type { IBucket } from "aws-cdk-lib/aws-s3";
-import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
-import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
 import { computeTypes, flowsName, machineTags, templateResultKey } from "@anvil/protocol";
 import type { DevServers } from "./dev-servers";
@@ -78,15 +76,6 @@ export class Machines extends Construct {
     this.allowMachines(props);
     props.servers.allow(this.handler);
     for (const { template, instanceType } of templates) this.allowLaunch(template, instanceType);
-
-    new Schedule(this, "Schedule", {
-      description: "anvil machine cleanup",
-      schedule: ScheduleExpression.rate(Duration.minutes(1)),
-      target: new LambdaInvoke(this.handler, {
-        retryAttempts: 0,
-        input: ScheduleTargetInput.fromObject({ action: "clean" }),
-      }),
-    });
   }
 
   private arn(service: string, resource: string, resourceName = "*", account?: string) {
