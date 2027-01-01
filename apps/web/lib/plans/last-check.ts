@@ -1,5 +1,6 @@
 import "server-only";
 import { e2e } from "@/lib/access";
+import { databaseError } from "@/lib/passing";
 import { adminClient } from "@/lib/supabase/admin";
 import type { RunningThread } from "@/lib/threads/queue";
 
@@ -15,7 +16,7 @@ export async function checksAnvil({ id, ownerId, recipeRunId }: Pick<RunningThre
     .select("run:recipe_runs!inner(inputs, project:projects(repository))")
     .match({ run_id: recipeRunId, job: "verify", name: "verify", thread_id: id, state: "pending" })
     .maybeSingle<Found>();
-  if (error) throw new Error(`Loading the step of the thread failed: ${error.code}`);
+  if (error) throw databaseError("Loading the step of the thread", error);
   const planned = step?.run.inputs.plan?.thread_id;
   if (!planned || step.run.project.repository?.toLowerCase() !== e2e.repository.toLowerCase()) return false;
   const { data: plan, error: failed } = await admin
@@ -24,6 +25,6 @@ export async function checksAnvil({ id, ownerId, recipeRunId }: Pick<RunningThre
     .match({ id: planned, owner_id: ownerId })
     .not("approved_plan_version", "is", null)
     .maybeSingle();
-  if (failed) throw new Error(`Loading the plan of the step failed: ${failed.code}`);
+  if (failed) throw databaseError("Loading the plan of the step", failed);
   return plan !== null;
 }

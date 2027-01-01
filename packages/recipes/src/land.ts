@@ -128,6 +128,12 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     const marked = await markedAt();
     return Boolean(marked && (await contains(marked, head)) && (await contains(head, commit)));
   };
+  // What lands can already be there: another landing was first, or there was nothing to add. That is a landing too, of the
+  // commit that the branch has now.
+  const alreadyThere = async (): Promise<RepositoryChanged | null> => {
+    const head = await headOf();
+    return (await contains(head, commit)) ? { ...moved, commit: head, refused: null } : null;
+  };
   const isNew = !parts.has(`${parts.step}-combine-1`) && !parts.has(`${parts.step}-resolve-1`);
 
   let candidate = commit;
@@ -136,7 +142,10 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     // A landing that stopped before it was stored can have merged it at another head.
     const goesOn = head.sha === commit ? state === "open" : merged ? await contains(await headOf(), commit) : state === "open" && (await isOurs(head.sha));
     // GitHub says why not, or that it was merged before.
-    if (draft || !goesOn) return github.change(change);
+    if (draft || !goesOn) {
+      const landed = await github.change(change);
+      return landed.refused ? ((await alreadyThere()) ?? landed) : landed;
+    }
     if (isNew && !merged) candidate = head.sha;
   }
 
@@ -240,7 +249,7 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     const wasAsked = parts.has(named("resolve"));
     if (round === 1 && isNew) {
       const landed = await direct();
-      if (!hasMoved(landed)) return landed;
+      if (!hasMoved(landed)) return landed.refused ? ((await alreadyThere()) ?? landed) : landed;
     }
     // A round of a run from before there were rechecks only has its thread.
     const combined = !wasAsked || parts.has(named("combine")) ? ((await parts.keep(named("combine"), combine)) as Combined) : null;
@@ -289,6 +298,12 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     if ("failed" in resolved) return stop(resolved.failed);
     const delivery = (resolved.outputs.delivery ?? {}) as { status?: string; branch?: string; commit?: string; message?: string };
     if (delivery.status !== "published" || !delivery.branch || !delivery.commit) {
+      // Nothing was left to merge if the branch got the commit meanwhile.
+      const there = await alreadyThere();
+      if (there) {
+        await clean(true);
+        return there;
+      }
       return stop(`Thread ${resolved.thread_id} pushed nothing: ${delivery.message ?? resolved.response ?? "it made no commit"}`);
     }
     work.add(delivery.branch);

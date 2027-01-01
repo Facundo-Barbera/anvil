@@ -267,7 +267,7 @@ What a script has:
 | `permissions` | `{ github: ["contents:write"] }` for branches and commits, and `"pull_requests:write"` for pull requests. Merging needs both. Only for `github` in the steps of that job, and for helpers that use it |
 | Side by side in one job | `await Promise.all([thread("a", ...), thread("b", ...)])`. What comes after it is where they join |
 | Outputs of a thread | What its agent passed to `set_outputs`, so its prompt has to ask for each one by name. Check them: an agent can leave one out |
-| Commits | A thread with `access: "write"` pushes its commits to a branch of its own. `pushed(result)` gives its `branch` and `commit`, and fails if there is none. Later threads have that commit in their clone: name it in their prompt |
+| Commits | A thread with `access: "write"` pushes its commits to a branch of its own. `pushed(result)` gives its `branch` and `commit`. If it had nothing to add, that is the work it continued or the one commit of the jobs in `needs`, and without either it fails. Later threads have that commit in their clone: name it in their prompt |
 | `on: { recipe: "name", state: "done" }` | Starts after that recipe, where it is turned on. `event.outputs` has what that run returned |
 | `concurrency: { group: "name", limit: 1 }` | Only if runs must not overlap |
 
@@ -278,6 +278,7 @@ Helpers to import from "anvil". All but the first two are steps or waits with na
 - `mergePr({ step }, { pr, commit })`: merges what `openPr` returned, if it is still at that commit, and deletes its branch.
 - `checkCommit({ step, wait }, { commit, base })`: runs CI on a commit without a pull request of its own, and fails if CI does.
 - `pushMain({ step }, { commit })`: moves the default branch to a commit, if the project allows it. If the branch moved, anvil brings both together and checks the result before it lands, in this and in any other step that lands something.
+- `alreadyLanded({ step }, { commits })`: the newest commit of the default branch if it has all of them, else null. Landing a commit that is already there needs no check: it succeeds.
 - `discard({ step }, { branches, name })`: deletes branches. Give a `name` to use it twice.
 - `enqueue({ step }, { commit, target })` and `mergeQueue({ step, wait }, { target, max })`: a queue of commits that land together.
 
@@ -296,6 +297,8 @@ The run is yours, so you answer what it asks. Each of its `waits`, in the event 
 
 - "bot": it is yours. Review and answer it yourself. Do not ask the owner.
 - "owner": the recipe asks for the owner's decision. Do not answer it: `reply` returns `owner_decides` with a `review_url`. Tell the owner once what it asks, with the link `https://anvil.bixku.dev/flows/<recipe_run_id>`. The run goes on by itself after the answer.
+
+A wait named `access-round-<n>` means that a check lacked access and found nothing to fix. Give it what it names and answer `check-again`, which runs only that check again. If you cannot, tell the owner what is missing.
 
 To review a wait that is yours:
 
