@@ -79,6 +79,7 @@ export async function checkModels({ rehearse, finished, look }) {
       await finished(id, look);
       lines.push(await then(id));
     }, more);
+  // A thread that asks for Sonnet is the shared one of verify.mjs.
   const results = await Promise.allSettled([
     // The one thread of Verify without a model, because it tests the default.
     one("nobody chose a model, and then a message did", { model: undefined }, async (id) => {
@@ -87,7 +88,6 @@ export async function checkModels({ rehearse, finished, look }) {
       await finished(id, look);
       return expectUsed(id, "1 claude-opus-5-6 medium, 2 claude-opus-5-6 high");
     }),
-    one("Sonnet", { model: "sonnet" }, (id) => expectUsed(id, "1 claude-sonnet-5-6 medium")),
     fableOnce(one).then((skipped) => skipped && lines.push(skipped)),
     ownStep().then((said) => lines.push(...said)),
   ]);
