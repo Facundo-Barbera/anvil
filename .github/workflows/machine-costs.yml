@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       rehearse:
-        description: Also start four threads of the e2e user
+        description: Also start two threads of the e2e user
         type: boolean
         default: false
 
@@ -49,7 +49,7 @@ jobs:
         if: inputs.rehearse
         run: |
           cat > scripts/machine-costs.mjs <<'JS'
-          import { call, FINAL, issue, KEEP_MACHINE, LET_MACHINE_GO, pause, revoke, sql, stateOf, viaMcp } from "./production.mjs";
+          import { call, FINAL, issue, pause, revoke, sql, stateOf } from "./production.mjs";
           const BOT = "cost-check";
           const began = Date.now();
           const say = (name, text) => console.log(`${new Date().toISOString()} ${name}: ${text}`);
@@ -65,51 +65,31 @@ jobs:
           }
           const ended = (name, id) => until(name, "the end", { look: () => stateOf(id), right: (state) => FINAL.includes(state) });
           const become = (name, id, pattern) => until(name, String(pattern), { look: () => machines(id), right: (found) => pattern.test(found) });
-          async function start(name, prompt, keeps) {
-            const { thread_id: id } = await call("create_thread", { prompt, model: "sonnet" });
-            if (keeps) sql(KEEP_MACHINE, { id });
+          const answerOf = (id) => sql("select response from public.threads where id = :'id';", { id }).replaceAll("\n", " ");
+          // The disk and the image of each are looked at in EC2 meanwhile.
+          async function inProject(name) {
+            const { thread_id: id } = await call("create_thread", { project: "Facundo-Barbera/anvil", prompt: 'Run with Bash: supabase --version; df -BG --output=size / | tail -1. Answer only with what it printed.', model: "sonnet" });
             say(name, id);
-            return id;
+            await ended(name, id);
+            say(name, `${answerOf(id)} | environment: ${sql("select string_agg(p.state || ' ' || coalesce(p.note, ''), ', ') from public.setup_steps p join public.setups s on s.id = p.setup_id where s.thread_id = :'id' and p.step = 'environment';", { id })}`);
+            await become(name, id, /destroyed$/);
           }
-          const WORD = "Write the file word.txt with the word kept, and answer only: ready.";
-          async function test() {
-            const id = await start("test", WORD, false);
-            await ended("test", id);
-            await become("test", id, /destroyed$/);
-          }
-          async function settledOn() {
-            const id = await start("settled while on", WORD, true);
-            await ended("settled while on", id);
-            await pause(150_000);
-            say("settled while on", `2.5 minutes after its turn: ${machines(id)}`);
-            await call("settle", { thread_id: id });
-            say("settled while on", "settled");
-            await become("settled while on", id, /destroyed$/);
-            await call("reply", { thread_id: id, message: "Run with Bash: cat word.txt. Answer only with what it printed." });
-            await ended("settled while on", id);
-            say("settled while on", `answer on the next machine: ${(await viaMcp(id)).response} | ${machines(id)}`);
-            sql(LET_MACHINE_GO, { id });
-            await become("settled while on", id, /destroyed, .*destroyed$/);
-          }
-          async function settledOff() {
-            const id = await start("settled while off", WORD, true);
-            await ended("settled while off", id);
-            await become("settled while off", id, /stopped$/);
-            await call("settle", { thread_id: id });
-            say("settled while off", "settled");
-            await become("settled while off", id, /destroyed$/);
-          }
-          async function canceled() {
-            const id = await start("canceled", 'Run "sleep 280" with Bash, then answer: done.', true);
-            await until("canceled", "the start", { look: () => stateOf(id), right: (state) => state === "running" });
-            await pause(20_000);
-            await call("cancel", { thread_id: id, reason: "The check of the costs" });
-            say("canceled", "canceled");
-            await become("canceled", id, /destroyed$/);
+          async function large() {
+            const workflow = JSON.stringify({ runsOn: "ec2-large", setup: [], desktop: false, steps: [{ agent: "" }], artifacts: [] });
+            const id = sql(
+              `begin;
+          select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_owner_id => (select id from auth.users where email = :'e2e')) \\gset
+          update public.threads set workflow = :'workflow'::jsonb where id = :'id';
+          select :'id';
+          commit;`, { prompt: "Run with Bash: sleep 60; nproc; df -BG --output=size / | tail -1. Answer only with what it printed.", e2e: "e2e@anvil.bixku.dev", workflow });
+            say("large", id);
+            await ended("large", id);
+            say("large", answerOf(id));
+            await become("large", id, /destroyed$/);
           }
           issue(BOT);
           try {
-            for (const { reason } of await Promise.allSettled([test(), settledOn(), settledOff(), canceled()])) {
+            for (const { reason } of await Promise.allSettled([inProject("project"), large()])) {
               if (reason) { console.log(`::error::${reason.message}`); process.exitCode = 1; }
             }
           } finally {
