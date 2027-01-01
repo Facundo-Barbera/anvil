@@ -106,8 +106,14 @@ const webhookOf = (id) =>
 
 function passed(title, ...done) {
   const lines = done.flatMap((run) => [...describe(run), `Webhook: ${webhookOf(run.recipe_run_id) || "no endpoint"}`]);
+  // A check can run a recipe whose version passed before, as blind-build does with land. The earlier run then keeps the mark.
   for (const run of done) {
-    sql("update public.recipe_runs set idempotency_key = :'key' where id = :'id';", { key: passedKey(run.recipe), id: run.recipe_run_id });
+    sql(
+      `update public.recipe_runs r set idempotency_key = :'key' where r.id = :'id' and not exists (
+         select 1 from public.recipe_runs earlier where earlier.owner_id is not distinct from r.owner_id
+         and earlier.client_id is not distinct from r.client_id and earlier.idempotency_key = :'key');`,
+      { key: passedKey(run.recipe), id: run.recipe_run_id },
+    );
   }
   publish(title, lines.join("\n"));
 }
