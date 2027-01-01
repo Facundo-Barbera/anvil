@@ -1,4 +1,5 @@
 import "server-only";
+import { databaseError } from "@/lib/passing";
 import { activeRecipes } from "@/lib/recipes/runs";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -71,7 +72,7 @@ export const writeLog: WriteLog = {
         "This bot has no write access to the project now, so nothing was pushed. Only the owner can turn it on",
       );
     }
-    if (error) throw new Error(`Recording the write failed: ${error.code}`);
+    if (error) throw databaseError("Recording the write", error);
     return data as number;
   },
 

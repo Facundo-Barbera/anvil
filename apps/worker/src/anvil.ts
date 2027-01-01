@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { askDatabase } from "@anvil/protocol";
 import type {
   BootGrant,
+  DeliveryDelayed,
   Direct,
   FinishReply,
   FinishReport,
@@ -33,6 +34,9 @@ export const TOKEN_FILE = "/run/anvil/token.json";
 
 export class Refused extends Error {}
 
+// The commits are not delivered yet, and the message says why.
+class Delayed extends Error {}
+
 // Longer after each failure, and never the same for two workers, so that they do not all ask in the moment anvil is back.
 export const pauseAfter = (failures: number) => Math.min(LONGEST_PAUSE, 1000 * 2 ** failures) * (0.5 + Math.random() / 2);
 
@@ -46,7 +50,8 @@ export async function surely<T>(ask: () => Promise<T>) {
       return await ask();
     } catch (error) {
       if (error instanceof Refused) throw error;
-      const wait = pauseAfter(failures);
+      // What is slow gets slower when it is asked again soon.
+      const wait = pauseAfter(error instanceof Delayed ? Infinity : failures);
       console.error(`${error instanceof Error ? error.message : "Unknown error"}. Asking again in ${Math.round(wait / 1000)} s`);
       await pause(wait);
     }
@@ -62,6 +67,8 @@ export async function post(url: URL, token: string, body?: unknown, timeout = TI
     body: JSON.stringify(body ?? {}),
   });
   if (response.ok) return response;
+  const said = (await response.json().catch(() => null)) as Partial<DeliveryDelayed> | null;
+  if (said?.code === "delivery_delayed") throw new Delayed(said.message);
   const message = `anvil answered ${response.status} to ${url.pathname}`;
   throw response.status < 500 && !PASSING.has(response.status) ? new Refused(message) : new Error(message);
 }
@@ -104,8 +111,20 @@ export function anvilClient(address: string) {
       await surely(() => post(endpoint("leave"), token, leaving, LEAVE_TIMEOUT));
       await rm(TOKEN_FILE, { force: true });
     },
-    async finish(workerToken: string, report: FinishReport) {
-      return surely(async () => (await (await post(endpoint("finish"), workerToken, report, FINISH_TIMEOUT)).json()) as FinishReply);
+    // onDelay hears each reason once.
+    async finish(workerToken: () => string, report: FinishReport, onDelay: (why: string) => Promise<void>) {
+      const heard = new Set<string>();
+      return surely(async () => {
+        try {
+          return (await (await post(endpoint("finish"), workerToken(), report, FINISH_TIMEOUT)).json()) as FinishReply;
+        } catch (error) {
+          if (error instanceof Delayed && !heard.has(error.message)) {
+            heard.add(error.message);
+            await onDelay(error.message);
+          }
+          throw error;
+        }
+      });
     },
   };
 }

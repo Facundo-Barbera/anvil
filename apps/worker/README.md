@@ -114,6 +114,8 @@ The worker saves the commits, and web has the publisher put them on top of the l
 
 If the agent answers `CANNOT RESOLVE`, the workspace goes back to the commits as they were, they are pushed to `anvil/<thread id>`, and the thread fails with `delivery_conflict` and the files. A machine that is lost in between undoes the unfinished replay when it starts again.
 
+If the database, GitHub or AWS does not work at that moment (`apps/web/lib/passing.ts`), the answer to `finish` is 503 with the reason. The turn stays open, the conversation says why, and the worker reports again every 15 to 30 seconds until the commits are delivered or somebody stops the thread. The bundle in S3 is the same each time. `published_deliveries` keeps what a turn pushed, so a report that comes again after a push gets the same answer and pushes nothing. A refusal is final at once.
+
 ## When the worker or its machine is lost
 
 If memory runs out, the kernel ends a command of the agent before the worker (`choom`), and `OOMPolicy=continue` keeps systemd from stopping the worker because of it. The agent sees that its command was killed and goes on.

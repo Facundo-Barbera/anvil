@@ -7,7 +7,14 @@ import { askGitHub, proxyGitHub, type Reader } from "./proxy";
 import { signed } from "./signature";
 import type { WriteAccess } from "./write-access";
 
-export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepository | null> };
+type OfTurn = Pick<ThreadRepository, "threadId" | "stateVersion">;
+
+export type ThreadRepositoryStore = {
+  load(threadId: string): Promise<ThreadRepository | null>;
+  // What an earlier try of this turn to deliver the commit already did.
+  published(turn: OfTurn, commit: string): Promise<Published | null>;
+  keepPublished(turn: OfTurn, commit: string, published: Published): Promise<void>;
+};
 
 export type DeliveryResult =
   | { status: "kept"; commit: string }
@@ -150,6 +157,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         throw new RepositoryError("invalid_input", "A full commit id is required");
       }
       const thread = await loadThread(threadId, ["running", "done"]);
+      const earlier = await store.published(thread, commit);
+      if (earlier) return { status: "published", ...earlier };
       if (!thread.repository || effectiveAccess(thread) !== "write") {
         throw new RepositoryError("access_not_allowed", "This thread has no write access");
       }
@@ -173,6 +182,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
           : null,
         toDefault: thread.deliverToDefault ? { fallbackBranch: conflictEnds ? ownBranch : null } : null,
       });
+      // After a conflict that the agent solves nothing was pushed.
+      if (!published.code || conflictEnds) await store.keepPublished(thread, commit, published);
       return { status: "published", ...published };
     },
   };

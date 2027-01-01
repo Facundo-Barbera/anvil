@@ -428,7 +428,10 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     }
     finished = !canceled;
     if (!finished) break;
-    const { conflict } = await anvil.finish(link.token(), cleaned(report));
+    const { conflict } = await anvil.finish(link.token, cleaned(report), async (why) => {
+      shown.say(`The work is done and its commits are saved, but they could not be delivered yet: ${why}. anvil tries again until it works.`);
+      await shown.flush();
+    });
     if (!conflict || !session || report.outcome !== "done") break;
 
     ends = false;

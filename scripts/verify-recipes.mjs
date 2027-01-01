@@ -88,7 +88,7 @@ async function follow(id, answer) {
 }
 
 async function start(recipe, inputs, answer = (wait) => { throw new Error(`Unexpected question: ${wait.ask}`); }) {
-  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs });
+  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs, follow: false });
   runs.push(id);
   return follow(id, answer);
 }

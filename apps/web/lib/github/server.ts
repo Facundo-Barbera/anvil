@@ -1,9 +1,10 @@
 import "server-only";
+import { databaseError, PassingError } from "@/lib/passing";
 import { presigner } from "@/lib/router/presign";
 import { invoker, type AwsAccess, type ThreadStorageAccess } from "@/lib/router/aws";
 import { adminClient } from "@/lib/supabase/admin";
 import type { Thread } from "@/lib/threads/types";
-import { deliveryKey } from "@anvil/protocol";
+import { deliveryKey, type Published } from "@anvil/protocol";
 import { asPerson } from "./as-person";
 import { repositoryAccess, type ThreadRepositoryStore } from "./service";
 import { grantedWriteAccess, trustedActionWriteAccess, type BundleStore, type InvokeAction } from "./write-access";
@@ -21,7 +22,7 @@ const threadRepositories: ThreadRepositoryStore = {
       .select("*, project:projects(deliver_to_default)")
       .eq("id", threadId)
       .maybeSingle<Thread & { project: { deliver_to_default: boolean } | null }>();
-    if (error) throw new Error(`Loading the thread failed: ${error.code}`);
+    if (error) throw databaseError("Loading the thread", error);
     return (
       data && {
         threadId: data.id,
@@ -38,13 +39,30 @@ const threadRepositories: ThreadRepositoryStore = {
       }
     );
   },
+
+  async published({ threadId, stateVersion }, commit) {
+    const { data, error } = await adminClient()
+      .from("published_deliveries")
+      .select("published")
+      .match({ thread_id: threadId, state_version: stateVersion, commit })
+      .maybeSingle<{ published: Published }>();
+    if (error) throw databaseError("Looking for an earlier push", error);
+    return data?.published ?? null;
+  },
+
+  async keepPublished({ threadId, stateVersion }, commit, published) {
+    const { error } = await adminClient()
+      .from("published_deliveries")
+      .upsert({ thread_id: threadId, state_version: stateVersion, commit, published }, { ignoreDuplicates: true });
+    if (error) console.error(`What was pushed for ${threadId} was not kept: ${error.code || "no answer"}`);
+  },
 };
 
 function invokeLambda(access: AwsAccess, name: string): InvokeAction {
   const invoke = invoker(access, name);
   return async (request) => {
     const reply = await invoke(request);
-    if (!reply) throw new Error("The GitHub action did not answer");
+    if (!reply) throw new PassingError("The GitHub action did not answer");
     return reply as Awaited<ReturnType<InvokeAction>>;
   };
 }

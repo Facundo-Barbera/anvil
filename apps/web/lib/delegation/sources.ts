@@ -31,7 +31,7 @@ export type Named = { id: string; name: string };
 export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name, access_lost_at), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
   `mark:view_mark, pace:thread_pace, claude, prompt, repository, access, delivery, ${CHOICE}, models_used, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, attachments, actor_kind, actor_id, delivered_at, removing_at, removed_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
@@ -65,7 +65,7 @@ type SummaryRow = Pick<
   | "approved_plan_version"
 > & {
   delivered: DeliveryOutput | null;
-  project: { name: string } | null;
+  project: { name: string; access_lost_at: string | null } | null;
   client: { name: string } | null;
   waits_for_room: { reason: string; since: string } | null;
   waits_for_claude: { name: string; until: string } | null;
@@ -109,11 +109,25 @@ function turnsOf(steps: Step[]): Turn[] {
   });
 }
 
-const newMachineSeconds = cache(async () => {
-  const { data, error } = await adminClient().rpc("new_machine_seconds");
+// It only changes when another new machine starts, and every list with a queued thread asks for it. Requests at the same time
+// share one question, and after a failure nobody asks again until the time is over.
+const MEASURED_FOR = 5 * 60_000;
+let measured: { seconds: Promise<number>; until: number } | undefined;
+
+async function measure(earlier: number) {
+  const { data, error } = await adminClient().rpc("new_machine_seconds", {}, { get: true });
   if (error) console.error("The start of new machines could not be measured", error.code);
-  return (data as number | null) ?? NEW_MACHINE_SECONDS;
-});
+  return error ? earlier : ((data as number | null) ?? NEW_MACHINE_SECONDS);
+}
+
+async function newMachineSeconds() {
+  const now = Date.now();
+  if (!measured || measured.until <= now) {
+    const earlier = (await measured?.seconds) ?? NEW_MACHINE_SECONDS;
+    if (!measured || measured.until <= now) measured = { seconds: measure(earlier), until: now + MEASURED_FOR };
+  }
+  return measured.seconds;
+}
 
 // Only a thread that waits for a machine says how long that takes, so the others do not ask.
 const newMachineFor = (rows: Pick<SummaryRow, "state">[]) =>
@@ -189,7 +203,6 @@ export const threads = {
         .from("threads")
         .select(SUMMARY)
         .eq("owner_id", ownerId)
-        .is("hidden", false)
         .in("is_rehearsal", rehearsals ? [true, false] : [false])
         .order("settled_at", { ascending: false, nullsFirst: true })
         .order("updated_at", { ascending: false })
@@ -209,7 +222,9 @@ export const threads = {
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
     const newMachine = await newMachineFor(all.data!);
     const workOf = new Map(working.data!.map((row) => [row.id, row]));
-    return all.data!.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }, newMachine));
+    // What "hidden" says, which the database would look up for each thread again although its project is already here.
+    const shown = all.data!.filter(({ project }) => !project?.access_lost_at);
+    return shown.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }, newMachine));
   }),
 
   // All of a thread in one question. Every page that opens asks it for several threads.

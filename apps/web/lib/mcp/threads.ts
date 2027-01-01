@@ -17,7 +17,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
-import type { Actor, DeliveryRequest, Thread, ThreadAccess } from "@/lib/threads/types";
+import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "@/lib/threads/types";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId, accountWork } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
@@ -66,7 +66,7 @@ export async function translated<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-function present(thread: Thread) {
+function present(thread: ListedThread) {
   const used = thread.models_used ?? [];
   return {
     id: thread.id,
@@ -160,14 +160,14 @@ async function decide(
 }
 
 // The flow of a plan, started by the bot like any other run of its own. So it needs what such a run needs.
-async function flowOf(bot: BotIdentity, thread: Thread, version: number, { note, wanted, idempotencyKey }: { note?: string; wanted?: WantedModel; idempotencyKey?: string }) {
+async function flowOf(bot: BotIdentity, thread: Thread, version: number, { note, wanted, follow, idempotencyKey }: Omit<ApprovalOfBot, "asFlow">) {
   if (thread.recipe_run_id) throw new ToolError("owned_by_recipe", "This thread is a step of a recipe run, which needs its work. Approve it without as_flow.", { currentState: thread.state });
   const plan = await readPlan(adminClient(), thread.id, version);
   const writes = plan?.spec.steps.some(({ changes }) => changes !== null);
   if (writes && thread.project_id && !(await hasWriteGrant(thread.project_id, bot.id))) {
     throw new ToolError("write_not_granted", `The steps of this flow change files, and this bot has no write access to the project. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Nothing was done.`, { currentState: thread.state });
   }
-  return flowWork(prepareFlow({ id: bot.ownerId }, { threadId: thread.id, version, note, wanted, clientId: bot.id, idempotencyKey }));
+  return flowWork(prepareFlow({ id: bot.ownerId }, { threadId: thread.id, version, note, wanted, clientId: bot.id, follow, idempotencyKey }));
 }
 
 async function flowWork<T>(work: Promise<T>, prefix = ""): Promise<T> {
@@ -184,7 +184,7 @@ async function flowWork<T>(work: Promise<T>, prefix = ""): Promise<T> {
 
 const NOT_STARTED = "The plan is approved, but its flow did not start. Call approve again with as_flow and the same values to start it. ";
 
-type ApprovalOfBot = { note?: string; wanted?: WantedModel; asFlow?: boolean; idempotencyKey?: string };
+type ApprovalOfBot = { note?: string; wanted?: WantedModel; asFlow?: boolean; follow: boolean; idempotencyKey?: string };
 
 // A plan belongs to its project, so every bot that reaches the project can read and change it, whoever wrote it.
 export async function loadPlanned(bot: BotIdentity, threadId: string) {
@@ -304,16 +304,16 @@ export function botThreads() {
 
     // The same as the owner on the page of the plan. The flow is prepared before the decision, so that a plan that cannot
     // be one is not approved as one. One that is approved already only starts, as "Run as a flow" does there.
-    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, { note, wanted, asFlow, idempotencyKey }: ApprovalOfBot) {
+    async approve(bot: BotIdentity, threadId: string, plan: { version: number; sha256: string }, { note, wanted, asFlow, follow, idempotencyKey }: ApprovalOfBot) {
       const stored = await load(bot, threadId);
       const approved = stored.approved_plan_version === plan.version && stored.approved_plan_sha256 === plan.sha256;
       if (asFlow && approved) {
-        const flow = await flowOf(bot, stored, plan.version, { wanted, idempotencyKey });
+        const flow = await flowOf(bot, stored, plan.version, { wanted, follow, idempotencyKey });
         const [decision] = (await listDecisions(threadId)).filter(({ action }) => action === "approve");
         const approvedBy = decision?.actor_kind === "bot" ? await botName(bot.id) : "owner";
         return { thread: present(stored), approvedBy, onBehalfOf: null, delegationId: null, runId: await flowWork(flow.start()) };
       }
-      const flow = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, idempotencyKey }) : null;
+      const flow = asFlow ? await flowOf(bot, stored, plan.version, { note: note ?? "", wanted, follow, idempotencyKey }) : null;
       const { thread, decidedBy, onBehalfOf, delegationId } = await decide(bot, stored, plan, { decision: "approved", note, wanted, handOver: flow ? HANDED_OVER : undefined });
       return { thread, approvedBy: decidedBy, onBehalfOf, delegationId, runId: flow && (await flowWork(flow.start(), NOT_STARTED)) };
     },

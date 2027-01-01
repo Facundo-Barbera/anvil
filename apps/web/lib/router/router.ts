@@ -8,6 +8,7 @@ import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@a
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
+import { passingReason } from "@/lib/passing";
 import { checksAnvil } from "@/lib/plans/last-check";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
@@ -25,6 +26,7 @@ import type {
   BootGrant,
   Delivery,
   DeliveryConflict,
+  DeliveryDelayed,
   Failure,
   FailureCode,
   FinishReply,
@@ -66,11 +68,13 @@ type RouterOptions = {
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
 
-// What became of the commits: delivered or not, back to the worker with a conflict, or given up because of one.
+// What became of the commits: delivered or not, back to the worker with a conflict, given up because of one, or not
+// delivered yet and why.
 type Delivered = {
   delivery?: Record<string, unknown>;
   conflict?: DeliveryConflict;
   undelivered?: NonNullable<Failure["delivery"]>;
+  delayed?: string;
 };
 
 const after = (ms: number) => new Date(Date.now() + ms);
@@ -260,7 +264,9 @@ export function createRouter({
       return { delivery: { ...published, pull_request_url: pullRequestUrl } };
     } catch (error) {
       const known = error instanceof RepositoryError;
-      if (!known) console.error("Delivery failed", error instanceof Error ? error.message : "unknown");
+      const delayed = passingReason(error);
+      if (!known || delayed) console.error(delayed ? "Delivery delayed" : "Delivery failed", threadId, error instanceof Error ? error.message : "unknown");
+      if (delayed) return { delayed };
       return {
         delivery: {
           status: "failed",
@@ -549,7 +555,9 @@ export function createRouter({
           message: "The agent ended without a proposal, and this thread needs one approved first",
         });
       } else {
-        const { delivery, conflict, undelivered } = await deliver(threadId, stateVersion, report.delivery);
+        const { delivery, conflict, undelivered, delayed } = await deliver(threadId, stateVersion, report.delivery);
+        // The turn stays open, and the worker reports it again until the commits are delivered.
+        if (delayed) return answer({ code: "delivery_delayed", message: delayed } satisfies DeliveryDelayed, 503);
         if (conflict) return answer({ conflict } satisfies FinishReply);
         if (undelivered) {
           const why = report.delivery && "commit" in report.delivery ? report.delivery.unresolved : null;

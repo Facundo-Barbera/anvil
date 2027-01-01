@@ -137,7 +137,9 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   }
   // The same call again, after the server stopped in the middle of it, does nothing twice. A relaunch is another call.
   const once = "idempotency_key" in tool.input.shape && wanted.arguments.idempotency_key === undefined && (tool.name !== "approve" || wanted.arguments.as_flow) ? { idempotency_key: [run.id, id, ...(run.relaunches ? [run.relaunches] : [])].join(":") } : {};
-  const input = tool.input.safeParse({ ...wanted.arguments, ...once });
+  // A run that a step starts is followed like its own, unless the step says otherwise.
+  const followed = "follow" in tool.input.shape ? { follow: run.follow } : {};
+  const input = tool.input.safeParse({ ...followed, ...wanted.arguments, ...once });
   if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
   try {
     const context = {
@@ -220,6 +222,7 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
       claudeAccountId: run.claude_account_id,
       wanted: readChoice(run) ?? undefined,
+      follow: false,
       idempotencyKey: `after:${run.id}:${name}`,
     }).catch((error) => {
       // What this run did is done, whether another recipe can follow it or not.
