@@ -21,6 +21,7 @@ interface AnvilStackProps extends StackProps {
   readonly vercelProject: string;
   readonly alertEmail: string;
   readonly appUrl: string;
+  readonly certificateArn: string;
 }
 
 export class AnvilStack extends Stack {
@@ -86,7 +87,14 @@ export class AnvilStack extends Stack {
       environment: { ...environment, ANVIL_AWS_MACHINES_NAME: rehearsalMachines.handler.functionName, DATABASE_FUNCTION: databaseAccess.rehearsal.functionName },
       isRehearsal: true,
     });
-    const web = new Web(this, "Web", { vpc, role: access.appRole, backend: backend.url, environment });
+    const web = new Web(this, "Web", {
+      domain: new URL(props.appUrl).host,
+      certificateArn: props.certificateArn,
+      vpc,
+      role: access.appRole,
+      backend: backend.url,
+      environment,
+    });
     database.connections.allowDefaultPortFrom(web.service);
     this.addBudget(props.alertEmail);
     // Tells what belongs to anvil from the rest of the account.

@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { Duration, Fn, RemovalPolicy } from "aws-cdk-lib";
+import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   AllowedMethods,
   CacheHeaderBehavior,
@@ -35,6 +36,9 @@ const ANSWERS_WITHIN = Duration.seconds(120);
 const BACKEND_PATHS = ["/api/worker/*", "/api/proxy/*", "/api/webhooks/github", "/api/servers/boot", "/api/servers/report"];
 
 interface WebProps {
+  readonly domain: string;
+  // In us-east-1, where CloudFront looks for it.
+  readonly certificateArn: string;
   readonly vpc: IVpc;
   // The one that the backend has too: both run the same code of packages/server.
   readonly role: Role;
@@ -48,7 +52,7 @@ export class Web extends Construct {
   readonly service: FargateService;
   readonly distribution: Distribution;
 
-  constructor(scope: Construct, id: string, { vpc, role, backend, environment }: WebProps) {
+  constructor(scope: Construct, id: string, { domain, certificateArn, vpc, role, backend, environment }: WebProps) {
     super(scope, id);
 
     this.cluster = new Cluster(this, "Cluster", { vpc });
@@ -141,6 +145,8 @@ export class Web extends Construct {
 
     this.distribution = new Distribution(this, "Distribution", {
       comment: "anvil",
+      domainNames: [domain],
+      certificate: Certificate.fromCertificateArn(this, "Certificate", certificateArn),
       httpVersion: HttpVersion.HTTP2_AND_3,
       priceClass: PriceClass.PRICE_CLASS_100,
       defaultBehavior: toWebsite,

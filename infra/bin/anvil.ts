@@ -18,4 +18,7 @@ new AnvilStack(app, "Anvil", {
   vercelProject: required("vercelProject"),
   alertEmail: required("alertEmail"),
   appUrl: "https://anvil.bixku.dev",
+  // For *.bixku.dev, made by hand because it waits for a record in Cloudflare. While the name pointed to Vercel, AWS could not
+  // make one for it alone: the CAA records of Vercel do not allow Amazon.
+  certificateArn: "arn:aws:acm:us-east-1:800407728644:certificate/c380cd63-976f-43b7-b943-6005b6a6df91",
 });
