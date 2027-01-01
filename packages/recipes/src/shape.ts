@@ -59,17 +59,18 @@ const onFail = z.strictObject({
 export type OnFail = z.output<typeof onFail>;
 
 // What a gate decided in a round, as _loop in the outputs of its step _gate. escalated says that the next round has to go
-// another way, because this one found the same as an earlier one. missing_access is what the gate could not check, when
-// nothing else kept it closed. Nothing has to be fixed then, so the work did not go back.
+// another way, because this one found the same as an earlier one. Only a defect sends the work back. With could_not_verify,
+// missing says what the check lacked.
+export type Answer = "pass" | "defect" | "could_not_verify";
 export type GateResult = {
   round: number;
   goto: string;
+  verdict: Answer;
   passed: boolean;
   feedback: string | null;
   summary: string | null;
   findings: string[];
-  // Not there in rounds from before it was known.
-  missing_access?: string[];
+  missing: string[];
   stalled: boolean;
   escalated: boolean;
 };
@@ -121,6 +122,10 @@ const job = z
     needs: z.array(z.string()).optional(),
     permissions: permissions.optional(),
     on_fail: onFail.optional(),
+    // Gives its threads and machines signed-in sessions of the test people of anvil. See docs/e2e.md.
+    session: z.literal("test").optional(),
+    // A function, or commands for a machine, that make what the check of a gate needs, before each round of it.
+    prepare: commands.optional(),
     // If an agent works in it. Without it, describeRecipe finds out.
     kind: z.enum(["agent", "automation"]).optional(),
     uses: z.enum(Object.keys(actions) as Action[]).optional(),
@@ -131,6 +136,7 @@ const job = z
   })
   .superRefine(({ needs, uses, with: given, run, ...rest }, { addIssue }) => {
     const say = (path: PropertyKey[], message: string) => addIssue({ code: "custom", path, message });
+    if (rest.prepare !== undefined && !rest.on_fail) say(["prepare"], "goes with on_fail: it makes what the check of a gate needs");
     if (!uses && run === undefined) return say([], "a job needs run, or uses");
     if (!uses && given !== undefined) say(["with"], "goes with uses");
     if (uses && run !== undefined && (uses !== "anvil/command" || run === "function")) say(["run"], `${uses} does the work of this job, so it cannot have run too`);
@@ -148,7 +154,7 @@ const job = z
 
 // What the text between ${{ and }} can start with. See filled in helpers.ts.
 const TEMPLATE = /\$\{\{(.*?)\}\}/gs;
-const REFERENCE = /^\s*(input|event|needs|round|feedback|findings|history|previousThreadId|escalate)((?:\.[A-Za-z0-9_-]+)*)\s*$/;
+const REFERENCE = /^\s*(input|event|needs|round|feedback|findings|history|missing|prepared|previousThreadId|escalate)((?:\.[A-Za-z0-9_-]+)*)\s*$/;
 
 function* textsIn(value: unknown): Generator<string> {
   if (typeof value === "string") yield value;
@@ -177,8 +183,8 @@ export const definition = z
         if (!names.includes(need)) say(["jobs", name, "needs", index], `there is no job named ${need}. The jobs are: ${names.join(", ")}`);
       });
     }
-    for (const [name, { needs = [], with: given, run }] of Object.entries(jobs)) {
-      for (const [field, value] of Object.entries({ with: given, run })) {
+    for (const [name, { needs = [], with: given, run, prepare }] of Object.entries(jobs)) {
+      for (const [field, value] of Object.entries({ with: given, run, prepare })) {
         for (const [template, inside = ""] of [...textsIn(value)].flatMap((given) => [...given.matchAll(TEMPLATE)])) {
           const [, root, path = ""] = REFERENCE.exec(inside) ?? [];
           const need = path.split(".")[1];

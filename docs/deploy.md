@@ -32,7 +32,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 ## Verify
 
-`Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main` against what is deployed. It blocks nothing, and only one runs at a time.
+`Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main`, once production has that commit: the job `release` (`scripts/wait-release.sh`) waits for the release that deployed it, and fails if CI or that release did not pass. It blocks nothing, and only one runs at a time.
 
 It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on and then 4 hours of its disk. A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 

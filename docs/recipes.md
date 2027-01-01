@@ -108,7 +108,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - The threads that were canceled because the run failed start again too.
 - A step that passed but made its job fail later gives the same result in every replay. Name that step if the cause is there and not at `failed_step`.
 - A canceled thread cannot be continued. If a later round of a loop continued one, relaunch the step that started it.
-- The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh and how to sign in as the [test account](e2e.md#in-the-last-step-of-a-plan), `advance.ts` puts that part of new plans (`READS_GITHUB` in `flow.ts`) before it.
+- The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh, `advance.ts` puts that part of new plans (`READS_GITHUB` in `flow.ts`) before it.
 - `recipe_runs.relaunches` counts them. This is in `apps/web/lib/recipes/relaunch.ts` and the database function `relaunch_recipe_steps`.
 
 ## Events
@@ -116,7 +116,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 | Event | `match` | When it has happened |
 | --- | --- | --- |
 | `github.checks` | `sha` or `branch`, and `pull` and `known` | Every check of the commit ended, and at least one passed or failed. If none of `sha` says anything and the default branch contains it, those of the newest commit there count. With `sha` and `branch`, it is about the commit on that branch. With only `sha`, it is about the default branch as soon as that has the commit. With `pull`, the number of a pull request at `sha`, it happens once GitHub no longer holds that one back, or every check there is ended and one failed, which can also be a status of the commit. With `known: "true"` too, once GitHub knows that it is at `sha` |
-| `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. If `sha` got none of its own, the run of a newer commit of the default branch (or of `branch`) that contains it counts, as for a commit that landed in a merge. With `contained: "true"` that commit can be on any branch. A run for a pull request never counts for the default branch: not for another commit, not with `branch`, and not once that branch has the commit. It only counts for a wait with just `sha`, while the commit has not landed |
+| `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. If `sha` got none of its own, the run of a newer commit of the default branch (or of `branch`) that contains it counts, as for a commit that landed in a merge. With `contained: "true"` that commit can be on any branch, a newer run that passed wins over one that failed, and a run that [left the work to a newer commit](#a-release-that-deployed-nothing) does not count. A run for a pull request never counts for the default branch: not for another commit, not with `branch`, and not once that branch has the commit. It only counts for a wait with just `sha`, while the commit has not landed |
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
 - With `branch` and no `sha` it is about the newest commit of the branch when anvil looks.
@@ -124,6 +124,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
 - A wait that cannot end as GitHub is now shows as **Stuck** on its step, with why: a commit, branch or workflow that does not exist, a workflow that is turned off or that nothing starts for this commit, a commit whose message has `[skip ci]` or another of the [words that GitHub skips](https://docs.github.com/actions/managing-workflow-runs/skipping-workflow-runs), or a release that was skipped because CI failed. No time limit decides this. Every look reads it again, and the wait still ends by itself when what it is about comes. Where GitHub does not show enough to be sure, such as another app that can still report a check, or an environment that does not exist yet and that its first deployment makes, it stays Waiting for GitHub. The code is in `packages/recipes/src/actions.ts`.
 - On the default branch, name the workflow: `github.workflow_run`, or `anvil/wait-ci` with `workflow: "CI"`. `github.checks` waits for every check of the commit, and workflows that start after a release, such as `Images` here, put theirs on the same commit. Wait for `Images` only in a recipe whose change is about the images.
+- <a id="a-release-that-deployed-nothing"></a>A release that starts after CI can pass and deploy nothing, because `main` moved and the release of the newer commit does the work. So `anvil/wait-release` and `anvil/deploy` only take one that skipped a job if there was nothing to do: CI of its own commit had passed before it started, and nothing was pushed while it ran. This is `leftToNewer` in `packages/recipes/src/actions.ts`.
 - Wait for CI before you wait for the release, because a release does not start when CI failed.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). To see in a private repository that a required status of a commit failed, `github.checks` with `pull` also needs Commit statuses (read), which anvil does not ask for: there it waits until GitHub no longer holds the pull request back. `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
@@ -222,12 +223,12 @@ jobs: {
 }
 ```
 
-- The gate is closed while the job returns `passed: false` in its `outputs`, with `feedback`, and `findings` and `summary` if it has them. Anything else opens it. What `needs` the gate starts only then.
+- The gate is closed while the job returns `passed: false`, or a [`verdict`](#what-a-check-could-not-verify) that is not "pass", in its `outputs`, with `feedback`, and `findings` and `summary` if it has them. Anything else opens it. What `needs` the gate starts only then.
 - `goto` names a job that comes before the gate through `needs`. That job runs again, then every job between it and the gate, then the gate. There is no limit on rounds. A job outside the loop always gets the outputs of the last round, also from a job in the middle of it.
-- Each job gets `round` (from 1), `feedback`, `findings`, `history` (what the gates said in each earlier round), `previousThreadId` (its own last thread) and `escalate`. In a later round, `thread` in the job of `goto` continues its thread of the same name, or else its last one, unless it gets `continue`.
+- Each job gets `round` (from 1), `feedback`, `findings`, `history` (what the gates said in each earlier round), `missing` and `prepared` ([see below](#what-a-check-could-not-verify)), `previousThreadId` (its own last thread) and `escalate`. In a later round, `thread` in the job of `goto` continues its thread of the same name, or else its last one, unless it gets `continue`.
 - From round 2 on, the names of threads, steps and waits get the number of the round, such as `build-2`.
 - Loops that share a job go round together. A round ends when all of its jobs did, and the job they go back to gets what every closed gate said.
-- Each gate stores a step per round, `_gate` and then `_gate-<round>`, with `_loop` in its outputs: `round`, `goto`, `passed`, `feedback`, `summary`, `findings`, `stalled` and `escalated`.
+- Each gate stores a step per round, `_gate` and then `_gate-<round>`, with `_loop` in its outputs: `round`, `goto`, `verdict`, `passed`, `feedback`, `summary`, `findings`, `missing`, `stalled` and `escalated`.
 
 A round stalls when it finds the same as any earlier round of that gate. Upper case, order, punctuation, commits and line numbers do not count, and `feedback` is compared only without `findings`. The first time, the next round gets `escalate: true`. If the same comes again, or right away with `on_stall: "ask"`, the wait `stall-round-<round>` asks whoever started the run, or the owner with `for: "owner"` in `on_fail`:
 
@@ -255,14 +256,32 @@ Each review also answers a base list: what was asked works, whatever can fail sa
 
 The job works out `passed` from the answers, so a thread cannot close the gate with an opinion. It also gives `feedback` in words, because that is what the build and the page of the run show.
 
-#### Access that is missing
+#### What a check could not verify
 
-A gate can be closed only because its thread has no access to something, such as a signed-in session. Nobody can fix that in the code, so the work does not go back:
+A check answers with one of three values in `verdict`. Threads of a job with `on_fail` are told so, and `passed: false` alone counts as a defect:
 
-- The threads of a job with `on_fail` are told to set `missing_access` next to `passed: false`, a list of what access is missing and for what, if all else is right. A job can also return it itself. If another thread of the job found something to fix, the work goes back as always.
-- The wait `access-round-<round>` then asks whoever started the run, or the owner with `for: "owner"` in `on_fail`, and names what is missing. `check-again` runs only the gate again and what comes after it, `accept-anyway` opens the gate, and `abort` fails the run with the same words.
-- `_loop` has the list in `missing_access`. Such a round never counts as stalled.
-- The last check of a flow made from a plan has no gate. It fails the run with what access is missing, and `relaunch_step` of `verify/verify` runs only that check again.
+| `verdict` | What happens |
+| --- | --- |
+| `pass` | The gate opens |
+| `defect` | The work goes back to `goto` |
+| `could_not_verify`, with `missing` | The work stays. Only this job runs again, and what comes after it |
+
+```js
+verify: {
+  needs: ["release"],
+  session: "test",
+  on_fail: { goto: "build" },
+  prepare: async ({ step, missing }) => step("warm", { runsOn: "ec2-small", commands: ["curl -fsS --retry 5 -o /dev/null https://anvil.bixku.dev/sign-in"] }),
+  run: ({ thread }) => thread("verify", { prompt: "..." }),
+},
+```
+
+- `prepare` runs before each round of the check. It is a function of what `run` gets, with `thread`, `step` and `wait`, or commands for a machine, in the step `prepare`. Its `outputs` are `prepared`, and `missing` is what the last round could not check. If it fails, the check does not start and the answer is `could_not_verify`.
+- `session: "test"` gives the threads and the machines of the job [signed-in sessions](e2e.md#in-a-job-of-a-flow) of the test people of anvil. It works in the repository of anvil, in a run with write access.
+- The next round goes on in the same thread, which checks only what was left open. If work changed in between, all of it is checked again.
+- It repeats by itself the first time, and then as long as less is missing than in the round before. Otherwise the wait `missing-round-<round>` asks whoever started the run, or the owner with `for: "owner"` in `on_fail`: `check-again`, `send-back` with a note if it is a defect after all, `accept-anyway` or `abort`.
+- If one thread of the job found a defect, the work goes back, whatever another could not check. A round that could not check never counts as stalled.
+- The last check of a flow made from a plan is such a gate too, and goes back to `integrate`.
 
 Versions that were saved before this have older helpers, so save them again to get it.
 

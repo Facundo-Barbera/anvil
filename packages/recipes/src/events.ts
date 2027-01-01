@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { branchOf, committedAt, countsFor, headOf, isBefore, isPushStarting, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
+import { branchOf, committedAt, countsFor, headOf, isBefore, isPushStarting, leftToNewer, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -187,7 +187,8 @@ export const events: Record<string, ReturnType<typeof event>> = {
   }),
 
   // workflow is its name, or the name of its file. A commit without a run of its own takes the one of a newer commit of the
-  // default branch that contains it, and with contained: "true" one of any branch. With sha and branch it is about the commit
+  // default branch that contains it, and with contained: "true" one of any branch, which then has to be one that did its
+  // work and did not leave it to a newer one. With sha and branch it is about the commit
   // on that branch, and so it is with only the sha of a commit that the default branch has.
   "github.workflow_run": event(
     z.object({ workflow: text, sha: text.optional(), branch: text.optional(), contained: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch),
@@ -200,15 +201,23 @@ export const events: Record<string, ReturnType<typeof event>> = {
       const counts = countsFor(branch, main);
       // A release can also run for a tag of the commit, which GitHub gives as its branch.
       const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch && !(sha && contained) ? { branch } : {}) });
+      const left = async (each: Run) => contained === "true" && (await leftToNewer(github, known, each, workflows));
       // The newest one comes first. One that was skipped says nothing.
-      const run = (await newestRuns(github, `actions/workflows/${known.id}/runs?${query}`)).find((each) => each.conclusion !== "skipped" && counts(each));
+      let run: Run | undefined;
+      for (const each of await newestRuns(github, `actions/workflows/${known.id}/runs?${query}`)) {
+        if (each.conclusion === "skipped" || !counts(each) || (await left(each))) continue;
+        run = each;
+        break;
+      }
       const ended = async (of: Run): Promise<Look> => ({ outputs: await ofRun(github, known.name, of) });
-      if (run && run.conclusion !== "cancelled") return run.status === "completed" ? ended(run) : notYet;
+      if (run && run.status !== "completed") return notYet;
+      // A newer one can still bring what this one did not.
+      if (run && (contained ? passes(run) : run.conclusion !== "cancelled")) return ended(run);
 
       const since = sha && (await committedAt(github, sha));
       if (sha && !since) return noCommit(sha);
       if (sha && since) {
-        const newer = await newerRun(github, known, { sha, since, branch: contained ? null : (branch ?? main) });
+        const newer = await newerRun(github, known, { sha, since, branch: contained ? null : (branch ?? main), left });
         if (newer.run) return ended(newer.run);
         if (newer.open) return notYet;
       }

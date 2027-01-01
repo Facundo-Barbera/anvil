@@ -33,11 +33,11 @@ await page.goto("https://anvil.bixku.dev/threads");
 
 Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from GitHub Actions. See [deploy.md](deploy.md#verify).
 
-### In the last step of a plan
+### In a job of a flow
 
-The thread that checks the result of a plan for `Facundo-Barbera/anvil` needs neither AWS nor the token. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. Its prompt says how (`READS_GITHUB` in `apps/web/lib/plans/flow.ts`).
+A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` needs neither AWS nor the token. The commands of its threads and machines have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. anvil tells its threads how to use it (`SIGNS_IN` in `apps/web/lib/recipes/session.ts`). The last check of a plan for anvil declares it.
 
-- **Who gets it:** only the step `verify/verify` of a run that waits for it, made from an approved plan of the same person (`apps/web/lib/plans/last-check.ts`).
+- **Who gets it:** only a step that its run still waits for, of a job that declares it, in a run with write access to the project (`getsSession` in the same file).
 - **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
 - **What it opens:** only the two test people, and nothing else of anvil. Deleting `anvil/e2e-token` turns it off too.
 - **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).

@@ -1,0 +1,46 @@
+import "server-only";
+import type { Definition, Outputs } from "@anvil/recipes";
+import { e2e, TEST_SESSION } from "@/lib/access";
+import { ORIGIN } from "@/lib/mcp/links";
+import { databaseError } from "@/lib/passing";
+import { adminClient } from "@/lib/supabase/admin";
+import type { RunningThread } from "@/lib/threads/queue";
+import { call } from "./runs";
+
+export const isAnvil = (repository: string | null) => repository?.toLowerCase() === e2e.repository.toLowerCase();
+
+// How a thread of a job with a session uses it.
+export const SIGNS_IN = [
+  `The variable ${TEST_SESSION} opens signed-in sessions of the test account of anvil while you work. Do every check that needs somebody signed in with it, and do not look for an AWS profile or the e2e token. It is hidden like a secret: never print it or the cookies, and never pass it as an argument of a command.`,
+  `In the code of browse, sign in first: await context.request.post("${ORIGIN}/api/e2e/session", { headers: { Authorization: "Bearer " + process.env.${TEST_SESSION} } }); then page.goto opens any page signed in. Each call of browse is a new browser, so each one signs in.`,
+  `With curl: umask 077; printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_SESSION}" | curl --config - -sS -o /dev/null -w '%{http_code}\\n' -c "$TMPDIR/session.cookies" -X POST ${ORIGIN}/api/e2e/session. It prints 200, and curl -b "$TMPDIR/session.cookies" is then signed in. Delete that file at the end.`,
+  "That address with ?person=2 signs in the second test account, which has to see nothing of the first. Data that a check needs and that is not there can be made in these accounts. Delete the secrets and stop the threads and flows that you make in them.",
+].join("\n");
+
+// Whether a step is of a job that declares a session. The last check of a plan had one before a job could declare it, and
+// runs of those versions are still open.
+export const declaresSession = ({ job, name }: { job: string; name: string }, jobs: Definition["jobs"], inputs: Outputs) =>
+  jobs[job]?.session === "test" || Boolean(inputs.plan && job === "verify" && name === "verify");
+
+type Found = { job: string; name: string; run: { recipe_id: string | null; version: number; inputs: Outputs; project: { repository: string | null } } };
+
+// Whether a thread is a step that its run still waits for, of a job that declares a session, in the repository of anvil
+// itself. The session can do there what the test people can, so the run needs write access too.
+export async function getsSession({ id, recipeRunId }: Pick<RunningThread, "id" | "recipeRunId">) {
+  if (!recipeRunId) return false;
+  const admin = adminClient();
+  const { data: step, error } = await admin
+    .from("recipe_records")
+    .select("job, name, run:recipe_runs!inner(recipe_id, version, inputs, project:projects(repository))")
+    .match({ run_id: recipeRunId, thread_id: id, state: "pending" })
+    .maybeSingle<Found>();
+  if (error) throw databaseError("Loading the step of the thread", error);
+  if (!step?.run.recipe_id || !isAnvil(step.run.project.repository)) return false;
+  const { data: version, error: failed } = await admin
+    .from("recipe_versions")
+    .select("jobs:definition->jobs")
+    .match({ recipe_id: step.run.recipe_id, version: step.run.version })
+    .maybeSingle<{ jobs: Definition["jobs"] }>();
+  if (failed) throw databaseError("Loading the recipe of the step", failed);
+  return version !== null && declaresSession(step, version.jobs, step.run.inputs) && (await call<boolean>("recipe_may_write", { p_run_id: recipeRunId }));
+}

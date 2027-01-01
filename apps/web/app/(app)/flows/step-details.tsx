@@ -6,7 +6,7 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, KeyRound, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
+import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { checksInWords, isBad, type Step, type StepRound } from "@/lib/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
@@ -53,9 +53,9 @@ function Checks({ checks }: { checks: Step["checks"] }) {
 }
 
 // What the review said wins over how the step ended, because a review that sends the work back is done as well.
-function roundLook({ passed, state, lacksAccess }: StepRound, waitsFor: string | null) {
+function roundLook({ passed, state, unverified }: StepRound, waitsFor: string | null) {
   if (passed === null || state !== "done") return stepLook(state, waitsFor);
-  if (lacksAccess) return { icon: KeyRound, word: "Access missing" };
+  if (unverified) return { icon: CircleHelp, word: "Could not check" };
   return passed ? { icon: Check, word: "Passed" } : { icon: Undo2, word: "Did not pass" };
 }
 

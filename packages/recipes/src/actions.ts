@@ -84,17 +84,38 @@ const saysNothing = ({ conclusion }: Run) => ["skipped", "cancelled"].includes(c
 // The run of a newer commit that contains this one, on the branch or else on any. GitHub leaves out runs of a queue when
 // newer ones arrive, a release takes the newest commit there is, and a commit that landed in a merge never gets its own.
 // The closest one that passed answers, or else the closest one that failed.
-export async function newerRun(github: GitHub, { id }: Workflow, { sha, since, branch }: { sha: string; since: string; branch: string | null }) {
+export async function newerRun(github: GitHub, { id }: Workflow, { sha, since, branch, left }: { sha: string; since: string; branch: string | null; left: (run: Run) => Promise<boolean> }) {
   const query = new URLSearchParams({ created: `>=${since}`, ...(branch ? { branch } : {}) });
   let failed: Run | null = null;
   let open = false;
   for (const run of (await runsOf(github, `actions/workflows/${id}/runs?${query}`)).toReversed()) {
     if (run.head_sha === sha || saysNothing(run) || ofPullRequest(run) || !(await isBefore(github, sha, run.head_sha))) continue;
+    if (await left(run)) continue;
     if (run.conclusion === "success") return { run, open: false };
     if (!isOver(run)) open = true;
     else failed ??= run;
   }
   return { run: open ? null : failed, open };
+}
+
+const workflowJob = z.object({ conclusion: z.string().nullable() });
+
+// Whether a run passed without doing its work, because the release of a newer commit does it. One that starts after CI is
+// named after the newest commit of the branch, whichever commit CI ended for, and can find a newer one when it looks. So
+// a job it skipped only means that there was nothing to do if CI of its own commit had passed, and nothing was pushed
+// while it ran.
+export async function leftToNewer(github: GitHub, { path }: Workflow, run: Run, workflows: Workflow[]) {
+  if (run.event !== "workflow_run" || run.conclusion !== "success") return false;
+  const jobs = await pages(github, `actions/runs/${run.id}/jobs`, workflowJob, "jobs");
+  if (!jobs.some(({ conclusion }) => conclusion === "skipped")) return false;
+  const on = await triggersOf(github, path, run.head_sha);
+  if (!on || on === "unreadable") return false;
+  const { workflows: named = [] } = (on.workflow_run ?? {}) as { workflows?: string | string[] };
+  const first = new Set(workflows.filter(({ name }) => [named].flat().includes(name)).map(({ id }) => id));
+  const before = (await runsAt(github, run.head_sha)).filter((each) => first.has(each.workflow_id) && !ofPullRequest(each));
+  if (!before.some((each) => each.conclusion === "success" && each.updated_at <= run.created_at)) return true;
+  const query = new URLSearchParams({ event: "push", branch: run.head_branch ?? "", created: `${run.created_at}..${run.updated_at}` });
+  return (await runsOf(github, `actions/runs?${query}`)).some(({ head_sha: sha }) => sha !== run.head_sha);
 }
 
 // Where a run can still come from: the newest commit of a branch, or one of a pull request.

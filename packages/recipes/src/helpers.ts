@@ -3,7 +3,7 @@
 // of a recipe keeps the text it was saved with, so a later one never changes a run. It can therefore import nothing,
 // and has to stay plain JavaScript once its types are gone.
 import type { RecipeEvent, Result } from "./engine.js";
-import type { Action, GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, ToolCall, WaitOptions } from "./shape.js";
+import type { Action, Answer, GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, ToolCall, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 // pullRequest is not for scripts.
@@ -27,6 +27,9 @@ type Given = {
   feedback: string | null;
   findings: string[];
   history: Verdict[];
+  // What this gate could not check in the last round, and what its prepare returned in this one.
+  missing: string[];
+  prepared: Outputs;
   // The last thread of this job in an earlier round.
   previousThreadId: string | null;
   // The last round found the same as an earlier one, so it takes another model, effort or approach.
@@ -36,6 +39,7 @@ type Job = {
   needs?: string[];
   permissions?: Permissions;
   on_fail?: OnFail;
+  prepare?: string | string[] | ((context: Given & Verbs) => Promise<{ outputs?: Outputs } | void>);
   uses?: Action;
   with?: Outputs | ((given: Given) => Outputs | Promise<Outputs>);
   run?: string | string[] | ((context: Given & Verbs) => Promise<{ outputs: Outputs }>);
@@ -147,7 +151,12 @@ function describeRecipe(recipe: Recipe) {
     }
   }
   // What the code of each job says, to find what it needs. See readJobs in recipe.ts.
-  const code = Object.fromEntries(Object.entries(definition?.jobs ?? {}).flatMap(([name, job]) => (job?.run === "function" ? [[name, String(recipe.jobs[name]!.run)]] : [])));
+  const code = Object.fromEntries(
+    Object.entries(definition?.jobs ?? {}).flatMap(([name, job]) => {
+      const parts = (["prepare", "run"] as const).flatMap((part) => (job?.[part] === "function" ? [String(recipe.jobs[name]![part])] : []));
+      return parts.length ? [[name, parts.join("\n")]] : [];
+    }),
+  );
   return { definition, problems, code };
 }
 
@@ -202,10 +211,21 @@ function workOf(needs: Record<string, Outputs>): Work[] {
   return [...made.values()];
 }
 
-const MISSING_ACCESS = `If you could not check something only because this thread lacks access to it, such as a signed-in session, an account or a secret, that is nothing to fix. If everything else is right, set passed to false and also the output "missing_access": a list of texts that say which access is missing and for what. Leave missing_access out if anything has to be fixed.`;
+const ANSWERS = `Say how it ended in the output "verdict":
+- "pass": all of it holds.
+- "defect": something in the work is wrong. Only this sends the work back. First do it again, and see that it fails again while the rest of the product answers. Say in "feedback" what is wrong and how to see it, and list each one in "findings".
+- "could_not_verify": you found no defect, but something could not be checked, because a session, data, a release or a page that answers is not there. First try to make what is missing yourself. Then set "missing", a list of texts that say what is missing and for which check. Nobody has to fix the work then.
+Also set "passed" to true with "pass", and to false with the other two.`;
 
-// What a thread or a job says that it had no access to.
-const missingIn = ({ missing_access: missing }: Outputs) => [missing ?? []].flat().map((item) => written(item) ?? JSON.stringify(item));
+// What a thread or a job says about what it checked. passed alone is enough for one that could check everything.
+const answerOf = ({ verdict, passed }: Outputs): Answer => (verdict === "could_not_verify" || verdict === "defect" ? verdict : passed === false ? "defect" : "pass");
+const missingIn = ({ missing }: Outputs) => [missing ?? []].flat().map((item) => written(item) ?? JSON.stringify(item));
+const bullets = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
+
+// What a check that runs again has left to do, when nothing else changed since its last round.
+type Left = { missing: string[]; feedback: string | null };
+const onlyLeft = ({ missing, feedback }: Left) =>
+  `# Only what was left open\n\nAn earlier round of this check found nothing wrong, but could not check this:\n\n${bullets(missing)}\n\nCheck only that now, and keep what was found before.${feedback ? ` It said:\n\n${feedback}` : ""}`;
 
 const TEMPLATE = /\$\{\{\s*([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
 
@@ -304,6 +324,20 @@ async function automate(name: string, job: Job, given: Given, { step, wait, tool
   }
 }
 
+// Makes what a check needs before it starts. What fails here says nothing about the work, so it is the answer of the check.
+async function prepareFor(prepare: NonNullable<Job["prepare"]>, given: Given, verbs: Verbs): Promise<{ outputs: Outputs } | null> {
+  try {
+    const made =
+      typeof prepare === "function"
+        ? await prepare({ ...given, ...verbs })
+        : await verbs.step("prepare", { runsOn: "ec2-small", setup: [], artifacts: [], commands: filled([prepare].flat(), given) as string[] });
+    given.prepared = made?.outputs ?? {};
+    return null;
+  } catch (error) {
+    return { outputs: { verdict: "could_not_verify", passed: false, missing: [`What it needs could not be prepared: ${describe(error)}`] } };
+  }
+}
+
 async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null) {
   const failedAt = new Map<unknown, string>();
   // The last result each job got. What the script does with a result can fail too.
@@ -323,7 +357,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     threadsOf.get(job)?.findLast((thread) => thread.id && thread.round < round && (name === undefined || thread.name === name))?.id ?? null;
   const origins = new Set(Object.values(recipe.jobs).map(({ on_fail }) => on_fail?.goto));
 
-  function verbsOf(job: string, round: number, needs: Record<string, Outputs>) {
+  // Without judges, they are for what comes before a check.
+  function verbsOf(job: string, round: number, needs: Record<string, Outputs>, { judges, left }: { judges: boolean; left: Left | null }) {
     const used = usedBy.get(job) ?? new Map<string, number>();
     usedBy.set(job, used);
     // A later round has its number in every name. A script may write it there itself.
@@ -344,12 +379,17 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     };
     return {
       async thread(given: string, options: ThreadOptions) {
-        // Work that came back is fixed where it was made: in the thread of the same name, or else in the last one.
-        const before = origins.has(job) && options?.continue === undefined ? (threadBefore(job, round, given) ?? threadBefore(job, round)) : null;
+        // Work that came back is fixed where it was made: in the thread of the same name, or else in the last one. A check
+        // that runs again for what was left open goes on in its own.
+        const own = (origins.has(job) || left) && options?.continue === undefined ? threadBefore(job, round, given) : null;
+        const before = own ?? (origins.has(job) && options?.continue === undefined ? threadBefore(job, round) : null);
         const thread: { name: string; round: number; id?: string; outputs?: Outputs } = { name: given, round };
         threadsOf.set(job, [...(threadsOf.get(job) ?? []), thread]);
         const asked = before ? { ...options, continue: before } : { ...options };
-        if (recipe.jobs[job]!.on_fail && typeof asked.prompt === "string" && !asked.prompt.includes("missing_access")) asked.prompt += `\n\n${MISSING_ACCESS}`;
+        if (judges && typeof asked.prompt === "string") {
+          if (!asked.prompt.includes("could_not_verify")) asked.prompt += `\n\n${ANSWERS}`;
+          if (left) asked.prompt += `\n\n${onlyLeft(left)}`;
+        }
         const result = await verb("thread", named(given), { options: asked });
         thread.id = result.thread_id;
         // One that had nothing to add leaves the work as it got it: what it made itself before, or else what the jobs
@@ -389,32 +429,47 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
 
   // What each gate found so far, and what it already escalated.
   const foundBy = new Map<string, { seen: Set<string>; escalated: Set<string> }>();
+  // How much each gate could not check in its last round.
+  const leftBy = new Map<string, number>();
 
   // Reads what a gate returned, and stores it for whoever looks at the run. open says whether the run goes on after it.
   async function judge(job: string, { goto, on_stall, for: who }: OnFail, outputs: Outputs, round: number, { step, wait }: Verbs) {
-    const passed = outputs.passed !== false;
+    // What a thread could not check keeps a gate closed on its own only if no thread of it found a defect.
+    const said = (threadsOf.get(job) ?? []).flatMap((thread) => (thread.round === round && thread.outputs ? [thread.outputs] : []));
+    const unsure = said.some((its) => answerOf(its) === "defect") ? [] : said.filter((its) => answerOf(its) === "could_not_verify");
+    const own = answerOf(outputs);
+    const ended = own === "defect" && unsure.length ? "could_not_verify" : own;
+    const passed = ended === "pass";
     const findings = Array.isArray(outputs.findings) ? outputs.findings.map((finding) => (typeof finding === "string" ? finding : JSON.stringify(finding))) : [];
     const summary = written(outputs.summary);
     const feedback = written(outputs.feedback) ?? (passed ? null : written(findings.join("\n")) ?? summary);
-    // Access that is missing keeps a gate closed on its own only if no thread of it found anything else.
-    const said = (threadsOf.get(job) ?? []).flatMap((thread) => (thread.round === round && thread.outputs ? [thread.outputs] : []));
-    const ofThreads = said.some((its) => (its.passed === false || its.verdict === "fail") && !missingIn(its).length) ? [] : said.flatMap(missingIn);
-    const missing = passed ? [] : [...new Set(missingIn(outputs).length ? missingIn(outputs) : ofThreads)];
-    const verdict: Verdict = { round, job, passed, feedback, summary, findings, missing_access: missing };
+    const named = [...new Set(missingIn(outputs).length ? missingIn(outputs) : unsure.flatMap(missingIn))];
+    const missing = ended !== "could_not_verify" ? [] : named.length ? named : [feedback ?? "It did not say what is missing."];
+    const verdict: Verdict = { round, job, verdict: ended, passed, feedback, summary, findings, missing };
 
     if (missing.length) {
-      const _loop: GateResult = { round, goto, passed, feedback, summary, findings, missing_access: missing, stalled: false, escalated: false };
+      const _loop: GateResult = { round, goto, verdict: ended, passed, feedback, summary, findings, missing, stalled: false, escalated: false };
       await step("_gate", () => ({ outputs: { _loop } }));
-      const notice = `${job} could not check everything in round ${round}, because it has no access to this:\n\n${missing.map((item) => `- ${item}`).join("\n")}\n\nIt found nothing to fix, so the work does not go back to ${goto}.${feedback ? ` It said:\n\n${feedback}` : ""}`;
-      const { outputs: answer } = await wait(`access-round-${round}`, {
-        ask: `${notice}\n\ncheck-again runs only this check again, once it has the access.`,
-        choices: ["check-again", "accept-anyway", "abort"],
+      // It prepares and checks again by itself as long as that leaves less open than before. Then only somebody else can help.
+      const before = leftBy.get(job);
+      leftBy.set(job, missing.length);
+      if (before === undefined || missing.length < before) return { verdict, open: false, escalate: false, goto: job };
+      const notice = `${job} still could not check this in round ${round}, and trying again did not help:\n\n${bullets(missing)}\n\nIt found no defect, so the work does not go back to ${goto}.${feedback ? ` It said:\n\n${feedback}` : ""}`;
+      const { outputs: reply } = await wait(`missing-round-${round}`, {
+        ask: `${notice}\n\ncheck-again runs only this check again, once it has what is missing. send-back returns the work to ${goto} with your note.`,
+        choices: ["check-again", "send-back", "accept-anyway", "abort"],
+        note_for: ["send-back"],
         ...(who ? { for: who } : {}),
       });
-      if (answer.choice === "abort") throw new Error(notice);
-      const noted = { ...verdict, feedback: [feedback, written(answer.note)].filter(Boolean).join("\n\n") || null };
-      return { verdict: noted, open: answer.choice === "accept-anyway", escalate: false, goto: job };
+      if (reply.choice === "abort") throw new Error(notice);
+      const note = written(reply.note);
+      if (reply.choice === "send-back") {
+        leftBy.delete(job);
+        return { verdict: { ...verdict, missing: [], feedback: note }, open: false, escalate: false, goto };
+      }
+      return { verdict: { ...verdict, feedback: [feedback, note].filter(Boolean).join("\n\n") || null }, open: reply.choice === "accept-anyway", escalate: false, goto: job };
     }
+    leftBy.delete(job);
 
     const found = foundBy.get(job) ?? { seen: new Set<string>(), escalated: new Set<string>() };
     foundBy.set(job, found);
@@ -423,7 +478,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     const escalate = stalled && on_stall !== "ask" && !found.escalated.has(print);
     if (!passed) found.seen.add(print);
     if (escalate) found.escalated.add(print);
-    const _loop: GateResult = { round, goto, passed, feedback, summary, findings, missing_access: [], stalled, escalated: escalate };
+    const _loop: GateResult = { round, goto, verdict: ended, passed, feedback, summary, findings, missing, stalled, escalated: escalate };
     await step("_gate", () => ({ outputs: { _loop } }));
     if (!stalled || escalate) return { verdict, open: passed, escalate, goto };
 
@@ -457,6 +512,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
   async function runLoop(members: string[]) {
     const done = new Map<string, Outputs>();
     const history: Verdict[] = [];
+    // What each check has left to do, if it did the rest.
+    const leftOpen = new Map<string, string[]>();
     let returned: { goto: string; verdict: Verdict; escalate: boolean }[] = [];
     for (let round = 1; ; round++) {
       const before = returned.map((entry) => ({ ...entry, reruns: after(entry.goto, false) }));
@@ -483,7 +540,12 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
         }
         const mine = before.filter(({ reruns }) => reruns.has(name));
         const said = mine.flatMap(({ verdict: { job: gate, feedback } }) => (feedback ? [mine.length > 1 ? `${gate}:\n${feedback}` : feedback] : []));
-        const { tool, ...verbs } = verbsOf(name, round, needs);
+        const missing = mine.flatMap(({ goto, verdict }) => (goto === name ? verdict.missing : []));
+        // Work that changed is checked as a whole again.
+        if (mine.some(({ goto }) => goto !== name)) leftOpen.delete(name);
+        const open = leftOpen.get(name);
+        const left = open ? { missing: open, feedback: said.join("\n\n") || null } : null;
+        const { tool, ...verbs } = verbsOf(name, round, needs, { judges: Boolean(job.on_fail), left });
         try {
           const given: Given = {
             input,
@@ -493,14 +555,19 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
             feedback: said.join("\n\n") || null,
             findings: mine.flatMap(({ verdict }) => verdict.findings),
             history: past,
+            missing,
+            prepared: {},
             previousThreadId: threadBefore(name, round),
             escalate: mine.some(({ escalate }) => escalate),
           };
-          const made = typeof job.run === "function" ? await job.run({ ...given, ...verbs }) : await automate(name, job, given, { ...verbs, tool });
+          const unready = job.prepare && (await prepareFor(job.prepare, given, verbsOf(name, round, needs, { judges: false, left: null })));
+          const made = unready || (typeof job.run === "function" ? await job.run({ ...given, ...verbs }) : await automate(name, job, given, { ...verbs, tool }));
           if (typeof made?.outputs !== "object") throw new Error(`The job ${name} has to return { outputs: { ... } }`);
           if (job.on_fail) {
             const judgement = await judge(name, job.on_fail, made.outputs, round, verbs);
             judged.set(name, judgement);
+            // A check that did not start left nothing open: all of it is still to do.
+            if (!unready && judgement.goto === name && !judgement.open) leftOpen.set(name, judgement.verdict.missing);
             if (!judgement.open) return null;
           }
           done.set(name, made.outputs);
