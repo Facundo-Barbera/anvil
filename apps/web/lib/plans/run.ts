@@ -94,13 +94,13 @@ const modelsIn = ({ inputs }: Definition): StepModels | null => stepModels.safeP
 // The bot that starts it, whose write access then counts. Without one it is the owner.
 type Starter = { clientId?: string; idempotencyKey?: string };
 
-type FlowWanted = Starter & { threadId: string; version: number; note?: string; wanted?: WantedModel; models?: StepModels };
+type FlowWanted = Starter & { threadId: string; version: number; note?: string; wanted?: WantedModel; models?: StepModels; follow?: boolean };
 
 // The recipe of a plan, ready to be stored and started. One that was already made from this version is used as it is now,
 // so an edit of it is never written over. A newer version of the plan, or other models, is a newer version of the recipe.
 export async function prepareFlow(
   owner: Pick<Owner, "id">,
-  { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey }: FlowWanted,
+  { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey, follow }: FlowWanted,
 ) {
   const thread = await readPlannedThread(owner.id, threadId);
   const plan = await readPlan(adminClient(), threadId, version);
@@ -152,6 +152,8 @@ export async function prepareFlow(
       const run = await startRun({
         clientId: clientId ?? null, idempotencyKey, projectId: project.id, recipe: { id: recipe.id, name }, version: recipe.version,
         inputs: { plan: { thread_id: threadId, version } }, wanted: choice,
+        // The bot of the plan also hears about it when a person starts its flow.
+        follow: follow ?? thread.client !== null,
       });
       recipesChanged();
       return run.id;

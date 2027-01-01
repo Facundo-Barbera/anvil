@@ -31,7 +31,7 @@ async function ownStep() {
   },
 };`;
   await call("save_recipe", { recipe, project: "anvil", source });
-  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs: {}, model: "sonnet", effort: "high" });
+  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs: {}, model: "sonnet", effort: "high", follow: false });
   try {
     for (const started = Date.now(); ; await pause(LOOK_MS)) {
       const state = sql("select state from public.recipe_runs where id = :'id';", { id });

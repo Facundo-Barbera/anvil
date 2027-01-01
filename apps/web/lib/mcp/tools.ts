@@ -109,6 +109,8 @@ const recipeVersion = z.int().positive();
 const declaredInputs = values.describe("What a run needs, by name: type, title, default, options and optional");
 const activation = z.object({ recipe: z.string(), inputs: values });
 
+const followRun = z.boolean().default(true);
+
 const recipeStatus = z.object({
   recipe_run_id: runId,
   recipe: z.string(),
@@ -120,6 +122,7 @@ const recipeStatus = z.object({
   failure: z.string().nullable(),
   claude_account: z.string().nullable().describe("The Claude account chosen for this run. null is that of the project"),
   model: modelChoice.nullable().describe("The model chosen for this run. null is that of the project. A step of the recipe can name another one"),
+  follow: z.boolean().describe("Whether recipe.finished of this run has wake true"),
   waits: z.array(
     z.object({
       wait: z.string(),
@@ -597,7 +600,7 @@ export const tools = [
   tool({
     name: "start_recipe",
     description:
-      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner.",
+      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner. recipe.finished is always sent, and its wake is what follow says.",
     input: z.strictObject({
       project: projectName,
       recipe: recipeName,
@@ -605,12 +608,13 @@ export const tools = [
       inputs: values.default({}).describe("Added to the default inputs of the project"),
       claude_account: accountName.optional().describe("The Claude account of all its threads, by name. That of the project by default"),
       ...wantedModel,
+      follow: followRun.describe("false: you do not want to be woken when this run finishes. It still wakes you when it asks something or fails. A repeat with the same idempotency_key keeps the first value"),
       idempotency_key: z.string().min(1).optional(),
     }),
     output: recipeStatus,
     annotations: writes,
-    async run({ project, recipe, version, inputs, claude_account, idempotency_key, ...wanted }, { bot, wakeRecipes }) {
-      const run = await botRecipes.start(bot, { project, recipe, version, inputs, claudeAccount: claude_account, wanted, idempotencyKey: idempotency_key });
+    async run({ project, recipe, version, inputs, claude_account, follow, idempotency_key, ...wanted }, { bot, wakeRecipes }) {
+      const run = await botRecipes.start(bot, { project, recipe, version, inputs, claudeAccount: claude_account, wanted, follow, idempotencyKey: idempotency_key });
       wakeRecipes();
       return run;
     },
@@ -618,15 +622,16 @@ export const tools = [
   tool({
     name: "relaunch_step",
     description:
-      "Start one step of a recipe run that failed again, and the same run goes on from there and can end done. Without step it is the one where the run failed. The results of the steps before it stay. Those after it are dropped and run again, and so do the threads that were canceled because the run failed. A thread starts new, with the code of the version of the run. Name an earlier step if the cause is there.",
+      "Start one step of a recipe run that failed again, and the same run goes on from there and can end done. Without step it is the one where the run failed. The results of the steps before it stay. Those after it are dropped and run again, and so do the threads that were canceled because the run failed. A thread starts new, with the code of the version of the run. Name an earlier step if the cause is there. follow is set again with every relaunch, and is true unless you send false.",
     input: z.strictObject({
       recipe_run_id: runId,
       step: text.optional().describe("The step as job/name, as records in status names it"),
+      follow: followRun.describe("Replaces the follow of the run. false: you do not want to be woken when it finishes"),
     }),
     output: recipeStatus,
     annotations: writes,
-    async run({ recipe_run_id, step }, { bot, wakeRecipes }) {
-      const run = await botRecipes.relaunch(bot, recipe_run_id, step);
+    async run({ recipe_run_id, step, follow }, { bot, wakeRecipes }) {
+      const run = await botRecipes.relaunch(bot, recipe_run_id, { step, follow });
       wakeRecipes();
       return run;
     },
@@ -765,7 +770,7 @@ export const tools = [
   tool({
     name: "approve",
     description:
-      "Accept one exact proposal on the owner's behalf. You can approve the plan of any thread you launched, without a delegation or asking the owner, and it is recorded that you did. The thread then does the work. With as_flow it runs as a flow instead, as \"Approve, run as a flow\" does on the page Plans: each step has a thread of its own, this thread is done, and recipe_run_id is your run, to follow with status. Its waits for bot are yours to answer. It is just as much yours when the owner approved a plan you launched or wrote with create_plan and ran it as a flow.",
+      "Accept one exact proposal on the owner's behalf. You can approve the plan of any thread you launched, without a delegation or asking the owner, and it is recorded that you did. The thread then does the work. With as_flow it runs as a flow instead, as \"Approve, run as a flow\" does on the page Plans: each step has a thread of its own, this thread is done, and recipe_run_id is your run, to follow with status. Its waits for bot are yours to answer. It is just as much yours when the owner approved a plan you launched or wrote with create_plan and ran it as a flow, and its follow is true then.",
     input: z.strictObject({
       thread_id: threadId,
       plan_version: planVersion,
@@ -773,6 +778,7 @@ export const tools = [
       note: text.optional().describe("For whoever does the work"),
       as_flow: z.boolean().default(false).describe("true: run the plan as a flow. It needs a project with a repository, and your write access there if a step changes files. With a version that is approved already, it only starts the flow, also again"),
       idempotency_key: z.string().min(1).optional().describe("With as_flow: send the same one if you repeat the call, so the flow starts once"),
+      follow: followRun.describe("With as_flow: false if you do not want to be woken when the flow finishes. It still wakes you when it asks something or fails"),
       ...wantedModel,
     }).refine(({ as_flow, idempotency_key }) => as_flow || !idempotency_key, { error: "idempotency_key goes with as_flow." }),
     output: stateChange.extend({
@@ -788,7 +794,7 @@ export const tools = [
         bot,
         input.thread_id,
         { version: input.plan_version, sha256: input.plan_sha256 },
-        { note: input.note, wanted: wantedOf(input), asFlow: input.as_flow, idempotencyKey: input.idempotency_key },
+        { note: input.note, wanted: wantedOf(input), asFlow: input.as_flow, follow: input.follow, idempotencyKey: input.idempotency_key },
       );
       if (!approval.runId) wake();
       return {
@@ -924,7 +930,7 @@ export const tools = [
   tool({
     name: "register_webhook",
     description:
-      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
+      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. Every event has wake: true when it needs you (input.needed, plan.ready, recipe.failed, thread.failed, and recipe.finished of a run with follow true), and false when it is only news. All of them are sent. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
     input: z.strictObject({
       url: text.describe("https address that takes a POST with JSON and answers 2xx within 10 seconds"),
       auth_header: text

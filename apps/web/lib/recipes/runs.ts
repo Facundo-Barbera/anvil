@@ -40,6 +40,8 @@ export type RecipeRun = StoredChoice & {
   failed_step: string | null;
   // How often one of its steps was started again after it failed.
   relaunches: number;
+  // Whether its bot wants to be woken when it finishes.
+  follow: boolean;
   created_at: string;
   updated_at: string;
 };

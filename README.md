@@ -130,6 +130,8 @@ A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tok
 
 anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoint with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes it under "Webhook" in Settings, "Bots and tokens". The Authorization header is stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
 
+Every body has a top-level `wake`. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` when the run has `follow` true, which bodies about a run show as `recipe_run.follow`. It is false for everything else. It only says whether the bot has to wake up: every event is sent either way. See [docs/recipes.md](docs/recipes.md#who-hears-the-end-of-a-run).
+
 `skill/README.md` explains how to install the skill in a bot.
 
 ## Repository access

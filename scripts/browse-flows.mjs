@@ -520,7 +520,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     for (const { id, threadId } of steps) {
       if (!threadId) continue;
       await pressStep(page, id);
-      links.push(await main(page).getByRole("link", { name: "Open thread" }).getAttribute("href"));
+      links.push(await main(page).getByRole("link", { name: "Open thread", exact: true }).getAttribute("href"));
     }
     check(`${run.flow}, ${run.state}: each step with a thread opens it`, own.join() === links.join(), `${links.length} links for ${own.length} steps`);
     await page.context().close();

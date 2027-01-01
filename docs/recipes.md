@@ -23,6 +23,22 @@ On screen a recipe is called a flow, so nobody confuses it with a GitHub workflo
 
 A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_id` says which bot started it, and null means the person did. The browser names the runs it starts, so a run shows before anvil stored it and a start that arrives twice counts once. A run that a person started writes with the rights of that person, as a thread from the composer does. Runs of checks have `is_test`: they send no email, and only the user of the checks has them in the list.
 
+## Who hears the end of a run
+
+`recipe_runs.follow` says whether the bot of a run wants to be woken when it finishes. It is stored with the run, before it can start, and `status` shows it. Every event is sent in any case: `follow` only decides `wake` in the webhook of `recipe.finished`. `input.needed` and `recipe.failed` always have `wake` true.
+
+| Who starts the run | `follow` |
+| --- | --- |
+| A bot, with `start_recipe` or `approve` with `as_flow` | true, unless it sends `follow` false |
+| A person, when the flow is of a plan that a bot launched or wrote | true, so that bot hears about it |
+| A person, any other flow | false |
+| A recipe with `starts_after` | false |
+| A step with `anvil/mcp` | That of the run of the step, unless its `arguments` have `follow` |
+
+- `relaunch_step` sets it again, true unless it sends false, in the same change that opens the run. In a step with `anvil/mcp` it is also that of the run of the step.
+- A start that is repeated with the same `idempotency_key` returns the first run with the value it has.
+- The checks in `scripts` send false.
+
 ## Flows of plans
 
 An approved plan can run as a flow, whoever wrote it, from its page in Plans or with the decision itself, by its owner or by the bot that launched its thread or made it with `create_plan` (`approve` with `as_flow`). A run that the bot starts belongs to it, so it writes only with the write access of that bot, and it asks that bot. When the owner approves, the run is the owner's, with their rights, and over MCP and webhooks it also belongs to the bot of the plan's thread (`bot_id`): it sees the run and its step threads, hears how each one ends, replies to them and answers the waits for a bot. The thread of the plan is then done, because the flow does the work.
@@ -84,7 +100,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 
 ## Relaunching a step
 
-`relaunch_step` takes the `recipe_run_id` of a run that failed, and optionally `step` as `job/name`. Without it, it is the step where the run failed (`failed_step`). The same run goes on and can end `done`. A bot can do it for every run that it sees in `status`.
+`relaunch_step` takes the `recipe_run_id` of a run that failed, and optionally `step` as `job/name` and [`follow`](#who-hears-the-end-of-a-run). Without it, it is the step where the run failed (`failed_step`). The same run goes on and can end `done`. A bot can do it for every run that it sees in `status`.
 
 - anvil deletes the record of that step and of what came after it: in its job, in the jobs that need that one, and in later rounds of a loop. The script then replays, so the steps before it and next to it keep their results, and the step starts again. Its old thread stays as it was, outside of the records.
 - The threads that were canceled because the run failed start again too.
