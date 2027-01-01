@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
       { source: "/api/look", destination: "/manifest.webmanifest", permanent: false },
       { source: "/threads/new", destination: "/threads", permanent: false },
       { source: "/delegations", destination: "/settings/write", permanent: true },
+      { source: "/settings/environments", destination: "/settings/write", permanent: true },
       { source: "/bots", has: [{ type: "query", key: "tab", value: "(?<tab>\\w+)" }], destination: "/settings/:tab", permanent: true },
       { source: "/bots", destination: "/settings/tokens", permanent: true },
       { source: "/approvals/:thread*", destination: "/plans/:thread*", permanent: true },
