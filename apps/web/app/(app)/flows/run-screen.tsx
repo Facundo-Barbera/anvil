@@ -253,6 +253,11 @@ export function RunScreen({ id }: { id: string }) {
           <p className="whitespace-pre-wrap">{known.failure.reason}</p>
         </Notice>
       )}
+      {open && known.heldUp && (
+        <Notice kind="warning" title={`Could not go on: ${known.heldUp.reason} at ${new Date(known.heldUp.at).toISOString().slice(11, 16)} UTC`}>
+          <p>It tries again by itself.</p>
+        </Notice>
+      )}
       <Asked>{known.asked}</Asked>
       {view ? <Everything view={view} /> : !failed && <p data-wide role="status" className="text-sm text-muted-foreground">Loading the steps</p>}
     </>

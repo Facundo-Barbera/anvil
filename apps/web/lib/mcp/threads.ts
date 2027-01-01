@@ -17,7 +17,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
-import type { Actor, DeliveryRequest, Thread, ThreadAccess } from "@/lib/threads/types";
+import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "@/lib/threads/types";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId, accountWork } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
@@ -66,7 +66,7 @@ export async function translated<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-function present(thread: Thread) {
+function present(thread: ListedThread) {
   const used = thread.models_used ?? [];
   return {
     id: thread.id,

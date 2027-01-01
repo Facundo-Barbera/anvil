@@ -104,6 +104,12 @@ export type Thread = StoredChoice & {
   updated_at: string;
 };
 
+export type ListedThread = StoredChoice &
+  Pick<
+    Thread,
+    "id" | "title" | "project_id" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "settled_at" | "machine_report" | "models_used" | "undelivered"
+  > & { claude?: Pick<ClaudeOfThread, "name" | "state" | "until"> };
+
 export type NewThread = WantedModel & {
   prompt: string;
   title?: string;

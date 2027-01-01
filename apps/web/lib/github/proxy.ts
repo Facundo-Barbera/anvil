@@ -52,7 +52,7 @@ async function ask(address: string, authorization: string, request: Request, ini
     }
     url = next;
   }
-  throw new Error("GitHub redirected to nowhere");
+  throw new RepositoryError("internal", "GitHub redirected to nowhere");
 }
 
 const asked = ({ headers }: Request) => Object.fromEntries(ASKED.flatMap((name) => (headers.has(name) ? [[name, headers.get(name)!]] : [])));
@@ -175,44 +175,53 @@ function passedOn(response: Response, body: ReadableStream<Uint8Array> | null) {
   return new Response(body, { status: response.status, headers });
 }
 
-// What git and gh of a machine read from GitHub. Every operation gets a token of its own, which ends with the answer and
-// never leaves anvil. Nothing is kept, and the log never has a header or an address.
-export async function proxyGitHub(request: Request, load: () => Promise<Reader>, mint: Mint): Promise<Response> {
-  const { pathname, search } = new URL(request.url);
-  const path = pathname.slice(gitHubProxy.length);
-  try {
-    const { reader, person, repository } = await load();
-    // gh auth status asks this, and only wants to know that somebody answers.
-    if (request.method === "GET" && /^\/api\/?$/.test(path)) return answer({});
-    const operation = await operationOf(request, path, search, repository);
-    if (!operation) {
-      return refusal(path, `A machine only reads the code, the Actions and the checks of ${repository} on GitHub. It cannot push: anvil delivers the commits.`);
-    }
+const pathOf = (url: URL) => url.pathname.slice(gitHubProxy.length);
 
-    const { token, missing } = await mint(person, repository, operation.permission);
-    const log = (status: number, size: string) =>
-      console.log(`GitHub proxy: ${reader}, ${operation.kind}, ${status}, ${size}`);
-    let response: Response;
-    try {
-      response = await operation.run(token);
-    } catch (error) {
-      after(revoke(token));
-      throw error;
-    }
-    const refused = missing && [403, 404].includes(response.status) ? missing : response.status === 401 ? "GitHub did not take the token of anvil" : null;
-    if (refused || !response.body) {
-      after(Promise.all([response.body?.cancel(), revoke(token)]));
-      log(response.status, "0 bytes");
-      return refused ? refusal(path, refused, response.status === 401 ? 502 : 403) : passedOn(response, null);
-    }
-    const { readable, ended } = counted(response.body);
-    after(ended.then((size) => {
-      log(response.status, size);
-      return revoke(token);
-    }));
-    return passedOn(response, readable);
+// Every operation gets a token of its own, which ends with the answer and never leaves anvil. Nothing is kept, and the
+// log never has a header or an address. It throws what kept it from asking GitHub.
+export async function askGitHub(request: Request, load: () => Promise<Reader>, mint: Mint): Promise<Response> {
+  const url = new URL(request.url);
+  const { search } = url;
+  const path = pathOf(url);
+  const { reader, person, repository } = await load();
+  // gh auth status asks this, and only wants to know that somebody answers.
+  if (request.method === "GET" && /^\/api\/?$/.test(path)) return answer({});
+  const operation = await operationOf(request, path, search, repository);
+  if (!operation) {
+    return refusal(path, `A machine only reads the code, the Actions and the checks of ${repository} on GitHub. It cannot push: anvil delivers the commits.`);
+  }
+
+  const { token, missing } = await mint(person, repository, operation.permission);
+  const log = (status: number, size: string) =>
+    console.log(`GitHub proxy: ${reader}, ${operation.kind}, ${status}, ${size}`);
+  let response: Response;
+  try {
+    response = await operation.run(token);
   } catch (error) {
-    if (error instanceof RepositoryError) return refusal(path, error.message, error.code === "internal" ? 502 : 403);
+    after(revoke(token));
+    throw error;
+  }
+  const refused = missing && [403, 404].includes(response.status) ? missing : response.status === 401 ? "GitHub did not take the token of anvil" : null;
+  if (refused || !response.body) {
+    after(Promise.all([response.body?.cancel(), revoke(token)]));
+    log(response.status, "0 bytes");
+    return refused ? refusal(path, refused, response.status === 401 ? 502 : 403) : passedOn(response, null);
+  }
+  const { readable, ended } = counted(response.body);
+  after(ended.then((size) => {
+    log(response.status, size);
+    return revoke(token);
+  }));
+  return passedOn(response, readable);
+}
+
+// What git and gh of a machine read from GitHub. They always get an answer.
+export async function proxyGitHub(request: Request, load: () => Promise<Reader>, mint: Mint): Promise<Response> {
+  try {
+    return await askGitHub(request, load, mint);
+  } catch (error) {
+    const path = pathOf(new URL(request.url));
+    if (error instanceof RepositoryError) return refusal(path, error.message, ["internal", "unavailable"].includes(error.code) ? 502 : 403);
     console.error("The GitHub proxy failed", error instanceof Error ? error.message : "unknown");
     return refusal(path, "anvil could not reach GitHub", 502);
   }

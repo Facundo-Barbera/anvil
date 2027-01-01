@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { after } from "next/server";
 import {
   advance,
+  Broken,
   events,
   NEEDED,
   type GitHub,
@@ -12,12 +13,13 @@ import {
   type StoredArtifact,
 } from "@anvil/recipes";
 import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
-import type { RepositoryAccess } from "@/lib/github/service";
+import { notRead, type RepositoryAccess } from "@/lib/github/service";
 import { signed } from "@/lib/github/signature";
 import { ToolError } from "@/lib/mcp/errors";
 import { ORIGIN, runUrl } from "@/lib/mcp/links";
 import { botThreads } from "@/lib/mcp/threads";
 import { READS_GITHUB } from "@/lib/plans/flow";
+import { passingReason } from "@/lib/passing";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
@@ -26,6 +28,8 @@ import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
+// The database that could not answer a pass rarely answers right after it.
+const RELEASE_AGAIN_MS = 2_000;
 
 // A run keeps its version, so after a relaunch the check of an older plan is told here how it reads GitHub.
 const promptOf = (run: RecipeRun, step: string, prompt: string) =>
@@ -57,9 +61,9 @@ async function readActions(repositories: RepositoryAccess, run: RecipeRun, repos
     headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
     signal: AbortSignal.timeout(20_000),
   });
-  const response = await repositories.proxy(request, null, () => Promise.resolve({ reader: `recipe run ${run.id}`, person: run.owner_id, repository }));
+  const response = await repositories.readAs(request, { reader: `recipe run ${run.id}`, person: run.owner_id, repository });
+  if (!response.ok) throw await notRead(response, path);
   const text = await response.text();
-  if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
   return response.headers.get("content-type")?.startsWith("application/json") ? (JSON.parse(text) as unknown) : text;
 }
 
@@ -69,7 +73,7 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
     if (!repository || !repositories) throw new RepositoryError("access_not_allowed", "The project has no repository anvil can reach");
     return { repository, repositories };
   };
-  const read = (path: string) => {
+  const read = async (path: string) => {
     const { repository, repositories } = connected();
     // A bot wrote the path. It stays inside the repository, whatever the token could reach.
     const root = `/repos/${repository}`;
@@ -87,12 +91,28 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
     async change(change) {
       const { repository, repositories } = connected();
       const missing = NEEDED[change.kind].filter((permission) => !permissions.github?.includes(permission));
-      if (missing.length) throw new Error(`The job does not declare ${missing.join(", ")}, which ${change.kind} needs`);
+      if (missing.length) throw new RepositoryError("access_not_allowed", `The job does not declare ${missing.join(", ")}, which ${change.kind} needs`);
       // It refuses what the run may not write.
       await call("record_recipe_write", { p_run_id: run.id, p_change: describeChange(change) });
       const wanted = change.kind === "open-pull-request" ? { ...change, body: await signed(change.body, run.owner_id, runUrl(run.id)) } : change;
       return repositories.change(run.owner_id, repository, project.deliver_to_default, wanted);
     },
+  };
+}
+
+// A script only hears what GitHub or anvil said no to. Without an answer, or with one about this moment, the step has no
+// result yet.
+const answered = <T>(work: Promise<T>) =>
+  work.catch((error) => {
+    const isAnswer = (error instanceof RepositoryError || error instanceof RecipeError) && !passingReason(error);
+    throw isAnswer ? error : new Broken(error);
+  });
+
+function gitHubOfScript(github: GitHub): GitHub {
+  return {
+    read: (path) => answered(github.read(path)),
+    defaultBranch: () => answered(github.defaultBranch()),
+    change: (change) => answered(github.change(change)),
   };
 }
 
@@ -134,7 +154,7 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
     };
     return { outputs: tool.output.parse(await tool.run(input.data, context)) as Outputs };
   } catch (error) {
-    if (error instanceof ToolError) return refused(error.message);
+    if (error instanceof ToolError && !error.details.retryable) return refused(error.message);
     throw error;
   }
 }
@@ -153,7 +173,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
     return wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), continued), wanted) : null;
   }
   return {
-    github: (permissions) => gitHubFor(run, project, repositories, permissions),
+    github: (permissions) => gitHubOfScript(gitHubFor(run, project, repositories, permissions)),
 
     async startThread(key, options) {
       const access = options.access ?? (project.repository ? "read" : "none");
@@ -262,28 +282,48 @@ async function lookForEvents(repositories: RepositoryAccess | null, repository?:
           await call("mark_recipe_wait", { ...at, p_stuck: seen.stuck });
         }
       } catch (error) {
-        console.error("An event could not be read", run.id, error instanceof Error ? error.message : "unknown");
+        console.error("An event could not be read", run.id, reasonOf(error));
       }
     }),
   );
 }
 
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "unknown");
+
+// Asks until the database answers, or until the lease is over and the run can be taken anyway.
+async function release(run: RecipeRun, until: string, reason: string) {
+  for (let tried = 1; Date.now() < Date.parse(until); tried += 1) {
+    try {
+      await call("release_recipe_run", { p_run_id: run.id, p_until: until, p_error: reason });
+      return;
+    } catch (error) {
+      if (tried === 1) console.error("A recipe run keeps its lease for now", run.id, reasonOf(error));
+      await new Promise((resolve) => setTimeout(resolve, RELEASE_AGAIN_MS));
+    }
+  }
+}
+
 async function advanceRecipes(repository?: string) {
   const connected = connection();
   if (!connected) return;
-  await lookForEvents(connected.repositories, repository);
+  // What is waited for is looked for again the next time, and the runs that can go on do not depend on it.
+  await lookForEvents(connected.repositories, repository).catch((error) => console.error("The events could not be looked for", reasonOf(error)));
+  // Each run that could not go on is due again, but for whoever asks next.
+  const stopped: string[] = [];
   for (;;) {
-    const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: new Date(Date.now() + LEASE_MS).toISOString() });
+    const until = new Date(Date.now() + LEASE_MS).toISOString();
+    const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: until, p_except: stopped });
     if (!run) break;
     try {
-      await pass(run, connected.repositories);
+      await pass(run, connected.repositories).catch((error) => {
+        if (!(error instanceof RecipeError)) throw error;
+        return save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
+      });
     } catch (error) {
-      if (error instanceof RecipeError) {
-        await save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
-        continue;
-      }
-      // The lease stays, so the run is taken again when it ends.
-      console.error("A recipe run could not go on", run.id, error instanceof Error ? error.message : "unknown");
+      console.error("A recipe run could not go on", run.id, reasonOf(error));
+      stopped.push(run.id);
+      // On its own, so that the other runs go on meanwhile, and the function stays until it is done.
+      after(() => release(run, until, reasonOf(error)));
     }
   }
   await connected.router.dispatch();
@@ -292,5 +332,5 @@ async function advanceRecipes(repository?: string) {
 
 // Goes on with every run that can. repository is the one that something happened in, if that is known.
 export function recipesChanged(repository?: string) {
-  after(() => advanceRecipes(repository).catch((error) => console.error("Recipes failed", error instanceof Error ? error.message : "unknown")));
+  after(() => advanceRecipes(repository).catch((error) => console.error("Recipes failed", reasonOf(error))));
 }
