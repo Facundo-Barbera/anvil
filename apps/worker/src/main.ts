@@ -30,7 +30,7 @@ import { modelCalls } from "./model-calls.js";
 import { openCodeRuntime } from "./opencode.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import { type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
+import { setupReports, type Direct, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type SetupReports, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { finder, redactor } from "./redact.js";
@@ -83,9 +83,9 @@ async function agentUser(): Promise<AgentUser> {
 }
 
 async function takeBootFile() {
-  const { url, code } = JSON.parse(await readFile(BOOT_FILE, "utf8")) as { url: string; code: string };
+  const boot = JSON.parse(await readFile(BOOT_FILE, "utf8")) as { url: string; code: string; setup?: Direct };
   await rm(BOOT_FILE);
-  return { url, code };
+  return boot;
 }
 
 async function prepare(user: AgentUser) {
@@ -185,7 +185,19 @@ type Turn = {
   processes: ReturnType<typeof agentProcesses>;
   github: ReturnType<typeof gitHubRelayOf>;
   open: (grant: OfTurn) => Promise<ThreadSession>;
+  // Says nothing any more once the first turn began.
+  setup: SetupReports;
 };
+
+// The end of an output tells more than its beginning.
+const LAST_WORDS = 300;
+const lastWords = (output: string) => output.trim().slice(-LAST_WORDS);
+
+function reportCode({ source, cloned }: ThreadSession, setup: SetupReports) {
+  if (source === "snapshot") setup.end("code", "done", cloned ? "Cloned, with the saved work on top of it" : "Restored the saved files");
+  else if (cloned) setup.end("code");
+  else setup.skip("code", source === "disk" ? "The files are still on the disk of this machine" : "This thread has no repository");
+}
 
 function cleaned(report: FinishReport): FinishReport {
   switch (report.outcome) {
@@ -198,7 +210,7 @@ function cleaned(report: FinishReport): FinishReport {
   }
 }
 
-async function runTurn({ user, grant, anvil, database, link, processes, github, open }: Turn) {
+async function runTurn({ user, grant, anvil, database, link, processes, github, open, setup }: Turn) {
   const turn = Number(grant.turnId);
   await turnStarted(turn);
   const abort = new AbortController();
@@ -276,18 +288,44 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   const problems: string[] = [];
   const { template, install } = grant.environment ?? {};
   const prepareEnvironment = async () => {
-    const broken = template ? await applyTemplate(template, abort.signal) : null;
-    if (!broken) return;
+    if (!template) return setup.skip("environment", "The project has no image or template of its own");
+    setup.begin("environment");
+    const broken = await applyTemplate(template, abort.signal);
+    if (broken === "present") return setup.skip("environment", "The machine already started with it");
+    if (broken === "applied") return setup.end("environment", "done", "There was no image with it yet, so it was installed here");
     const log = clean(broken.log);
+    setup.end("environment", "failed", `The work goes on without it. ${lastWords(log)}`);
     problems.push(`Not everything in .anvil/environment.yml could be installed on this machine. Work with what there is, and tell the person if it matters. The end of the log:\n\n${log}`);
     if (broken.fresh) shown.say(`The environment of this project was not installed completely, and the work goes on without it. The end of the log:\n\n${fenced(log)}`);
   };
   const prepareDependencies = async (again: boolean) => {
-    if (!install) return installDependencies(user, commands, abort.signal);
-    const output = await installDeclared(user, install, commands, abort.signal, again);
-    if (output === null) return;
+    setup.begin("dependencies");
+    const installed = install ? await installDeclared(user, install, commands, abort.signal, again) : await installDependencies(user, commands, abort.signal);
+    // Who stopped the thread also ended the install, which did not fail then.
+    abort.signal.throwIfAborted();
+    if (installed === "nothing") return setup.skip("dependencies", "There is nothing to install");
+    if (installed === "done") return setup.end("dependencies");
+    const { output } = installed;
+    setup.end("dependencies", "failed", `The work goes on without them. ${lastWords(output)}`);
+    if (!install) return;
     problems.push(`\`${install}\` failed before you started. The end of its output:\n\n${output}`);
     shown.say(`\`${install}\` failed, and the work goes on without it. The end of its output:\n\n${fenced(output)}`);
+  };
+  const prepareServices = async () => {
+    if (!grant.setup.length) return setup.skip("services", "The project needs none");
+    setup.begin("services", grant.setup.join(", "));
+    await Promise.all(grant.setup.map(async (name) => {
+      try {
+        await promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal });
+      } catch (error) {
+        abort.signal.throwIfAborted();
+        const said = (error as { stderr?: string }).stderr?.trim() || describe(error);
+        setup.end("services", "failed", `${name} did not start. ${lastWords(clean(said))}`);
+        setup.abandon("Interrupted, because a service did not start");
+        throw error;
+      }
+    }));
+    setup.end("services");
   };
   const runtimeOf = (opened: ThreadSession, key: string | null): AgentRuntime => {
     const given = { user, desktop: grant.desktop, repository, secretsFile: secrets.file, session: opened, calls: measured };
@@ -316,7 +354,11 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
       planning,
       inbox: box,
       checkInbox: () => beat(),
-      observe: shown.observe,
+      observe(event) {
+        setup.end("agent");
+        setup.finish();
+        shown.observe(event);
+      },
       tools: [
         ...processes(commands, box),
         artifactsTool(user.workspace, (paths) =>
@@ -332,9 +374,11 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     await prepare(user);
     const opened = await open(grant);
     session = opened;
+    reportCode(opened, setup);
+    setup.begin("secrets");
     const key = await readKey();
     const values = { ...(await readSecrets(grant.secrets)), ...grant.variables };
-    redact = redactor([...(key ? [key] : []), grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
+    redact = redactor([...(key ? [key] : []), grant.workerToken, database.key, ...(reportsTo ? [reportsTo.key] : []), ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
     holdsSecret = finder(Object.values(values));
     // The names that break the machine cannot be stored, so nothing of the environment of a command is lost here.
     commands.env = { ...commands.env, ...values };
@@ -347,11 +391,13 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     await box.offer(grant.messages.map((message) => ({ ...message, model: null, agentModel: null })));
     await box.withdraw(wantedBack(grant.messages));
     taking = true;
+    setup.end("secrets");
     await prepareEnvironment();
-    await Promise.all([
-      prepareDependencies(false),
-      ...grant.setup.map((name) => promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal })),
-    ]);
+    await Promise.all([prepareDependencies(false), prepareServices()]);
+    if (grant.steps[0] && "run" in grant.steps[0]) {
+      setup.skip("agent", "The commands of the project run first");
+      setup.finish();
+    } else setup.begin("agent");
 
     report = await runSteps({
       steps: grant.steps,
@@ -385,6 +431,8 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   } catch (error) {
     report = { outcome: "failed", failure: { code: error instanceof NoAgentKey ? "session_failed" : "agent_error", message: describe(error) } };
   }
+  // Says nothing once the agent began.
+  if (report.outcome === "failed") setup.fail(canceled ? "The thread was stopped" : report.failure.message);
 
   await shown.flush();
   if (session && grant.artifacts.length) {
@@ -467,7 +515,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   return finished;
 }
 
-async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (token: () => string) => void) {
+async function work(user: AgentUser, anvil: Anvil, code: string, setup: SetupReports, holdToken: (token: () => string) => void) {
   await installIdentity();
   await prepare(user);
   const first = await anvil.boot(code);
@@ -487,6 +535,8 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   const github = gitHubRelayOf(user, link.token);
   const open = async ({ repository: grant, ownerId }: OfTurn) => {
     if (grant) await github.use(grant);
+    setup.end("connect");
+    setup.begin("code");
     const repository = grant && repositoryOf(grant);
     if (session) return session;
     session = await openSession({
@@ -510,29 +560,36 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open });
+    const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open, setup });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
     grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
   }
 }
 
 const user = await agentUser();
-const { url, code } = await takeBootFile();
+const { url, code, setup: reportsTo } = await takeBootFile();
+if (reportsTo) redact = redactor([reportsTo.key]);
+const setup = setupReports(reportsTo, { clean });
+setup.end("worker");
+setup.begin("connect");
 const anvil = anvilClient(url);
 let token = () => code;
 let problem: string | undefined;
 let refused = false;
 try {
-  await work(user, anvil, code, (current) => {
+  await work(user, anvil, code, setup, (current) => {
     token = current;
   });
 } catch (error) {
   problem = clean(describe(error));
   refused = error instanceof Refused;
+  // anvil refused it for a reason that the thread has.
+  setup.fail(refused ? undefined : problem);
   console.error(problem);
 }
 // The boot code works once. If it was refused while a turn was open, the machine started again by itself.
 const interrupted = refused ? await interruptedTurn() : null;
+await setup.sent();
 const leaving = interrupted
   ? { message: "The machine started again by itself during the work.", lost: true, turn: interrupted.turn }
   : { message: problem, saving };

@@ -93,6 +93,7 @@ const textOf = (content: unknown): string =>
 
 // What a message of Claude Code says of the work, without what its helpers do.
 function* eventsOf(message: SDKMessage): Generator<AgentEvent> {
+  if (message.type === "system" && message.subtype === "init") yield { type: "started" };
   if (message.type === "stream_event" && !message.parent_tool_use_id) {
     const { event } = message;
     if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield { type: "text", text: event.delta.text };

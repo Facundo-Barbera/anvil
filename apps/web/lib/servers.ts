@@ -7,11 +7,14 @@ import {
   serverPaths,
   type Boot,
   type BuiltContainer,
+  type Direct,
   type ObservedServer,
   type ServerGrant,
   type ServerReport,
   type ServersReply,
   type ServersRequest,
+  type SetupReports,
+  type TaskTimes,
 } from "@anvil/protocol";
 import type { EnvironmentStore } from "@/lib/environments";
 import type { RepositoryAccess } from "@/lib/github/service";
@@ -19,6 +22,7 @@ import { answer, bearer, isRecord } from "@/lib/http";
 import type { TurnSecretAccess } from "@/lib/router/aws";
 import { ticketOffice } from "@/lib/router/tickets";
 import { secretPaths } from "@/lib/secrets";
+import { beginSetup } from "@/lib/setups";
 import { adminClient } from "@/lib/supabase/admin";
 import { ENVIRONMENT_FILE, readEnvironment } from "@/lib/workflow/environment";
 import { WorkflowError } from "@/lib/workflow/read";
@@ -29,6 +33,8 @@ const BOOT_WINDOW = 30 * MINUTE;
 // It only works while that run is on, and one that is used can be on for long.
 const TOKEN_LIFE = 365 * 24 * 60 * MINUTE;
 const OPEN_WINDOW = MINUTE;
+// Each question about a task takes most of a minute at the longest, and the website has 5 minutes for all of them.
+const FOLLOW_FOR = 4 * MINUTE;
 const LONGEST_LOG = 4000;
 const BRANCH = /^(?!.*(\.\.|\/\/|@\{))[A-Za-z0-9_][\w./@+-]{0,199}(?<![./])$/;
 
@@ -70,7 +76,7 @@ function checked<T>(what: string, { data, error }: { data: T; error: { code: str
 }
 
 export async function serversOf(ownerId: string) {
-  return checked("Loading the dev servers", await adminClient().rpc("dev_servers_of", { p_owner: ownerId })) as ProjectServer[];
+  return checked("Loading the dev servers", await adminClient().rpc("dev_servers_of", { p_owner: ownerId }, { get: true })) as ProjectServer[];
 }
 
 // Whether they can run on Fargate, and whether this person decides it.
@@ -122,11 +128,13 @@ type Options = {
   environments: EnvironmentStore;
   secrets: TurnSecretAccess;
   repositories: RepositoryAccess | null;
+  // Goes on after the answer, so that nobody waits for it.
+  later: (work: () => Promise<void>) => void;
 };
 
 // The dev servers of projects on Fargate. The machines function starts and stops them, and each one says itself when it is
 // ready and when nobody uses it.
-export function devServers({ ticketKey, url, release, invoke, environments, secrets, repositories }: Options) {
+export function devServers({ ticketKey, url, release, invoke, environments, secrets, repositories, later }: Options) {
   const tickets = ticketOffice(ticketKey);
   const issue = (kind: "server-boot" | "server", { project, run }: Run, life: number) =>
     tickets.issue(kind, { threadId: project, stateVersion: run }, new Date(Date.now() + life));
@@ -160,7 +168,33 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
 
   type Declared = Awaited<ReturnType<typeof declaredBy>>;
 
-  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared) {
+  // ECS knows the times of a task, and its container speaks for itself once it runs.
+  async function followTask(task: string, setup: SetupReports) {
+    let known: TaskTimes | null = null;
+    // What ECS said during each step, in its own words.
+    const said = { provision: [] as string[], pull: [] as string[], start: [] as string[] };
+    const steps = ["provision", "pull", "start"] as const;
+    for (const until = Date.now() + FOLLOW_FOR; Date.now() < until; ) {
+      const reply: ServersReply = await ask({ action: "watch-server", task, known });
+      if (reply.outcome !== "watched") return;
+      if (!reply.times) continue;
+      known = reply.times;
+      const times = [known.created_at, known.pull_started_at, known.pull_stopped_at, known.started_at].map((time) => (time ? Date.parse(time) : null));
+      const now = said[steps.findLast((_, index) => times[index]) ?? "provision"];
+      if (now.at(-1) !== known.status) now.push(known.status);
+      for (const [index, step] of steps.entries()) {
+        const [began, ended] = [times[index], times[index + 1]];
+        if (!began) continue;
+        if (ended) setup.set(step, { state: "done", began, ended, note: said[step].length ? `ECS said ${said[step].join(", then ")}` : undefined });
+        else setup.set(step, { state: "running", began, note: `ECS says ${known.status}` });
+      }
+      if (known.stopped_at && !known.started_at) setup.fail(known.reason ?? "AWS stopped it and did not say why");
+      await setup.sent();
+      if (known.started_at || known.stopped_at) return;
+    }
+  }
+
+  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared, { key: reportsTo, setup, madeAt }: { key: Direct; setup: SetupReports; madeAt: number | null }) {
     const key = environment.template?.key;
     if (key && template) await environments.keep(key, template);
     const reply = await ask({
@@ -171,13 +205,21 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
         branch,
         cpu: dev.cpu,
         services: environment.services,
-        boot: { url, code: issue("server-boot", at, BOOT_WINDOW), release },
+        boot: { url, code: issue("server-boot", at, BOOT_WINDOW), release, setup: reportsTo },
         template: key ? { key, url: await environments.url(key) } : null,
         resultUrl: await environments.containerResultUrl(key),
       },
     });
     if (reply.outcome !== "started" && reply.outcome !== "building") return;
     const { container, address, address_ready } = reply;
+    setup.end("request");
+    if (reply.outcome === "building") setup.begin("container", "Once for each version of its environment");
+    else {
+      if (madeAt === null) setup.skip("container", "It is already made");
+      else setup.set("container", { state: "done", ended: madeAt });
+      setup.begin("provision");
+      later(() => followTask(reply.task, setup));
+    }
     // The new server may already have said that it is ready.
     if (reply.outcome === "building") await record(at, { state: "building", container, address, address_ready });
     else {
@@ -190,13 +232,24 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
 
   const known = (error: unknown) => error instanceof ServerError || error instanceof WorkflowError || error instanceof RepositoryError;
 
-  async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>) {
+  async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>, isNew: boolean) {
+    const { key, reports: setup } = beginSetup({ project: at.project }, at.run);
+    // When the container that it waited for was made. AWS can still ask for another one, so the step only ends with the answer.
+    const madeAt = isNew ? null : Date.now();
+    if (isNew) setup.begin("request");
     try {
-      await launch(at, row, await declared());
+      await launch(at, row, await declared(), { key, setup, madeAt });
     } catch (error) {
       const log = known(error) ? (error as Error).message : "anvil could not start it.";
+      if (madeAt !== null) {
+        setup.set("container", { state: "done", ended: madeAt });
+        setup.begin("provision");
+      }
+      setup.fail(log);
       await record(at, { state: "failed", log });
       throw known(error) ? new ServerError(log) : error;
+    } finally {
+      later(setup.sent);
     }
   }
 
@@ -220,7 +273,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
       if (error?.message === "dev_servers_off") throw new ServerError("Dev servers on Fargate are off.");
       if (error?.message === "dev_server_not_startable") throw new ServerError("It is already on. Stop it first.");
       if (error) throw new Error(`Starting the dev server failed: ${error.code}`);
-      await launchOrFail({ project, run: run as number }, { owner_id: owner, branch }, async () => declared);
+      await launchOrFail({ project, run: run as number }, { owner_id: owner, branch }, async () => declared, true);
     } catch (error) {
       throw known(error) ? new ServerError((error as Error).message) : error;
     }
@@ -345,7 +398,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
         waiting.map(async ({ project_id: project, run }) => {
           const row = await load(project);
           if (!row) return;
-          await launchOrFail({ project, run }, row, () => declaredBy(row.owner_id, row.project.repository)).catch((error: unknown) =>
+          await launchOrFail({ project, run }, row, () => declaredBy(row.owner_id, row.project.repository), false).catch((error: unknown) =>
             console.error("A dev server did not start", error instanceof Error ? error.message : "unknown"),
           );
         }),

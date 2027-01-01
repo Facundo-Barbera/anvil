@@ -23,7 +23,7 @@ import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
 import { NewFlow, ScriptOf, type Deleted } from "./script";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 
 const AGAIN_MS = 3_000;
 

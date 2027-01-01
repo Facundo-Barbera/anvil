@@ -88,6 +88,10 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
   return {
     read,
     defaultBranch: async () => ((await read("")) as { default_branch: string }).default_branch,
+    async pullRequest(number) {
+      const { repository, repositories } = connected();
+      return repositories.pullRequest(run.owner_id, repository, number);
+    },
     async change(change) {
       const { repository, repositories } = connected();
       const missing = NEEDED[change.kind].filter((permission) => !permissions.github?.includes(permission));
@@ -112,6 +116,7 @@ function gitHubOfScript(github: GitHub): GitHub {
   return {
     read: (path) => answered(github.read(path)),
     defaultBranch: () => answered(github.defaultBranch()),
+    pullRequest: (number) => answered(github.pullRequest(number)),
     change: (change) => answered(github.change(change)),
   };
 }

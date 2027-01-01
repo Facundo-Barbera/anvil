@@ -5,6 +5,8 @@ import type { ToolServer } from "./tool-server.js";
 // What an agent does, as the thread shows it. Text comes in pieces until it is said. A tool that is told again replaces
 // what was known of it.
 export type AgentEvent =
+  // The agent is there and takes its work.
+  | { type: "started" }
   | { type: "text"; text: string }
   | { type: "said"; text: string }
   | { type: "tool"; id: string; name: string; input: Record<string, unknown> }

@@ -17,7 +17,7 @@ const PATIENCE_MS = 2_000;
 const LOOKS_AGAIN_MS = 30_000;
 
 // It was not possible to find out whose session it is. That says nothing about the session, so nobody is signed out for it.
-export class SessionUnknown extends Error {
+class SessionUnknown extends Error {
   override name = "SessionUnknown";
 }
 

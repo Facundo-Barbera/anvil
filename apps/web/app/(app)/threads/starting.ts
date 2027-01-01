@@ -47,7 +47,7 @@ export function viewOf(id: string, { message, model, effort, fast, agent, agent_
       conflict: null,
       turns: [],
       silentMs: null,
-      startSeconds: null,
+      setup: null,
       longTask: false,
       prompt: message,
       runsOn: null,

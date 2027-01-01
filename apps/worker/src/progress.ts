@@ -102,6 +102,7 @@ export function progress(send: (progress: Progress) => Promise<void>, redact: ()
       changed(add({ type: "data-message", id: messageId }));
     },
     observe(event: AgentEvent) {
+      if (event.type === "started") return;
       if (event.type === "text") return write(event.text, false);
       if (event.type === "said") return write(event.text, true);
       const part = parts.find((item): item is ToolPart => item.type === "dynamic-tool" && item.toolCallId === event.id);

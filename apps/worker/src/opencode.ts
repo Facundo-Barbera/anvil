@@ -272,6 +272,7 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     let started = false;
     try {
       await openSession();
+      observe({ type: "started" });
       for (let text = prompt; ; text = "") {
         signal.throwIfAborted();
         if (taken.aborted) return { report: null, started };

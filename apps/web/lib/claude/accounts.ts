@@ -60,7 +60,8 @@ async function accountOf(ownerId: string, id: string) {
 }
 
 export async function listClaudeAccounts(ownerId: string, agent: Agent = "claude"): Promise<ClaudeAccount[]> {
-  const { data, error } = await adminClient().rpc("claude_accounts_of", { p_owner: ownerId, p_agent: agent });
+  // As a read, so that it is given up when the database does not answer. A page waits for it.
+  const { data, error } = await adminClient().rpc("claude_accounts_of", { p_owner: ownerId, p_agent: agent }, { get: true });
   if (error) throw new Error(`Loading the accounts failed: ${error.code}`);
   return data;
 }

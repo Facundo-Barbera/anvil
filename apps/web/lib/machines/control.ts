@@ -47,10 +47,14 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
   return {
     async start(threadId: string, start: Start) {
       const alive = await isAlive(threadId);
-      const { outcome, build } = await ask({ action: "start", threadId, alive, ...start });
+      const { outcome, machine, build } = await ask({ action: "start", threadId, alive, ...start });
       // The machine has started, whatever happens to this.
       if (build) await recordBuild(build, threadId).catch((error) => console.error("The build was not recorded", error));
-      return outcome;
+      return { outcome, machine };
+    },
+    // How EC2 says that a machine is that starts: on or ended, or still on its way after most of a minute.
+    async watch(threadId: string, machineId: string) {
+      return (await ask({ action: "watch", threadId, machineId })).standing ?? null;
     },
     async stop(threadId: string, lost = false) {
       const { machine, evidence } = await ask({ action: "stop", threadId, lost });

@@ -17,6 +17,25 @@ The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the
 
 The checks in step 2 run again before every agent step, because the agent could have changed files in between.
 
+## Progress of the setup
+
+Each start of a machine has a row in `setups` and one for each step in `setup_steps`, with the times at which things really happened (migration `setups`). The steps and their order are in `packages/protocol/src/setup.ts`, and whoever does a step reports it to the database function `report_setup`:
+
+| Who | Steps of a thread, on EC2 | Steps of a dev server, on Fargate |
+| --- | --- | --- |
+| Web, with what `machines` sees in AWS | `request`, `start`: until EC2 says that the instance runs, with its status checks | `request`, `container`, `provision`, `pull`, `start`: from the times of the ECS task |
+| The boot script, from its first line | `start` and `boot` by the uptime of the kernel, `worker` | `worker` |
+| The worker | `connect`, `code`, `secrets`, `environment`, `dependencies`, `services`, `agent` | `connect`, `secrets`, `code`, `dependencies`, `server` |
+
+While a task of ECS starts, the note of the step says its `lastStatus` as ECS gives it, and a step that is over keeps the ones it saw. When a service does not start, only `services` failed, with what the service said, and the other steps that were going on are `skipped` as interrupted.
+
+- **Key:** each start has its own, which only reports about that start. It is in the user data next to the boot code, and the worker hides it like a secret.
+- **Speed:** nobody waits for a report. Each one has all steps of its sender, so a lost one is made good by the next. Nothing of it locks or writes `threads`, `thread_runs` or `machines`.
+- **Estimates:** until the instance or the task of ECS runs, a step shows the median of the last 50 times it was done in a start of the same type, and says that it is an estimate. A start that skipped it does not count, and without an earlier one it shows none. An estimate never ends a step.
+- **Failures:** the step keeps the reason, without the values of secrets. A thread that ended without a word of its machine gives its own reason (`apps/web/lib/setup.ts`).
+
+Open pages get it with their look at the turn, and bots as `setup` in `status` of MCP. A turn on a machine that is already on has no setup.
+
 ## Git and gh
 
 No token of GitHub is on the machine. `src/github.ts` is a relay on `127.0.0.1:9418` for git and on the socket `/run/anvil-gh.sock` for gh, and neither needs a login. It passes each request to `/api/proxy` of web and adds the token of the worker, which stays in the worker's process. That token also opens the rest of `/api/worker` for the thread, so the relay refuses every address that would leave the proxy.

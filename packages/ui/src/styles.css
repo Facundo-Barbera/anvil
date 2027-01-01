@@ -193,6 +193,25 @@
   }
 }
 
+/* Stripes, so that an estimate does not look like something that was measured. */
+@utility progress-estimated {
+  background: repeating-linear-gradient(135deg, var(--foreground) 0 3px, transparent 3px 6px);
+}
+/* A part of the bar that goes back and forth. Without motion it stands in the middle. */
+@utility progress-unknown {
+  width: 30%;
+  margin-inline: 35%;
+  @media (prefers-reduced-motion: no-preference) {
+    margin-inline: 0;
+    animation: progress-unknown 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes progress-unknown {
+  to {
+    transform: translateX(233%);
+  }
+}
+
 /* The text of a page of a PDF, unseen over its picture. pdf.js says where each piece goes with these variables. */
 @utility pdf-text {
   position: absolute;

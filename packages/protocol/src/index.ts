@@ -8,5 +8,6 @@ export * from "./models.js";
 export * from "./people.js";
 export * from "./publisher.js";
 export * from "./servers.js";
+export * from "./setup.js";
 export * from "./turbo-cache.js";
 export * from "./worker.js";

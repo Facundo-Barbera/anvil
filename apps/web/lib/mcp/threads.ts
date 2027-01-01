@@ -15,6 +15,8 @@ import { RecipeError } from "@/lib/recipes/runs";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
+import { setupOfThread, type ShownSetup } from "@/lib/setup";
+import { threadSetup } from "@/lib/setups";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "@/lib/threads/types";
@@ -78,6 +80,8 @@ function present(thread: ListedThread) {
     outputs: thread.failure?.delivery ? { delivery: thread.failure.delivery } : thread.outputs,
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
+    // Only looked up for one thread at a time.
+    setup: null as ShownSetup | null,
     failure: thread.failure?.message ?? null,
     agent: thread.agent,
     agentModel: thread.agent_model,
@@ -254,7 +258,9 @@ export function botThreads() {
     },
 
     async get(bot: BotIdentity, threadId: string) {
-      return present(await load(bot, threadId));
+      const [thread, setup] = await Promise.all([load(bot, threadId), threadSetup(threadId).catch(() => null)]);
+      const { state, state_version: version, failure, updated_at: updatedAt } = thread;
+      return { ...present(thread), setup: setupOfThread({ setup, state, version, failure, updatedAt }) };
     },
 
     async listOpen(bot: BotIdentity) {

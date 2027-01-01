@@ -1,5 +1,6 @@
 import "server-only";
 import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
+import { after } from "next/server";
 import { artifactStore } from "@/lib/artifacts";
 import { environmentStore } from "@/lib/environments";
 import { gitHubRepositories } from "@/lib/github/server";
@@ -41,6 +42,9 @@ function readSettings(): Settings | null {
   return null;
 }
 
+const later = (work: () => Promise<void>) =>
+  after(() => work().catch((error: unknown) => console.error("A start could not be followed", error instanceof Error ? error.message : "unknown")));
+
 function connect(settings: Settings) {
   const access = {
     region: REGION,
@@ -65,7 +69,7 @@ function connect(settings: Settings) {
     url: ORIGIN,
     release: { url: settings.releaseUrl, sha256: settings.releaseSha256 },
   };
-  const servers = devServers({ ...boot, invoke: invoker(access, settings.machines), environments, secrets, repositories });
+  const servers = devServers({ ...boot, invoke: invoker(access, settings.machines), environments, secrets, repositories, later });
   const router = createRouter({
     ...boot,
     queue,
@@ -79,6 +83,7 @@ function connect(settings: Settings) {
     artifacts,
     environments,
     servers,
+    later,
     plans: turnPlans(threadChanged),
     repositories,
   });
