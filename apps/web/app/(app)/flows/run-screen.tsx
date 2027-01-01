@@ -19,10 +19,10 @@ import { Elapsed } from "../elapsed";
 import { AppLink, useGoing } from "../going";
 import { useLook } from "../look";
 import { useRuns } from "../run-store";
-import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
+import { RunCost } from "./run-cost";
 import { Stale } from "../stale";
 import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
@@ -145,10 +145,10 @@ function Everything({ view }: { view: RunView }) {
             { label: "Project", value: view.projectName },
             { label: "Started by", value: view.by },
             { label: open ? "Going for" : "Took", value: <Elapsed from={view.createdAt} to={open ? null : view.updatedAt} /> },
-            { label: "Cost", value: `${usd(view.cost)} estimated` },
           ]}
         />
       </section>
+      {view.cost && <RunCost cost={view.cost} />}
     </Beside>
   );
 }

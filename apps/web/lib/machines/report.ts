@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
-import { environmentCost, serverCost, type ServerHours } from "./cost";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, type Vitals } from "@anvil/protocol";
+import { environmentCost, modelPrices, serverCost, type ServerHours } from "@anvil/server/machines/cost";
 import type { Loss } from "./losses";
 
 const listed = ["starting", "running", "stopping", "stopped"];
@@ -70,8 +70,9 @@ type AccountUse = {
   model_usd: number;
 };
 
-// The calls of one model for one account. Null dollars are for a model whose price anvil does not know.
+// The calls of one model for one account, in tests or in real work. Null dollars are for a model whose price anvil does not know.
 type ModelTotals = {
+  grp: Use["grp"];
   account: string;
   account_name: string;
   model: string;
@@ -110,7 +111,7 @@ const prices = {
   address: addressHourlyUsd,
   disk: diskGiBMonthUsd,
   files: fileGiBMonthUsd,
-  models: Object.fromEntries(Object.values(models).map(({ id, price, fast }) => [id, { standard: price, fast }])),
+  models: modelPrices,
   types: Object.fromEntries(Object.entries(computeTypes).map(([name, { hourlyUsd, diskGiB }]) => [name, { hour: hourlyUsd, disk: diskGiB }])),
 };
 

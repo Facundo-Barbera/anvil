@@ -1,4 +1,7 @@
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, serverDiskGiB, serverMemoryGiB, type RunsOn } from "@anvil/protocol";
+import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, models, serverDiskGiB, serverMemoryGiB, type RunsOn } from "@anvil/protocol";
+
+// As the database takes them.
+export const modelPrices = Object.fromEntries(Object.values(models).map(({ id, price, fast }) => [id, { standard: price, fast }]));
 
 export type CostRow = {
   runs_on: string;

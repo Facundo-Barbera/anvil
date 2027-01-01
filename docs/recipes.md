@@ -71,6 +71,7 @@ Every thread of anvil with write access, such as the last check of a flow made f
 - It reads as the owner of the thread: the test account for a thread of its own, otherwise the person whose work it is. Only the project of the thread, and the recipes for every project.
 - To read as the test account whoever owns the thread, use [`ANVIL_TEST_BOT_TOKEN`](e2e.md#in-a-thread-of-anvil) instead.
 - It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this ticket has `flow_history` there, and no bot: a thread also has a tool with the same name on its machine.
+- `flow_history` says what a run and each of its rounds cost, and the page of a run shows the same. `public.run_costs` adds it up from `model_calls` and `machines`, by record of the run. The hours of a thread that goes on in several rounds are exact in all and less so by round, because the database does not keep when its machine was off in between.
 - It works while the turn of the thread runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
 
 ```bash

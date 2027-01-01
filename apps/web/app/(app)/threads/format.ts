@@ -24,6 +24,9 @@ export function duration(ms: number, exact = false) {
 
 export const usd = (amount: number) => (amount > 0 && amount < 0.01 ? "less than $0.01" : `$${amount.toFixed(2)}`);
 
+// What the model would cost at the API. Some calls cost more than anvil knows.
+export const modelUsd = (amount: number, lessExact: number) => (lessExact ? `at least ${usd(amount)}` : usd(amount));
+
 export const totalMs = (turns: { ms: number | null }[]) => turns.reduce((total, { ms }) => total + (ms ?? 0), 0);
 
 export function fileSize(bytes: number) {
