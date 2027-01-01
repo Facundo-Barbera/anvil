@@ -75,7 +75,11 @@ All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 
-It also counts the list of the owner before and after the run, without titles, and fails if the run changed it or made a thread, plan, recipe run or recipe in any account but that of the e2e user; checks that every thread and run of a check has the mark of a test, but the one like the composer, and no other does; and saves a [recipe](recipes.md), starts it, and edits and deletes it while it runs. Each version of the recipes it knows runs until it passes once, on a scratch branch that it deletes, with write access that it writes in the database and ends with the run. The recipes are those of the e2e user. The pictures of `visual-evidence` are in the artifact `recipe-evidence`.
+It also counts the list of the owner before and after the run, without titles, and fails if the run changed it or made a thread, plan, recipe run or recipe in any account but that of the e2e user; checks that every thread and run of a check has the mark of a test, but the one like the composer, and no other does; and saves a [recipe](recipes.md), starts it, and edits and deletes it while it runs. Each version of the recipes it knows runs until it passes once, on a scratch branch that it deletes, with write access that it writes in the database and ends with the run. The recipes are those of the e2e user.
+
+Meanwhile the bot has two webhook endpoints, both on the sign-in page of anvil, which answers any `POST` with 200. So `ANVIL_WEBHOOK_HOSTS` must have `anvil.bixku.dev` or be `*`; otherwise the check fails and says so. The first one alone gets the events of one run, and then every event has to reach both, with the same id. The summary lists the events with the answer of each endpoint, and the last event of each endpoint that is older than this, such as that of the owner's bot. Both endpoints are removed at the end, also after a failure.
+
+The pictures of `visual-evidence` are in the artifact `recipe-evidence`.
 
 ### The website in a browser
 

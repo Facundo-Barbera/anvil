@@ -71,6 +71,8 @@ const claudeAccounts = z.object({
 const botName = text.max(60).describe("Handle of the bot, which Settings shows below its name, such as release-check. It is stored in lower case, with hyphens for spaces");
 const tokenName = text.max(60).describe("Name of the token, one for each place that uses it, such as ci");
 
+const webhook = text.optional().describe("Name or url of the endpoint, as list_webhooks shows them. Needed only if you have several");
+
 const setupStep = z.object({
   step: z.string(),
   name: z.string(),
@@ -985,39 +987,44 @@ export const tools = [
   tool({
     name: "register_webhook",
     description:
-      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. Every event has wake: true when it needs you (input.needed, plan.ready, recipe.failed, thread.failed, recipe.finished of a run and thread.finished of a thread with follow true, and thread.finished with result not_achieved of a thread that no run started), and false when it is only news. All of them are sent. You have one endpoint: registering again replaces it. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
+      "Register the https endpoint anvil calls when one of your threads finishes, fails, is canceled or has a plan waiting (thread.finished, thread.failed, thread.canceled, plan.ready, approval.needed), and when one of your recipe runs asks something, finishes or fails (input.needed, recipe.finished, recipe.failed), so you do not poll. Your runs are those you started and the flows made from your plans, whoever approved them; in a flow made from a plan, each step thread also sends thread.finished, thread.failed and thread.canceled. Every event has wake: true when it needs you (input.needed, plan.ready, recipe.failed, thread.failed, recipe.finished of a run and thread.finished of a thread with follow true, and thread.finished with result not_achieved of a thread that no run started), and false when it is only news. All of them are sent. You can have several endpoints, and each one gets every event, with the same id and body. A url you have not registered adds an endpoint. The same url again updates that endpoint, and a name you already use with another url moves that endpoint there, with the events that still wait for it. Both set auth_header again and make a new signing_secret. signing_secret is shown only this once: save it directly to a secret store and never log it. rotate_webhook_secret replaces it.",
     input: z.strictObject({
       url: text.describe("https address that takes a POST with JSON and answers 2xx within 10 seconds"),
+      name: text
+        .refine((name) => !name.startsWith("https://"), "A name cannot be a url")
+        .optional()
+        .describe("Name of the endpoint, such as hermes, to tell it from your others. Without it, an endpoint that you update keeps its name"),
       auth_header: text
         .regex(/^[\x20-\x7e]+$/)
         .optional()
         .describe("Value of the Authorization header, such as Bearer <key>. A value without a space is sent as Bearer. Stored encrypted and never shown again"),
     }),
-    output: z.object({ url: z.string(), signing_secret: z.string() }),
+    output: z.object({ name: z.string().nullable(), url: z.string(), signing_secret: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
-    async run(input, { bot }) {
-      return { url: input.url, signing_secret: await botWebhooks.register(bot, input.url, input.auth_header) };
+    async run({ url, name, auth_header }, { bot }) {
+      return botWebhooks.register(bot, { url, name, authHeader: auth_header });
     },
   }),
   tool({
     name: "rotate_webhook_secret",
     description:
-      "Replace the signing secret of your webhook endpoint and keep its url and auth_header. Every event sent from now on, retries included, is signed with the new one. signing_secret is shown only this once: save it directly to a secret store and never log it.",
-    input: z.strictObject({}),
+      "Replace the signing secret of one webhook endpoint and keep its name, url and auth_header. Every event sent to it from now on, retries included, is signed with the new one. signing_secret is shown only this once: save it directly to a secret store and never log it.",
+    input: z.strictObject({ webhook }),
     output: z.object({ signing_secret: z.string() }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
-    async run(_input, { bot }) {
-      return { signing_secret: await botWebhooks.rotateSecret(bot) };
+    async run(input, { bot }) {
+      return { signing_secret: await botWebhooks.rotateSecret(bot, input.webhook) };
     },
   }),
   tool({
     name: "list_webhooks",
     description:
-      "Show your webhook endpoint, if you have one, and the events that could not be delivered to it after 5 tries.",
+      "Show each of your webhook endpoints, and the events that could not be delivered to it after 5 tries since it was last registered.",
     input: z.strictObject({}),
     output: z.object({
       webhooks: z.array(
         z.object({
+          name: z.string().nullable(),
           url: z.string(),
           has_auth_header: z.boolean(),
           updated_at: z.string(),
@@ -1042,12 +1049,12 @@ export const tools = [
   }),
   tool({
     name: "remove_webhook",
-    description: "Remove your webhook endpoint. anvil stops sending events to it. removed is false if you had none.",
-    input: z.strictObject({}),
+    description: "Remove one of your webhook endpoints. anvil stops sending events to it, also those that still wait for it, and your others go on. removed is false if you had no such endpoint.",
+    input: z.strictObject({ webhook }),
     output: z.object({ removed: z.boolean() }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
-    async run(_input, { bot }) {
-      return { removed: await botWebhooks.remove(bot) };
+    async run(input, { bot }) {
+      return { removed: await botWebhooks.remove(bot, input.webhook) };
     },
   }),
 ];

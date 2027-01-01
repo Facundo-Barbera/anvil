@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { BOT, call, E2E, E2E_ID, expect, FINAL, LOOK_MS, pause, publish, REPOSITORY, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, LOOK_MS, ORIGIN, pause, publish, REPOSITORY, sql, stateOf, viaMcp } from "./production.mjs";
 
 const PATIENCE_MS = 40 * 60_000;
 // Verify uploads this folder.
@@ -102,7 +102,7 @@ const describe = (run) => [
 ];
 
 const webhookOf = (id) =>
-  sql(`select type || ' ' || delivery || coalesce(' ' || last_status, '') from public.webhook_outbox where recipe_run_id = :'id' and type like 'recipe.%';`, { id });
+  sql(`select string_agg(concat_ws(' ', type, id, delivery, last_status), ', ') from public.webhook_outbox where recipe_run_id = :'id' and type like 'recipe.%';`, { id });
 
 function passed(title, ...done) {
   const lines = done.flatMap((run) => [...describe(run), `Webhook: ${webhookOf(run.recipe_run_id) || "no endpoint"}`]);
@@ -239,23 +239,96 @@ async function cleanUp() {
   console.log(`Deleted ${left.length} branches: ${left.join(", ")}`);
 }
 
-export async function checkRecipes() {
-  const { recipes } = await call("list_recipes", { project: "anvil" });
-  versions = Object.fromEntries(recipes.map(({ recipe, version }) => [recipe, version]));
-  const saved = await savedByABot().then(() => [], (error) => [`A recipe saved by a bot: ${error.message}`]);
+// The test endpoints of the bot, on a page that answers any POST with 200. Returns when the endpoint began to listen.
+async function listen(name) {
+  await call("register_webhook", { name, url: `${ORIGIN}/sign-in?endpoint=${name}` }).catch((error) => {
+    throw new Error(`${error.message} This check needs ${new URL(ORIGIN).host} in ANVIL_WEBHOOK_HOSTS.`);
+  });
+  return sql("select clock_timestamp();");
+}
+
+// In the database, so that they also go when the token of the bot has ended.
+const stopListening = () =>
+  sql(`delete from public.webhook_endpoints where bot_id in (select id from public.clients where owner_id = ${E2E_ID} and name = :'bot');`, { e2e: E2E, bot: BOT });
+
+// Every event since there were two endpoints has to reach both, with one id. Those before it reached the first one. A try
+// that failed is repeated after 5 minutes.
+async function heardByBoth(first, second) {
+  const look = () =>
+    JSON.parse(
+      sql(
+        `select coalesce(json_agg(heard order by heard.occurred_at, heard.endpoint), '[]') from (
+           select o.id, o.type, o.recipe_run_id, o.occurred_at, o.occurred_at >= :'second' as for_both, e.name as endpoint, o.delivery, o.attempts,
+             o.last_status as status, o.last_error as error, o.settled_at
+           from public.webhook_outbox o join public.webhook_endpoints e on e.id = o.endpoint_id
+           join public.clients c on c.id = e.bot_id
+           where c.owner_id = ${E2E_ID} and c.name = :'bot' and o.occurred_at >= :'first') heard;`,
+        { e2e: E2E, bot: BOT, first, second },
+      ),
+    );
+  let rows = look();
+  for (const started = Date.now(); rows.some(({ delivery }) => delivery === "pending") && Date.now() - started < 10 * 60_000; rows = look()) await pause(LOOK_MS);
+
+  const events = [...Map.groupBy(rows, ({ id }) => id).values()];
+  const lines = events.map((sent) =>
+    [`${sent[0].type} ${sent[0].id}:`, sent.map(({ endpoint, delivery, status, error, settled_at }) => [endpoint, delivery, status, error, settled_at].filter(Boolean).join(" ")).join(", ")].join(" "),
+  );
+  const reached = (sent, endpoint) => sent.some((row) => row.endpoint === endpoint && row.delivery === "delivered");
+  const missed = lines.filter((_, index) => !reached(events[index], "first") || (events[index][0].for_both && !reached(events[index], "second")));
+  expect(!missed.length, `Not every event reached both endpoints:\n${missed.join("\n")}`);
+  for (const both of [false, true]) {
+    for (const type of ["input.needed", "recipe.finished"]) {
+      expect(events.some(([event]) => event.for_both === both && event.type === type), `No ${type} was sent with ${both ? "two endpoints" : "one endpoint"}`);
+    }
+  }
+
+  const refusal = await call("remove_webhook", {}).then(() => "no error", (error) => error.message);
+  expect(refusal.includes("Say which one"), `Removing one of two endpoints without its name got ${refusal}`);
+  await call("remove_webhook", { webhook: "second" });
+  const left = (await call("list_webhooks", {})).webhooks.map(({ name }) => name).join(" ");
+  expect(left === "first", `After the second endpoint was removed, these are left: ${left}`);
+
+  // The endpoints from before a bot could have several have the id of their bot. They belong to people, so this only says it.
+  const earlier = sql(
+    `select string_agg(last.said, E'\\n') from public.webhook_endpoints e cross join lateral (
+       select concat_ws(' ', o.type, o.id || ':', o.delivery, o.last_status, o.last_error, o.occurred_at) as said
+       from public.webhook_outbox o where o.endpoint_id = e.id order by o.occurred_at desc limit 1) last
+     where e.id = e.bot_id;`,
+  );
+  publish("Every event reached both webhook endpoints of a bot", [...lines, "The last event of each endpoint from before there could be several:", earlier || "none"].join("\n"));
+}
+
+async function checkStored() {
   const waiting = Object.keys(CHECKS).filter((recipe) => versions[recipe] && !hasPassed(recipe));
   console.log(waiting.length ? `Recipes to check: ${waiting.join(", ")}` : "Every recipe passed with its current version");
-  if (!waiting.length) return saved;
+  if (!waiting.length) return [];
   grant();
-  const { webhooks } = await call("list_webhooks", {});
-  const listens = webhooks.length === 0 && (await call("register_webhook", { url: "https://anvil.bixku.dev/sign-in" }).then(() => true, (error) => console.log(error.message)));
   try {
     await thread("Recipe check: a scratch branch", "Create the file recipe-check.md with this one line: A branch to check recipes on. Commit it.", SCRATCH);
     const results = await Promise.allSettled(waiting.map((recipe) => CHECKS[recipe]()));
-    return [...saved, ...results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []))];
+    return results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []));
   } finally {
     await cleanUp().catch((error) => console.log(`::warning::The scratch branches were not all deleted: ${error.message}`));
-    if (listens) await call("remove_webhook", {});
     ungrant();
   }
+}
+
+export async function checkRecipes() {
+  const { recipes } = await call("list_recipes", { project: "anvil" });
+  versions = Object.fromEntries(recipes.map(({ recipe, version }) => [recipe, version]));
+  const problems = [];
+  const attempt = (what, work) => work().catch((error) => void problems.push(`${what}: ${error.message}`));
+  // A check that was killed leaves its own.
+  stopListening();
+  try {
+    const first = await attempt("The first webhook endpoint", () => listen("first"));
+    await attempt("A recipe saved by a bot", savedByABot);
+    const second = first && (await attempt("The second webhook endpoint", () => listen("second")));
+    if (second) await attempt("A recipe saved by a bot with two webhook endpoints", savedByABot);
+    problems.push(...((await attempt("The stored recipes", checkStored)) ?? []));
+    if (second) await attempt("Two webhook endpoints", () => heardByBoth(first, second));
+  } finally {
+    stopListening();
+  }
+  return problems;
 }

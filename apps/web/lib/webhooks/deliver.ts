@@ -14,6 +14,7 @@ const SUMMARY_LENGTH = 300;
 
 type ClaimedEvent = {
   id: string;
+  endpoint_id: string;
   bot_id: string;
   type: string;
   occurred_at: string;
@@ -131,7 +132,13 @@ function eventBody(event: AboutThread, { project, summary, delivery, result, fol
   });
 }
 
-async function send(event: ClaimedEvent): Promise<Attempt> {
+async function bodyOf(event: ClaimedEvent) {
+  const { thread_id, recipe_run_id } = event;
+  if (!thread_id) return recipeBody(event, recipe_run_id ?? "");
+  return eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
+}
+
+async function send(event: ClaimedEvent, written: Promise<string>): Promise<Attempt> {
   if (!isAllowedUrl(event.url)) return { accepted: false, status: null, failure: "url_not_allowed" };
   const addresses = await publicAddresses(event.url);
   if (!addresses.length) return { accepted: false, status: null, failure: "no_public_address" };
@@ -147,9 +154,7 @@ async function send(event: ClaimedEvent): Promise<Attempt> {
 
   let body: string;
   try {
-    const { thread_id, recipe_run_id } = event;
-    if (thread_id) body = eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
-    else body = await recipeBody(event, recipe_run_id ?? "");
+    body = await written;
   } catch {
     return { accepted: false, status: null, failure: "unreadable_thread" };
   }
@@ -181,11 +186,18 @@ export async function deliverDue() {
   const { data, error } = await admin.rpc("claim_webhooks", { max_events: null });
   if (error) throw new Error(`Claiming webhooks failed: ${error.code}`);
 
+  // Every endpoint of a bot gets the same body, so it is written once for each event.
+  const bodies = new Map<string, Promise<string>>();
   const outcomes = await Promise.all(
     (data as ClaimedEvent[]).map(async (event) => {
-      const attempt = await send(event);
+      const body = bodies.get(event.id) ?? bodyOf(event);
+      bodies.set(event.id, body);
+      // An endpoint that is refused before the body is needed does not read its failure.
+      body.catch(() => {});
+      const attempt = await send(event, body);
       const settled = await admin.rpc("settle_webhook", {
         event_id: event.id,
+        settled_endpoint: event.endpoint_id,
         settled_attempt: event.attempt,
         accepted: attempt.accepted,
         response_status: attempt.status,
@@ -208,7 +220,7 @@ export async function deliverDue() {
 async function listUndelivered(botIds: string[]) {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
-    .select("id, bot_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error")
+    .select("id, endpoint_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error, settled_at")
     .eq("delivery", "undelivered")
     .in("bot_id", botIds)
     .order("occurred_at", { ascending: false });
@@ -221,8 +233,8 @@ export async function listWebhooks(botIds: string[]) {
   return endpoints.map((endpoint) => ({
     ...endpoint,
     undelivered: undelivered.filter(
-      ({ bot_id, occurred_at }) =>
-        bot_id === endpoint.bot_id && Date.parse(occurred_at) >= Date.parse(endpoint.updated_at),
+      ({ endpoint_id, settled_at }) =>
+        endpoint_id === endpoint.id && Date.parse(settled_at) >= Date.parse(endpoint.updated_at),
     ),
   }));
 }

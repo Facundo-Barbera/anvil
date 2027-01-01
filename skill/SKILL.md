@@ -94,13 +94,14 @@ After creating a thread, tell the owner its title and url, then stop. An event w
 
 # Registering your webhook
 
-Do this once. You have one endpoint for all your threads, and registering again replaces it.
+Do this once for each place that has to hear about your threads. Each endpoint gets every event, with the same `id` and body, and has its own tries, `auth_header` and `signing_secret`. Look at `list_webhooks` first, and do not remove an endpoint that you did not add.
 
-- `register_webhook` with `url` (https) and, if the endpoint needs one, `auth_header`, the value of the `Authorization` header: `{"url": "https://<host>/<path>", "auth_header": "Bearer <key>"}`. A value without a space is sent as `Bearer <value>`. It returns `url` and `signing_secret`, which you see only this once.
+- `register_webhook` with `url` (https) and, if the endpoint needs one, `auth_header`, the value of the `Authorization` header: `{"url": "https://<host>/<path>", "auth_header": "Bearer <key>"}`. A value without a space is sent as `Bearer <value>`. An optional `name` tells it from the others. It returns `name`, `url` and `signing_secret`, which you see only this once.
+- A new `url` adds an endpoint. The same `url` updates it, and a `name` you already use with a new `url` moves that endpoint there, with its waiting events. Both replace `auth_header` and `signing_secret`, so send `auth_header` again.
 - Save `signing_secret` directly to a secret store, where whatever receives the events can read it. Never log it, and never put it in a message, a prompt or your notes.
-- `rotate_webhook_secret` takes no arguments and returns a new `signing_secret`. Use it if the secret was lost or may have leaked. The url and the `auth_header` stay the same. The old secret stops at once, also for events that are sent again, so store the new one right away. `not_found` means you have no endpoint.
-- `list_webhooks` takes no arguments. It returns `webhooks`, empty or with your endpoint: `url`, `has_auth_header`, `updated_at` and `undelivered`, the events that failed 5 times.
-- `remove_webhook` takes no arguments and returns `removed`.
+- `rotate_webhook_secret` takes `webhook`, the name or url of the endpoint, which you can leave out if you have only one, and returns a new `signing_secret`. Use it if the secret was lost or may have leaked. The url and the `auth_header` stay the same. The old secret stops at once, also for events that are sent again, so store the new one right away. `not_found` means you have no such endpoint.
+- `list_webhooks` takes no arguments. It returns `webhooks`, with each of your endpoints: `name`, `url`, `has_auth_header`, `updated_at` and `undelivered`, the events that failed 5 times.
+- `remove_webhook` takes `webhook` in the same way and returns `removed`. The other endpoints go on.
 - `invalid_input` says what is wrong with the url: a host anvil may not call, or one with an internal address. Redirects are not followed, so give the final address. `webhooks_not_ready` means anvil is not set up to send events. Tell the owner in both cases.
 - Only changes after you register send an event. Call `status` once for threads that were already open.
 

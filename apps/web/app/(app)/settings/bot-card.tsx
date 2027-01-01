@@ -4,7 +4,7 @@ import { Facts } from "@anvil/ui/facts";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Meter } from "@anvil/ui/meter";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, Trash2, TriangleAlert } from "lucide-react";
+import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, Trash2, TriangleAlert, Webhook as WebhookIcon } from "lucide-react";
 import Link from "next/link";
 import type { Bot } from "@/lib/tokens/bots";
 import { botLabel } from "@/lib/tokens/bot-name";
@@ -39,64 +39,71 @@ const events: Record<string, string> = {
   "recipe.failed": "A flow failed",
 };
 
-function Webhook({ bot: { id, name: handle, webhook } }: { bot: Bot }) {
+function Webhooks({ bot: { id, name: handle, webhooks } }: { bot: Bot }) {
   const name = botLabel(handle);
-  const failed = webhook?.undelivered.length ?? 0;
+  const failed = webhooks.reduce((sum, { undelivered }) => sum + undelivered.length, 0);
   return (
     <Disclosure
-      title="Webhook"
+      title="Webhooks"
       badge={
-        !webhook ? (
+        !webhooks.length ? (
           <StatusBadge icon={Ban} tone="closed">Not set up</StatusBadge>
         ) : failed ? (
           <StatusBadge icon={TriangleAlert} tone="problem">{failed} not delivered</StatusBadge>
         ) : (
-          <StatusBadge icon={CircleCheck}>Set up</StatusBadge>
+          <StatusBadge icon={CircleCheck}>{webhooks.length} set up</StatusBadge>
         )
       }
     >
-      {webhook ? (
-        <>
-          <p className="text-sm text-muted-foreground wrap-anywhere">{webhook.url}</p>
-          <p className="text-sm text-muted-foreground">
-            {webhook.has_auth_header ? "Sent with an Authorization header" : "Sent without an Authorization header"}. Set{" "}
-            <When at={webhook.updated_at} />.
-          </p>
-        </>
-      ) : (
+      {!webhooks.length && (
         <p className="text-sm text-muted-foreground">
           anvil cannot wake this bot when a thread needs it. The bot can register its address
           with the register_webhook tool.
         </p>
       )}
-      {webhook && failed > 0 && (
-        <ItemList>
-          {webhook.undelivered.map((event) => (
-            <Item key={event.id} icon={CircleX} title={events[event.type] ?? event.type}>
-              {event.thread_id ? (
-                <Link href={`/threads/${encodeURIComponent(event.thread_id)}`} className="target">Open thread</Link>
-              ) : (
-                <Link href={`/flows/${encodeURIComponent(event.recipe_run_id ?? "")}`} className="target">Open flow</Link>
-              )}
-              <p className="text-sm text-muted-foreground">
-                <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}
-                {event.attempts === 1 ? "try" : "tries"}
-              </p>
-            </Item>
-          ))}
-        </ItemList>
-      )}
-      {webhook && (
-        <ActionDialog
-          trigger="Remove webhook"
-          about={name}
-          icon={<Trash2 aria-hidden />}
-          title="Remove webhook?"
-          description={`anvil stops telling ${name} about its threads until it registers an address again.`}
-          cancel="Keep webhook"
-          action={removeWebhook.bind(null, id)}
-        />
-      )}
+      <ItemList>
+        {webhooks.map((webhook) => (
+          <Item
+            key={webhook.id}
+            icon={WebhookIcon}
+            title={webhook.name ?? webhook.url}
+            action={
+              <ActionDialog
+                trigger="Remove"
+                about={`webhook ${webhook.name ?? webhook.url} of ${name}`}
+                icon={<Trash2 aria-hidden />}
+                title="Remove webhook?"
+                description={`anvil stops telling ${name} about its threads at ${webhook.url} until the bot registers that address again.`}
+                cancel="Keep webhook"
+                action={removeWebhook.bind(null, id, webhook.id)}
+              />
+            }
+          >
+            {webhook.name && <p className="text-sm text-muted-foreground">{webhook.url}</p>}
+            <p className="text-sm text-muted-foreground">
+              {webhook.has_auth_header ? "Sent with an Authorization header" : "Sent without an Authorization header"}. Set{" "}
+              <When at={webhook.updated_at} />.
+            </p>
+            {webhook.undelivered.length > 0 && (
+              <ItemList>
+                {webhook.undelivered.map((event) => (
+                  <Item key={event.id} icon={CircleX} title={events[event.type] ?? event.type}>
+                    {event.thread_id ? (
+                      <Link href={`/threads/${encodeURIComponent(event.thread_id)}`} className="target">Open thread</Link>
+                    ) : (
+                      <Link href={`/flows/${encodeURIComponent(event.recipe_run_id ?? "")}`} className="target">Open flow</Link>
+                    )}
+                    <p className="text-sm text-muted-foreground">
+                      <When at={event.occurred_at} />, not delivered after {event.attempts}{" "}
+                      {event.attempts === 1 ? "try" : "tries"}
+                    </p>
+                  </Item>
+                ))}
+              </ItemList>
+            )}
+          </Item>
+        ))}
+      </ItemList>
     </Disclosure>
   );
 }
@@ -165,7 +172,7 @@ export function BotCard({ bot, issued }: { bot: Bot; issued: number }) {
           />
         )}
       </CardFooter>
-      <Webhook bot={bot} />
+      <Webhooks bot={bot} />
     </Card>
   );
 }
