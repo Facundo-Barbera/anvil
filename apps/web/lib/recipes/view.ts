@@ -11,7 +11,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
 import { botLabel } from "@/lib/tokens/bot-name";
-import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
+import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "./runs";
 import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
@@ -23,18 +23,6 @@ const runsOf = ({ id }: Owner, more = "") =>
     .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
     .eq("owner_id", id)
     .is("hidden", false);
-
-async function joinedRecords(runIds: string[]) {
-  if (!runIds.length) return [];
-  const { data, error } = await adminClient()
-    .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
-    .in("run_id", runIds)
-    .order("created_at")
-    .returns<JoinedRecord[]>();
-  if (error) throw new Error(`Loading the records of the runs failed: ${error.code}`);
-  return data;
-}
 
 const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client ? botLabel(run.client.name) : "an unknown bot"));
 

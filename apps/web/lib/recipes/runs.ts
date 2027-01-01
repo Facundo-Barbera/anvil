@@ -3,6 +3,7 @@ import type { StoredChoice } from "@anvil/protocol";
 import type { InputProblem, Outputs, RecipeEvent, StoredRecord, WaitOptions } from "@anvil/recipes";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadState } from "@/lib/threads/types";
+import type { JoinedRecord } from "./steps";
 
 export class RecipeError extends Error {
   constructor(
@@ -101,6 +102,18 @@ export async function recordsOf(runIds: string[]) {
     .order("created_at")
     .returns<RecipeRecord[]>();
   if (error) throw new Error(`Loading the records of a run failed: ${error.code}`);
+  return data;
+}
+
+export async function joinedRecords(runIds: string[]) {
+  if (!runIds.length) return [];
+  const { data, error } = await adminClient()
+    .from("recipe_records")
+    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
+    .in("run_id", runIds)
+    .order("created_at")
+    .returns<JoinedRecord[]>();
+  if (error) throw new Error(`Loading the records of the runs failed: ${error.code}`);
   return data;
 }
 

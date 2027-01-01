@@ -94,7 +94,7 @@ The job `browser` signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. 
 
 `scripts/browse-access.mjs` stores a made-up secret for each of the two test people in Settings, and one thread of the first runs commands whose output is read from the database:
 
-- **The git and gh proxy:** it clones, fetches, lists a run and reads its log. A push (`--dry-run`, which asks GitHub the same first question and can leave nothing behind) and another private repository are refused, and no GitHub token is in its variables or in a file it can read.
+- **The git and gh proxy:** it clones, fetches, lists a run, reads its log and reads the pull requests. Closing one, a push (`--dry-run`, which asks GitHub the same first question and can leave nothing behind) and another private repository are refused, and no GitHub token is in its variables or in a file it can read.
 - **The environment:** it has the tools of `.anvil/environment.yml`, and they were installed before its machine was made, so it started from the stored image. If there is no image yet, the check waits for the one that this thread causes and starts a second thread from it.
 - **Secrets:** a command has the right value, and printing it plain, in base64 and as in a URL shows `[redacted]`.
 - **Two people:** neither sees the secret of the other in Settings, the thread does not have the one of `e2e-2`, and `e2e-2` cannot open the thread. `e2e-2` has no Claude account and so no machine: the output says that its commands were not checked.

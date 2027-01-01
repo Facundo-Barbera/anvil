@@ -42,6 +42,7 @@ export const NEEDED: Record<RepositoryChange["kind"], NonNullable<Permissions["g
   "forward-branch": ["contents:write"],
   "delete-branch": ["contents:write"],
   "open-pull-request": ["pull_requests:write"],
+  "close-pull-request": ["pull_requests:write"],
   "merge-pull-request": ["contents:write", "pull_requests:write"],
 };
 
@@ -253,6 +254,7 @@ const change = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("forward-branch"), branch, commit }),
   z.strictObject({ kind: z.literal("delete-branch"), branch }),
   z.strictObject({ kind: z.literal("open-pull-request"), branch, base: branch, title: text, body: z.string() }),
+  z.strictObject({ kind: z.literal("close-pull-request"), number: z.int().positive() }),
   z.strictObject({ kind: z.literal("merge-pull-request"), number: z.int().positive(), commit }),
 ]);
 
