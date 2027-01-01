@@ -144,8 +144,9 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   const bot = run.client_id ?? savedBy;
   if (!bot) return refused("anvil/mcp works as a bot, and a person saved this recipe and started this run");
   // The tools also start runs, which come back to this file.
-  const { tools } = await import("../mcp/tools");
-  const tool = tools.find(({ name }) => name === wanted.tool);
+  const { toolsFor } = await import("../mcp/tools");
+  const identity = { id: bot, ownerId: run.owner_id, tokenId: "", projectIds: [run.project_id] };
+  const tool = toolsFor(identity).find(({ name }) => name === wanted.tool);
   if (!tool) return refused(`There is no tool named ${wanted.tool}`);
   if (WITH_SECRETS.includes(tool.name)) return refused(`${tool.name} is about a secret, which a run would store. A bot calls it by itself`);
   // Otherwise a bot could save a recipe and wait for one with more rights to start it.
@@ -162,7 +163,7 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
   try {
     const context = {
-      bot: { id: bot, ownerId: run.owner_id, tokenId: "", projectIds: [run.project_id] },
+      bot: identity,
       threads: botThreads(),
       // Every pass goes on with what is new when it ends. See advanceRecipes.
       wake() {},

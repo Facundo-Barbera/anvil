@@ -1,7 +1,7 @@
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { errorBody, ToolError } from "./errors";
-import { tools, type ToolContext } from "./tools";
+import { tools, toolsFor, type ToolContext } from "./tools";
 
 const listed = new Map(
   tools.map(({ name, description, input, output, annotations }) => [
@@ -15,10 +15,6 @@ const listed = new Map(
     },
   ]),
 );
-
-// What the last check of a plan gets, which is all reads. flow_history is only for it: a bot has no one project.
-const OF_A_CHECK = ["list_recipes", "status", "flow_history"];
-const offeredTo = ({ bot }: ToolContext) => tools.filter(({ name }) => (bot.verifying ? OF_A_CHECK.includes(name) : name !== "flow_history"));
 
 function result(body: Record<string, unknown>, isError = false): CallToolResult {
   return {
@@ -58,7 +54,7 @@ async function surely<T>(name: string, ask: () => Promise<T>): Promise<T> {
 }
 
 async function callTool(name: string, args: unknown, context: ToolContext) {
-  const tool = offeredTo(context).find((candidate) => candidate.name === name);
+  const tool = toolsFor(context.bot).find((candidate) => candidate.name === name);
   if (!tool) throw new ToolError("invalid_input", `There is no tool named ${name}.`);
 
   const input = tool.input.safeParse(args ?? {});
@@ -72,7 +68,7 @@ async function callTool(name: string, args: unknown, context: ToolContext) {
 export function createServer(context: ToolContext) {
   const server = new Server({ name: "anvil", version: "0.1.0" }, { capabilities: { tools: {} } });
 
-  server.setRequestHandler("tools/list", () => ({ tools: offeredTo(context).map(({ name }) => listed.get(name)!) }));
+  server.setRequestHandler("tools/list", () => ({ tools: toolsFor(context.bot).map(({ name }) => listed.get(name)!) }));
   server.setRequestHandler("tools/call", async ({ params }) => {
     try {
       return result(await callTool(params.name, params.arguments, context));
