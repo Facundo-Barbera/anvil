@@ -230,7 +230,7 @@ A job that needs no agent says what it does instead of having code, as in GitHub
 - uses: "anvil/mcp" with: { tool, arguments } calls a tool of this server as you, in the project of the run. Not the ones about tokens and secrets.
 Without sha or commit it is the one of the jobs in needs. with can also be a function of what run gets. Its texts and the commands can name a value, in quotes and not in backticks: "\${{ needs.build.commit }}", "\${{ input.branch }}".
 on_fail: { goto: "build" } on any job sends the work back to a job before it while it returns passed: false, without a limit on rounds. That job runs again with feedback and findings, which after "anvil/wait-ci" are the real errors of CI. Without on_fail, a job of this kind that does not pass fails the run. Example: ci: { needs: ["build"], uses: "anvil/wait-ci", with: { workflow: "CI" }, on_fail: { goto: "build" } }. A check answers with the output verdict: "pass", "defect", or "could_not_verify" with missing, a list of what it lacked. Only a defect sends the work back. With could_not_verify only that job runs again, for what was left open, and if that does not help you are asked in the wait missing-round-<n>. Threads of a job with on_fail are told so.
-prepare next to on_fail makes what the check needs before each of its rounds: commands for a machine, or a function of what run gets and missing, whose outputs run gets as prepared. If it fails, that is could_not_verify. session: "test" gives the threads and machines of a job signed-in sessions of the test people of anvil, only in the repository of anvil and with write access. Example: verify: { needs: ["release"], session: "test", on_fail: { goto: "build" }, prepare: "curl -fsS --retry 5 -o /dev/null https://example.com", run: ({ thread }) => thread("verify", { prompt: "..." }) }. CI has to run for that commit, so open a pull request in build if the project needs one.
+prepare next to on_fail makes what the check needs before each of its rounds: commands for a machine, or a function of what run gets and missing, whose outputs run gets as prepared. If it fails, that is could_not_verify. In the repository of anvil, the threads and machines of every job of a run with write access have signed-in sessions of its test people by themselves. session: "test" is still accepted and not needed. Example: verify: { needs: ["release"], on_fail: { goto: "build" }, prepare: "curl -fsS --retry 5 -o /dev/null https://example.com", run: ({ thread }) => thread("verify", { prompt: "..." }) }. CI has to run for that commit, so open a pull request in build if the project needs one.
 anvil runs the script again from its first line whenever something it waited for is there, and a verb with a result returns it at once. So code outside a step only decides: no time, no random numbers.
 github, only in a step: read(path) such as "commits/<sha>", defaultBranch(), and change({ kind, ... }), which needs the permissions of the job. A save is refused if a job lacks one: permissions: { github: ["contents:write"] } for anvil/land, anvil/merge, pushMain, discard, enqueue and every change of a branch, "pull_requests:write" for openPr and for change({ kind: "close-pull-request", number }), and both for mergePr, checkCommit and mergeQueue.`;
 
@@ -341,7 +341,7 @@ export const tools = [
   tool({
     name: "create_thread",
     description:
-      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. thread.finished wakes you when it ends, and its result says if the thread did what it was asked. Call status with no id first, so you do not duplicate an open thread. Never put passwords, tokens or keys in the prompt.",
+      "Start a thread: an agent on its own machine, which starts by itself. What the machine installs and runs comes from .anvil/workflow.yml in the project's repository, when the thread has access to it. With plan_first it proposes a plan and waits for its approval before it works. You launched it, so you can decide that plan as its owner can: request_changes, reply, or approve, also as a flow. It works on the project's repository when you name one; list_projects shows them. Its result is a response, with optional outputs and artifacts. thread.finished wakes you when it ends, and its result says if the thread did what it was asked. Call status with no id first, so you do not duplicate an open thread. With access write in the repository of anvil it gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and is told how to use it: do not ask for it or send one. Never put passwords, tokens or keys in the prompt.",
     input: z.strictObject({
       prompt: text,
       title: text.optional(),
@@ -654,7 +654,7 @@ export const tools = [
   tool({
     name: "start_recipe",
     description:
-      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner. recipe.finished is always sent, and its wake is what follow says.",
+      "Start a run of a stored recipe, its latest version unless you give another. list_recipes shows its inputs, and an error says which ones are wrong. The run keeps its version to the end. In the repository of anvil, every thread and machine of a run with write access gets a signed-in test session by itself, in ANVIL_TEST_SESSION, and the recipe declares nothing for it. A run has the same six states as a thread. When it asks something, input.needed wakes you, and status shows the question and who it is for. The ones for bot are yours: review and answer them with reply. Only the owner can answer the ones for owner. recipe.finished is always sent, and its wake is what follow says.",
     input: z.strictObject({
       project: projectName,
       recipe: recipeName,
@@ -717,7 +717,7 @@ export const tools = [
     output: z.object({ runs: z.array(z.looseObject({ id: z.string() })) }),
     annotations: reads,
     async run({ runs, before = null }, { bot }) {
-      // Only offered to a check, whose thread says which flows it reads.
+      // Only offered to a thread on anvil itself, which says which flows it reads.
       return flowHistory(bot.verifying!.threadId, { runs, before });
     },
   }),
@@ -1075,6 +1075,6 @@ export const tools = [
   }),
 ];
 
-// What the last check of a plan gets, which is all reads. flow_history is only for it: a bot has no one project.
+// What a thread that works on anvil itself gets, which is all reads. flow_history is only for it: a bot has no one project.
 const OF_A_CHECK = ["list_recipes", "status", "flow_history"];
 export const toolsFor = ({ verifying }: BotIdentity) => tools.filter(({ name }) => (verifying ? OF_A_CHECK.includes(name) : name !== "flow_history"));

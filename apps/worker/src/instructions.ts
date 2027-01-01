@@ -68,9 +68,9 @@ function declared({ setup, environment }: Told, secrets: string[], problems: str
   return lines.length ? `\n\n# The environment of this project\n\n${lines.map((line) => `- ${line}`).join("\n")}` : "";
 }
 
-type Told = Pick<TurnGrant, "artifacts" | "setup" | "environment">;
+type Told = Pick<TurnGrant, "artifacts" | "setup" | "environment" | "notes">;
 
 export const instructions = (told: Told, secrets: string[], problems: string[]) =>
-  `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${secrets.length ? stored(secrets) : ""}${declared(told, secrets, problems)}
+  `${MACHINE}${told.artifacts.length ? kept(told.artifacts) : ""}${secrets.length ? stored(secrets) : ""}${declared(told, secrets, problems)}${told.notes ? `\n\n# What anvil gives this thread\n\n${told.notes}` : ""}
 
 ${TIME}`;

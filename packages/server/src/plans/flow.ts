@@ -16,8 +16,6 @@ type FlowOfPlan = {
   releases: Release[];
   // The workflows that only start once CI ended: those releases, and what follows one.
   afterCi: string[];
-  // Whether the repository is the one of anvil, whose test people the last check can use.
-  ofAnvil: boolean;
   // What checks a commit on a machine before it goes to the default branch. Null if the project names nothing that does.
   commands: string[] | null;
 };
@@ -370,14 +368,14 @@ export const READS_GITHUB =
 
 // Whether the product does what the plan says needs judgment. What GitHub says about it is known by now. Only a defect goes
 // back to the steps: what could not be checked is checked again here.
-function verification(title: string, toDefaultBranch: boolean, releases: Release[], ofAnvil: boolean, detailed: boolean) {
+function verification(title: string, toDefaultBranch: boolean, releases: Release[], detailed: boolean) {
   const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
   const landed = releases.length
     ? "`Commit ${commit} is on the default branch. Its CI passed and its release ended.`"
     : "`Commit ${commit} is on the default branch, and its CI passed. If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
   return `    verify: {
       needs: ${quoted(toDefaultBranch ? ["land", last] : [last])},
-${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "parts" },
+      on_fail: { goto: "parts" },
       async run({ input, needs, thread, round, previousThreadId }) {
         const { commit, url } = needs.${toDefaultBranch ? "land" : last};
         const landed = commit ? ${toDefaultBranch ? landed : "`Commit ${commit} is in the pull request ${url}, and its CI passed.`"} : "The steps changed nothing in the repository.";
@@ -464,7 +462,7 @@ const wordsOf = (text) => \` \${text.toLowerCase().split(/[^a-z0-9]+/).filter(Bo
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
 // and whoever wants another flow edits it. The input plan says which plan it came from.
 export function flowSource(plan: FlowOfPlan) {
-  const { spec, threadId, version, toDefaultBranch, releases, ofAnvil } = plan;
+  const { spec, threadId, version, toDefaultBranch, releases } = plan;
   const { work, checks } = splitChecks(streamsOf(spec));
   // A plan without changes has nothing that checks can be about, and CI checks what goes to a pull request.
   const commands = toDefaultBranch && changing(work).length ? plan.commands : null;
@@ -610,7 +608,7 @@ ${fixing(joined(work))}
 ${integration(spec.title, toDefaultBranch)}
 ${reviewing(spec.title, commands)}
 ${toDefaultBranch ? landing(plan, commands) : proposal(spec.title)}
-${verification(spec.title, toDefaultBranch, releases, ofAnvil, details.length > 0)}
+${verification(spec.title, toDefaultBranch, releases, details.length > 0)}
 ${cleaning(toDefaultBranch)}
   },
 };

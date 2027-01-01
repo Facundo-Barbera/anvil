@@ -64,13 +64,13 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 - Only a step with `owner_decides` asks the owner something.
 - The input `plan` of the recipe has the thread and version of the plan, and is how its page finds the runs. A recipe that was already made from that version is started as it is, so an edit stays. A newer version of the plan is a newer version of the recipe.
 
-### What the last check reads
+### What a thread of anvil reads
 
-The last check of a flow made from a plan for anvil can read anvil over MCP without a passkey or a bot token. The ticket in `ANVIL_TEST_SESSION`, which also opens its [test sessions](e2e.md#in-a-job-of-a-flow), is its bearer at `/api/mcp`. anvil tells the check how (`READS_ANVIL` in `packages/server/src/recipes/session.ts`).
+Every thread of anvil with write access, such as the last check of a flow made from a plan, can read anvil over MCP without a passkey or a bot token. The ticket in `ANVIL_TEST_SESSION`, which also opens its [test sessions](e2e.md#in-a-thread-of-anvil), is its bearer at `/api/mcp`. anvil tells the agent how (`READS_ANVIL` in `packages/server/src/recipes/session.ts`).
 
-- It reads as the owner of the run: the test account for a run of its own, otherwise the person whose recipes it is about. Only the project of the run, and the recipes for every project.
-- It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this check has `flow_history`: a thread has a tool with the same name on its machine.
-- It works while the turn of the check runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
+- It reads as the owner of the thread: the test account for a thread of its own, otherwise the person whose work it is. Only the project of the thread, and the recipes for every project.
+- It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this ticket has `flow_history` there, and no bot: a thread also has a tool with the same name on its machine.
+- It works while the turn of the thread runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
 
 ```bash
 printf 'header = "Authorization: Bearer %s"\n' "$ANVIL_TEST_SESSION" | curl --config - -sS https://anvil.bixku.dev/api/mcp \
@@ -296,7 +296,6 @@ A check answers with one of three values in `verdict`. Threads of a job with `on
 ```js
 verify: {
   needs: ["release"],
-  session: "test",
   on_fail: { goto: "build" },
   prepare: async ({ step, missing }) => step("warm", { runsOn: "ec2-small", commands: ["curl -fsS --retry 5 -o /dev/null https://anvil.bixku.dev/sign-in"] }),
   run: ({ thread }) => thread("verify", { prompt: "..." }),
@@ -304,7 +303,7 @@ verify: {
 ```
 
 - `prepare` runs before each round of the check. It is a function of what `run` gets, with `thread`, `step` and `wait`, or commands for a machine, in the step `prepare`. Its `outputs` are `prepared`, and `missing` is what the last round could not check. If it fails, the check does not start and the answer is `could_not_verify`.
-- `session: "test"` gives the threads and the machines of the job [signed-in sessions](e2e.md#in-a-job-of-a-flow) of the test people of anvil. It works in the repository of anvil, in a run with write access.
+- In the repository of anvil, the threads and the machines of every job have [signed-in sessions](e2e.md#in-a-thread-of-anvil) of its test people by themselves, in a run with write access. `session: "test"` in a job is still accepted, for the recipes that have it, and changes nothing.
 - The next round goes on in the same thread, which checks only what was left open. If work changed in between, all of it is checked again.
 - It repeats by itself the first time, and then as long as less is missing than in the round before. Otherwise the wait `missing-round-<round>` asks whoever started the run, or the owner with `for: "owner"` in `on_fail`: `check-again`, `send-back` with a note if it is a defect after all, `accept-anyway` or `abort`.
 - If one thread of the job found a defect, the work goes back, whatever another could not check. A round that could not check never counts as stalled.

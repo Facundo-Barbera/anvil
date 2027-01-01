@@ -11,7 +11,7 @@ import { MachineRefused, NoRoom, type MachinesControl } from "../machines/contro
 import { passingReason } from "../passing";
 import { flowHistory, readWanted } from "../recipes/history";
 import type { TurnPlans } from "../plans/turns";
-import { getsSession } from "../recipes/session";
+import { getsSession, USES_SESSION } from "../recipes/session";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "../servers";
 import { beginSetup } from "../setups";
@@ -315,10 +315,11 @@ export function createRouter({
     }
   }
 
-  // Null for every thread but those of a job that declares a session.
-  async function testSession(thread: RunningThread) {
-    if (!(await getsSession(thread))) return null;
-    return { [TEST_SESSION]: tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE)) };
+  // Nothing for every thread but those that work on anvil itself with write access.
+  async function testSession(thread: RunningThread): Promise<Pick<TurnGrant, "variables" | "notes">> {
+    if (!(await getsSession(thread))) return {};
+    const ticket = tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE));
+    return { variables: { [TEST_SESSION]: ticket }, notes: USES_SESSION };
   }
 
   async function isWorking({ threadId, stateVersion }: Ticket) {
@@ -398,7 +399,7 @@ export function createRouter({
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
-        variables: await testSession(thread),
+        ...(await testSession(thread)),
       };
     } catch (error) {
       return refuseTurn(thread, error, {

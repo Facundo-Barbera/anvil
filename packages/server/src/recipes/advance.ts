@@ -5,7 +5,6 @@ import {
   Broken,
   events,
   NEEDED,
-  type Definition,
   type GitHub,
   type Host,
   type Outputs,
@@ -13,7 +12,6 @@ import {
   type StoredArtifact,
 } from "@anvil/recipes";
 import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type Wake, type WantedModel } from "@anvil/protocol";
-import { TEST_SESSION } from "../test-people";
 import { notRead, type RepositoryAccess } from "../github/service";
 import { signed } from "../github/signature";
 import { later } from "../later";
@@ -27,23 +25,15 @@ import { adminClient } from "../supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "../threads/choice";
 import { deliverDue } from "../webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
-import { declaresSession, isAnvil, READS_ANVIL, SIGNS_IN } from "./session";
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
 // The database that could not answer a pass rarely answers right after it.
 const RELEASE_AGAIN_MS = 2_000;
 
-// A thread of a job with a session is told how to use it. A run keeps its version, so after a relaunch the check of an
-// older plan is also told how it reads GitHub.
-const promptOf = (run: RecipeRun, project: Project, jobs: Definition["jobs"], key: { job: string; name: string }, prompt: string) =>
-  [
-    ...(run.relaunches && run.inputs.plan && stepId(key) === "verify/verify" && !prompt.includes(READS_GITHUB) ? [READS_GITHUB] : []),
-    ...(isAnvil(project.repository) && declaresSession(key, jobs, run.inputs) && !prompt.includes(TEST_SESSION)
-      ? [SIGNS_IN, ...(run.inputs.plan && key.job === "verify" ? [READS_ANVIL] : [])]
-      : []),
-    prompt,
-  ].join("\n\n");
+// A run keeps its version, so after a relaunch the check of an older plan is told how it reads GitHub.
+const promptOf = (run: RecipeRun, key: { job: string; name: string }, prompt: string) =>
+  run.relaunches && run.inputs.plan && stepId(key) === "verify/verify" && !prompt.includes(READS_GITHUB) ? `${READS_GITHUB}\n\n${prompt}` : prompt;
 
 type Project = StoredChoice & { id: string; repository: string | null; deliver_to_default: boolean };
 
@@ -176,7 +166,7 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   }
 }
 
-function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null, savedBy: string | null, jobs: Definition["jobs"]): Host {
+function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAccess | null, savedBy: string | null): Host {
   const at = ({ job, name }: { job: string; name: string }) => ({ p_run_id: run.id, p_job: job, p_name: name });
   const titled = (name: string) => `${run.recipe}: ${name}`;
   const started = (key: { job: string; name: string }, args: Record<string, unknown>) =>
@@ -199,7 +189,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
       });
       return started(key, {
         p_kind: "thread",
-        p_prompt: promptOf(run, project, jobs, key, options.prompt),
+        p_prompt: promptOf(run, key, options.prompt),
         p_title: options.title ?? titled(key.name),
         p_access: access,
         ...choiceArgs(choice),
@@ -286,7 +276,7 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
   }
   const [project, records, { source, helpers, definition, client_id: savedBy }] = await Promise.all([projectOf(run), recordsOf([run.id]), versionOf(run.recipe_id, run.version)]);
   const recipe = { source, helpers: helpers.source, definition };
-  const outcome = await advance(recipe, { input: run.inputs, event: run.event, records }, hostFor(run, project, repositories, savedBy, definition.jobs));
+  const outcome = await advance(recipe, { input: run.inputs, event: run.event, records }, hostFor(run, project, repositories, savedBy));
   if (outcome.state === "done") {
     await startFollowing(run, outcome.outputs);
     await save(run, "done", { p_outputs: outcome.outputs });

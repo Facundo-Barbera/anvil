@@ -123,7 +123,7 @@ const job = z
     needs: z.array(z.string()).optional(),
     permissions: permissions.optional(),
     on_fail: onFail.optional(),
-    // Gives its threads and machines signed-in sessions of the test people of anvil. See docs/e2e.md.
+    // Changes nothing: every job of anvil with write access has the test session. Stored recipes still say it. See docs/e2e.md.
     session: z.literal("test").optional(),
     // A function, or commands for a machine, that make what the check of a gate needs, before each round of it.
     prepare: commands.optional(),

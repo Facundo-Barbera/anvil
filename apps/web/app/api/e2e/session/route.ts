@@ -17,7 +17,7 @@ async function signIn(email: string) {
   if (project.error) throw new Error(`Registering the project failed: ${project.error.code}`);
 }
 
-// With the e2e token, or with the ticket that the last step of a plan has while it works. ?person=2 is the second test
+// With the e2e token, or with the ticket that a thread on anvil itself has while it works. ?person=2 is the second test
 // person, who sees nothing of the first.
 export async function POST(request: Request) {
   try {

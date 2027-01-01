@@ -86,6 +86,8 @@ export type TurnGrant = Grant & {
   secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
   // What anvil itself gives the commands of this turn, hidden like a secret. An earlier website sends none.
   variables?: Record<string, string> | null;
+  // What the agent is told about them. An earlier website sends none.
+  notes?: string;
 };
 
 export type SaveGrant = Grant & { purpose: "save" };

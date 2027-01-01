@@ -33,13 +33,13 @@ await page.goto("https://anvil.bixku.dev/threads");
 
 Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from GitHub Actions. See [deploy.md](deploy.md#verify).
 
-### In a job of a flow
+### In a thread of anvil
 
-A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` needs neither AWS nor the token. The commands of its threads and machines have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. anvil tells its threads how to use it (`SIGNS_IN` in `packages/server/src/recipes/session.ts`). The last check of a plan for anvil declares it.
+Every thread and machine of a project for `Facundo-Barbera/anvil` with write access has test sessions by itself: a thread that somebody starts on the website or with `create_thread`, each reply to it, and every job of any recipe. Nothing has to be asked for or declared, and neither AWS nor the token is needed. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. The agent is told how to use it with what it knows about its machine (`USES_SESSION` in `packages/server/src/recipes/session.ts`).
 
-- **Who gets it:** only a step that its run still waits for, of a job that declares it, in a run with write access to the project (`getsSession` in the same file).
-- **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
-- **What it opens:** the two test people. In the last check of a plan it also [reads the MCP](recipes.md#what-the-last-check-reads). Deleting `anvil/e2e-token` turns the sessions off too.
+- **Who gets it:** a step that its run still waits for, in a run with write access to the project, whatever the access of the step. Any other thread needs access `write`, and if a bot started it, that bot needs write access to the project at that moment (`getsSession` in the same file). A thread that only reads gets none.
+- **How long it works:** while that turn runs, and at most 3 hours. Each turn gets a new one. Sessions that it opened last as long as all others.
+- **What it opens:** the two test people, and [reading the MCP](recipes.md#what-a-thread-of-anvil-reads). No AWS credentials. Deleting `anvil/e2e-token` turns the sessions off too.
 - **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).
 
 | Status | Meaning |

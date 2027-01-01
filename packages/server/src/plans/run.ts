@@ -8,7 +8,6 @@ import { listClaudeAccounts } from "../claude/accounts";
 import { connection } from "../router/server";
 import { wake } from "../later";
 import { RecipeError } from "../recipes/runs";
-import { isAnvil } from "../recipes/session";
 import { graphOf } from "../recipes/steps";
 import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "../recipes/stored";
 import type { Owner } from "../owner";
@@ -149,7 +148,6 @@ export async function prepareFlow(
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,
         ...(toDefaultBranch ? await releasesOf(owner.id, project.repository) : { releases: [], afterCi: [] }),
-        ofAnvil: isAnvil(project.repository),
         commands: toDefaultBranch ? await commandsOf(owner.id, project.repository) : null,
       });
   const definition = stored?.latest.definition ?? (await describe(written));

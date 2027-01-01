@@ -25,7 +25,6 @@ export type RunningThread = QueuedThread & {
   workflow: Workflow;
   ownerId: string;
   projectId: string | null;
-  recipeRunId: string | null;
   turnId: string;
   steps: GrantedStep[];
   choice: ModelChoice;
@@ -207,7 +206,6 @@ export function threadQueue(changed: () => void) {
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
         ownerId: thread.owner_id,
         projectId: thread.project_id,
-        recipeRunId: thread.recipe_run_id,
         turnId: String(thread.state_version),
         steps,
         choice: choiceOf(thread),
