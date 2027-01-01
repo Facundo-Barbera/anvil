@@ -30,4 +30,5 @@ const sizes = [
 ];
 
 // Only information: a part that grows past its usual size never stops the work.
-console.table(sizes);
+if (process.argv.includes("--json")) console.log(JSON.stringify(sizes));
+else console.table(sizes);
