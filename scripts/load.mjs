@@ -81,8 +81,9 @@ begin
     -- What belongs to one of these can belong to another one too, and then goes in a later round.
     for round in 1..5 loop
       again := false;
-      for child in select c.conrelid::regclass as name, a.attname as field from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
-        where c.contype = 'f' and c.confrelid = format('public.%I', parent)::regclass loop
+      for child in select a.attrelid::regclass as name, a.attname as field from pg_attribute a join pg_class c on c.oid = a.attrelid
+        where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace and not a.attisdropped
+          and a.attname = any(case parent when 'threads' then array['thread_id'] else array['run_id', 'recipe_run_id'] end) loop
         begin
           execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent);
         exception when foreign_key_violation then
