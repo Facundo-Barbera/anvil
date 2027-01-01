@@ -81,11 +81,11 @@ function signedBundles(storage: ThreadStorageAccess): BundleStore {
 
 export function gitHubRepositories(
   access: AwsAccess,
-  { functionName, storage }: { functionName: string; storage: ThreadStorageAccess },
+  { functionName, storage, url }: { functionName: string; storage: ThreadStorageAccess; url: string },
 ) {
   const action = trustedActionWriteAccess(
     asPerson(invokeLambda(access, functionName)),
     signedBundles(storage),
   );
-  return repositoryAccess(threadRepositories, grantedWriteAccess(action, writeLog), passingFileStore(access, storage.bucket));
+  return repositoryAccess(threadRepositories, grantedWriteAccess(action, writeLog), { url, keep: passingFileStore(access, storage.bucket) });
 }

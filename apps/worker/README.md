@@ -32,7 +32,7 @@ While a task of ECS starts, the note of the step says its `lastStatus` as ECS gi
 - **Key:** each start has its own, which only reports about that start. It is in the user data next to the boot code, and the worker hides it like a secret.
 - **Speed:** nobody waits for a report. Each one has all steps of its sender, so a lost one is made good by the next. Nothing of it locks or writes `threads`, `thread_runs` or `machines`.
 - **Estimates:** until the instance or the task of ECS runs, a step shows the median of the last 50 times it was done in a start of the same type, and says that it is an estimate. A start that skipped it does not count, and without an earlier one it shows none. An estimate never ends a step.
-- **Failures:** the step keeps the reason, without the values of secrets. A thread that ended without a word of its machine gives its own reason (`apps/web/lib/setup.ts`).
+- **Failures:** the step keeps the reason, without the values of secrets. A thread that ended without a word of its machine gives its own reason (`packages/server/src/setup.ts`).
 
 Open pages get it with their look at the turn, and bots as `setup` in `status` of MCP. A turn on a machine that is already on has no setup.
 
@@ -43,7 +43,7 @@ No token of GitHub is on the machine. `src/github.ts` is a relay on `127.0.0.1:9
 - The Git settings of the system replace `https://github.com/<owner>/<name>` with the relay, only for the repository of the thread. The worker's own clone and fetch name the relay themselves.
 - gh talks to the socket through its setting `http_unix_socket`. `GH_REPO` names the repository, because gh does not recognize the address of the relay. `GH_HOST` would not work: gh then insists on HTTPS.
 
-In web, `lib/github/proxy.ts` has the list of what can be read: clone, fetch and LFS downloads, the contents and history, Actions with logs and artifacts, and checks. It takes the repository from the thread, and only while its turn runs. Everything else is refused, also pushes, pull requests and GraphQL. For each operation the publisher mints a token for that repository with one permission (`proxy-token`), and web revokes it when the answer ends. Web follows redirects itself, without the token, so signed addresses do not reach the machine either. If an account has not accepted a permission, the refusal says where to accept it. An answer can take 300 seconds, also a clone.
+In `packages/server`, `src/github/proxy.ts` has the list of what can be read: clone, fetch and LFS downloads, the contents and history, Actions with logs and artifacts, and checks. It takes the repository from the thread, and only while its turn runs. Everything else is refused, also pushes, pull requests and GraphQL. For each operation the publisher mints a token for that repository with one permission (`proxy-token`), and web revokes it when the answer ends. Web follows redirects itself, without the token, so signed addresses do not reach the machine either. If an account has not accepted a permission, the refusal says where to accept it. An answer can take 300 seconds, also a clone.
 
 The log of web has the thread, the kind of operation, the status and the bytes.
 
@@ -133,7 +133,7 @@ The worker saves the commits, and web has the publisher put them on top of the l
 
 If the agent answers `CANNOT RESOLVE`, the workspace goes back to the commits as they were, they are pushed to `anvil/<thread id>`, and the thread fails with `delivery_conflict` and the files. A machine that is lost in between undoes the unfinished replay when it starts again.
 
-If the database, GitHub or AWS does not work at that moment (`apps/web/lib/passing.ts`), the answer to `finish` is 503 with the reason. The turn stays open, the conversation says why, and the worker reports again every 15 to 30 seconds until the commits are delivered or somebody stops the thread. The bundle in S3 is the same each time. `published_deliveries` keeps what a turn pushed, so a report that comes again after a push gets the same answer and pushes nothing. A refusal is final at once.
+If the database, GitHub or AWS does not work at that moment (`packages/server/src/passing.ts`), the answer to `finish` is 503 with the reason. The turn stays open, the conversation says why, and the worker reports again every 15 to 30 seconds until the commits are delivered or somebody stops the thread. The bundle in S3 is the same each time. `published_deliveries` keeps what a turn pushed, so a report that comes again after a push gets the same answer and pushes nothing. A refusal is final at once.
 
 ## When the worker or its machine is lost
 

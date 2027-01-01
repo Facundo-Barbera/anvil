@@ -10,9 +10,10 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
 | 1. Migrations | `supabase/migrations` | `supabase db push`, through `scripts/migrate.sh` |
-| 2. Infra | `infra`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
+| 2. Infra | `infra`, `apps/backend`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
+| 5. Settings | After 4 | The backend has the website [store its settings](#the-settings-of-the-backend) again |
 
 anvil works on the same tables while 1 runs. A migration that does not get a table within half a second gives up, everything it did is undone, and it is tried again for up to 10 minutes. This keeps it out of a deadlock with a call that waits for it. Change one table per migration where you can, so that it never holds one table while it waits for another. When it needs several, take them all at the top, in the order that anvil uses (`threads`, `thread_runs`, `thread_messages`, `machines`). Otherwise it may never find a quiet moment:
 
@@ -128,6 +129,7 @@ A bot that administers a project can issue a token for it over MCP, with `issue_
 | Part | How |
 | --- | --- |
 | Web | In Vercel, promote the previous deployment. It keeps the values it was built with. |
+| The backend | It is part of AWS. |
 | Worker | Run `Release` with `worker_version`, such as `worker-v20261229-1`. |
 | AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
 | Database | Write a new migration. |
@@ -200,7 +202,7 @@ printf %s "$VALUE" | aws secretsmanager put-secret-value --region us-east-1 \
 unset VALUE
 ```
 
-The sweeper token, at least 32 characters. It must equal `ANVIL_SWEEPER_TOKEN` in Vercel:
+The sweeper token, at least 32 characters, with which the backend asks the website for its settings. It must equal `ANVIL_SWEEPER_TOKEN` in Vercel:
 
 ```sh
 read -rsp 'Sweeper token: ' VALUE; echo
@@ -220,6 +222,10 @@ jq -Rs --arg appId "$APP_ID" '{appId: $appId, privateKey: .}' | aws secretsmanag
   --region us-east-1 --secret-id "$SECRET" --secret-string file:///dev/stdin
 stty echo
 ```
+
+## The settings of the backend
+
+The backend needs some variables that the owner keeps in Vercel, and most are Sensitive there, so only the website can read them. At the end of each release, and whenever it finds none, the backend asks `/api/internal/settings`. The website then stores those in `SHARED` (`packages/server/src/settings.ts`) as the SecureString `/anvil/backend-settings`, which costs nothing. The backend reads it at most once a minute. **After a change of a variable in Vercel, run `Release` with `force_all`.** What comes from the stack is in the environment of the function.
 
 ## Claude accounts
 

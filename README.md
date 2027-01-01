@@ -16,10 +16,12 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 
 | Folder | What it is |
 | --- | --- |
-| `apps/web` | The website, the MCP server and the webhooks, on Vercel |
+| `apps/web` | The website, on Vercel |
+| `apps/backend` | The Lambda for the MCP server, the API of machines, the GitHub proxy, the webhooks and the flows |
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
+| `packages/server` | What the website and the backend share: threads, plans, flows, MCP tools and what asks Supabase, GitHub and AWS |
 | `packages/recipes` | The engine that runs recipes, and the helpers their scripts import. The recipes are data in Supabase. See [docs/recipes.md](docs/recipes.md) |
 | `packages/git` | How the worker and the publisher run Git |
 | `packages/turbo-cache` | The shared cache of turbo, for the worker and CI |
@@ -73,6 +75,7 @@ Threads stay queued until every variable below is set in Vercel. The `Release` w
 | Variable | Stack output or source |
 | --- | --- |
 | `ANVIL_AWS_APP_ROLE_ARN` | `AppRoleArn` |
+| `ANVIL_AWS_BACKEND_URL` | `BackendUrl` |
 | `ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN` | `ClaudeTokenRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
 | `ANVIL_AWS_SECRETS_ROLE_ARN` | `SecretsRoleArn` |
@@ -128,7 +131,7 @@ A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tok
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoints, as many as it wants, with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes each one under "Webhooks" in Settings, "Bots and tokens". Each event has one row in `webhook_outbox` for every endpoint of its bot, with the same id and body, so each endpoint has its own tries and failures. The Authorization header and the signing secret of each endpoint are stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call that the `machines` Lambda makes every minute.
+anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoints, as many as it wants, with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes each one under "Webhooks" in Settings, "Bots and tokens". Each event has one row in `webhook_outbox` for every endpoint of its bot, with the same id and body, so each endpoint has its own tries and failures. The Authorization header and the signing secret of each endpoint are stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call with which the backend asks the website to [store its settings](docs/deploy.md#the-settings-of-the-backend).
 
 Every body has a top-level `wake`. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` and `thread.finished` when the run or thread has `follow` true, which the bodies show as `recipe_run.follow` and `thread.follow`. It is also true for `thread.finished` with `thread.result` "not_achieved", unless the thread is a step of a run. It is false for everything else. It only says whether the bot has to wake up: every event is sent either way. See [docs/recipes.md](docs/recipes.md#who-hears-the-end-of-a-run).
 

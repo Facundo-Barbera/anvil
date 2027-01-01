@@ -35,7 +35,7 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 
 ### In a job of a flow
 
-A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` needs neither AWS nor the token. The commands of its threads and machines have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. anvil tells its threads how to use it (`SIGNS_IN` in `apps/web/lib/recipes/session.ts`). The last check of a plan for anvil declares it.
+A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` needs neither AWS nor the token. The commands of its threads and machines have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. anvil tells its threads how to use it (`SIGNS_IN` in `packages/server/src/recipes/session.ts`). The last check of a plan for anvil declares it.
 
 - **Who gets it:** only a step that its run still waits for, of a job that declares it, in a run with write access to the project (`getsSession` in the same file).
 - **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.

@@ -42,7 +42,7 @@ A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_i
 
 An approved plan can run as a flow, whoever wrote it, from its page in Plans or with the decision itself, by its owner or by the bot that launched its thread or made it with `create_plan` (`approve` with `as_flow`). A run that the bot starts belongs to it, so it writes only with the write access of that bot, and it asks that bot. When the owner approves, the run is the owner's, with their rights, and over MCP and webhooks it also belongs to the bot of the plan's thread (`bot_id`): it sees the run and its step threads, hears how each one ends, replies to them and answers the waits for a bot. The thread of the plan is then done, because the flow does the work.
 
-- `apps/web/lib/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, those that put the work together, review, check and land it, and one that checks the result. It is the one way to build several parts at once. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
+- `packages/server/src/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, those that put the work together, review, check and land it, and one that checks the result. It is the one way to build several parts at once. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
 - What each step waits for is its `after`. A plan without it uses the arrows of its dependency graph, if every step is one of its parts, and otherwise the steps go one after the other (`streams.ts`). Steps that do not wait for each other run at the same time. A step at the end that changes nothing is part of the last check, which also gets the sections of `details` that name that step or no step.
 - Each step gets its part of the plan, the sections of `details` that name it or no step, the note of the approval, and the `AGENTS.md` or `CLAUDE.md` of the repository. Steps run on the model chosen for the work with the approval, else on the one that wrote the plan, and on Sonnet if they are `simple` or change nothing. The last check runs on Sonnet.
 - The input `models` of the recipe has the model, effort and fast mode of each step that has a thread, as `job/name`. The script gives them to its threads. "Approve, run as a flow" first shows the flow, from the same `prepareFlow` that stores and starts it (`run.ts`): its graph, the model of each step, and the name and version of the recipe. A model that is changed there is written into the `models` of the version that is stored.
@@ -84,7 +84,7 @@ For the screens, `apps/web/lib/recipes/view.ts` has `startOptions` (what each pr
 
 ## Where a script runs
 
-Bots write the scripts, so a script never reaches the keys of the server. Each pass runs in QuickJS compiled to WebAssembly, in the function of the website: another JavaScript engine, without process, modules, network, files, environment or timers. `packages/recipes/src/sandbox.ts` opens it.
+Bots write the scripts, so a script never reaches the keys of the server. Each pass runs in QuickJS compiled to WebAssembly, in the backend on AWS, and in the website when somebody saves a recipe there: another JavaScript engine, without process, modules, network, files, environment or timers. `packages/recipes/src/sandbox.ts` opens it.
 
 - Only text crosses: the verbs and the GitHub functions as JSON. `shape.ts` checks all of it on this side, and the permissions of the job are the ones the stored version declares.
 - Each pass has an engine of its own that is never used again. So a promise that never ends, or a script that breaks its engine, goes with it.
@@ -122,7 +122,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - A step that passed but made its job fail later gives the same result in every replay. Name that step if the cause is there and not at `failed_step`.
 - A canceled thread cannot be continued. If a later round of a loop continued one, relaunch the step that started it.
 - The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh, `advance.ts` puts that part of new plans (`READS_GITHUB` in `flow.ts`) before it.
-- `recipe_runs.relaunches` counts them. This is in `apps/web/lib/recipes/relaunch.ts` and the database function `relaunch_recipe_steps`.
+- `recipe_runs.relaunches` counts them. This is in `packages/server/src/recipes/relaunch.ts` and the database function `relaunch_recipe_steps`.
 
 ## Events
 
@@ -146,9 +146,9 @@ anvil looks when GitHub says that something happened, and once a minute in any c
 
 1. The address is `https://anvil.bixku.dev/api/webhooks/github`, and the content type is `application/json`.
 2. The events are Check suites, Check runs, Workflow runs, Deployment statuses and Pushes.
-3. The secret is also the variable `GITHUB_WEBHOOK_SECRET` of the website, which must be set in the production environment of Vercel. Without that variable, or without a valid `X-Hub-Signature-256`, anvil answers 401, and flows go on only at the next tick.
+3. The secret is also the variable `GITHUB_WEBHOOK_SECRET` in the production environment of Vercel, from where the [backend](deploy.md#the-settings-of-the-backend) gets it. Without that variable, or without a valid `X-Hub-Signature-256`, anvil answers 401, and flows go on only at the next tick.
 
-A webhook only wakes the flows that wait for that repository. What happened is always read from GitHub, so a false one changes nothing. The code is in `apps/web/app/api/webhooks/github/route.ts` and `packages/recipes/src/events.ts`.
+A webhook only wakes the flows that wait for that repository. What happened is always read from GitHub, so a false one changes nothing. The code is in `apps/backend/src/github-webhook.ts` and `packages/recipes/src/events.ts`.
 
 ## Writing one
 

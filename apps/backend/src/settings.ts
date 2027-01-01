@@ -1,6 +1,7 @@
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { settingsPath } from "@anvil/protocol";
 import { ORIGIN } from "@anvil/server/mcp/links";
+import { connection } from "@anvil/server/router/server";
 import { takeSettings } from "@anvil/server/settings";
 
 // So that a new worker or a new key counts soon, also where the function goes on running.
@@ -19,11 +20,14 @@ async function askWebsite() {
   if (!response.ok) throw new Error(`The website answered ${response.status} when it was asked for the settings`);
 }
 
+// What an earlier release stored can lack something that this one needs, and then the website is asked at once too.
+const isComplete = async () => (await takeSettings()) && connection() !== null;
+
 export async function settle(renew = false) {
   if (!renew && Date.now() - takenAt < KEPT_MS) return;
-  if (renew || !(await takeSettings())) {
+  if (renew || !(await isComplete())) {
     await askWebsite();
-    if (!(await takeSettings())) throw new Error("The website stored no settings");
+    if (!(await isComplete())) throw new Error("The website stored too few settings");
   }
   takenAt = Date.now();
 }

@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
       { source: "/approvals/:thread*", destination: "/plans/:thread*", permanent: true },
     ];
   },
+  // The backend on AWS answers these. Vercel sends them on by itself, without starting a function, so nobody has to learn
+  // another address. An answer has to begin within 120 s.
+  async rewrites() {
+    const backend = process.env.ANVIL_AWS_BACKEND_URL;
+    if (!backend) return [];
+    return ["/api/mcp", "/api/worker/:action", "/api/proxy/:path*", "/api/webhooks/github", "/api/servers/:action(boot|report)"].map(
+      (source) => ({ source, destination: new URL(source.replace(/\(.*\)/, ""), backend).href }),
+    );
+  },
   async headers() {
     return [
       {

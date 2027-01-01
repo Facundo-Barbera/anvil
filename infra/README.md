@@ -1,6 +1,6 @@
 # anvil infrastructure
 
-The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `machines` Lambda and a $40 monthly budget alert.
+The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `anvil-backend` and `machines` Lambdas and a $40 monthly budget alert.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
@@ -17,7 +17,17 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `sessions/<thread>/` | The thread storage role, for the thread in its `thread_id` session tag |
 | `plans/` | The app role |
 | `artifacts/<thread>/` | The thread writes, the app reads |
+| `passing/` | Large answers of the GitHub proxy. The app role writes them and gives signed links, and the bucket deletes them after a day |
 | `environments/` | The app role, which gives signed links to one template. `machines` reads the results |
+
+## The backend
+
+`anvil-backend` is the Lambda of `apps/backend`: MCP, what workers and dev servers ask, the GitHub proxy, the webhook of GitHub, and the flows, threads and webhooks that go on. It runs only when something calls it, on ARM with 1 GB, and has the app role, like the website.
+
+- **Who calls it:** everybody over its own address, where each route asks who it is, and only `machines`, the website and the release directly (`BackendRequest` in `packages/protocol`). The addresses on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
+- **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. The website only sends a `wake`, which AWS takes without an answer. A call that fails is not repeated: the next minute does it.
+- **Large answers:** AWS ends an answer at 200 MB and sends all but its first 6 MB slowly. What the GitHub proxy reads over 5 MB therefore goes to `passing/`, and the relay of the worker reads it there with a signed link.
+- **Settings:** see [deploy.md](../docs/deploy.md#the-settings-of-the-backend).
 
 ## Turbo cache
 
@@ -34,18 +44,16 @@ CI never reads what a thread wrote, and no thread what one of another person wro
 
 Each machine has the tags `anvil:thread` and `anvil:owner`, the thread and the user id of its person.
 
-`machines/` is the only code that starts, stops and destroys instances, and the only role that can. Web invokes it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
+`machines/` is the only code that starts, stops and destroys instances, and the only role that can. The backend and the website invoke it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
 
 | Machine | Action |
 | --- | --- |
 | Running with nothing to do and no desktop viewer for 10 minutes | Stop |
-| Running, and its worker silent for 10 minutes | Stop. Web queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
+| Running, and its worker silent for 10 minutes | Stop. The backend queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
 | Stopped with work that is not saved | Start it to save, at most 3 times with each worker release, 10 minutes apart. Then leave a notice and keep the disk until a later release saves it or the owner deletes it |
 | Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
 
-Each minute it sends what it sees to the database (`watch_machines`), which answers with the state of each thread and whether there is work that only web can do (`private.work_is_due`): a thread that needs a machine, a flow, a webhook, an email, a change to look for in GitHub. Only then, or when it stopped something or has to save, it calls `/api/internal/tick`. Its key for the database comes from web and is kept only in memory, so a new instance of the function asks web first. The saved turn comes from `sessions/<thread>/snapshot.json`. A follow-up that arrives while its machine is being stopped stays queued, and the machine starts again from its disk once it is off. If the database does not answer it asks web, and if web does not either, idle machines still stop, but nothing is destroyed. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web. The same cleanup ends the sessions it started more than 60 seconds ago that are not connected or have no viewer.
-
-Without a stored sweeper token no machine starts, because nothing could clean it up.
+Each minute it sends what it sees to the database (`watch_machines`), which answers with the state of each thread and whether there is work that only the backend can do (`private.work_is_due`): a thread that needs a machine, a flow, a webhook, an email, a change to look for in GitHub. Only then, or when it stopped something or has to save, it calls the backend, and then wakes the flows in a call of its own. Its key for the database comes from the backend and is kept only in memory, so a new instance of the function asks the backend first. The saved turn comes from `sessions/<thread>/snapshot.json`. A follow-up that arrives while its machine is being stopped stays queued, and the machine starts again from its disk once it is off. If the database does not answer it asks the backend, and if that does not either, idle machines still stop, but nothing is destroyed. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web. The same cleanup ends the sessions it started more than 60 seconds ago that are not connected or have no viewer.
 
 ### What it cost
 

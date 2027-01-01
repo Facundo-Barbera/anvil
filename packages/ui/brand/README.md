@@ -15,7 +15,7 @@ Source commit: `499396c9bad60cdce75c834e4d7ab05d93cb3cbb`
 
 `apps/web/public/icon-*.png`, for the home screen of a phone, are `apps/web/app/icon.svg` drawn at 192 and 512 pixels. The maskable one has the same drawing with room around it.
 
-`src/styles.css` reads `tokens.css`. Plan files (`apps/web/lib/plans`) and the browser theme color read `tokens.json`, because a plan must carry its own styles. JetBrains Mono comes from `@fontsource/jetbrains-mono`, whose family name matches `--font-mono`.
+`src/styles.css` reads `tokens.css`. Plan files (`packages/server/src/plans`) and the browser theme color read `tokens.json`, because a plan must carry its own styles. JetBrains Mono comes from `@fontsource/jetbrains-mono`, whose family name matches `--font-mono`.
 
 To update, copy the files again from one bixku commit, change the commit above, and run `npm run check`. `supabase/templates/code.html` repeats a few values by hand, because email cannot load variables.
 

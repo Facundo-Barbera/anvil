@@ -4,7 +4,6 @@ import { environmentStore } from "../environments";
 import { gitHubRepositories } from "../github/server";
 import { machineCleanup } from "../machines/cleanup";
 import { machinesControl } from "../machines/control";
-import { ORIGIN } from "../mcp/links";
 import { turnPlans } from "../plans/turns";
 import { devServers } from "../servers";
 import { threadQueue } from "../threads/queue";
@@ -16,6 +15,8 @@ const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
 
 const VARIABLES = {
   ticketKey: "ANVIL_WORKER_TICKET_KEY",
+  // Machines ask the backend itself. Its address on the website is for those who knew that one.
+  url: "ANVIL_AWS_BACKEND_URL",
   claudeRole: "ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN",
   claudeSecret: "ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN",
   secretsRole: "ANVIL_AWS_SECRETS_ROLE_ARN",
@@ -49,12 +50,12 @@ function connect(settings: Settings) {
     bucket: settings.bucket,
   });
   const functionName = process.env[GITHUB_ACTION]?.trim();
-  const repositories = functionName ? gitHubRepositories(access, { functionName, storage }) : null;
+  const repositories = functionName ? gitHubRepositories(access, { functionName, storage, url: settings.url }) : null;
   const secrets = turnSecretAccess(access, settings.secretsRole);
   const environments = environmentStore(access, settings.bucket);
   const boot = {
     ticketKey: settings.ticketKey,
-    url: ORIGIN,
+    url: settings.url,
     release: { url: settings.releaseUrl, sha256: settings.releaseSha256 },
   };
   const servers = devServers({ ...boot, invoke: invoker(access, settings.machines).ask, environments, secrets, repositories, later });

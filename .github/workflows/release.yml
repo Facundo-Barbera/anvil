@@ -295,6 +295,7 @@ jobs:
             (env.STACK | fromjson) as $stack
             | {
                 ANVIL_AWS_APP_ROLE_ARN: $stack.AppRoleArn,
+                ANVIL_AWS_BACKEND_URL: $stack.BackendUrl,
                 ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: $stack.ClaudeTokenRoleArn,
                 ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: $stack.ClaudeTokenSecret,
                 ANVIL_AWS_SECRETS_ROLE_ARN: $stack.SecretsRoleArn,

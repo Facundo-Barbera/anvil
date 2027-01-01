@@ -1,7 +1,7 @@
 import type { ThreadState } from "../threads/types";
 import type { Published, RepositoryErrorCode, RepositoryGrant } from "@anvil/protocol";
 import { gitHubProxy, isUnavailable, RepositoryError } from "@anvil/protocol";
-import { ORIGIN, threadUrl } from "../mcp/links";
+import { threadUrl } from "../mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
 import type { KeepPassing } from "./passing-files";
 import { askGitHub, proxyGitHub, type Reader } from "./proxy";
@@ -34,7 +34,7 @@ export async function notRead(response: Response, path: string) {
   return new RepositoryError(code, `GitHub answered ${status} for ${path}`);
 }
 
-export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess, keep: KeepPassing) {
+export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess, { url, keep }: { url: string; keep: KeepPassing }) {
   async function loadThread(threadId: string, states: ThreadState[]) {
     const thread = await store.load(threadId);
     if (!thread) throw new RepositoryError("not_found", "Thread not found");
@@ -82,7 +82,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
 
   const cloneGrant = (repository: string, access: RepositoryGrant["access"], ticket: string): RepositoryGrant => ({
     access,
-    cloneUrl: `${ORIGIN}${gitHubProxy}/git/${repository}.git`,
+    cloneUrl: new URL(`${gitHubProxy}/git/${repository}.git`, url).href,
     token: ticket,
   });
 

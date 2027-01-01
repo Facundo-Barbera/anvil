@@ -12,9 +12,13 @@
 - Screens use packages/ui. No Radix, shadcn or own copies in web.
 
 ## Where code goes
-- apps/web: pages, MCP tools, webhooks, anything that reads Supabase.
-  Only what asks all the time skips it, to spare the CPU of Vercel, and
+- apps/web: pages, and the routes that only pages ask. Vercel counts its
+  CPU, so everything that goes on without a page is in apps/backend, and
+  web only wakes it with wake of packages/server. What asks all the time
   asks a database function with askDatabase of packages/protocol
+- apps/backend: the function on AWS for MCP, machines, the GitHub proxy,
+  webhooks of GitHub and the flows. apps/web sends the public addresses on
+- packages/server: what web and backend share, anything that reads Supabase
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on
