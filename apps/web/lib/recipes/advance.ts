@@ -249,8 +249,34 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
   }
 }
 
-const save = (run: RecipeRun, state: string, rest: Record<string, unknown> = {}) =>
-  call<boolean>("save_recipe_run", { p_run_id: run.id, p_state: state, ...rest });
+// What a step put on a branch only to run CI. mergeQueue names it inside staging. See stageCommit in helpers.ts of
+// packages/recipes.
+function stagedBy({ result }: RecipeRecord) {
+  const { branch, staging } = (result?.outputs ?? {}) as { branch?: unknown; staging?: { branch?: unknown } | null };
+  return [branch, staging?.branch].filter((name): name is string => typeof name === "string" && name.startsWith("anvil-staging/"));
+}
+
+// A run that failed or was canceled while CI ran never gets to the step that deletes these branches, which also closes
+// their pull requests. Its checks go on, so a relaunch still finds them.
+export function discardStaged(run: Pick<RecipeRun, "id" | "owner_id" | "project_id">) {
+  after(async () => {
+    try {
+      const branches = new Set((await recordsOf([run.id])).flatMap(stagedBy));
+      const repositories = connection()?.repositories;
+      if (!branches.size || !repositories) return;
+      const { repository } = await projectOf(run);
+      if (!repository) return;
+      for (const branch of branches) await repositories.change(run.owner_id, repository, false, { kind: "delete-branch", branch });
+    } catch (error) {
+      console.error("What a run sent to CI could not be discarded", run.id, reasonOf(error));
+    }
+  });
+}
+
+async function save(run: RecipeRun, state: string, rest: Record<string, unknown> = {}) {
+  const saved = await call<boolean>("save_recipe_run", { p_run_id: run.id, p_state: state, ...rest });
+  if (saved && state === "failed") discardStaged(run);
+}
 
 async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
   if (!run.recipe_id) {
