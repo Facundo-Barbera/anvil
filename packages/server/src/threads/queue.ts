@@ -1,10 +1,11 @@
 import "server-only";
+import { call, row, rows } from "../database/client";
+import { sql } from "../database/sql";
 import type { Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
-import { adminClient } from "../supabase/admin";
 import { readPlan } from "../plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "../workflow/declaration";
 import { turnSteps } from "../workflow/turn";
-import { CHOICE, choiceOf } from "./choice";
+import { choiceOf } from "./choice";
 import { attachmentsOf, pendingEntries, versionOfLastTurn, type Entry } from "./prompt";
 import type { SentMessage, Thread, ThreadAccess } from "./types";
 
@@ -56,16 +57,8 @@ const queued = (thread: Thread): QueuedThread => ({
 });
 
 export function threadQueue(changed: () => void) {
-  const admin = adminClient();
-
-  async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
-    const { data, error } = await admin.rpc(name, args);
-    if (error) throw new Error(`${name} failed: ${error.code}`);
-    return data as T;
-  }
-
-  async function changing(name: string, args: Record<string, unknown>) {
-    const done = await call<boolean>(name, args);
+  async function changing(work: Promise<boolean>) {
+    const done = await work;
     if (done) changed();
     return done;
   }
@@ -80,38 +73,15 @@ export function threadQueue(changed: () => void) {
     return reply ?? { working: false, desktop: false, controlled: false };
   }
 
-  async function historyOf(thread: Thread) {
-    const { data: history, error } = await admin
-      .from("thread_history")
-      .select("action, detail, state_version")
-      .eq("thread_id", thread.id)
-      .order("state_version")
-      .returns<Entry[]>();
-    if (error) throw new Error(`Loading the thread history failed: ${error.code}`);
-    return history;
-  }
+  const historyOf = (thread: Thread) =>
+    rows<Entry>("Loading the thread history", sql`select action, detail, state_version from thread_history where thread_id = ${thread.id} order by state_version`);
 
-  async function messagesOf(threadId: string) {
-    const { data, error } = await admin
-      .from("thread_messages")
-      .select("*")
-      .eq("thread_id", threadId)
-      .order("created_at")
-      .returns<SentMessage[]>();
-    if (error) throw new Error(`Loading the messages failed: ${error.code}`);
-    return data;
-  }
+  const messagesOf = (threadId: string) => rows<SentMessage>("Loading the messages", sql`select * from thread_messages where thread_id = ${threadId} order by created_at`);
 
-  async function claudeOf(threadId: string, stateVersion: number) {
-    const { data, error } = await admin
-      .from("claude_turns")
-      .select("account:claude_accounts(name, secret_arn)")
-      .eq("thread_id", threadId)
-      .eq("state_version", stateVersion)
-      .single<{ account: ClaudeOfTurn }>();
-    if (error) throw new Error(`Loading the Claude account of the turn failed: ${error.code}`);
-    return data.account;
-  }
+  const claudeOf = async (threadId: string, stateVersion: number) =>
+    (await row<ClaudeOfTurn>("Loading the Claude account of the turn", sql`
+      select a.name, a.secret_arn from claude_turns c join claude_accounts a on a.id = c.claude_account_id
+      where c.thread_id = ${threadId} and c.state_version = ${stateVersion}`))!;
 
   const exchangeMessages = (threadId: string, stateVersion: number, delivered: string[] = []) =>
     call<SentMessage[]>("exchange_messages", {
@@ -124,7 +94,7 @@ export function threadQueue(changed: () => void) {
     const entries = pendingEntries(history);
     // A message to a plan that waits is about its last version, and has no decision.
     const about = entries.find(({ action }) => action === "approve" || action === "request_changes") ?? entries.findLast(({ action }) => action === "propose");
-    const written = about ? await readPlan(admin, thread.id, Number(about.detail.plan_version)) : null;
+    const written = about ? await readPlan(thread.id, Number(about.detail.plan_version)) : null;
     if (about?.action === "approve" && written?.sha256 !== about.detail.plan_sha256) {
       throw new Error("The approved plan does not match its approval");
     }
@@ -141,19 +111,16 @@ export function threadQueue(changed: () => void) {
 
   return {
     async current(threadId: string) {
-      const { data, error } = await admin
-        .from("threads")
-        .select(`state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step, ${CHOICE}`)
-        .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & StoredChoice & Approvable>();
-      if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-      if (!data) return null;
-      const step = data.workflow?.steps[data.workflow_step];
+      const thread = await row<Pick<Thread, "state" | "state_version" | "workflow_step"> & StoredChoice & Approvable>("Loading the thread", sql`
+        select state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step, model, effort, fast
+        from threads where id = ${threadId}`);
+      if (!thread) return null;
+      const step = thread.workflow?.steps[thread.workflow_step];
       return {
-        state: data.state,
-        stateVersion: data.state_version,
-        choice: choiceOf(data),
-        needsApproval: needsApproval(data) || (step !== undefined && "approval" in step),
+        state: thread.state,
+        stateVersion: thread.state_version,
+        choice: choiceOf(thread),
+        needsApproval: needsApproval(thread) || (step !== undefined && "approval" in step),
       };
     },
 
@@ -163,13 +130,13 @@ export function threadQueue(changed: () => void) {
     },
 
     async postpone(threadId: string, stateVersion: number, until: Date, error: string | null, noRoom: string | null = null) {
-      await changing("postpone_thread", {
+      await changing(call("postpone_thread", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_retry_at: until.toISOString(),
         p_error: error,
         p_no_room: noRoom,
-      });
+      }));
     },
 
     adopt: (threadId: string, workflow: Workflow) => call<void>("set_workflow", { p_thread_id: threadId, p_workflow: workflow }),
@@ -243,12 +210,12 @@ export function threadQueue(changed: () => void) {
     },
 
     finish: (threadId: string, stateVersion: number, response: string, outputs: Record<string, unknown>) =>
-      changing("finish_turn", {
+      changing(call("finish_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_response: response,
         p_outputs: outputs,
-      }),
+      })),
 
     recordJournal: (threadId: string, { turn, lines, endedAt }: LostJournal) =>
       call<void>("record_lost_journal", {
@@ -262,14 +229,14 @@ export function threadQueue(changed: () => void) {
       call<void>("record_loss_evidence", { p_machine_id: machineId, p_evidence: evidence }),
 
     recordStop: (machineId: string, threadId: string) =>
-      changing("record_stop", { p_machine_id: machineId, p_thread_id: threadId }),
+      changing(call("record_stop", { p_machine_id: machineId, p_thread_id: threadId })),
 
     fail: (threadId: string, stateVersion: number, failure: Failure) =>
-      changing("fail_turn", {
+      changing(call("fail_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
         p_failure: failure,
-      }),
+      })),
   };
 }
 

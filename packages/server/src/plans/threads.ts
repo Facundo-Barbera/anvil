@@ -1,6 +1,6 @@
 import "server-only";
-import { adminClient } from "../supabase/admin";
-import { CHOICE } from "../threads/choice";
+import { row, rows } from "../database/client";
+import { sql } from "../database/sql";
 import type { Actor, Place, Thread } from "../threads/types";
 import { botLabel } from "../tokens/bot-name";
 import type { PlanSpec } from "./index";
@@ -17,43 +17,31 @@ export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_versi
   plan: { type: PlanSpec["plan_type"] | null };
 };
 
-export async function readPlannedThread(ownerId: string, threadId: string): Promise<PlannedThread | null> {
-  const { data, error } = await adminClient()
-    .from("threads")
-    .select(
-      `id, title, state, state_version, waiting_for, recipe_run_id, access, place, ${CHOICE}, latest_plan_version, approved_plan_version, client:clients(name), claude, project:projects(id, name, repository, deliver_to_default), plan:plans!threads_latest_plan(type:spec->>plan_type)`,
-    )
-    .eq("owner_id", ownerId)
-    .is("hidden", false)
-    .eq("id", threadId)
-    .not("latest_plan_version", "is", null)
-    .maybeSingle<PlannedThread>();
-  if (error) throw new Error(`The plan could not be loaded: ${error.code}`);
-  return data;
-}
+export const readPlannedThread = (ownerId: string, threadId: string) =>
+  row<PlannedThread>("Loading the plan", sql`
+    select t.id, t.title, t.state, t.state_version, t.waiting_for, t.recipe_run_id, t.access, place(t) as place, t.model, t.effort, t.fast,
+      t.latest_plan_version, t.approved_plan_version, claude(t) as claude,
+      case when c.id is not null then json_build_object('name', c.name) end as client,
+      case when p.id is not null then json_build_object('id', p.id, 'name', p.name, 'repository', p.repository, 'deliver_to_default', p.deliver_to_default) end as project,
+      json_build_object('type', l.spec->>'plan_type') as plan
+    from threads t
+    left join clients c on c.id = t.client_id
+    left join projects p on p.id = t.project_id
+    left join plans l on l.thread_id = t.id and l.version = t.latest_plan_version
+    where t.id = ${threadId} and t.owner_id = ${ownerId} and not hidden(t) and t.latest_plan_version is not null`);
 
 // What the thread answered at the end of its last turn.
 export async function readResponse(threadId: string) {
-  const { data, error } = await adminClient().from("threads").select("response").eq("id", threadId).single<Pick<Thread, "response">>();
-  if (error) throw new Error(`The result could not be loaded: ${error.code}`);
-  return data.response;
+  return (await row<Pick<Thread, "response">>("Loading the result", sql`select response from threads where id = ${threadId}`))!.response;
 }
 
 export type Approval = { state_version: number; note: string | null; handed_over: boolean | null; answers: PlanComment[] | null };
 
 // The last approval: what the owner wrote with it, the answers that differ from the plan, and whether a flow does the work and not the thread.
-export async function readApproval(threadId: string): Promise<Approval | null> {
-  const { data, error } = await adminClient()
-    .from("thread_history")
-    .select("state_version, note:detail->>note, handed_over:detail->handed_over, answers:detail->comments")
-    .eq("thread_id", threadId)
-    .eq("action", "approve")
-    .order("state_version", { ascending: false })
-    .limit(1)
-    .maybeSingle<Approval>();
-  if (error) throw new Error(`The approval could not be loaded: ${error.code}`);
-  return data;
-}
+export const readApproval = (threadId: string) =>
+  row<Approval>("Loading the approval", sql`
+    select state_version, detail->>'note' as note, detail->'handed_over' as handed_over, detail->'comments' as answers
+    from thread_history where thread_id = ${threadId} and action = 'approve' order by state_version desc limit 1`);
 
 export type PlanDecision = {
   version: number;
@@ -66,17 +54,10 @@ export type PlanDecision = {
 };
 
 // Every decision on the versions of a plan, the newest first. A bot that decided is the one that launched the thread.
-export async function listDecisions(threadId: string): Promise<PlanDecision[]> {
-  const { data, error } = await adminClient()
-    .from("thread_history")
-    .select("version:detail->plan_version, action, actor_kind, created_at, note:detail->>note, comments:detail->comments, handed_over:detail->handed_over")
-    .eq("thread_id", threadId)
-    .in("action", ["approve", "request_changes"])
-    .order("state_version", { ascending: false })
-    .returns<PlanDecision[]>();
-  if (error) throw new Error(`The decisions could not be loaded: ${error.code}`);
-  return data;
-}
+export const listDecisions = (threadId: string) =>
+  rows<PlanDecision>("Loading the decisions", sql`
+    select detail->'plan_version' as version, action, actor_kind, created_at, detail->>'note' as note, detail->'comments' as comments, detail->'handed_over' as handed_over
+    from thread_history where thread_id = ${threadId} and action in ('approve', 'request_changes') order by state_version desc`);
 
 type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
 
@@ -84,17 +65,10 @@ type ChangeRequest = { actor_kind: Actor["kind"]; comments: PlanComment[] };
 export type Remark = PlanComment & { by: string; version: number };
 
 export async function readRemarks({ id: threadId, client }: Pick<PlannedThread, "id" | "client">, version: number): Promise<Remark[]> {
-  const { data, error } = await adminClient()
-    .from("thread_history")
-    .select("actor_kind, comments:detail->comments")
-    .eq("thread_id", threadId)
-    .eq("action", "request_changes")
-    .eq("detail->>plan_version", String(version))
-    .order("state_version", { ascending: false })
-    .limit(1)
-    .maybeSingle<ChangeRequest>();
-  if (error) throw new Error(`The earlier comments could not be loaded: ${error.code}`);
-  if (!data) return [];
-  const by = data.actor_kind !== "bot" ? "You" : client ? botLabel(client.name) : "A bot";
-  return data.comments.map((comment) => ({ ...comment, by, version }));
+  const asked = await row<ChangeRequest>("Loading the earlier comments", sql`
+    select actor_kind, detail->'comments' as comments from thread_history
+    where thread_id = ${threadId} and action = 'request_changes' and detail->>'plan_version' = ${String(version)} order by state_version desc limit 1`);
+  if (!asked) return [];
+  const by = asked.actor_kind !== "bot" ? "You" : client ? botLabel(client.name) : "A bot";
+  return asked.comments.map((comment) => ({ ...comment, by, version }));
 }

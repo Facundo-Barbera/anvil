@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { askDatabase } from "@anvil/protocol";
+import { askDirect } from "@anvil/protocol";
 import type {
   BootGrant,
   DeliveryDelayed,
@@ -137,9 +137,9 @@ export function anvilClient(address: string) {
 // What a worker asks all the time, without the website. Null or false when it got no answer, or not the one it needs: then
 // the website is asked, which decides.
 export function databaseClient(direct: Direct) {
-  async function ask<T>(name: string, args: Record<string, unknown>) {
+  async function ask<T>(name: Parameters<typeof askDirect>[1], args: Record<string, unknown>) {
     try {
-      const response = await askDatabase(direct, name, { p_key: direct.key, ...args }, TIMEOUT);
+      const response = await askDirect(direct, name, args, TIMEOUT);
       if (response.ok) return (await response.json()) as T | null;
       console.error(`The database answered ${response.status} to ${name}`);
     } catch (error) {

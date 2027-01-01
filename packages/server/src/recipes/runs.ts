@@ -1,7 +1,9 @@
 import "server-only";
+import { sql } from "../database/sql";
 import type { StoredChoice } from "@anvil/protocol";
 import type { InputProblem, Outputs, RecipeEvent, StoredRecord, WaitOptions } from "@anvil/recipes";
-import { adminClient } from "../supabase/admin";
+import { call as callDatabase, rows } from "../database/client";
+import { refusalOf } from "../passing";
 import type { ThreadState } from "../threads/types";
 import type { JoinedRecord } from "./steps";
 
@@ -63,8 +65,6 @@ export type RecipeRecord = StoredRecord & {
   settled_at: string | null;
 };
 
-type Rule = { code: string; message: string; details: string | null };
-
 const refusals: Record<string, string> = {
   not_found: "There is no such recipe or version for this project. It may have been deleted.",
   write_not_granted: "This needs write access to the project. The bot that started the run needs it, and so does the bot that saved this version of the recipe.",
@@ -72,69 +72,41 @@ const refusals: Record<string, string> = {
   idempotency_conflict: "This idempotency_key was already used for a different run.",
 };
 
-export async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await adminClient().rpc(name, args);
-  if (!error) return data as T;
-  const { code, message, details } = error as Rule;
-  if (code === "P0001" && message === "version_conflict") {
-    throw new RecipeError("version_conflict", `The latest version is ${details}, and this save did not start from it. Read that one, put your change into it, and save again from version ${details}.`);
-  }
-  if (code === "P0001" && refusals[message]) throw new RecipeError(message as RecipeError["code"], refusals[message]);
-  throw new Error(`${name} failed: ${code} ${message}`);
-}
+// Calls a function of the database, and says in words what it refuses.
+export const call: typeof callDatabase = (name, args) =>
+  callDatabase(name, args).catch((error) => {
+    const { code, rule, detail } = refusalOf(error);
+    if (code === "P0001" && rule === "version_conflict") {
+      throw new RecipeError("version_conflict", `The latest version is ${detail}, and this save did not start from it. Read that one, put your change into it, and save again from version ${detail}.`);
+    }
+    if (code === "P0001" && refusals[rule]) throw new RecipeError(rule as RecipeError["code"], refusals[rule]);
+    throw error;
+  }) as ReturnType<typeof callDatabase<never>>;
 
-export async function activeRecipes(projectIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("recipe_activations")
-    .select("project_id, recipe, inputs")
-    .in("project_id", projectIds)
-    .order("recipe")
-    .returns<{ project_id: string; recipe: string; inputs: Outputs }[]>();
-  if (error) throw new Error(`Loading the active recipes failed: ${error.code}`);
-  return data;
-}
+export const activeRecipes = (projectIds: string[]) =>
+  rows<{ project_id: string; recipe: string; inputs: Outputs }>("Loading the active recipes", sql`
+    select project_id, recipe, inputs from recipe_activations where project_id = any(${projectIds}) order by recipe`);
 
-export async function recordsOf(runIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("recipe_records")
-    .select("*")
-    .in("run_id", runIds)
-    .order("created_at")
-    .returns<RecipeRecord[]>();
-  if (error) throw new Error(`Loading the records of a run failed: ${error.code}`);
-  return data;
-}
+export const recordsOf = (runIds: string[]) =>
+  rows<RecipeRecord>("Loading the records of a run", sql`select * from recipe_records where run_id = any(${runIds}) order by created_at`);
 
 export async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
-  const { data, error } = await adminClient()
-    .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
-    .in("run_id", runIds)
-    .order("created_at")
-    .returns<JoinedRecord[]>();
-  if (error) throw new Error(`Loading the records of the runs failed: ${error.code}`);
-  return data;
+  return rows<JoinedRecord>("Loading the records of the runs", sql`
+    select r.*, case when t.id is not null then
+      json_build_object('state', t.state, 'waiting_for', t.waiting_for, 'model', t.model, 'effort', t.effort, 'fast', t.fast) end as thread
+    from recipe_records r left join threads t on t.id = r.thread_id where r.run_id = any(${runIds}) order by r.created_at`);
 }
 
 // For a list: what its steps were asked and what they gave back can be as long as a plan, so it has only the questions that
 // wait for an answer.
 export async function listedRecordsOf(runIds: string[]) {
-  const records = () => adminClient().from("recipe_records");
-  const [all, asked] = await Promise.all([
-    records()
-      .select("run_id, job, name, kind, state, thread_id, error, stuck, created_at, settled_at, answered_by:result->>answered_by")
-      .in("run_id", runIds)
-      .order("created_at")
-      .returns<(Omit<RecipeRecord, "options" | "result"> & { answered_by: string | null })[]>(),
-    records().select("run_id, job, name, options").in("run_id", runIds).eq("kind", "wait").eq("state", "pending")
-      .returns<Pick<RecipeRecord, "run_id" | "job" | "name" | "options">[]>(),
-  ]);
-  const error = all.error ?? asked.error;
-  if (error) throw new Error(`Listing the records of runs failed: ${error.code}`);
-  const keyOf = (record: Pick<RecipeRecord, "run_id" | "job" | "name">) => `${record.run_id} ${stepId(record)}`;
-  const optionsOf = new Map(asked.data!.map((record) => [keyOf(record), record.options]));
-  return all.data!.map(({ answered_by, ...record }) => ({ ...record, options: optionsOf.get(keyOf(record)) ?? {}, result: answered_by ? { answered_by } : null }) as RecipeRecord);
+  type Listed = Omit<RecipeRecord, "result"> & { answered_by: string | null };
+  const listed = await rows<Listed>("Listing the records of runs", sql`
+    select run_id, job, name, kind, state, thread_id, error, stuck, created_at, settled_at, result->>'answered_by' as answered_by,
+      case when kind = 'wait' and state = 'pending' then options else '{}' end as options
+    from recipe_records where run_id = any(${runIds}) order by created_at`);
+  return listed.map(({ answered_by, ...record }) => ({ ...record, result: answered_by ? { answered_by } : null }) as RecipeRecord);
 }
 
 export const stepId = ({ job, name }: Pick<RecipeRecord, "job" | "name">) => `${job}/${name}`;

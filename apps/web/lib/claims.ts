@@ -1,6 +1,6 @@
 import type { AuthError } from "@supabase/supabase-js";
 import type { SignInMethod } from "@anvil/protocol";
-import { adminClient } from "@anvil/server/supabase/admin";
+import { findPerson } from "@anvil/server/people";
 import { accessIn, endOf, openedBy } from "./cognito/session";
 import { POOL } from "./cognito/switch";
 import type { CookieJar } from "./cookie-jar";
@@ -36,15 +36,19 @@ const isPassing = ({ name, status }: AuthError) => name === "AuthRetryableFetchE
 const methodOf = (method: SignInMethod, isTest: boolean) =>
   method === "code" || (method === "server" && isTest) ? "otp" : method === "server" ? "oauth" : "passkey";
 
+const personOf = (id: string) =>
+  findPerson(id).catch((error: unknown) => {
+    throw new SessionUnknown(error instanceof Error ? error.message : "Loading the person of a session failed");
+  });
+
 async function claimsFromCognito(jar: CookieJar): Promise<Claims | undefined> {
   const opened = await openedBy(jar).catch((error: unknown) => {
     throw new SessionUnknown(`Checking a session failed: ${error instanceof Error ? error.name : "unknown"}`);
   });
   if (!opened) return undefined;
   const { id, method, at } = opened;
-  const { data, error } = await adminClient().from("people").select("email, is_test").eq("user_id", id).maybeSingle<{ email: string; is_test: boolean }>();
-  if (error) throw new SessionUnknown(`Loading the person of a session failed: ${error.code ?? error.message}`);
-  return data ? { sub: id, email: data.email, isTest: data.is_test, amr: [{ method: methodOf(method, data.is_test), timestamp: at }] } : undefined;
+  const person = await personOf(id);
+  return person ? { sub: id, email: person.email ?? undefined, isTest: person.is_test, amr: [{ method: methodOf(method, person.is_test), timestamp: at }] } : undefined;
 }
 
 // Nothing for what is no session, or one of somebody without a row in people.
@@ -59,11 +63,8 @@ async function claimsFrom(jar: CookieJar): Promise<Claims | undefined> {
   if (checked.error && isPassing(checked.error)) throw new SessionUnknown(`Checking a session failed: ${checked.error.message}`);
   const claims = checked.data?.claims;
   if (!claims) return undefined;
-  const { data, error, status } = await supabase.rpc("me", {}, { get: true }).maybeSingle<{ is_test: boolean }>();
-  // The database takes the same keys and times, and does not take this session.
-  if (status === 401) return undefined;
-  if (error) throw new SessionUnknown(`Loading the person of a session failed: ${error.code ?? error.message}`);
-  return data ? { ...claims, isTest: data.is_test } : undefined;
+  const person = await personOf(claims.sub);
+  return person ? { ...claims, isTest: person.is_test } : undefined;
 }
 
 async function check(session: string, jar: CookieJar) {

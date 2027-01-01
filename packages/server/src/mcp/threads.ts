@@ -1,4 +1,6 @@
 import "server-only";
+import { row } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { ModelChoiceError, type WantedModel } from "@anvil/protocol";
 import type { ArtifactPage } from "../artifacts";
 import { chooseClaudeAccount } from "../claude/accounts";
@@ -13,7 +15,6 @@ import { listPlanVersions, readPlan, submitPlan, type SubmitResult } from "../pl
 import { listDecisions } from "../plans/threads";
 import { RecipeError } from "../recipes/runs";
 import { connection } from "../router/server";
-import { adminClient } from "../supabase/admin";
 import { choiceOf } from "../threads/choice";
 import { setupOfThread, type ShownSetup } from "../setup";
 import { threadSetup } from "../setups";
@@ -99,16 +100,13 @@ export type BotThread = ReturnType<typeof present>;
 const actor = (bot: BotIdentity): Actor => (bot.verifying ? { kind: "owner", id: bot.ownerId } : { kind: "bot", id: bot.id });
 
 export async function findProject(bot: BotIdentity, name: string) {
-  let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId).is("access_lost_at", null);
-  if (bot.projectIds) visible = visible.in("id", bot.projectIds);
-  const { data, error } = await visible
-    .ilike(name.includes("/") ? "repository" : "name", name.replace(/[\\%_]/g, "\\$&"))
-    .order("created_at")
-    .limit(1)
-    .maybeSingle<{ id: string; name: string; repository: string | null }>();
-  if (error) throw new Error(`Loading the project failed: ${error.code}`);
-  if (!data) throw new ToolError("project_not_found", `There is no project with the name or repository ${name}. list_projects shows them, and register_project adds one.`);
-  return data;
+  const found = await row<{ id: string; name: string; repository: string | null }>("Loading the project", sql`
+    select id, name, repository from projects
+    where owner_id = ${bot.ownerId} and access_lost_at is null ${bot.projectIds ? sql`and id = any(${bot.projectIds})` : nothing}
+      and lower(${name.includes("/") ? sql`repository` : sql`name`}) = lower(${name})
+    order by created_at limit 1`);
+  if (!found) throw new ToolError("project_not_found", `There is no project with the name or repository ${name}. list_projects shows them, and register_project adds one.`);
+  return found;
 }
 
 async function projectWork<T>(work: Promise<T>): Promise<T> {
@@ -120,15 +118,7 @@ async function projectWork<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-async function botName(id: string) {
-  const { data, error } = await adminClient()
-    .from("clients")
-    .select("name")
-    .eq("id", id)
-    .single<{ name: string }>();
-  if (error) throw new Error(`Loading the bot failed: ${error.code}`);
-  return data.name;
-}
+const botName = async (id: string) => (await row<{ name: string }>("Loading the bot", sql`select name from clients where id = ${id}`))!.name;
 
 async function decide(
   bot: BotIdentity,
@@ -170,7 +160,7 @@ async function decide(
 // The flow of a plan, started by the bot like any other run of its own. So it needs what such a run needs.
 async function flowOf(bot: BotIdentity, thread: Thread, version: number, { note, wanted, follow, idempotencyKey }: Omit<ApprovalOfBot, "asFlow">) {
   if (thread.recipe_run_id) throw new ToolError("owned_by_recipe", "This thread is a step of a recipe run, which needs its work. Approve it without as_flow.", { currentState: thread.state });
-  const plan = await readPlan(adminClient(), thread.id, version);
+  const plan = await readPlan(thread.id, version);
   const writes = plan?.spec.steps.some(({ changes }) => changes !== null);
   if (writes && thread.project_id && !(await hasWriteGrant(thread.project_id, bot.id))) {
     throw new ToolError("write_not_granted", `The steps of this flow change files, and this bot has no write access to the project. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Nothing was done.`, { currentState: thread.state });
@@ -283,7 +273,7 @@ export function botThreads() {
     async plan(bot: BotIdentity, threadId: string, version?: number) {
       const thread = await loadPlanned(bot, threadId);
       const exists = !version || version <= thread.latest_plan_version!;
-      const plan = exists ? await readPlan(adminClient(), thread.id, version) : null;
+      const plan = exists ? await readPlan(thread.id, version) : null;
       if (!plan) {
         throw new ToolError("version_not_found", "There is no such plan version.", {
           currentState: thread.state,
@@ -292,7 +282,7 @@ export function botThreads() {
       // Only the bot that launched the thread decides, and that can be another one than the bot that reads.
       const [decisions, versions, decider] = await Promise.all([
         listDecisions(thread.id),
-        listPlanVersions(adminClient(), thread.id),
+        listPlanVersions(thread.id),
         thread.bot_id ? botName(thread.bot_id) : null,
       ]);
       return {

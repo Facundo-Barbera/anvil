@@ -1,8 +1,9 @@
 import "server-only";
+import { call, row, rows } from "../database/client";
+import { sql } from "../database/sql";
 import { recordsOf, type RecipeRun } from "../recipes/runs";
 import { threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
-import { adminClient } from "../supabase/admin";
 import { whyNotAchieved } from "../threads/result";
 import type { DeliveryOutput } from "../threads/types";
 import { post, publicAddresses } from "./address";
@@ -45,22 +46,20 @@ function shorten(text: string) {
 type AboutThread = ClaimedEvent & { thread_id: string };
 
 async function describe({ thread_id, state_version, thread_state }: AboutThread) {
-  const admin = adminClient();
-  const { data, error } = await admin
-    .from("thread_history")
-    .select("detail, thread:threads(follow, recipe_run_id, project:projects(name))")
-    .eq("thread_id", thread_id)
-    .eq("state_version", state_version)
-    .single<Change>();
-  if (error) throw new Error(`Loading the thread of a webhook failed: ${error.code}`);
+  const change = await row<Change>("Loading the thread of a webhook", sql`
+    select h.detail, json_build_object('follow', t.follow, 'recipe_run_id', t.recipe_run_id,
+      'project', case when p.id is not null then json_build_object('name', p.name) end) as thread
+    from thread_history h join threads t on t.id = h.thread_id left join projects p on p.id = t.project_id
+    where h.thread_id = ${thread_id} and h.state_version = ${state_version}`);
+  const { detail, thread } = change!;
 
-  const { response, failure, reason, plan_version, outputs } = data.detail;
-  const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
+  const { response, failure, reason, plan_version, outputs } = detail;
+  const plan = plan_version ? await readPlan(thread_id, plan_version) : null;
   const notAchieved = thread_state === "done" ? whyNotAchieved(outputs ?? {}) : null;
   const text = notAchieved ?? response ?? failure?.message ?? reason ?? plan?.summary;
   const summary = text ? shorten(text) : null;
-  const { recipe_run_id, project } = data.thread;
-  const follow = data.thread.follow === true;
+  const { recipe_run_id, project } = thread;
+  const follow = thread.follow === true;
   return {
     project: project?.name ?? null,
     summary,
@@ -83,12 +82,8 @@ const heading = ({ type, id, occurred_at }: ClaimedEvent, wakes = false) => ({
 });
 
 async function recipeBody(event: ClaimedEvent, runId: string) {
-  const { data: run, error } = await adminClient()
-    .from("recipe_runs")
-    .select("*, project:projects(name)")
-    .eq("id", runId)
-    .single<RecipeRun & { project: { name: string } }>();
-  if (error) throw new Error(`Loading the run of a webhook failed: ${error.code}`);
+  const run = (await row<RecipeRun & { project: { name: string } }>("Loading the run of a webhook", sql`
+    select r.*, json_build_object('name', p.name) as project from recipe_runs r join projects p on p.id = r.project_id where r.id = ${runId}`))!;
   const waits = (await recordsOf([runId])).flatMap(({ job, name, state, options }) =>
     state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, for: options.for ?? "bot", choices: options.choices }] : [],
   );
@@ -184,28 +179,25 @@ export async function send(event: Addressed, written: Promise<string>): Promise<
 }
 
 export async function deliverDue() {
-  const admin = adminClient();
-  const { data, error } = await admin.rpc("claim_webhooks", { max_events: null });
-  if (error) throw new Error(`Claiming webhooks failed: ${error.code}`);
+  const claimed = await call<ClaimedEvent[]>("claim_webhooks", { max_events: null }, "Claiming webhooks");
 
   // Every endpoint of a bot gets the same body, so it is written once for each event.
   const bodies = new Map<string, Promise<string>>();
   const outcomes = await Promise.all(
-    (data as ClaimedEvent[]).map(async (event) => {
+    claimed.map(async (event) => {
       const body = bodies.get(event.id) ?? bodyOf(event);
       bodies.set(event.id, body);
       // An endpoint that is refused before the body is needed does not read its failure.
       body.catch(() => {});
       const attempt = await send(event, body);
-      const settled = await admin.rpc("settle_webhook", {
+      return call<string | null>("settle_webhook", {
         event_id: event.id,
         settled_endpoint: event.endpoint_id,
         settled_attempt: event.attempt,
         accepted: attempt.accepted,
         response_status: attempt.status,
         failure: attempt.failure,
-      });
-      return settled.error ? "unsettled" : (settled.data as string | null);
+      }).catch(() => "unsettled");
     }),
   );
 
@@ -219,16 +211,15 @@ export async function deliverDue() {
   };
 }
 
-async function listUndelivered(botIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("webhook_outbox")
-    .select("id, endpoint_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error, settled_at")
-    .eq("delivery", "undelivered")
-    .in("bot_id", botIds)
-    .order("occurred_at", { ascending: false });
-  if (error) throw new Error(`Listing undelivered webhooks failed: ${error.code}`);
-  return data;
-}
+type Undelivered = {
+  id: string; endpoint_id: string; type: string; thread_id: string | null; recipe_run_id: string | null;
+  occurred_at: string; attempts: number; last_status: number | null; last_error: string | null; settled_at: string;
+};
+
+const listUndelivered = (botIds: string[]) =>
+  rows<Undelivered>("Listing undelivered webhooks", sql`
+    select id, endpoint_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error, settled_at
+    from webhook_outbox where delivery = 'undelivered' and bot_id = any(${botIds}) order by occurred_at desc`);
 
 export async function listWebhooks(botIds: string[]) {
   const [endpoints, undelivered] = await Promise.all([listEndpoints(botIds), listUndelivered(botIds)]);

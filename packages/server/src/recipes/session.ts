@@ -1,9 +1,9 @@
 import "server-only";
+import { row } from "../database/client";
+import { sql } from "../database/sql";
 import { e2e, TEST_BOT_TOKEN, TEST_SESSION } from "../test-people";
 import { ORIGIN } from "../mcp/links";
 import { hasWriteGrant } from "../github/write-grants";
-import { databaseError } from "../passing";
-import { adminClient } from "../supabase/admin";
 import type { RunningThread } from "../threads/queue";
 import type { ThreadAccess } from "../threads/types";
 import { call } from "./runs";
@@ -32,21 +32,13 @@ type Found = { access: ThreadAccess; client_id: string | null; project_id: strin
 // Whether a thread or a machine works with write access in the repository of anvil itself, because the session can do there
 // what the test people can. A step that its run still waits for has the right of the run, and every other one its own.
 export async function getsSession({ id }: Pick<RunningThread, "id">) {
-  const admin = adminClient();
-  const { data: thread, error } = await admin
-    .from("threads")
-    .select("access, client_id, project_id, run_id:recipe_run_id, project:projects!inner(repository)")
-    .eq("id", id)
-    .maybeSingle<Found>();
-  if (error) throw databaseError("Loading the project of the thread", error);
+  const thread = await row<Found>("Loading the project of the thread", sql`
+    select t.access, t.client_id, t.project_id, t.recipe_run_id as run_id, json_build_object('repository', p.repository) as project
+    from threads t join projects p on p.id = t.project_id where t.id = ${id}`);
   if (!thread || !isAnvil(thread.project.repository)) return false;
   if (thread.run_id) {
-    const { data: step, error: failed } = await admin
-      .from("recipe_records")
-      .select("run_id")
-      .match({ run_id: thread.run_id, thread_id: id, state: "pending" })
-      .maybeSingle();
-    if (failed) throw databaseError("Loading the step of the thread", failed);
+    const step = await row("Loading the step of the thread", sql`
+      select run_id from recipe_records where run_id = ${thread.run_id} and thread_id = ${id} and state = 'pending'`);
     if (step) return call<boolean>("recipe_may_write", { p_run_id: thread.run_id });
   }
   return thread.access === "write" && (thread.client_id === null || (await hasWriteGrant(thread.project_id, thread.client_id)));

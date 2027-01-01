@@ -1,13 +1,14 @@
 import "server-only";
+import { nothing, sql, type Sql } from "@anvil/server/database/sql";
 import { listClaudeAccounts } from "@anvil/server/claude/accounts";
 import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
+import { row, rows } from "@anvil/server/database/client";
 import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { shortTitle } from "@anvil/server/threads/title";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 import { wake } from "@anvil/server/later";
@@ -18,12 +19,12 @@ import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive,
 
 type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
 
-const runsOf = ({ id }: Owner, more = "") =>
-  adminClient()
-    .from("recipe_runs")
-    .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
-    .eq("owner_id", id)
-    .is("hidden", false);
+const runsOf = ({ id }: Owner, more: Sql, mark = nothing) =>
+  rows<Row>("Loading the runs", sql`
+    select r.*, case when c.id is not null then json_build_object('name', c.name) end as client,
+      json_build_object('name', p.name, 'repository', p.repository, 'model', p.model, 'effort', p.effort, 'fast', p.fast) as project ${mark}
+    from recipe_runs r join projects p on p.id = r.project_id left join clients c on c.id = r.client_id
+    where r.owner_id = ${id} and not hidden(r) ${more}`);
 
 const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client ? botLabel(run.client.name) : "an unknown bot"));
 
@@ -168,23 +169,18 @@ export type Ask = RunSummary["asks"][number];
 
 export async function listRuns(owner: Owner): Promise<RunSummary[]> {
   // Runs of checks are only in the list of the user of the checks. A link to one still opens it.
-  const { data, error } = await runsOf(owner).eq("is_test", owner.isTest).order("created_at", { ascending: false }).returns<Row[]>();
-  if (error) throw new Error(`Loading the runs failed: ${error.code}`);
+  const runs = await runsOf(owner, sql`and r.is_test = ${owner.isTest} order by r.created_at desc`);
   // What ended says enough by itself, except a run from before anvil stored where it failed.
-  const looked = data.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
-  const [found, declared] = await Promise.all([joinedRecords(looked.map(({ id }) => id)), declaredBy(data)]);
+  const looked = runs.filter((run) => isOpen(run) || (run.state === "failed" && !run.failed_step));
+  const [found, declared] = await Promise.all([joinedRecords(looked.map(({ id }) => id)), declaredBy(runs)]);
   const records = Map.groupBy(found, ({ run_id }) => run_id);
   // Only what an open question shows. The pictures of the steps come with the run.
   const files = await filesToView(found.some(({ state, options }) => state === "pending" && "ask" in options && options.show?.length));
-  const superseded = supersededIn(data);
-  return data.map((run) => ({ ...present(run, declared(run), records.get(run.id) ?? [], files), supersededBy: superseded.get(run.id) }));
+  const superseded = supersededIn(runs);
+  return runs.map((run) => ({ ...present(run, declared(run), records.get(run.id) ?? [], files), supersededBy: superseded.get(run.id) }));
 }
 
-async function ownRun(owner: Owner, id: string) {
-  const { data, error } = await runsOf(owner, ", mark:run_mark").eq("id", id).maybeSingle<Row>();
-  if (error) throw new Error(`Loading the run failed: ${error.code}`);
-  return data;
-}
+const ownRun = async (owner: Owner, id: string): Promise<Row | null> => (await runsOf(owner, sql`and r.id = ${id}`, sql`, run_mark(r) as mark`))[0] ?? null;
 
 export async function getRun(owner: Owner, id: string) {
   const run = await ownRun(owner, id);
@@ -292,17 +288,10 @@ export async function startOptions({ id, isTest }: Owner) {
     directory.projects(),
     recipesOf(id),
     listClaudeAccounts(id),
-    adminClient()
-      .from("threads")
-      .select("id, title, project_id, delivery:outputs->delivery")
-      .eq("owner_id", id)
-      .is("hidden", false)
-      .eq("is_test", isTest)
-      .eq("outputs->delivery->>status", "published")
-      .order("updated_at", { ascending: false })
-      .returns<{ id: string; title: string; project_id: string | null; delivery: { branch: string; commit: string } }[]>(),
+    rows<{ id: string; title: string; project_id: string | null; delivery: { branch: string; commit: string } }>("Loading the pushed threads", sql`
+      select t.id, t.title, t.project_id, t.outputs->'delivery' as delivery from threads t
+      where t.owner_id = ${id} and not hidden(t) and t.is_test = ${isTest} and t.outputs->'delivery'->>'status' = 'published' order by t.updated_at desc`),
   ]);
-  if (pushed.error) throw new Error(`Loading the pushed threads failed: ${pushed.error.code}`);
   const active = await activeRecipes(projects.map((project) => project.id));
   return {
     recipes: recipes.map(offeredOf),
@@ -317,7 +306,7 @@ export async function startOptions({ id, isTest }: Owner) {
         recipes: usableIn(recipes, project.id).map((recipe) => recipe.id),
         active: Object.fromEntries(active.filter(({ project_id }) => project_id === project.id).map(({ recipe, inputs }) => [recipe, inputs])),
       })),
-    pushed: pushed.data.map(({ id: thread, title, project_id, delivery }) => ({
+    pushed: pushed.map(({ id: thread, title, project_id, delivery }) => ({
       thread, title: shortTitle(title), projectId: project_id, branch: delivery.branch, commit: delivery.commit,
     })),
   };
@@ -326,9 +315,8 @@ export async function startOptions({ id, isTest }: Owner) {
 export type StartOptions = Awaited<ReturnType<typeof startOptions>>;
 
 async function ownProject({ id }: Owner, projectId: string) {
-  const { data, error } = await adminClient().from("projects").select("id").eq("id", projectId).eq("owner_id", id).is("access_lost_at", null).maybeSingle();
-  if (error) throw new Error(`Loading the project failed: ${error.code}`);
-  if (!data) throw new RecipeError("not_found", "There is no such project.");
+  const project = await row("Loading the project", sql`select id from projects where id = ${projectId} and owner_id = ${id} and access_lost_at is null`);
+  if (!project) throw new RecipeError("not_found", "There is no such project.");
 }
 
 export async function turn(owner: Owner, projectId: string, recipe: string, on: boolean) {
@@ -353,23 +341,18 @@ const authorOf = ({ client_id, client }: { client_id: string | null; client: { n
 // One recipe with the source of a version, the latest if none is asked for, and who saved each one. A deleted recipe
 // still shows, because its runs do.
 export async function getRecipe({ id: ownerId }: Owner, id: string, version?: number) {
-  const { data, error } = await adminClient()
-    .from("recipes")
-    .select("name, project_id, latest_version, deleted_at")
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .is("hidden", false)
-    .maybeSingle<Pick<StoredRecipe, "name" | "project_id" | "latest_version"> & { deleted_at: string | null }>();
-  if (error) throw new Error(`Loading the recipe failed: ${error.code}`);
-  if (!data) return null;
-  const [stored, versions] = await Promise.all([versionOf(id, version ?? data.latest_version), versionsOf(id)]);
+  type Found = Pick<StoredRecipe, "name" | "project_id" | "latest_version"> & { deleted_at: string | null };
+  const recipe = await row<Found>("Loading the recipe", sql`
+    select r.name, r.project_id, r.latest_version, r.deleted_at from recipes r where r.id = ${id} and r.owner_id = ${ownerId} and not hidden(r)`);
+  if (!recipe) return null;
+  const [stored, versions] = await Promise.all([versionOf(id, version ?? recipe.latest_version), versionsOf(id)]);
   const { title, description, inputs, steps, jobs } = stored.definition;
   return {
     id,
-    name: data.name,
-    projectId: data.project_id,
-    latestVersion: data.latest_version,
-    deleted: data.deleted_at !== null,
+    name: recipe.name,
+    projectId: recipe.project_id,
+    latestVersion: recipe.latest_version,
+    deleted: recipe.deleted_at !== null,
     version: stored.version,
     source: stored.source,
     title, description, steps, jobs,

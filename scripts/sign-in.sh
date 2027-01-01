@@ -11,6 +11,8 @@ export NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY SUPABASE_SE
 NEXT_PUBLIC_SUPABASE_URL="$(setting API_URL)"
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(setting PUBLISHABLE_KEY)"
 SUPABASE_SECRET_KEY="$(setting SECRET_KEY)"
+export DATABASE_URL
+DATABASE_URL="$(setting DB_URL)"
 NEXT_PUBLIC_COGNITO_POOL="$(aws cognito-idp list-user-pools --region us-east-1 --max-results 60 --query "UserPools[?Name=='anvil-rehearsal'].Id" --output text)"
 # anvil only connects with all of them. These lead nowhere, so the check can start no machine.
 for name in CLAUDE_TOKEN_ROLE_ARN CLAUDE_TOKEN_SECRET_ARN SECRETS_ROLE_ARN THREAD_STORAGE_ROLE_ARN FILES_BUCKET MACHINES_NAME; do

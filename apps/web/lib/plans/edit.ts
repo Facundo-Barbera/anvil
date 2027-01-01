@@ -1,7 +1,6 @@
 import "server-only";
 import { projectOf } from "@/lib/machines/owner";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { ThreadError } from "@anvil/server/threads/core";
 import { threadCore } from "@anvil/server/threads/server";
 import { comparePlans, type ComparedSection } from "./compare";
@@ -48,12 +47,12 @@ export async function savePlan(owner: Owner, { id, base, projectId, plan }: Savi
       return made.ok ? { version: 1 } : { errors: made.errors };
     }
     await threadCore().get(id, { kind: "owner", id: owner.id });
-    const before = await readPlan(adminClient(), id, base);
+    const before = await readPlan(id, base);
     const saved = await submitPlan({ id, latest_plan_version: base }, draft.content, { kind: "owner", id: owner.id }, before?.spec.identity.base_commit);
     return saved.ok ? { version: saved.version } : { errors: saved.errors };
   } catch (error) {
     if (!(error instanceof ThreadError) || (error.code !== "version_conflict" && error.code !== "idempotency_conflict")) throw error;
-    const latest = await readPlan(adminClient(), id);
+    const latest = await readPlan(id);
     if (!latest) throw error;
     // The same request can arrive twice, and then the first one already saved it. The same words give the same file.
     const again = buildPlan({ ...draft.content, identity: latest.spec.identity });

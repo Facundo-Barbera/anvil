@@ -1,8 +1,5 @@
 import type { LossEvidence, Vitals } from "@anvil/protocol";
 
-export const LOSS_COLUMNS =
-  "state_version, lost_at, step, step_kind, vitals, vitals_at, ec2_state, ec2_reason, host_check, system_check, console, journal, journal_ended_at, cause:loss_cause";
-
 export type Loss = Pick<LossEvidence, "host_check" | "system_check" | "console"> & {
   state_version: number;
   lost_at: string;

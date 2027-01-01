@@ -1,8 +1,10 @@
 import "server-only";
+import { call, row, rows } from "../database/client";
+import { sql } from "../database/sql";
 import { randomUUID } from "node:crypto";
 import { readSetupToken } from "@anvil/protocol";
+import { refusalOf } from "../passing";
 import { connection } from "../router/server";
-import { adminClient } from "../supabase/admin";
 import type { ClaudeState } from "../threads/types";
 
 export type ClaudeAccount = ClaudeState & {
@@ -34,31 +36,23 @@ function readToken(text: string) {
   return token;
 }
 
-function check(what: string, name: string, error: { code: string } | null) {
-  if (error?.code === "23505") throw new ClaudeAccountError(`There is already a Claude account named ${name}.`);
-  if (error?.code === "23514") throw new ClaudeAccountError("A name has 1 to 60 characters.");
-  if (error) throw new Error(`${what} failed: ${error.code}`);
+// What a name was refused for.
+function unnamed(name: string, error: unknown): never {
+  const { code } = refusalOf(error);
+  if (code === "23505") throw new ClaudeAccountError(`There is already a Claude account named ${name}.`);
+  if (code === "23514") throw new ClaudeAccountError("A name has 1 to 60 characters.");
+  throw error;
 }
 
 async function secretOf(ownerId: string, id: string) {
-  const { data, error } = await adminClient()
-    .from("claude_accounts")
-    .select("secret_arn")
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .is("removed_at", null)
-    .maybeSingle<{ secret_arn: string | null }>();
-  if (error) throw new Error(`Loading the Claude account failed: ${error.code}`);
-  if (!data) throw new ClaudeAccountError(GONE);
-  return data.secret_arn;
+  const account = await row<{ secret_arn: string | null }>("Loading the Claude account", sql`
+    select secret_arn from claude_accounts where id = ${id} and owner_id = ${ownerId} and removed_at is null`);
+  if (!account) throw new ClaudeAccountError(GONE);
+  return account.secret_arn;
 }
 
-export async function listClaudeAccounts(ownerId: string): Promise<ClaudeAccount[]> {
-  // As a read, so that it is given up when the database does not answer. A page waits for it.
-  const { data, error } = await adminClient().rpc("claude_accounts_of", { p_owner: ownerId }, { get: true });
-  if (error) throw new Error(`Loading the Claude accounts failed: ${error.code}`);
-  return data;
-}
+export const listClaudeAccounts = (ownerId: string) =>
+  call<ClaudeAccount[]>("claude_accounts_of", { p_owner: ownerId }, "Loading the Claude accounts");
 
 export async function findClaudeAccount(ownerId: string, name: string) {
   const accounts = await listClaudeAccounts(ownerId);
@@ -72,12 +66,13 @@ export async function addClaudeAccount(ownerId: string, name: string, text: stri
   const token = readToken(text);
   const store = tokens();
   const known = await listClaudeAccounts(ownerId);
-  if (known.some((account) => account.name.toLowerCase() === name.toLowerCase())) check("Adding", name, { code: "23505" });
+  if (known.some((account) => account.name.toLowerCase() === name.toLowerCase())) throw new ClaudeAccountError(`There is already a Claude account named ${name}.`);
   const id = randomUUID();
   const arn = await store.create(id, token);
   try {
-    const { error } = await adminClient().from("claude_accounts").insert({ id, owner_id: ownerId, name, secret_arn: arn });
-    check("Adding the Claude account", name, error);
+    await rows("Adding the Claude account", sql`insert into claude_accounts (id, owner_id, name, secret_arn) values (${id}, ${ownerId}, ${name}, ${arn})`).catch((error) =>
+      unnamed(name, error),
+    );
   } catch (error) {
     // Nobody would ever find the token again.
     await store.remove(arn);
@@ -86,15 +81,9 @@ export async function addClaudeAccount(ownerId: string, name: string, text: stri
 }
 
 export async function renameClaudeAccount(ownerId: string, id: string, name: string) {
-  const { data, error } = await adminClient()
-    .from("claude_accounts")
-    .update({ name })
-    .eq("id", id)
-    .eq("owner_id", ownerId)
-    .is("removed_at", null)
-    .select("id");
-  check("Renaming the Claude account", name, error);
-  if (!data?.length) throw new ClaudeAccountError(GONE);
+  const renamed = await row("Renaming the Claude account", sql`
+    update claude_accounts set name = ${name} where id = ${id} and owner_id = ${ownerId} and removed_at is null returning id`).catch((error) => unnamed(name, error));
+  if (!renamed) throw new ClaudeAccountError(GONE);
 }
 
 // The shared account is also that of a test person, so only the first person replaces its token, on the page.
@@ -105,11 +94,9 @@ export async function replaceClaudeToken(ownerId: string, id: string, text: stri
     throw new ClaudeAccountError("Only the owner replaces the token of this account, in Settings, Claude accounts.");
   }
   await tokens().replace(arn, token);
-  const stored = adminClient()
-    .from("claude_accounts")
-    .update({ token_at: new Date().toISOString(), state: "connected", state_at: new Date().toISOString(), held_until: null, problem: null });
-  const { error } = await (arn === null ? stored.is("secret_arn", null) : stored.eq("id", id));
-  if (error) throw new Error(`Recording the token failed: ${error.code}`);
+  await rows("Recording the token", sql`
+    update claude_accounts set token_at = now(), state = 'connected', state_at = now(), held_until = null, problem = null
+    where ${arn === null ? sql`secret_arn is null` : sql`id = ${id} and owner_id = ${ownerId}`}`);
 }
 
 // Its projects and threads use the default account from then on. The secret goes first, so that a try that broke can be
@@ -118,15 +105,14 @@ export async function removeClaudeAccount(ownerId: string, id: string) {
   const arn = await secretOf(ownerId, id);
   if (arn === null) throw new ClaudeAccountError("This account cannot be removed.");
   await tokens().remove(arn);
-  const { error } = await adminClient().from("claude_accounts").update({ removed_at: new Date().toISOString() }).eq("id", id).eq("owner_id", ownerId);
-  if (error) throw new Error(`Removing the Claude account failed: ${error.code}`);
+  await rows("Removing the Claude account", sql`update claude_accounts set removed_at = now() where id = ${id} and owner_id = ${ownerId}`);
 }
 
 // What uses it from its next turn on. Null follows the project, and a project then follows the default account.
 export async function chooseClaudeAccount(ownerId: string, where: { project: string } | { thread: string }, id: string | null) {
   if (id !== null) await secretOf(ownerId, id);
-  const [table, row] = "project" in where ? (["projects", where.project] as const) : (["threads", where.thread] as const);
-  const { data, error } = await adminClient().from(table).update({ claude_account_id: id }).eq("id", row).eq("owner_id", ownerId).select("id");
-  if (error) throw new Error(`Choosing the Claude account failed: ${error.code}`);
-  if (!data.length) throw new ClaudeAccountError("There is no such project or thread.");
+  const chosen = await row("Choosing the Claude account", "project" in where
+    ? sql`update projects set claude_account_id = ${id} where id = ${where.project} and owner_id = ${ownerId} returning id`
+    : sql`update threads set claude_account_id = ${id} where id = ${where.thread} and owner_id = ${ownerId} returning id`);
+  if (!chosen) throw new ClaudeAccountError("There is no such project or thread.");
 }

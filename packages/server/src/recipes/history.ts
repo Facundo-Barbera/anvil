@@ -1,6 +1,7 @@
 import "server-only";
+import { row, rows } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { isRecord } from "../http";
-import { adminClient } from "../supabase/admin";
 import { shortTitle } from "../threads/title";
 import { costsOf, type Spent } from "./costs";
 import { joinedRecords, type RecipeRun } from "./runs";
@@ -86,19 +87,15 @@ async function timesOf(run: RecipeRun, declares: Awaited<ReturnType<typeof decla
 
 // The flows of the person and the project of a thread, and no others: a list of them, or the times of those it names.
 export async function flowHistory(threadId: string, { runs: ids, before }: Wanted) {
-  const { data: thread, error } = await adminClient()
-    .from("threads")
-    .select("owner_id, project_id, is_test")
-    .eq("id", threadId)
-    .single<{ owner_id: string; project_id: string | null; is_test: boolean }>();
-  if (error) throw new Error(`Loading the thread failed: ${error.code}`);
+  const thread = (await row<{ owner_id: string; project_id: string | null; is_test: boolean }>("Loading the thread", sql`
+    select owner_id, project_id, is_test from threads where id = ${threadId}`))!;
   if (!thread.project_id) return { runs: [] };
 
-  const own = adminClient().from("recipe_runs").select("*").eq("owner_id", thread.owner_id).eq("project_id", thread.project_id).is("hidden", false);
-  const newest = own.order("created_at", { ascending: false });
-  const asked = ids.length ? newest.in("id", ids) : (before ? newest.lt("created_at", before) : newest).eq("is_test", thread.is_test).limit(LISTED);
-  const { data: runs, error: failed } = await asked.returns<RecipeRun[]>();
-  if (failed) throw new Error(`Loading the flows failed: ${failed.code}`);
+  const wanted = ids.length
+    ? sql`and r.id = any(${ids}) order by r.created_at desc`
+    : sql`${before ? sql`and r.created_at < ${before}` : nothing} and r.is_test = ${thread.is_test} order by r.created_at desc limit ${LISTED}`;
+  const runs = await rows<RecipeRun>("Loading the flows", sql`
+    select r.* from recipe_runs r where r.owner_id = ${thread.owner_id} and r.project_id = ${thread.project_id} and not hidden(r) ${wanted}`);
   if (!ids.length) return { runs: runs.map(about) };
   const declares = await declaredBy(runs);
   return { runs: await Promise.all(runs.map((run) => timesOf(run, declares))) };

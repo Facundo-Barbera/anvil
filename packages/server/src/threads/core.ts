@@ -1,6 +1,9 @@
+import { call, row, rows } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { chooseModel } from "@anvil/protocol";
-import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
-import { CHOICE, changedChoice, choiceArgs, choiceOf, choiceOfProject } from "./choice";
+import { DatabaseError } from "../passing";
+import { changedChoice, choiceArgs, choiceOf } from "./choice";
+import { choiceOfProject } from "./stored-choice";
 import type {
   Actor,
   Caller,
@@ -40,39 +43,42 @@ export class ThreadError extends Error {
   }
 }
 
-export function toThreadError(error: PostgrestError) {
-  const rule = RULE_ERRORS.find((code) => code === error.message);
-  if (error.code === "P0001" && rule) {
-    return new ThreadError(rule, (error.details as ThreadState | null) || null, error);
-  }
-  if (/^(22|23502|23514)/.test(error.code)) return new ThreadError("invalid_input", null, error);
+function toThreadError(error: unknown) {
+  // The same question can work later, so it says nothing about the thread.
+  if (!(error instanceof DatabaseError) || error.passes) return error;
+  const rule = RULE_ERRORS.find((code) => code === error.rule);
+  if (error.code === "P0001" && rule) return new ThreadError(rule, (error.detail as ThreadState | null) || null, error);
+  if (/^(22|23502|23514)/.test(error.code ?? "")) return new ThreadError("invalid_input", null, error);
   return new ThreadError("internal", null, error);
 }
 
-// A thread with the messages that did not reach its agent yet.
-const THREAD = "*, machine_report, claude, models_used, undelivered:thread_messages(id, message, created_at)";
+export const ruled = <T>(work: Promise<T>): Promise<T> =>
+  work.catch((error) => {
+    throw toThreadError(error);
+  });
+
+// The messages that did not reach its agent yet.
+const UNDELIVERED = sql`
+  (select coalesce(json_agg(m order by m.created_at), '[]') from (
+    select id, message, created_at from thread_messages where thread_id = t.id and delivered_at is null and removed_at is null
+  ) m) as undelivered`;
 
 // The ones of a list say less, because a bot asks for it again and again: not their prompts and workflows, and of the Claude
 // account only what it is now.
-const LISTED = `id, title, project_id, state, state_version, waiting_for, response, outputs, failure, follow, settled_at, ${CHOICE}, machine_report, claude:next_claude, models_used, undelivered:thread_messages(id, message, created_at)`;
+const LISTED = sql`
+  t.id, t.title, t.project_id, t.state, t.state_version, t.waiting_for, t.response, t.outputs, t.failure, t.follow, t.settled_at, t.model, t.effort, t.fast,
+  machine_report(t) as machine_report, next_claude(t) as claude, models_used(t) as models_used, ${UNDELIVERED}`;
 
-export function createThreadCore(client: SupabaseClient) {
+const seenBy = (viewer: Actor) =>
+  viewer.kind === "system" ? nothing : viewer.kind === "bot" ? sql`and t.bot_id = ${viewer.id}` : sql`and t.owner_id = ${viewer.id}`;
+
+export function createThreadCore() {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
-    let query = client
-      .from("threads")
-      .select(THREAD)
-      .eq("id", threadId)
-      .is("hidden", false)
-      .is("undelivered.delivered_at", null)
-      .is("undelivered.removed_at", null)
-      .order("created_at", { referencedTable: "undelivered" });
-    if (viewer.kind === "bot") query = query.eq("bot_id", viewer.id);
-    if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
-
-    const { data, error } = await query.maybeSingle();
-    if (error) throw toThreadError(error);
-    if (!data) throw new ThreadError("not_found");
-    return data;
+    const thread = await ruled(row<Thread>("Loading the thread", sql`
+      select t.*, machine_report(t) as machine_report, claude(t) as claude, models_used(t) as models_used, ${UNDELIVERED}
+      from threads t where t.id = ${threadId} and not hidden(t) ${seenBy(viewer)}`));
+    if (!thread) throw new ThreadError("not_found");
+    return thread;
   }
 
   // While a recipe run is open, only the run continues its threads.
@@ -80,9 +86,8 @@ export function createThreadCore(client: SupabaseClient) {
     const thread = await get(threadId, viewer);
     const { recipe_run_id: runId, state } = thread;
     if (!runId) return thread;
-    const { data, error } = await client.from("recipe_runs").select("state").eq("id", runId).single<{ state: ThreadState }>();
-    if (error) throw toThreadError(error);
-    if (!["done", "failed", "canceled"].includes(data.state)) throw new ThreadError("owned_by_recipe", state);
+    const run = await ruled(row<{ state: ThreadState }>("Loading the run of the thread", sql`select state from recipe_runs where id = ${runId}`));
+    if (!["done", "failed", "canceled"].includes(run!.state)) throw new ThreadError("owned_by_recipe", state);
     return thread;
   }
 
@@ -90,8 +95,8 @@ export function createThreadCore(client: SupabaseClient) {
     get,
 
     async create(input: NewThread, caller: Caller): Promise<Thread> {
-      const choice = chooseModel(await choiceOfProject(client, input.project_id), input);
-      const create = () => client.rpc("create_thread", {
+      const choice = chooseModel(await choiceOfProject(input.project_id), input);
+      const create = () => call<Thread>("create_thread", {
         p_prompt: input.prompt,
         p_profile: "code",
         p_client_id: caller.kind === "bot" ? caller.id : null,
@@ -108,16 +113,17 @@ export function createThreadCore(client: SupabaseClient) {
         p_claude_account_id: input.claude_account_id,
         p_follow: input.follow,
       });
-      let { data, error } = await create();
-      // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
-      if (error?.code === "23505" && input.idempotency_key) ({ data, error } = await create());
-      if (error) throw toThreadError(error);
-      return data;
+      const made = create().catch((error) => {
+        // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
+        if (error instanceof DatabaseError && error.code === "23505" && input.idempotency_key) return create();
+        throw error;
+      });
+      return ruled(made);
     },
 
     async send(threadId: string, input: NewMessage, sender: Caller): Promise<SentMessage> {
       const thread = await getFree(threadId, sender);
-      const { data, error } = await client.rpc("send_message", {
+      return ruled(call<SentMessage>("send_message", {
         p_thread_id: threadId,
         p_message: input.message,
         p_actor_kind: sender.kind,
@@ -126,27 +132,18 @@ export function createThreadCore(client: SupabaseClient) {
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,
         p_follow: input.follow,
-      });
-      if (error) throw toThreadError(error);
-      return data;
+      }));
     },
 
     // Its owner only learns here whether the agent still had to read it, or that its worker has to say so.
     async remove(threadId: string, messageId: string, ownerId: string): Promise<"removed" | "removing" | "read"> {
       await getFree(threadId, { kind: "owner", id: ownerId });
-      const { data, error } = await client.rpc("remove_message", { p_thread_id: threadId, p_message_id: messageId, p_owner_id: ownerId });
-      if (error) throw toThreadError(error);
-      return data;
+      return ruled(call("remove_message", { p_thread_id: threadId, p_message_id: messageId, p_owner_id: ownerId }));
     },
 
     async isDelivered(messageId: string): Promise<boolean> {
-      const { data, error } = await client
-        .from("thread_messages")
-        .select("delivered_at")
-        .eq("id", messageId)
-        .single<Pick<SentMessage, "delivered_at">>();
-      if (error) throw toThreadError(error);
-      return data.delivered_at !== null;
+      const message = await ruled(row<Pick<SentMessage, "delivered_at">>("Loading the message", sql`select delivered_at from thread_messages where id = ${messageId}`));
+      return message!.delivered_at !== null;
     },
 
     async transition(
@@ -156,41 +153,24 @@ export function createThreadCore(client: SupabaseClient) {
       expectedVersion?: number,
     ): Promise<Thread> {
       if (actor.kind === "owner") await get(threadId, actor);
-      const { data, error } = await client.rpc("transition_thread", {
+      return ruled(call<Thread>("transition_thread", {
         p_thread_id: threadId,
         p_action: action,
         p_actor_kind: actor.kind,
         p_actor_id: actor.kind === "bot" ? actor.id : null,
         p_expected_version: expectedVersion,
         p_detail: detail,
-      });
-      if (error) throw toThreadError(error);
-      return data;
+      }));
     },
 
     async place(threadId: string, placing: Placing, caller: Caller): Promise<Thread> {
       await get(threadId, caller);
-      const { data, error } = await client.rpc("place_thread", { p_thread_id: threadId, p_place: placing, p_because: caller.kind });
-      if (error) throw toThreadError(error);
-      return data;
+      return ruled(call<Thread>("place_thread", { p_thread_id: threadId, p_place: placing, p_because: caller.kind }));
     },
 
-    async listOpen(viewer: Actor): Promise<ListedThread[]> {
-      let query = client
-        .from("threads")
-        .select(LISTED)
-        .in("state", ["queued", "running", "waiting"])
-        .is("hidden", false)
-        .is("undelivered.delivered_at", null)
-        .is("undelivered.removed_at", null)
-        .order("created_at", { referencedTable: "undelivered" })
-        .order("created_at");
-      if (viewer.kind === "bot") query = query.eq("bot_id", viewer.id);
-      if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
-
-      const { data, error } = await query.overrideTypes<ListedThread[], { merge: false }>();
-      if (error) throw toThreadError(error);
-      return data;
-    },
+    listOpen: (viewer: Actor) =>
+      ruled(rows<ListedThread>("Loading the open threads", sql`
+        select ${LISTED} from threads t
+        where t.state in ('queued', 'running', 'waiting') and not hidden(t) ${seenBy(viewer)} order by t.created_at`)),
   };
 }

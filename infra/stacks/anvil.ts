@@ -7,6 +7,7 @@ import { machineTags, passingFiles } from "@anvil/protocol";
 import { Access } from "../constructs/access";
 import { Backend } from "../constructs/backend";
 import { Data } from "../constructs/data";
+import { DatabaseAccess } from "../constructs/database-access";
 import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
@@ -54,6 +55,7 @@ export class AnvilStack extends Stack {
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
     const { database } = new Data(this, "Data", { vpc, access });
+    new DatabaseAccess(this, "DatabaseAccess", { vpc, database, caller: access.appRole });
     const domain = new URL(props.appUrl).hostname;
     const signIn = new SignIn(this, "SignIn", { name: "anvil", domain, caller: access.appRole });
     // The same once more, for the workflow "Sign-in", so that it signs in without touching anybody.

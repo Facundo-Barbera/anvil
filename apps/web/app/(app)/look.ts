@@ -1,4 +1,3 @@
-import { askDatabase } from "@anvil/protocol";
 import { useEffect, useRef } from "react";
 import type { Look } from "@/lib/look";
 import { openSession, sessionIn } from "@/lib/session-cookie";
@@ -43,7 +42,13 @@ export async function askAsMe<T>(name: string, args: Record<string, unknown>): P
   const mine = () => openSession(sessionIn(cookies()));
   if ((mine()?.endsAt ?? 0) - Date.now() < RENEW_MS && Date.now() - renewedAt >= RENEW_MS) await renewed();
   const { url, key } = supabaseConfig();
-  const response = await askDatabase({ url, apikey: key }, name, args, LOST_READ_MS, mine()?.token).catch(() => null);
+  const response = await fetch(new URL(`/rest/v1/rpc/${name}`, url), {
+    method: "POST",
+    cache: "no-store",
+    signal: AbortSignal.timeout(LOST_READ_MS),
+    headers: { apikey: key, "content-type": "application/json", authorization: `Bearer ${mine()?.token}` },
+    body: JSON.stringify(args),
+  }).catch(() => null);
   if (response && [401, 403].includes(response.status)) await renewed();
   return response?.ok ? await response.json().catch(() => null) : null;
 }

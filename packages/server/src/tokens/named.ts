@@ -1,5 +1,6 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { rows } from "../database/client";
+import { sql } from "../database/sql";
 import { stateOf, type TokenDates } from "./state";
 
 type Row = TokenDates & {
@@ -15,22 +16,17 @@ type Row = TokenDates & {
 };
 
 // The tokens that bots issued, newest first. Of those with the same bot and name, only the newest one can still work.
-export async function listNamedTokens(client: SupabaseClient, ownerId: string) {
+export async function listNamedTokens(ownerId: string) {
   const [tokens, projects] = await Promise.all([
-    client
-      .from("client_tokens")
-      .select("id, client_id, name, hint, project_ids, issued_by, created_at, expires_at, revoked_at, last_used_at, bot:clients(name)")
-      .eq("owner_id", ownerId)
-      .not("name", "is", null)
-      .order("created_at", { ascending: false })
-      .returns<Row[]>(),
-    client.from("projects").select("id, name").eq("owner_id", ownerId).order("name").returns<{ id: string; name: string }[]>(),
+    rows<Row>("Loading the tokens", sql`
+      select t.id, t.client_id, t.name, t.hint, t.project_ids, t.issued_by, t.created_at, t.expires_at, t.revoked_at, t.last_used_at, json_build_object('name', c.name) as bot
+      from client_tokens t join clients c on c.id = t.client_id
+      where t.owner_id = ${ownerId} and t.name is not null order by t.created_at desc`),
+    rows<{ id: string; name: string }>("Loading the projects", sql`select id, name from projects where owner_id = ${ownerId} and access_lost_at is null order by name`),
   ]);
-  const failure = tokens.error ?? projects.error;
-  if (failure) throw new Error(`The tokens could not be loaded: ${failure.code}`);
 
   const newest = new Map<string, Row>();
-  for (const token of tokens.data ?? []) {
+  for (const token of tokens) {
     const key = JSON.stringify([token.client_id, token.name]);
     if (!newest.has(key)) newest.set(key, token);
   }
@@ -38,7 +34,7 @@ export async function listNamedTokens(client: SupabaseClient, ownerId: string) {
     ...token,
     bot: bot.name,
     state: stateOf(token),
-    projects: (projects.data ?? []).filter(({ id }) => token.project_ids.includes(id)).map(({ name }) => name),
+    projects: projects.filter(({ id }) => token.project_ids.includes(id)).map(({ name }) => name),
   }));
 }
 

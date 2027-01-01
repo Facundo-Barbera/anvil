@@ -3,7 +3,7 @@ import type { UIMessage } from "ai/ui";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { attachmentsOf } from "@anvil/server/threads/prompt";
 import type { ModelUse } from "@anvil/server/threads/types";
-import type { listParts } from "@anvil/server/threads/parts";
+import type { Row } from "@anvil/server/threads/parts";
 import type { FilesToView } from "@/lib/files";
 import { usedInWords } from "../format";
 
@@ -85,7 +85,7 @@ function usedIn(used: ModelUse[], version: number) {
 
 export function messagesOf(
   { id, history, prompt, turns, used }: ThreadDetail,
-  rows: Awaited<ReturnType<typeof listParts>>,
+  rows: Row[],
   files: FilesToView,
 ): ThreadMessage[] {
   const turnOf = (version: number) => rows.filter((row) => row.state_version === version).map(({ part }) => part);

@@ -11,7 +11,6 @@ export type CostRow = {
   hours: { on: number; disk: number };
 };
 
-export const COST_COLUMNS = "runs_on, hourly_usd, hours";
 // A month on average. The page of the machines knows the month and divides by its hours, as AWS does.
 const MONTH_HOURS = 730;
 

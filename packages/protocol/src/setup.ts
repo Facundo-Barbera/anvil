@@ -1,4 +1,4 @@
-import { askDatabase, type Direct } from "./direct.js";
+import { askDirect, type Direct } from "./direct.js";
 
 // What there is to do until a machine works, in the order in which it happens. A thread has an EC2 machine, and a dev server
 // can have a task on Fargate.
@@ -48,7 +48,7 @@ export function setupReports(direct: Direct | undefined, { clean = (text) => tex
   let unsent = false;
   let sending: Promise<void> | null = null;
 
-  async function send({ key, ...database }: Direct) {
+  async function send(to: Direct) {
     await after;
     for (let failures = 0; unsent && failures < TRIES; ) {
       unsent = false;
@@ -60,8 +60,8 @@ export function setupReports(direct: Direct | undefined, { clean = (text) => tex
         began: now - began,
         ended: ended === undefined ? null : now - ended,
       }));
-      const args = { p_key: key, p_steps: steps, p_over: over, p_machine: machine };
-      if (await askDatabase(database, "report_setup", args, WITHIN).then(({ ok }) => ok, () => false)) continue;
+      const args = { p_steps: steps, p_over: over, p_machine: machine };
+      if (await askDirect(to, "report_setup", args, WITHIN).then(({ ok }) => ok, () => false)) continue;
       unsent = true;
       failures++;
       await new Promise((resolve) => setTimeout(resolve, failures * 500));

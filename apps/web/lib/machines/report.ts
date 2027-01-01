@@ -117,8 +117,9 @@ const prices = {
 
 const startOf = (month: string, later = 0) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + later, 1));
 
-type Answer = Report & { environments: { builds: number; hours: number }; servers: ServerHours };
-type Ask = (name: string, args: Record<string, unknown>) => Promise<Answer | null>;
+export type MonthArgs = { p_from: string; p_to: string; p_prices: unknown; p_view: unknown };
+export type MonthAnswer = Report & { environments: { builds: number; hours: number }; servers: ServerHours };
+type Ask = (name: "machines_as_me", args: MonthArgs) => Promise<MonthAnswer | null>;
 
 // The machines of a month, one page of them, and what the month cost. All of it is one question to the database, with the
 // session of who asks: the website does it for the page, and then the page by itself. Null when there is no answer.

@@ -53,12 +53,16 @@
       "includeEntryExports": true
     },
     "packages/server": {
+      "entry": [
+        "scripts/schema.mjs"
+      ],
       "includeEntryExports": true
     },
     "apps/backend": {
       "entry": [
         "src/index.ts",
-        "src/flows.ts"
+        "src/flows.ts",
+        "src/database.ts"
       ],
       "ignoreDependencies": [
         "@jitl/quickjs-wasmfile-release-sync"

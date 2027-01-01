@@ -1,4 +1,6 @@
 import "server-only";
+import { row, rows } from "../database/client";
+import { sql } from "../database/sql";
 import { createHash } from "node:crypto";
 import {
   advance,
@@ -21,8 +23,8 @@ import { botThreads } from "../mcp/threads";
 import { READS_GITHUB } from "../plans/flow";
 import { passingReason } from "../passing";
 import { connection } from "../router/server";
-import { adminClient } from "../supabase/admin";
-import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "../threads/choice";
+import { choiceArgs, wantsModel } from "../threads/choice";
+import { choiceOfThread } from "../threads/stored-choice";
 import { deliverDue } from "../webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { startRun, versionOf } from "./stored";
@@ -37,15 +39,8 @@ const promptOf = (run: RecipeRun, key: { job: string; name: string }, prompt: st
 
 type Project = StoredChoice & { id: string; repository: string | null; deliver_to_default: boolean };
 
-async function projectOf(run: Pick<RecipeRun, "project_id">) {
-  const { data, error } = await adminClient()
-    .from("projects")
-    .select(`id, repository, deliver_to_default, ${CHOICE}`)
-    .eq("id", run.project_id)
-    .single<Project>();
-  if (error) throw new Error(`Loading the project failed: ${error.code}`);
-  return data;
-}
+const projectOf = async (run: Pick<RecipeRun, "project_id">) =>
+  (await row<Project>("Loading the project", sql`select id, repository, deliver_to_default, model, effort, fast from projects where id = ${run.project_id}`))!;
 
 const describeChange = ({ kind, ...values }: RepositoryChange) => {
   const target = "number" in values ? `#${values.number}` : values.branch;
@@ -177,7 +172,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
   // What the step names wins. A thread that goes on keeps what it has where the step names nothing.
   async function choiceFor(wanted: WantedModel, continued?: string) {
     if (!continued) return chooseModel(ofRun, wanted);
-    return wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), continued), wanted) : null;
+    return wantsModel(wanted) ? chooseModel(await choiceOfThread(continued), wanted) : null;
   }
   return {
     github: (permissions) => gitHubOfScript(gitHubFor(run, project, repositories, permissions)),
@@ -264,7 +259,7 @@ export async function discardStaged(run: Extract<Wake, { kind: "discard" }>["run
   }
 }
 
-async function save(run: RecipeRun, state: string, rest: Record<string, unknown> = {}) {
+async function save(run: RecipeRun, state: string, rest: { p_outputs?: RecipeRun["outputs"]; p_failure?: string; p_failed_step?: string | null } = {}) {
   const saved = await call<boolean>("save_recipe_run", { p_run_id: run.id, p_state: state, ...rest });
   if (saved && state === "failed") later(() => discardStaged(run));
 }
@@ -290,12 +285,10 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
 
 // With a repository, all that is waited for in it, and otherwise what was not looked at for long enough.
 async function lookForEvents(repositories: RepositoryAccess | null, repository?: string, event?: string) {
-  const { data, error } = await adminClient()
-    .rpc("take_event_waits", { p_repository: repository ?? null, p_event: event ?? null })
-    .select("*, run:recipe_runs!inner(*)");
-  if (error) throw new Error(`Loading the events to look for failed: ${error.code}`);
+  const waits = await rows<RecipeRecord & { run: RecipeRun }>("Loading the events to look for", sql`
+    select w.*, to_json(r) as run from public.take_event_waits(p_repository => ${repository ?? null}, p_event => ${event ?? null}) w join recipe_runs r on r.id = w.run_id`);
   await Promise.all(
-    (data as unknown as (RecipeRecord & { run: RecipeRun })[]).map(async ({ run, job, name, options }) => {
+    waits.map(async ({ run, job, name, options }) => {
       if (!("event" in options)) return;
       const at = { p_run_id: run.id, p_job: job, p_name: name };
       try {

@@ -1,5 +1,6 @@
 import "server-only";
-import { adminClient } from "../supabase/admin";
+import { row } from "../database/client";
+import { sql } from "../database/sql";
 import { ThreadError } from "../threads/core";
 import type { Thread } from "../threads/types";
 import { planJsonSchema, type PlanError } from "./index";
@@ -16,16 +17,11 @@ export function turnPlans(changed: () => void) {
       stateVersion: number,
       content: Record<string, unknown>,
     ): Promise<PlanError[]> {
-      const { data, error } = await adminClient()
-        .from("threads")
-        .select("id, latest_plan_version")
-        .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "id" | "latest_plan_version">>();
-      if (error) throw new Error(`Loading the thread failed: ${error.code}`);
-      if (!data) return [];
+      const thread = await row<Pick<Thread, "id" | "latest_plan_version">>("Loading the thread", sql`select id, latest_plan_version from threads where id = ${threadId}`);
+      if (!thread) return [];
 
       try {
-        const result = await submitPlan(data, content, { kind: "system", stateVersion });
+        const result = await submitPlan(thread, content, { kind: "system", stateVersion });
         if (!result.ok) return result.errors;
       } catch (failure) {
         if (!(failure instanceof ThreadError)) throw failure;

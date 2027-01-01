@@ -1,6 +1,7 @@
 import "server-only";
+import { rows } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { ORIGIN, threadUrl } from "../mcp/links";
-import { adminClient } from "../supabase/admin";
 
 const RETRY_WINDOW = 23 * 3_600_000;
 
@@ -25,18 +26,12 @@ function write({ kind, thread_id: threadId, thread }: Notice) {
 }
 
 export async function emailNotices() {
-  const admin = adminClient();
-  const { data, error } = await admin
-    .from("notices")
-    .select("id, thread_id, kind, thread:threads(title, is_test, rehearsed_recipient, owner_id)")
-    .in("kind", ["long_task", "save_failed"])
-    .is("emailed_at", null)
-    .is("recipient", null)
-    .gt("created_at", new Date(Date.now() - RETRY_WINDOW).toISOString())
-    .order("id")
-    .returns<Notice[]>();
-  if (error) throw new Error(`Loading the notices to email failed: ${error.code}`);
-  if (!data.length) return;
+  const notices = await rows<Notice>("Loading the notices to email", sql`
+    select n.id, n.thread_id, n.kind, json_build_object('title', t.title, 'is_test', t.is_test, 'rehearsed_recipient', t.rehearsed_recipient, 'owner_id', t.owner_id) as thread
+    from notices n join threads t on t.id = n.thread_id
+    where n.kind in ('long_task', 'save_failed') and n.emailed_at is null and n.recipient is null
+      and n.created_at > ${new Date(Date.now() - RETRY_WINDOW).toISOString()} order by n.id`);
+  if (!notices.length) return;
 
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.ANVIL_EMAIL_FROM?.trim();
@@ -46,22 +41,16 @@ export async function emailNotices() {
   }
 
   // To the address that the owner of the thread wrote in Settings.
-  const people = await admin
-    .from("people")
-    .select("user_id, notice_email")
-    .in("user_id", data.map(({ thread }) => thread.owner_id))
-    .returns<{ user_id: string; notice_email: string | null }[]>();
-  if (people.error) throw new Error(`Loading the addresses of the notices failed: ${people.error.code}`);
-  const addresses = new Map(people.data.map(({ user_id, notice_email }) => [user_id, notice_email]));
+  const people = await rows<{ user_id: string; notice_email: string | null }>("Loading the addresses of the notices", sql`
+    select user_id, notice_email from people where user_id = any(${notices.map(({ thread }) => thread.owner_id)})`);
+  const addresses = new Map(people.map(({ user_id, notice_email }) => [user_id, notice_email]));
 
-  const record = async (id: number, change: { recipient: "owner" | "nobody"; emailed_at?: string }) => {
-    const { error } = await admin.from("notices").update(change).eq("id", id);
-    if (error) throw new Error(`Notice ${id} was handled but not recorded: ${error.code}`);
-  };
+  const record = (id: number, recipient: "owner" | "nobody") =>
+    rows(`Recording the notice ${id}`, sql`update notices set recipient = ${recipient} ${recipient === "owner" ? sql`, emailed_at = now()` : nothing} where id = ${id}`);
 
   async function send(notice: Notice) {
     const to = notice.thread.rehearsed_recipient ?? addresses.get(notice.thread.owner_id);
-    if (notice.thread.is_test || !to) return record(notice.id, { recipient: "nobody" });
+    if (notice.thread.is_test || !to) return record(notice.id, "nobody");
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -75,11 +64,11 @@ export async function emailNotices() {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Resend answered ${response.status} to notice ${notice.id}`);
-    await record(notice.id, { recipient: "owner", emailed_at: new Date().toISOString() });
+    await record(notice.id, "owner");
   }
 
   // One at a time for Resend. An address that it refuses does not hold back the notices of other people.
   const failed: string[] = [];
-  for (const notice of data) await send(notice).catch((error) => failed.push(error instanceof Error ? error.message : "unknown"));
+  for (const notice of notices) await send(notice).catch((error) => failed.push(error instanceof Error ? error.message : "unknown"));
   if (failed.length) throw new Error(failed.join(". "));
 }

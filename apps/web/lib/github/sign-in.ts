@@ -3,9 +3,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { GitHubUser } from "@anvil/protocol";
 import { gitHubClient } from "@anvil/server/github/client";
 import { ORIGIN } from "@anvil/server/mcp/links";
+import { addPerson, keepLogin, personOnGitHub } from "@anvil/server/people";
 import { connection } from "@anvil/server/router/server";
 import { startSession, userWith } from "@/lib/start-session";
-import { adminClient } from "@anvil/server/supabase/admin";
 
 const CALLBACK = `${ORIGIN}/api/github/callback`;
 
@@ -28,16 +28,12 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 
 // People are found only by their number on GitHub. The address of a new one is made from it and gets no email.
 async function findOrMake({ id, login }: GitHubUser) {
-  const admin = adminClient();
-  const found = await admin.from("people").select("user_id, email").eq("github_id", id).maybeSingle<{ user_id: string; email: string | null }>();
-  if (found.error) throw new Error(`Looking for the person failed: ${found.error.code}`);
-  const known = found.data;
+  const known = await personOnGitHub(id);
   if (known && !known.email) throw new Error("Loading the person failed: no address");
   const email = known?.email ?? `${id}@github.anvil.bixku.dev`;
   const userId = known?.user_id ?? (await userWith(email));
   if (!known) {
-    const made = await admin.from("people").upsert({ user_id: userId, github_id: id, github_login: login, email }, { onConflict: "user_id", ignoreDuplicates: true });
-    if (made.error) throw new Error(`Storing the person failed: ${made.error.code}`);
+    await addPerson({ userId, gitHubId: id, login, email });
   }
   return { userId, email };
 }
@@ -50,12 +46,7 @@ export async function finishSignIn({ code, state, kept }: { code: string; state:
   const { sealed, ...user } = await repositories.exchangeCode({ code, verifier, redirectUri: CALLBACK });
   const { userId, email } = await findOrMake(user);
   await repositories.keepTokens(userId, sealed);
-  // From here on GitHub says what they reach, and no longer the accounts from before.
-  const { error } = await adminClient()
-    .from("people")
-    .update({ github_login: user.login, legacy_accounts: [], updated_at: new Date().toISOString() })
-    .eq("user_id", userId);
-  if (error) throw new Error(`Updating the person failed: ${error.code}`);
+  await keepLogin(userId, user.login);
   await startSession(email);
   return true;
 }

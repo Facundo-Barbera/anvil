@@ -1,16 +1,13 @@
 import "server-only";
-import { serverClient } from "@/lib/supabase/server";
+import { call, rows } from "@anvil/server/database/client";
+import { sql } from "@anvil/server/database/sql";
+import { passkeyTime } from "@/lib/delegation/passkey-time";
+import { refusalOf } from "@anvil/server/passing";
 import { unexpired, type WriteGrant } from "@anvil/server/github/write-grants";
 
-export async function listActiveWriteGrants(): Promise<WriteGrant[]> {
-  const { data, error } = await (await serverClient())
-    .from("repository_write_grants")
-    .select("id, project_id, client_id, granted_at, expires_at")
-    .is("revoked_at", null)
-    .returns<WriteGrant[]>();
-  if (error) throw new Error(`Write access could not be loaded: ${error.code}`);
-  return data.filter(unexpired);
-}
+export const listActiveWriteGrants = async (ownerId: string) =>
+  (await rows<WriteGrant>("Loading the write access", sql`
+    select id, project_id, client_id, granted_at, expires_at from repository_write_grants where owner_id = ${ownerId} and revoked_at is null`)).filter(unexpired);
 
 const grantErrors = [
   "passkey_required",
@@ -21,27 +18,20 @@ const grantErrors = [
 ] as const;
 export type GrantWriteError = (typeof grantErrors)[number];
 
-export async function grantWrite(input: {
-  projectId: string;
-  clientId: string;
-  expiresAt: Date | null;
-}): Promise<GrantWriteError | null> {
-  const { error } = await (await serverClient()).rpc("grant_repository_write", {
-    target_project: input.projectId,
-    target_client: input.clientId,
-    new_expiry: input.expiresAt?.toISOString() ?? null,
-  });
-  if (!error) return null;
+export const grantWrite = async (
+  ownerId: string,
+  { projectId, clientId, expiresAt }: { projectId: string; clientId: string; expiresAt: Date | null },
+): Promise<GrantWriteError | null> =>
+  call("grant_repository_write", {
+    p_owner: ownerId, p_project: projectId, p_client: clientId, p_expires_at: expiresAt?.toISOString() ?? null, p_passkey_at: (await passkeyTime())?.toISOString() ?? null,
+  }, "Granting write access").then(
+    () => null,
+    (error) => {
+      const known = grantErrors.find((code) => code === refusalOf(error).rule);
+      if (known) return known;
+      throw error;
+    },
+  );
 
-  const known = grantErrors.find((code) => code === error.message);
-  if (known) return known;
-  throw new Error(`Write access could not be granted: ${error.code}`);
-}
-
-export async function revokeWrite(grantId: string): Promise<boolean> {
-  const { data, error } = await (await serverClient()).rpc("revoke_repository_write", {
-    target_grant: grantId,
-  });
-  if (error) throw new Error(`Write access could not be revoked: ${error.code}`);
-  return data === true;
-}
+export const revokeWrite = async (ownerId: string, grantId: string) =>
+  call<boolean>("revoke_repository_write", { p_owner: ownerId, p_grant: grantId, p_passkey_at: (await passkeyTime())?.toISOString() ?? null }, "Revoking write access");

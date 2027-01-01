@@ -11,7 +11,6 @@ import { runsOfPlan } from "@anvil/server/plans/run";
 import { flowInWords } from "@anvil/server/plans/streams";
 import { listDecisions, readApproval, readPlannedThread, readRemarks, readResponse } from "@anvil/server/plans/threads";
 import { requireAccess } from "@/lib/session";
-import { serverClient } from "@/lib/supabase/server";
 import { choiceOf } from "@anvil/server/threads/choice";
 import { Revalidate } from "../../revalidate";
 import { When } from "../../threads/when";
@@ -33,11 +32,13 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const owner = await requireAccess("passkey");
   const { thread: id } = await params;
   const { version: requested, from } = await searchParams;
-  const [thread, versions, decisions] = await Promise.all([readPlannedThread(owner.id, id), threads.planVersions(id), listDecisions(id)]);
+  const thread = await readPlannedThread(owner.id, id);
+  if (!thread) notFound();
+  const [versions, decisions] = await Promise.all([threads.planVersions(id), listDecisions(id)]);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
-  const plan = shown && (await readPlan(await serverClient(), id, shown.version));
+  const plan = shown && (await readPlan(id, shown.version));
   // One without a type was never a plan, see lib/plans/threads.ts.
-  if (!thread || !plan || !plan.spec.plan_type) notFound();
+  if (!plan || !plan.spec.plan_type) notFound();
   // Before the decision there is no work to show.
   const [work, response, approval] =
     thread.waiting_for === "approval" ? [null, null, null] : await Promise.all([threads.get(owner.id, id), readResponse(id), readApproval(id)]);

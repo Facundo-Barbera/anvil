@@ -15,11 +15,13 @@
 - apps/web: pages, and the routes that only pages ask. Vercel counts its
   CPU, so who has no session gets a file or a redirect of next.config.ts.
   What goes on without a page is in apps/backend, and web only wakes it
-  with wake of packages/server. What asks all the time asks a database
-  function with askDatabase of packages/protocol
+  with wake of packages/server. What a machine asks all
+  the time goes to apps/backend with askDirect of packages/protocol
 - apps/backend: the two functions on AWS: one answers MCP, machines, the
   GitHub proxy and webhooks of GitHub, and the other does the flows. apps/web sends the public addresses on
-- packages/server: what web and backend share, anything that reads Supabase
+- packages/server: what web and backend share, anything that asks the
+  database. Always with database/client.ts, and every question says whose
+  data it wants: nothing behind it checks that again
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on

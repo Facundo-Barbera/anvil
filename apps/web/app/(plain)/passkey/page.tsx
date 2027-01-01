@@ -10,7 +10,7 @@ import { SignOut } from "@/app/sign-out";
 import { listPasskeys } from "@/lib/cognito/sign-in";
 import { POOL } from "@/lib/cognito/switch";
 import { requireAccess } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
+import { findPerson } from "@anvil/server/people";
 import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
@@ -23,11 +23,7 @@ async function passkeysOfSupabase() {
 
 export default async function Passkey() {
   const { access, email, id: userId } = await requireAccess("code", "passkey");
-  const [passkeys, { data: person, error: unknown }] = await Promise.all([
-    POOL ? listPasskeys() : passkeysOfSupabase(),
-    adminClient().from("people").select("github_login").eq("user_id", userId).maybeSingle<{ github_login: string | null }>(),
-  ]);
-  if (unknown) throw new Error(`The person could not be loaded: ${unknown.code}`);
+  const [passkeys, person] = await Promise.all([POOL ? listPasskeys() : passkeysOfSupabase(), findPerson(userId)]);
 
   return (
     <>

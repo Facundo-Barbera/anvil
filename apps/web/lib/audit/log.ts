@@ -1,6 +1,7 @@
 import "server-only";
+import { rows } from "@anvil/server/database/client";
+import { nothing, sql } from "@anvil/server/database/sql";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 
 type TokenAction = "token_issued" | "token_revoked";
@@ -42,22 +43,14 @@ export type AuditEntry = {
 const AUDIT_PAGE = 50;
 
 export async function listAudit(owner: Pick<Owner, "id" | "email">, filter: { threadId?: string; before?: number } = {}) {
-  let query = adminClient()
-    .from("audit_log")
-    .select(
-      "id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id, recipe_run_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url",
-    )
-    .eq("owner_id", owner.id)
-    .order("id", { ascending: false })
-    .limit(AUDIT_PAGE + 1);
-  if (filter.threadId) query = query.eq("thread_id", filter.threadId);
-  if (filter.before) query = query.lt("id", filter.before);
+  const found = await rows<Omit<AuditEntry, "mine">>("Loading the audit log", sql`
+    select id, occurred_at, action, actor_kind, actor_id, actor_name, on_behalf_of, delegation_id, project_name, client_name, thread_id, thread_client_id,
+      recipe_run_id, plan_version, plan_sha256, note, write_grant_id, repository, branch, pull_request_url
+    from audit_log where owner_id = ${owner.id} ${filter.threadId ? sql`and thread_id = ${filter.threadId}` : nothing} ${filter.before ? sql`and id < ${filter.before}` : nothing}
+    order by id desc limit ${AUDIT_PAGE + 1}`);
 
-  const { data, error } = await query.returns<Omit<AuditEntry, "mine">[]>();
-  if (error) throw new Error(`The audit log could not be loaded: ${error.code}`);
-
-  const entries = data.slice(0, AUDIT_PAGE).map((entry) => ({ ...entry, mine: entry.actor_kind === "bot" || entry.actor_id === owner.email }));
-  return { entries, next: data.length > AUDIT_PAGE ? entries[entries.length - 1].id : null };
+  const entries = found.slice(0, AUDIT_PAGE).map((entry) => ({ ...entry, mine: entry.actor_kind === "bot" || entry.actor_id === owner.email }));
+  return { entries, next: found.length > AUDIT_PAGE ? entries[entries.length - 1].id : null };
 }
 
 function who({ actor_kind, actor_name, mine }: AuditEntry) {

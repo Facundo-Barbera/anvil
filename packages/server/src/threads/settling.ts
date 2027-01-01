@@ -1,6 +1,7 @@
 import "server-only";
+import { call, rows } from "../database/client";
+import { sql } from "../database/sql";
 import type { RepositoryAccess } from "../github/service";
-import { adminClient } from "../supabase/admin";
 
 type Delivered = {
   id: string;
@@ -12,21 +13,13 @@ type Delivered = {
   delivered: { branch: string; commit: string };
 };
 
-async function call(name: string, args: Record<string, unknown> = {}) {
-  const { data, error } = await adminClient().rpc(name, args);
-  if (error) throw new Error(`${name} failed: ${error.code}`);
-  return data;
-}
-
 // The database says which changes may have landed by now, and settles the threads whose change did.
 export async function lookForLandings(repositories: RepositoryAccess | null) {
   if (!repositories) return;
-  const { data, error } = await adminClient()
-    .rpc("landings_due")
-    .select("id, owner_id, state_version, updated_at, repository, landing_checked_at, delivered:outputs->delivery");
-  if (error) throw new Error(`Loading the changes to look for failed: ${error.code}`);
+  const due = await rows<Delivered>("Loading the changes to look for", sql`
+    select id, owner_id, state_version, updated_at, repository, landing_checked_at, outputs->'delivery' as delivered from public.landings_due()`);
   await Promise.all(
-    [...Map.groupBy(data as unknown as Delivered[], ({ owner_id, repository }) => `${owner_id} ${repository}`).values()].map(async (threads) => {
+    [...Map.groupBy(due, ({ owner_id, repository }) => `${owner_id} ${repository}`).values()].map(async (threads) => {
       const { owner_id, repository } = threads[0];
       try {
         const landings = await repositories.landings(owner_id, repository, threads.map(({ delivered, updated_at }) => ({ ...delivered, endedAt: updated_at })));
@@ -48,6 +41,7 @@ export async function lookForLandings(repositories: RepositoryAccess | null) {
 export const settleAfterDays = (ownerId: string): Promise<number | null> => call("settle_after_days", { p_owner_id: ownerId });
 
 export async function setSettleAfterDays(ownerId: string, days: number | null) {
-  const { error } = await adminClient().from("account_settings").upsert({ owner_id: ownerId, settle_after_days: days });
-  if (error) throw new Error(`Saving the days failed: ${error.code}`);
+  await rows("Saving the days", sql`
+    insert into account_settings (owner_id, settle_after_days) values (${ownerId}, ${days})
+    on conflict (owner_id) do update set settle_after_days = excluded.settle_after_days`);
 }

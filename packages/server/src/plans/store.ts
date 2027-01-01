@@ -1,9 +1,10 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { adminClient } from "../supabase/admin";
+import { call, row, rows } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { chooseModel } from "@anvil/protocol";
-import { choiceArgs, choiceOfProject } from "../threads/choice";
-import { toThreadError } from "../threads/core";
+import { choiceArgs } from "../threads/choice";
+import { choiceOfProject } from "../threads/stored-choice";
+import { ruled } from "../threads/core";
 import type { Actor, Caller, Thread, ThreadAccess } from "../threads/types";
 import { buildPlan, type PlanContent, type PlanError, type PlanSection, type PlanSpec } from "./index";
 
@@ -28,38 +29,16 @@ export type SubmitResult =
   | { ok: true; thread: Thread; version: number; sha256: string }
   | { ok: false; errors: PlanError[] };
 
-export async function readPlan(
-  client: SupabaseClient,
-  threadId: string,
-  version?: number,
-): Promise<StoredPlan | null> {
-  let query = client
-    .from("plans")
-    .select("thread_id, version, spec, html, sha256, summary, sections, created_at, created_by_kind")
-    .eq("thread_id", threadId);
-  if (version !== undefined) query = query.eq("version", version);
+// Who asks has looked up the thread as theirs, because a plan is as visible as its thread.
+export const readPlan = (threadId: string, version?: number) =>
+  row<StoredPlan>("Loading the plan", sql`
+    select thread_id, version, spec, html, sha256, summary, sections, created_at, created_by_kind from plans
+    where thread_id = ${threadId} ${version === undefined ? nothing : sql`and version = ${version}`} order by version desc limit 1`);
 
-  const { data, error } = await query
-    .order("version", { ascending: false })
-    .limit(1)
-    .maybeSingle<StoredPlan>();
-  if (error) throw new Error(`The plan could not be loaded: ${error.code}`);
-  return data;
-}
-
-export async function listPlanVersions(
-  client: SupabaseClient,
-  threadId: string,
-): Promise<StoredPlanVersion[]> {
-  const { data, error } = await client
-    .from("plans")
-    .select("version, sha256, created_at, created_by_kind, created_by:clients!created_by_id(name)")
-    .eq("thread_id", threadId)
-    .order("version", { ascending: false })
-    .returns<StoredPlanVersion[]>();
-  if (error) throw new Error(`The plan versions could not be loaded: ${error.code}`);
-  return data;
-}
+export const listPlanVersions = (threadId: string) =>
+  rows<StoredPlanVersion>("Loading the plan versions", sql`
+    select p.version, p.sha256, p.created_at, p.created_by_kind, case when c.id is not null then json_build_object('name', c.name) end as created_by
+    from plans p left join clients c on c.id = p.created_by_id where p.thread_id = ${threadId} order by p.version desc`);
 
 export type Submitter = Caller | { kind: "system"; stateVersion: number };
 
@@ -81,7 +60,7 @@ export async function submitPlan(
   });
   if (!plan.ok) return plan;
 
-  const { data, error } = await adminClient().rpc("submit_plan", {
+  const submitted = await ruled(call<Thread>("submit_plan", {
     p_thread_id: thread.id,
     p_version: version,
     p_spec: plan.spec,
@@ -92,9 +71,8 @@ export async function submitPlan(
     p_actor_kind: actor.kind,
     p_actor_id: actor.kind === "bot" ? actor.id : null,
     p_state_version: actor.kind === "system" ? actor.stateVersion : null,
-  });
-  if (error) throw toThreadError(error);
-  return { ok: true, thread: data, version, sha256: plan.sha256 };
+  }));
+  return { ok: true, thread: submitted, version, sha256: plan.sha256 };
 }
 
 // What the thread of such a plan reads before the plan itself, once it has something to do.
@@ -115,9 +93,9 @@ export async function createPlan({ id, ownerId, clientId, project, mayWrite, ide
   const plan = buildPlan({ ...content, identity: { thread_id: id, plan_version: 1 } });
   if (!plan.ok) return plan;
 
-  const client = adminClient();
   const access: ThreadAccess = !project?.repository ? "none" : mayWrite ? "write" : "read";
-  const { data, error } = await client.rpc("create_plan", {
+  // With a key that was used before, this is the plan as it is by now.
+  const thread = await ruled(call<Thread>("create_plan", {
     p_thread_id: id,
     p_owner_id: ownerId,
     p_client_id: clientId,
@@ -132,10 +110,7 @@ export async function createPlan({ id, ownerId, clientId, project, mayWrite, ide
     p_sha256: plan.sha256,
     p_summary: plan.summary,
     p_sections: plan.sections,
-    ...choiceArgs(chooseModel(await choiceOfProject(client, project?.id), {})),
-  });
-  if (error) throw toThreadError(error);
-  // With a key that was used before, this is the plan as it is by now.
-  const thread = data as Thread;
+    ...choiceArgs(chooseModel(await choiceOfProject(project?.id), {})),
+  }));
   return { ok: true, thread, version: thread.latest_plan_version!, sha256: thread.latest_plan_sha256! };
 }

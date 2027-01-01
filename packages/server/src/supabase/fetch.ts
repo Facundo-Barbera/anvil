@@ -5,9 +5,7 @@ import { tellTrouble } from "../trouble";
 // The library waits 1, 2 and 4 s before it repeats a read that failed. A connection that broke while nothing was
 // asked works again at once, so this repeats it first, without a person noticing.
 const PAUSES = [0, 50, 250];
-// Nothing else ends the waiting before 5 minutes. A question to the database that was not answered by now is given up
-// and never repeated here: the database goes on with it, also past its own limit of 8 s when it waits for its disk or its
-// memory, so asking again makes a slow moment longer for everyone. Whoever asked decides when to ask again.
+// Nothing else ends the waiting before 5 minutes.
 const LOST_MS = 10_000;
 // The keys that check a session come from the sign-in service, cost nothing, and every request can wait for them.
 const LOST_TRIES = 2;
@@ -78,37 +76,6 @@ function renew(input: RequestInfo | URL, init: RequestInit, token: string) {
   return asked.then((response) => response.clone());
 }
 
-// Each question that the database has at the same moment as others takes a process of its own there, and with more than about 15
-// the server has no memory left and stands still: on 2027-01-01 it did with 18. So a page or a flow that asks many things at
-// once asks two at a time, and the next one as soon as one is answered, which takes some 50 ms. AWS has an instance of its own for
-// each call, so there it is one. One that waited for a second is asked anyway, so that nothing hangs behind a question without an
-// answer.
-const AT_ONCE = process.env.AWS_LAMBDA_FUNCTION_NAME ? 1 : 2;
-const TURN_MS = 1_000;
-let asking = 0;
-const queue = new Set<() => void>();
-
-async function myTurn() {
-  if (asking >= AT_ONCE) {
-    await new Promise<void>((resolve) => {
-      const go = () => {
-        clearTimeout(patience);
-        queue.delete(go);
-        resolve();
-      };
-      const patience = setTimeout(go, TURN_MS);
-      queue.add(go);
-    });
-  }
-  asking += 1;
-}
-
-function nextTurn() {
-  asking -= 1;
-  const [next] = queue;
-  if (asking < AT_ONCE) next?.();
-}
-
 async function asked(input: RequestInfo | URL, init?: RequestInit) {
   if (["GET", "HEAD"].includes(init?.method ?? "GET")) return read(input, init);
   if (init && typeof init.body === "string" && String(input).includes("grant_type=refresh_token")) return renew(input, init, init.body);
@@ -117,8 +84,6 @@ async function asked(input: RequestInfo | URL, init?: RequestInit) {
 }
 
 export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit) {
-  const queues = pathOf(input).startsWith("/rest/");
-  if (queues) await myTurn();
   const from = performance.now();
   let failed = true;
   try {
@@ -126,7 +91,6 @@ export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit
     failed = response.status >= 500;
     return response;
   } finally {
-    if (queues) nextTurn();
     const ms = performance.now() - from;
     timed.call(ms);
     if (!init?.signal?.aborted && (failed || ms > SLOW_MS)) tellTrouble();

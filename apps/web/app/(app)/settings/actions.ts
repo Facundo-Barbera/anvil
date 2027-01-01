@@ -1,5 +1,7 @@
 "use server";
 
+import { call, rows } from "@anvil/server/database/client";
+import { sql } from "@anvil/server/database/sql";
 import { chooseModel, defaultChoice, ModelChoiceError, type ModelChoice } from "@anvil/protocol";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -22,9 +24,8 @@ import { addSecret, removeSecret, replaceSecret, SecretError } from "@anvil/serv
 import { connection } from "@anvil/server/router/server";
 import { ServerError, type DevServers } from "@anvil/server/servers";
 import { requireAccess, type Owner } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
-import { serverClient } from "@/lib/supabase/server";
-import { chooseForProject } from "@anvil/server/threads/choice";
+import { refusalOf } from "@anvil/server/passing";
+import { chooseForProject } from "@anvil/server/threads/stored-choice";
 import { wantedModel } from "@anvil/server/threads/wanted-model";
 import { setSettleAfterDays } from "@anvil/server/threads/settling";
 import { botHandle } from "@anvil/server/tokens/bot-name";
@@ -65,12 +66,16 @@ async function change(name: string, work: (owner: Owner) => Promise<ActionResult
   }
 }
 
-function insertResult(kind: string, error: { code: string } | null): ActionResult {
-  if (!error) return {};
-  if (error.code === "23505") return { error: `A ${kind} with that name already exists.` };
-  if (error.code === "23514") return { error: "That name or repository is not valid." };
-  throw new Error(error.code);
-}
+const added = (kind: string, work: Promise<unknown>): Promise<ActionResult> =>
+  work.then(
+    () => ({}),
+    (error) => {
+      const { code } = refusalOf(error);
+      if (code === "23505") return { error: `A ${kind} with that name already exists.` };
+      if (code === "23514") return { error: "That name or repository is not valid." };
+      throw error;
+    },
+  );
 
 function lastDay(form: FormData) {
   const until = form.get("until");
@@ -171,40 +176,35 @@ export async function stopServer(projectId: string) {
 }
 
 export async function addBot(form: FormData) {
-  return change("Adding a bot", async () => {
-    const { error } = await (await serverClient())
-      .from("clients")
-      .insert({ name: botHandle(written(form, "name")) });
-    return insertResult("bot", error);
-  });
+  return change("Adding a bot", ({ id }) =>
+    added("bot", rows("Adding the bot", sql`insert into clients (owner_id, name) values (${id}, ${botHandle(written(form, "name"))})`)),
+  );
 }
 
 export async function issueToken(clientId: string) {
-  return change("Issuing a token", async () => {
+  return change("Issuing a token", async ({ id }) => {
     const { token, hash, hint } = createToken();
-    const { error } = await (await serverClient()).rpc("issue_client_token", {
-      target_client: clientId,
-      new_hash: hash,
-      new_hint: hint,
-    });
-    if (error?.message === "passkey_required") return { error: OLD_PASSKEY };
-    if (error) throw new Error(error.code);
+    const passkeyAt = (await passkeyTime())?.toISOString() ?? null;
+    try {
+      await call("issue_client_token", { p_owner: id, p_client: clientId, p_hash: hash, p_hint: hint, p_passkey_at: passkeyAt }, "Issuing the token");
+    } catch (error) {
+      if (refusalOf(error).rule === "passkey_required") return { error: OLD_PASSKEY };
+      throw error;
+    }
     return { token };
   });
 }
 
 export async function revokeToken(clientId: string) {
-  return change("Revoking a token", async () => {
-    const { error } = await (await serverClient()).rpc("revoke_client_token", { target_client: clientId });
-    if (error) throw new Error(error.code);
+  return change("Revoking a token", async ({ id }) => {
+    await call("revoke_client_token", { p_owner: id, p_client: clientId, p_passkey_at: (await passkeyTime())?.toISOString() ?? null }, "Revoking the token");
     return {};
   });
 }
 
 export async function revokeNamedToken(tokenId: string) {
-  return change("Revoking a token", async () => {
-    const { error } = await (await serverClient()).rpc("revoke_named_token", { target_token: tokenId });
-    if (error) throw new Error(error.code);
+  return change("Revoking a token", async ({ id }) => {
+    await call("revoke_named_token", { p_owner: id, p_token: tokenId }, "Revoking the token");
     return {};
   });
 }
@@ -219,15 +219,15 @@ export async function removeWebhook(clientId: string, endpointId: string) {
 }
 
 export async function grantWriteAccess(projectId: string, clientId: string, form: FormData) {
-  return change("Granting write access", async () => {
-    const failure = await grantWrite({ projectId, clientId, expiresAt: lastDay(form) });
+  return change("Granting write access", async ({ id }) => {
+    const failure = await grantWrite(id, { projectId, clientId, expiresAt: lastDay(form) });
     return failure ? { error: writeErrors[failure] } : {};
   });
 }
 
 export async function revokeWriteAccess(grantId: string) {
-  return change("Revoking write access", async () => {
-    await revokeWrite(grantId);
+  return change("Revoking write access", async ({ id }) => {
+    await revokeWrite(id, grantId);
     return {};
   });
 }
@@ -264,6 +264,6 @@ export async function revokeApproval(delegationId: string) {
 export async function chooseModelOf(project: string, wanted: ModelChoice) {
   return change("Choosing the model of a project", async ({ id }) => {
     const choice = chooseModel(defaultChoice, z.object(wantedModel).parse(wanted));
-    return (await chooseForProject(adminClient(), id, project, choice)) ? {} : { error: "There is no such project." };
+    return (await chooseForProject(id, project, choice)) ? {} : { error: "There is no such project." };
   });
 }

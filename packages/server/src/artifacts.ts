@@ -1,10 +1,12 @@
 import "server-only";
+import { rows } from "./database/client";
+import { nothing, sql } from "./database/sql";
 import { z } from "zod";
 import { answeredAs } from "./file-kind";
 import { once } from "./once";
+import { refusalOf } from "./passing";
 import type { AwsAccess } from "./router/aws";
 import { presigner } from "./router/presign";
-import { adminClient } from "./supabase/admin";
 import { artifactKey, attachmentKey, type Attachment, type NewArtifact } from "@anvil/protocol";
 
 const LINK_SECONDS = 300;
@@ -26,7 +28,6 @@ const newArtifact = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
-export const ARTIFACT_COLUMNS = "seq, id, name, type, size, sha256";
 export type StoredArtifact = NewArtifact & { seq: number };
 
 export type ArtifactPage = {
@@ -80,29 +81,24 @@ export function artifactStore(access: AwsAccess, bucket: string) {
         new HeadObjectCommand({ Bucket: bucket, Key: artifactKey(threadId, artifact.data.id) }),
       );
       if (ContentLength !== artifact.data.size) return false;
-      const { error } = await adminClient()
-        .from("artifacts")
-        .insert({ ...artifact.data, thread_id: threadId });
-      if (error && error.code !== "23505") throw new Error(`Storing the artifact failed: ${error.code}`);
+      const { id, name, type, size, sha256 } = artifact.data;
+      await rows("Storing the artifact", sql`
+        insert into artifacts (id, thread_id, name, type, size, sha256) values (${id}, ${threadId}, ${name}, ${type}, ${size}, ${sha256})`).catch((error) => {
+        if (refusalOf(error).code !== "23505") throw error;
+      });
       return true;
     },
 
     async list(threadId: string, { type, cursor }: { type?: string; cursor?: string }): Promise<ArtifactPage> {
-      let query = adminClient()
-        .from("artifacts")
-        .select(ARTIFACT_COLUMNS)
-        .eq("thread_id", threadId)
-        .order("seq")
-        .limit(PAGE_SIZE + 1);
-      if (type) query = query.eq("type", type);
-      if (cursor && /^\d{1,18}$/.test(cursor)) query = query.gt("seq", cursor);
-      const { data, error } = await query.returns<StoredArtifact[]>();
-      if (error) throw new Error(`Listing the artifacts failed: ${error.code}`);
+      const found = await rows<StoredArtifact>("Listing the artifacts", sql`
+        select seq, id, name, type, size, sha256 from artifacts
+        where thread_id = ${threadId} ${type ? sql`and type = ${type}` : nothing} ${cursor && /^\d{1,18}$/.test(cursor) ? sql`and seq > ${cursor}` : nothing}
+        order by seq limit ${PAGE_SIZE + 1}`);
 
-      const page = data.slice(0, PAGE_SIZE);
+      const page = found.slice(0, PAGE_SIZE);
       return {
         items: await withLinks(threadId, page),
-        nextCursor: data.length > PAGE_SIZE ? String(page.at(-1)!.seq) : null,
+        nextCursor: found.length > PAGE_SIZE ? String(page.at(-1)!.seq) : null,
       };
     },
   };

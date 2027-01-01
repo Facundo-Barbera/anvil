@@ -12,7 +12,7 @@ import { RecipeError } from "@anvil/server/recipes/runs";
 import { decidePlan, type Decision, type DecisionError } from "@anvil/server/delegation/decide";
 import { wake } from "@anvil/server/later";
 import { requireAccess } from "@/lib/session";
-import { serverClient } from "@/lib/supabase/server";
+import { readPlannedThread } from "@anvil/server/plans/threads";
 import { wantedModel } from "@anvil/server/threads/wanted-model";
 
 type ReviewState = { error?: string };
@@ -59,7 +59,7 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     planSha256: String(form.get("plan_sha256")),
   } as const;
 
-  const plan = await readPlan(await serverClient(), threadId, target.planVersion);
+  const plan = (await readPlannedThread(owner.id, threadId)) && (await readPlan(threadId, target.planVersion));
   if (!plan) return { error: messages.not_found };
   const said = { comments: textsIn(form, "comments"), answers: textsIn(form, "answers"), note: String(form.get("note") ?? "").trim() };
   const note = noteOf(said, plan.sections);

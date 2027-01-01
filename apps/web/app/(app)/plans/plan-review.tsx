@@ -7,7 +7,6 @@ import { comparePlans } from "@/lib/plans/compare";
 import { readPlan, type StoredPlan } from "@anvil/server/plans/store";
 import { flowInWords } from "@anvil/server/plans/streams";
 import { readRemarks, type PlannedThread } from "@anvil/server/plans/threads";
-import { serverClient } from "@/lib/supabase/server";
 import { choiceOf } from "@anvil/server/threads/choice";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 import { ReviewForm } from "./review-form";
@@ -16,9 +15,8 @@ type Props = { thread: PlannedThread; plan: StoredPlan; older: number[]; from?: 
 
 export async function PlanReview({ thread, plan, older, from }: Props) {
   const { id } = thread;
-  const client = await serverClient();
   const base = from === undefined ? older[0] : older.find((version) => version === Number(from));
-  const [old, asked] = base ? await Promise.all([readPlan(client, id, base), readRemarks(thread, base)]) : [null, []];
+  const [old, asked] = base ? await Promise.all([readPlan(id, base), readRemarks(thread, base)]) : [null, []];
 
   const sections = comparePlans(plan.spec, old?.spec);
   const count = (status: string) => sections.filter((section) => section.status === status).length;

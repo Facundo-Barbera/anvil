@@ -1,12 +1,12 @@
 import "server-only";
+import { rows } from "../database/client";
+import { nothing, sql, type Sql } from "../database/sql";
 import { ModelChoiceError, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
 import { wake } from "../later";
 import { activeRecipes, answerWait, call, listedRecordsOf, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "../recipes/runs";
 import { relaunchStep } from "../recipes/relaunch";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "../recipes/stored";
-import { adminClient } from "../supabase/admin";
-import { CHOICE } from "../threads/choice";
 import type { BotIdentity } from "../tokens/authenticate";
 import { accountId } from "./claude-accounts";
 import { ToolError } from "./errors";
@@ -73,20 +73,19 @@ function present(run: Shown, records: RecipeRecord[]) {
 }
 
 // What a list shows of a run, without what it was given.
-const LISTED = `id, recipe, version, state, state_version, outputs, failure, follow, ${CHOICE}`;
+const LISTED = sql`r.id, r.recipe, r.version, r.state, r.state_version, r.outputs, r.failure, r.follow, r.model, r.effort, r.fast`;
 
-function runsOf(bot: BotIdentity, columns = "*") {
-  const runs = adminClient().from("recipe_runs").select(`${columns}, project:projects(name), claude_account:claude_accounts(name)`)
-    .eq(bot.verifying ? "owner_id" : "bot_id", bot.verifying ? bot.ownerId : bot.id)
-    .is("hidden", false);
-  return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
-}
+const runsOf = <T>(bot: BotIdentity, columns: Sql, more: Sql) =>
+  rows<T>("Loading the recipe runs", sql`
+    select ${columns}, json_build_object('name', p.name) as project, case when a.id is not null then json_build_object('name', a.name) end as claude_account
+    from recipe_runs r join projects p on p.id = r.project_id left join claude_accounts a on a.id = r.claude_account_id
+    where ${bot.verifying ? sql`r.owner_id = ${bot.ownerId}` : sql`r.bot_id = ${bot.id}`} and not hidden(r)
+      ${bot.projectIds ? sql`and r.project_id = any(${bot.projectIds})` : nothing} ${more}`);
 
 async function load(bot: BotIdentity, id: string) {
-  const { data, error } = await runsOf(bot).eq("id", id).maybeSingle<Listed>();
-  if (error) throw new Error(`Loading the recipe run failed: ${error.code}`);
-  if (!data) throw new ToolError("not_found", "There is no such recipe run.");
-  return data;
+  const [run] = await runsOf<Listed>(bot, sql`r.*`, sql`and r.id = ${id}`);
+  if (!run) throw new ToolError("not_found", "There is no such recipe run.");
+  return run;
 }
 
 const by = ({ client_id, client }: { client_id: string | null; client: { name: string } | null }) => (client_id === null ? "owner" : (client?.name ?? "a bot"));
@@ -108,22 +107,17 @@ async function exact(bot: BotIdentity, name: string, project?: string) {
 const get = async (bot: BotIdentity, id: string) => present(await load(bot, id), await recordsOf([id]));
 
 async function projectNames(bot: BotIdentity) {
-  const { data, error } = await adminClient().from("projects").select("id, name").eq("owner_id", bot.ownerId).is("access_lost_at", null).returns<{ id: string; name: string }[]>();
-  if (error) throw new Error(`Loading the projects failed: ${error.code}`);
-  return { names: new Map(data.map(({ id, name }) => [id, name])) };
+  const own = await rows<{ id: string; name: string }>("Loading the projects", sql`select id, name from projects where owner_id = ${bot.ownerId} and access_lost_at is null`);
+  return { names: new Map(own.map(({ id, name }) => [id, name])) };
 }
 
 export const botRecipes = {
   get,
 
   async listOpen(bot: BotIdentity) {
-    const { data, error } = await runsOf(bot, LISTED)
-      .in("state", ["queued", "running", "waiting"])
-      .order("created_at")
-      .returns<Shown[]>();
-    if (error) throw new Error(`Listing the recipe runs failed: ${error.code}`);
-    const records = data.length ? await listedRecordsOf(data.map(({ id }) => id)) : [];
-    return data.map((run) => present(run, records.filter(({ run_id }) => run_id === run.id)));
+    const open = await runsOf<Shown>(bot, LISTED, sql`and r.state in ('queued', 'running', 'waiting') order by r.created_at`);
+    const records = open.length ? await listedRecordsOf(open.map(({ id }) => id)) : [];
+    return open.map((run) => present(run, records.filter(({ run_id }) => run_id === run.id)));
   },
 
   async list(bot: BotIdentity, project?: string) {

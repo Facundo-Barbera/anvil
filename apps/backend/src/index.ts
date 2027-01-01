@@ -2,6 +2,7 @@ import type { Writable } from "node:stream";
 import type { BackendRequest } from "@anvil/protocol";
 import { gitHubClient } from "@anvil/server/github/client";
 import { finishLater, hostOnAws } from "@anvil/server/later";
+import { onDirect } from "./direct";
 import { onGitHub } from "./github-webhook";
 import { requestOf, send, streamifyResponse, type HttpEvent } from "./http";
 import { onMcp } from "./mcp";
@@ -19,10 +20,15 @@ const notFound = () => Response.json({ code: "not_found" }, { status: 404 });
 
 // The same paths as the website has, which sends them on here. See rewrites in apps/web/next.config.ts.
 async function onRequest(request: Request): Promise<Response> {
-  const [, area = "", rest = ""] = /^\/api\/([^/]+)(?:\/(.*))?$/.exec(new URL(request.url).pathname) ?? [];
+  const { pathname } = new URL(request.url);
+  // A worker from before this route asks by the path that Supabase had.
+  const [, earlier] = /^\/rest\/v1\/rpc\/(\w+)$/.exec(pathname) ?? [];
+  if (earlier) return onDirect(request, earlier);
+  const [, area = "", rest = ""] = /^\/api\/([^/]+)(?:\/(.*))?$/.exec(pathname) ?? [];
   const posted = request.method === "POST";
   if (area === "proxy") return onProxy(request);
   if (area === "mcp" && !rest) return onMcp(request);
+  if (area === "direct" && posted) return onDirect(request, rest);
   if (area === "worker" && posted) return onWorker(request, rest);
   if (area === "servers" && posted) return onServer(request, rest);
   if (area === "github" && rest === "ready") return onGitHubReady();

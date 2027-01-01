@@ -1,5 +1,5 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { askDatabase, flowsName, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
+import { askDirect, flowsName, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
 
 const lambda = new LambdaClient();
 
@@ -20,11 +20,11 @@ export const wakeFlows = () => call({ wake: { kind: "recipes" } }, "Event");
 
 type Review = Extract<Tick, { kind: "review" }>;
 
-// The same question to the database, without the backend. Null when it has no good answer.
-export async function askWatch({ key, ...database }: Direct, { machines, ended, observed_at }: Review) {
+// The same question to the database, without the flows. Null when it has no good answer.
+export async function askWatch(to: Direct, { machines, ended, observed_at }: Review) {
   try {
-    const args = { p_key: key, p_machines: machines, p_observed_at: observed_at, p_ended: ended };
-    const response = await askDatabase(database, "watch_machines", args, 20_000);
+    const args = { p_machines: machines, p_observed_at: observed_at, p_ended: ended };
+    const response = await askDirect(to, "watch_machines", args, 20_000);
     if (response.ok) return (await response.json()) as Watched | null;
     console.error(`The database answered ${response.status} to the review`);
   } catch (error) {

@@ -1,4 +1,6 @@
 import "server-only";
+import { rows } from "../database/client";
+import { sql } from "../database/sql";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { checksOf, type Definition } from "@anvil/recipes";
 import { parseDocument } from "yaml";
@@ -11,7 +13,6 @@ import { RecipeError } from "../recipes/runs";
 import { graphOf } from "../recipes/steps";
 import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "../recipes/stored";
 import type { Owner } from "../owner";
-import { adminClient } from "../supabase/admin";
 import { choiceOf } from "../threads/choice";
 import { wantedModel } from "../threads/wanted-model";
 import { changeModels, flowName, flowSource, type Release, type StepModels } from "./flow";
@@ -122,7 +123,7 @@ export async function prepareFlow(
   { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey, follow }: FlowWanted,
 ) {
   const thread = await readPlannedThread(owner.id, threadId);
-  const plan = await readPlan(adminClient(), threadId, version);
+  const plan = await readPlan(threadId, version);
   if (!thread || !plan) throw new RecipeError("not_found", "There is no such plan.");
   const { project } = thread;
   if (!project?.repository) throw new RecipeError("invalid_input", "The project of this plan has no repository, so a flow has nowhere to work.");
@@ -191,15 +192,7 @@ export async function previewFlow(owner: Pick<Owner, "id">, plan: Pick<FlowWante
 export type FlowPreview = Awaited<ReturnType<typeof previewFlow>>;
 
 // The runs of the flow of a plan, the newest first.
-export async function runsOfPlan(ownerId: string, threadId: string) {
-  const { data, error } = await adminClient()
-    .from("recipe_runs")
-    .select("id, created_at")
-    .eq("owner_id", ownerId)
-    .is("hidden", false)
-    .eq("inputs->plan->>thread_id", threadId)
-    .order("created_at", { ascending: false })
-    .returns<{ id: string; created_at: string }[]>();
-  if (error) throw new Error(`The runs of the plan could not be loaded: ${error.code}`);
-  return data;
-}
+export const runsOfPlan = (ownerId: string, threadId: string) =>
+  rows<{ id: string; created_at: string }>("Loading the runs of the plan", sql`
+    select r.id, r.created_at from recipe_runs r
+    where r.owner_id = ${ownerId} and not hidden(r) and r.inputs->'plan'->>'thread_id' = ${threadId} order by r.created_at desc`);

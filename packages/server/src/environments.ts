@@ -1,8 +1,9 @@
 import "server-only";
+import { call, row } from "./database/client";
+import { sql } from "./database/sql";
 import { templateKey, templateResultKey, type Environment, type EnvironmentBuild, type Template, type WantedTemplate } from "@anvil/protocol";
 import type { AwsAccess } from "./router/aws";
 import { presigner } from "./router/presign";
-import { adminClient } from "./supabase/admin";
 
 const LINK_SECONDS = 3600;
 
@@ -29,17 +30,12 @@ export function environmentStore(access: AwsAccess, bucket: string) {
 
     // A thread that goes on with what the file said before gets no image, because that would replace the one of now.
     async wanted(template: NonNullable<Environment["template"]>): Promise<WantedTemplate> {
-      const { data, error } = await adminClient()
-        .from("environments")
-        .select("key")
-        .eq("repository", template.repository)
-        .maybeSingle<{ key: string }>();
-      if (error) throw new Error(`Loading the environment failed: ${error.code}`);
+      const known = await row<{ key: string }>("Loading the environment", sql`select key from environments where repository = ${template.repository}`);
       return {
         ...template,
         url: await url(template.key),
         resultUrl: await link("PUT", templateResultKey(template.key)),
-        build: data?.key === template.key,
+        build: known?.key === template.key,
       };
     },
   };
@@ -47,16 +43,11 @@ export function environmentStore(access: AwsAccess, bucket: string) {
 
 export type EnvironmentStore = ReturnType<typeof environmentStore>;
 
-export async function recordBuild(build: EnvironmentBuild, threadId: string | null = null) {
-  const { error } = await adminClient().rpc("record_environment_build", { p_build: build, p_thread_id: threadId });
-  if (error) throw new Error(`Recording the build failed: ${error.code}`);
-}
+export const recordBuild = (build: EnvironmentBuild, threadId: string | null = null) =>
+  call<void>("record_environment_build", { p_build: build, p_thread_id: threadId }, "Recording the build");
 
-export async function unusedEnvironments(repositories: string[]) {
-  const { data, error } = await adminClient().rpc("unused_environments", { p_repositories: repositories });
-  if (error) throw new Error(`Looking for unused environments failed: ${error.code}`);
-  return data as string[];
-}
+export const unusedEnvironments = (repositories: string[]) =>
+  call<string[]>("unused_environments", { p_repositories: repositories }, "Looking for unused environments");
 
 export type ProjectEnvironment = {
   repository: string;
@@ -68,8 +59,4 @@ export type ProjectEnvironment = {
   ended_at: string | null;
 };
 
-export async function environmentsOf(ownerId: string) {
-  const { data, error } = await adminClient().rpc("environments_of", { p_owner: ownerId }, { get: true });
-  if (error) throw new Error(`Loading the environments failed: ${error.code}`);
-  return data as ProjectEnvironment[];
-}
+export const environmentsOf = (ownerId: string) => call<ProjectEnvironment[]>("environments_of", { p_owner: ownerId }, "Loading the environments");

@@ -1,10 +1,11 @@
 import "server-only";
+import { rows } from "../database/client";
+import { sql } from "../database/sql";
 import type { BotIdentity } from "../tokens/authenticate";
 import { listWebhooks } from "../webhooks/deliver";
 import { publicAddresses } from "../webhooks/address";
 import { allowedHosts, isAllowedUrl, listEndpoints, removeEndpoint, replaceSecret, saveEndpoint } from "../webhooks/endpoints";
 import { canSeal } from "../webhooks/seal";
-import { adminClient } from "../supabase/admin";
 import { ToolError } from "./errors";
 import { needsEveryProject, reaches } from "./scope";
 
@@ -17,15 +18,9 @@ const notReady = () =>
 // Every endpoint of a bot gets all its events, so a token does not touch it while another one of the bot reaches further.
 async function mayUse(bot: BotIdentity) {
   if (!bot.projectIds) return;
-  const { data, error } = await adminClient()
-    .from("client_tokens")
-    .select("project_ids")
-    .eq("client_id", bot.id)
-    .is("revoked_at", null)
-    .gt("expires_at", new Date().toISOString())
-    .returns<{ project_ids: string[] | null }[]>();
-  if (error) throw new Error(`Loading the tokens of the bot failed: ${error.code}`);
-  if (data.some(({ project_ids }) => !project_ids?.every((id) => reaches(bot, id)))) {
+  const tokens = await rows<{ project_ids: string[] | null }>("Loading the tokens of the bot", sql`
+    select project_ids from client_tokens where client_id = ${bot.id} and revoked_at is null and expires_at > now()`);
+  if (tokens.some(({ project_ids }) => !project_ids?.every((id) => reaches(bot, id)))) {
     needsEveryProject(bot, "use the webhooks of a bot that has another token for more projects");
   }
 }

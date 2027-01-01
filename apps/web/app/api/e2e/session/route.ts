@@ -1,20 +1,16 @@
+import { rows } from "@anvil/server/database/client";
+import { sql } from "@anvil/server/database/sql";
 import { timingSafeEqual } from "node:crypto";
 import { e2e } from "@anvil/server/test-people";
 import { answer, bearer } from "@anvil/server/http";
 import { connection } from "@anvil/server/router/server";
 import { startSession } from "@/lib/start-session";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { hashToken } from "@anvil/server/tokens/token";
 
 async function signIn(email: string) {
   const ownerId = await startSession(email);
-  const project = await adminClient()
-    .from("projects")
-    .upsert(
-      { owner_id: ownerId, name: "anvil", repository: e2e.repository },
-      { onConflict: "owner_id,name", ignoreDuplicates: true },
-    );
-  if (project.error) throw new Error(`Registering the project failed: ${project.error.code}`);
+  await rows("Registering the project", sql`
+    insert into projects (owner_id, name, repository) values (${ownerId}, 'anvil', ${e2e.repository}) on conflict (owner_id, name) do nothing`);
 }
 
 // With the e2e token, or with the ticket that a thread on anvil itself has while it works. ?person=2 is the second test

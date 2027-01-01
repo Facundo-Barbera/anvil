@@ -1,6 +1,7 @@
 import "server-only";
+import { call } from "@anvil/server/database/client";
 import { z } from "zod";
-import { adminClient } from "@anvil/server/supabase/admin";
+import { DatabaseError } from "@anvil/server/passing";
 import type { RecipeRun } from "@anvil/server/recipes/runs";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 
@@ -78,14 +79,9 @@ const nameOf = (id: string, name: string | null) => (id === "you" ? "You" : name
 export async function listPlans(ownerId: string, view: PlanView) {
   const at = Date.now();
   const { group, order, updated, ...rest } = view;
-  const { data, error } = await adminClient().rpc(
-    "list_plans",
-    { p_owner: ownerId, p_view: JSON.stringify({ ...rest, ...datesOf(updated, at), group: group === "project", down: order === "down" }) },
-    // As a read, so that it is asked again when the connection broke.
-    { get: true },
-  );
-  if (error) throw new Error(`Plans could not be loaded: ${error.code}`);
-  const { plans, authors, ...listed } = data as Listed;
+  const { plans, authors, ...listed } = await call<Listed>("list_plans", {
+    p_owner: ownerId, p_view: { ...rest, ...datesOf(updated, at), group: group === "project", down: order === "down" },
+  }, "Loading the plans");
   return {
     ...listed,
     at,
@@ -97,10 +93,14 @@ export async function listPlans(ownerId: string, view: PlanView) {
 export type PlanList = Awaited<ReturnType<typeof listPlans>>;
 
 export async function archivePlan(ownerId: string, threadId: string, archived: boolean) {
-  const { error } = await adminClient().rpc("archive_plan", { p_owner: ownerId, p_thread_id: threadId, p_archived: archived });
-  if (!error) return {};
-  if (error.message === "invalid_state") return { error: "This plan is not finished any more, so it stays in the list." };
-  if (error.message === "not_found") return { error: "This plan no longer exists." };
-  console.error("A plan could not be archived", error.code);
-  return { error: "The plan was not moved. Try again." };
+  try {
+    await call("archive_plan", { p_owner: ownerId, p_thread_id: threadId, p_archived: archived }, "Archiving the plan");
+    return {};
+  } catch (error) {
+    const rule = error instanceof DatabaseError ? error.rule : "";
+    if (rule === "invalid_state") return { error: "This plan is not finished any more, so it stays in the list." };
+    if (rule === "not_found") return { error: "This plan no longer exists." };
+    console.error("A plan could not be archived", error instanceof Error ? error.message : "unknown");
+    return { error: "The plan was not moved. Try again." };
+  }
 }

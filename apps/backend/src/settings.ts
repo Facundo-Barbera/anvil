@@ -1,9 +1,9 @@
+import { call } from "@anvil/server/database/client";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { settingsPath, type ReleaseSettings } from "@anvil/protocol";
 import { ORIGIN } from "@anvil/server/mcp/links";
 import { connection } from "@anvil/server/router/server";
 import { changeSettings, readSettings, takeSettings } from "@anvil/server/settings";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { keepAlertedEndpoint } from "@anvil/server/webhooks/endpoints";
 import { askRecovery } from "@anvil/server/webhooks/recovery";
 
@@ -44,6 +44,5 @@ export async function onRelease({ variables, worker }: ReleaseSettings) {
   await keepAlertedEndpoint();
   // An incident that lost who looks for its end gets another one.
   await askRecovery();
-  const { error } = await adminClient().rpc("mark_release");
-  if (error) throw new Error(`The database did not hear of the release: ${error.code}`);
+  await call("mark_release", {}, "Telling the database of the release");
 }

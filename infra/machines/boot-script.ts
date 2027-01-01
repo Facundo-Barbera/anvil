@@ -1,4 +1,4 @@
-import type { Boot, WantedTemplate } from "@anvil/protocol";
+import { directPath, type Boot, type WantedTemplate } from "@anvil/protocol";
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -17,11 +17,11 @@ echo ${quote(release.sha256)} > /opt/anvil/.release`;
 // Without a setup to report about it says nothing. It never stops the script, and the key is no argument of a command.
 function reporting(setup: Boot["setup"]) {
   if (!setup) return "report() { :; }";
-  const address = new URL("/rest/v1/rpc/report_setup", setup.url);
+  const address = new URL(`${directPath}report_setup`, setup.url);
   if (address.protocol !== "https:") throw new Error("Machines only use HTTPS");
   return `report() {
   printf '{"p_key":"%s","p_steps":[%s],"p_over":%s}' ${quote(setup.key)} "$1" "\${2:-false}" | curl -sS --retry 3 --max-time 10 -o /dev/null \\
-    -H 'Content-Type: application/json' -H ${quote(`apikey: ${setup.apikey}`)} --data-binary @- ${quote(address.href)} > /dev/null 2>&1 || true
+    -H 'Content-Type: application/json' --data-binary @- ${quote(address.href)} > /dev/null 2>&1 || true
 }`;
 }
 

@@ -1,5 +1,7 @@
 import "server-only";
-import { adminClient } from "@anvil/server/supabase/admin";
+import { call, rows } from "@anvil/server/database/client";
+import { sql } from "@anvil/server/database/sql";
+import { refusalOf } from "@anvil/server/passing";
 import type { Named } from "@anvil/server/threads/types";
 
 export type Delegation = {
@@ -20,15 +22,9 @@ export function delegationStatus({ expires_at, revoked_at }: Delegation): Delega
   return expires_at && Date.parse(expires_at) <= Date.now() ? "expired" : "active";
 }
 
-export async function listDelegations(owner: string): Promise<Delegation[]> {
-  const { data, error } = await adminClient()
-    .from("delegations")
-    .select("id, project_id, project_name, client_id, client_name, created_at, expires_at, revoked_at")
-    .eq("granted_by", owner)
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(`Delegations could not be loaded: ${error.code}`);
-  return data;
-}
+export const listDelegations = (owner: string) =>
+  rows<Delegation>("Loading the delegations", sql`
+    select id, project_id, project_name, client_id, client_name, created_at, expires_at, revoked_at from delegations where granted_by = ${owner} order by created_at desc`);
 
 const createErrors = ["passkey_not_fresh", "already_delegated", "invalid_input", "not_found"] as const;
 export type CreateDelegationError = (typeof createErrors)[number];
@@ -40,7 +36,7 @@ export async function createDelegation(input: {
   expiresAt: Date | null;
   passkeyAt: Date | null;
 }): Promise<CreateDelegationError | null> {
-  const { error } = await adminClient().rpc("create_delegation", {
+  return call("create_delegation", {
     p_owner: input.owner,
     p_project_id: input.project.id,
     p_project_name: input.project.name,
@@ -48,20 +44,16 @@ export async function createDelegation(input: {
     p_client_name: input.bot.name,
     p_expires_at: input.expiresAt?.toISOString() ?? null,
     p_passkey_at: input.passkeyAt?.toISOString() ?? null,
-  });
-  if (!error) return null;
-
-  const known = createErrors.find((code) => code === error.message);
-  if (known) return known;
-  throw new Error(`Delegation could not be created: ${error.code}`);
+  }, "Creating the delegation").then(
+    () => null,
+    (error) => {
+      const known = createErrors.find((code) => code === refusalOf(error).rule);
+      if (known) return known;
+      throw error;
+    },
+  );
 }
 
 // The database only finds one that this person gave.
-export async function revokeDelegation(owner: string, id: string): Promise<boolean> {
-  const { data, error } = await adminClient().rpc("revoke_delegation", {
-    p_owner: owner,
-    p_delegation_id: id,
-  });
-  if (error) throw new Error(`Delegation could not be revoked: ${error.code}`);
-  return data === true;
-}
+export const revokeDelegation = (owner: string, id: string) =>
+  call<boolean>("revoke_delegation", { p_owner: owner, p_delegation_id: id }, "Revoking the delegation");

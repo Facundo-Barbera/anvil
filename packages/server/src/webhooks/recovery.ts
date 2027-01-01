@@ -1,7 +1,8 @@
 import "server-only";
+import { row } from "../database/client";
+import { sql } from "../database/sql";
 import { flowsName, troubleAlarm, type FlowsRequest } from "@anvil/protocol";
 import { awsAccess, invoker } from "../router/aws";
-import { adminClient } from "../supabase/admin";
 import { countTrouble, isInTrouble } from "../trouble";
 
 const MINUTE = 60_000;
@@ -15,8 +16,8 @@ const IN_A_ROW = 5;
 async function answers() {
   const from = performance.now();
   try {
-    const { data, error } = await adminClient().from("people").select("user_id").limit(1);
-    return !error && data.length === 1 && performance.now() - from < WELL_MS;
+    const person = await row("Asking whether the database is well", sql`select user_id from people limit 1`);
+    return person !== null && performance.now() - from < WELL_MS;
   } catch {
     return false;
   }

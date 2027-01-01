@@ -1,9 +1,10 @@
 import "server-only";
+import { call, row } from "@anvil/server/database/client";
+import { nothing, sql } from "@anvil/server/database/sql";
 import { chooseClaudeAccount } from "@anvil/server/claude/accounts";
 import { wake } from "@anvil/server/later";
 import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { ThreadError } from "@anvil/server/threads/core";
 import { threadCore } from "@anvil/server/threads/server";
 import type { NewThread } from "@anvil/server/threads/types";
@@ -48,16 +49,10 @@ export async function changeAccount(ownerId: string, threadId: string, accountId
 }
 
 export async function projectOf(ownerId: string, projectId: string) {
-  const { data, error } = await adminClient()
-    .from("projects")
-    .select("id, repository")
-    .eq("id", projectId)
-    .eq("owner_id", ownerId)
-    .is("access_lost_at", null)
-    .maybeSingle<{ id: string; repository: string | null }>();
-  if (error) throw new Error(`Loading the project failed: ${error.code}`);
-  if (!data) throw new OwnerError("There is no such project.");
-  return data;
+  const project = await row<{ id: string; repository: string | null }>("Loading the project", sql`
+    select id, repository from projects where id = ${projectId} and owner_id = ${ownerId} and access_lost_at is null`);
+  if (!project) throw new OwnerError("There is no such project.");
+  return project;
 }
 
 async function ownThread(ownerId: string, threadId: string) {
@@ -86,64 +81,35 @@ export async function stopMachine(ownerId: string, threadId: string) {
 export async function deleteMachine(owner: Owner, threadId: string) {
   const { machines } = connected();
   await ownThread(owner.id, threadId);
-  const admin = adminClient();
-  const { data: id, error } = await admin.rpc("request_machine_delete", { p_owner: owner.email, p_thread_id: threadId });
-  if (error) throw new Error(`The delete was not recorded: ${error.code}`);
+  const id = await call<string | null>("request_machine_delete", { p_owner: owner.email, p_thread_id: threadId }, "Recording the delete");
   if (!id) throw new OwnerError("Only a stopped machine whose saves failed 3 times can be deleted.");
   await machines.delete(threadId);
-  const forgotten = await admin.rpc("forget_machine", { p_id: id });
-  if (forgotten.error) console.error("The deleted machine was not recorded", forgotten.error.code);
+  await call("forget_machine", { p_id: id }, "Recording the deleted machine").catch((error) => console.error(error.message));
 }
 
-export async function findDesktop(ownerId: string, id: string) {
-  const { data, error } = await adminClient()
-    .from("machines")
-    .select("thread_id, thread:threads!inner(title)")
-    .eq("id", id)
-    .eq("thread.owner_id", ownerId)
-    .is("thread.hidden", false)
-    .eq("thread.workflow->desktop", true)
-    .neq("state", "destroyed")
-    .maybeSingle<{ thread_id: string; thread: { title: string } }>();
-  if (error) throw new Error(`The machine could not be loaded: ${error.code}`);
-  return data;
-}
+export const findDesktop = (ownerId: string, id: string) =>
+  row<{ thread_id: string; thread: { title: string } }>("Loading the machine", sql`
+    select m.thread_id, json_build_object('title', t.title) as thread from machines m join threads t on t.id = m.thread_id
+    where m.id = ${id} and t.owner_id = ${ownerId} and not hidden(t) and t.workflow->'desktop' = 'true' and m.state <> 'destroyed'`);
 
 export async function showDesktop(ownerId: string, threadId: string, open: boolean) {
   const { machines } = connected();
   const { workflow } = await ownThread(ownerId, threadId);
   if (!workflow?.desktop) throw new OwnerError("This project does not declare a desktop.");
 
-  const changed = await adminClient()
-    .from("machines")
-    .update({
-      desktop_open: open,
-      desktop_seen_at: new Date().toISOString(),
-      ...(open ? {} : { desktop_control_until: null }),
-    })
-    .eq("thread_id", threadId)
-    .in("state", ["starting", "running"])
-    .select("id");
-  if (changed.error) throw new Error(`Changing the desktop failed: ${changed.error.code}`);
+  const changed = await row("Changing the desktop", sql`
+    update machines set desktop_open = ${open}, desktop_seen_at = now(), desktop_control_until = case when ${open} then desktop_control_until end
+    where thread_id = ${threadId} and state in ('starting', 'running') returning id`);
   if (!open) return null;
-  if (!changed.data.length) throw new OwnerError("The machine is off. Send it a task to start it.");
+  if (!changed) throw new OwnerError("The machine is off. Send it a task to start it.");
   return machines.desktop(threadId);
 }
 
 export async function watchDesktop(ownerId: string, threadId: string, control?: "take" | "keep" | "release") {
   await ownThread(ownerId, threadId);
-  const now = Date.now();
-  const until = control === "release" ? null : new Date(now + CONTROL_LEASE).toISOString();
-  const seen = adminClient()
-    .from("machines")
-    .update({
-      desktop_seen_at: new Date(now).toISOString(),
-      ...(control ? { desktop_control_until: until } : {}),
-    })
-    .eq("thread_id", threadId)
-    .eq("desktop_open", true);
-  if (control === "keep") seen.gt("desktop_control_until", new Date(now).toISOString());
-  const { data, error } = await seen.select("id");
-  if (error) throw new Error(`The desktop signal was not stored: ${error.code}`);
-  return data.length > 0;
+  const until = control === "release" ? null : new Date(Date.now() + CONTROL_LEASE).toISOString();
+  const seen = await row("Storing the desktop signal", sql`
+    update machines set desktop_seen_at = now() ${control ? sql`, desktop_control_until = ${until}` : nothing}
+    where thread_id = ${threadId} and desktop_open ${control === "keep" ? sql`and desktop_control_until > now()` : nothing} returning id`);
+  return seen !== null;
 }

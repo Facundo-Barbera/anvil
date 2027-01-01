@@ -1,8 +1,10 @@
 import "server-only";
+import { row, rows } from "../database/client";
+import { nothing, sql } from "../database/sql";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { beginRecipe, describeRecipe, HELPERS, ScriptError, type Definition, type Outputs, type RecipeEvent } from "@anvil/recipes";
-import { adminClient } from "../supabase/admin";
-import { choiceArgs, choiceOfProject, wantsModel } from "../threads/choice";
+import { choiceArgs, wantsModel } from "../threads/choice";
+import { choiceOfProject } from "../threads/stored-choice";
 import { call, RecipeError, type RecipeRun } from "./runs";
 
 type Author = { client_id: string | null; created_at: string; client: { name: string } | null };
@@ -14,23 +16,20 @@ export type StoredRecipe = {
   latest_version: number;
   latest: Author & { definition: Definition };
 };
-type Row = Omit<StoredRecipe, "latest"> & { latest: Author & { definition: string } };
 export type StoredVersion = Author & { recipe_id: string; version: number; source: string; definition: Definition; helpers: { source: string } };
 
-const AUTHOR = "client_id, created_at, client:clients(name)";
-// The definition is asked for as text, because the API passes what it embeds through jsonb, which would lose the order of
-// the inputs and steps.
-const RECIPE = `id, name, project_id, latest_version, latest:recipe_versions!recipes_latest(${AUTHOR}, definition::text)`;
+const AUTHOR = sql`v.client_id, v.created_at, case when c.id is not null then json_build_object('name', c.name) end as client`;
 
-const parsed = ({ latest, ...recipe }: Row): StoredRecipe => ({ ...recipe, latest: { ...latest, definition: JSON.parse(latest.definition) as Definition } });
+const live = (ownerId: string, more = nothing) =>
+  rows<StoredRecipe>("Loading the recipes", sql`
+    select r.id, r.name, r.project_id, r.latest_version,
+      (select row_to_json(l) from (select ${AUTHOR}, v.definition) l) as latest
+    from recipes r
+    join recipe_versions v on v.recipe_id = r.id and v.version = r.latest_version
+    left join clients c on c.id = v.client_id
+    where r.owner_id = ${ownerId} and not hidden(r) and r.deleted_at is null ${more} order by r.name`);
 
-const live = (ownerId: string) => adminClient().from("recipes").select(RECIPE).eq("owner_id", ownerId).is("hidden", false).is("deleted_at", null).order("name");
-
-export async function recipesOf(ownerId: string) {
-  const { data, error } = await live(ownerId).returns<Row[]>();
-  if (error) throw new Error(`Loading the recipes failed: ${error.code}`);
-  return data.map(parsed);
-}
+export const recipesOf = (ownerId: string) => live(ownerId);
 
 // What a project can use. Its own recipe wins over a general one with the same name.
 export const usableIn = (recipes: StoredRecipe[], projectId: string) =>
@@ -42,38 +41,26 @@ type Named = { ownerId: string; projectId: string | null; name: string };
 
 // With a project, what that name means there. Without one, the general recipe.
 export async function findRecipe({ ownerId, projectId, name }: Named) {
-  const { data, error } = await live(ownerId)
-    .eq("name", name)
-    .or(projectId ? `project_id.is.null,project_id.eq.${projectId}` : "project_id.is.null")
-    .returns<Row[]>();
-  if (error) throw new Error(`Loading the recipe failed: ${error.code}`);
-  const found = data.find(({ project_id }) => project_id === projectId) ?? data[0];
+  const named = await live(ownerId, sql`and r.name = ${name} and (r.project_id is null ${projectId ? sql`or r.project_id = ${projectId}` : nothing})`);
+  const found = named.find(({ project_id }) => project_id === projectId) ?? named[0];
   if (!found) throw new RecipeError("not_found", `There is no recipe named ${name} ${projectId ? "for this project" : "for every project"}. list_recipes shows them.`);
-  return parsed(found);
+  return found;
 }
 
 export async function versionOf(recipeId: string, version: number) {
-  const { data, error } = await adminClient()
-    .from("recipe_versions")
-    .select(`recipe_id, version, source, definition, helpers:recipe_helpers(source), ${AUTHOR}`)
-    .eq("recipe_id", recipeId)
-    .eq("version", version)
-    .maybeSingle<StoredVersion>();
-  if (error) throw new Error(`Loading the version of a recipe failed: ${error.code}`);
-  if (!data) throw new RecipeError("not_found", `There is no version ${version} of this recipe.`);
-  return data;
+  const found = await row<StoredVersion>("Loading the version of a recipe", sql`
+    select v.recipe_id, v.version, v.source, v.definition, json_build_object('source', h.source) as helpers, ${AUTHOR}
+    from recipe_versions v
+    join recipe_helpers h on h.sha256 = v.helpers_sha256
+    left join clients c on c.id = v.client_id
+    where v.recipe_id = ${recipeId} and v.version = ${version}`);
+  if (!found) throw new RecipeError("not_found", `There is no version ${version} of this recipe.`);
+  return found;
 }
 
-export async function versionsOf(recipeId: string) {
-  const { data, error } = await adminClient()
-    .from("recipe_versions")
-    .select(`version, ${AUTHOR}`)
-    .eq("recipe_id", recipeId)
-    .order("version", { ascending: false })
-    .returns<(Author & { version: number })[]>();
-  if (error) throw new Error(`Loading the versions of a recipe failed: ${error.code}`);
-  return data;
-}
+export const versionsOf = (recipeId: string) =>
+  rows<Author & { version: number }>("Loading the versions of a recipe", sql`
+    select v.version, ${AUTHOR} from recipe_versions v left join clients c on c.id = v.client_id where v.recipe_id = ${recipeId} order by v.version desc`);
 
 type Declared = Pick<Definition, "title" | "steps" | "jobs">;
 // A version never changes, so each one is asked for once.
@@ -84,14 +71,10 @@ const keyOf = ({ recipe_id, version }: { recipe_id: string | null; version: numb
 export async function declaredBy(runs: Pick<RecipeRun, "recipe_id" | "version">[]) {
   const missing = runs.filter((run) => run.recipe_id && !declared.has(keyOf(run)));
   if (missing.length) {
-    const { data, error } = await adminClient()
-      .from("recipe_versions")
-      .select("recipe_id, version, title:definition->>title, steps:definition->steps, jobs:definition->jobs")
-      .in("recipe_id", [...new Set(missing.map(({ recipe_id }) => recipe_id))])
-      .in("version", [...new Set(missing.map(({ version }) => version))])
-      .returns<(Declared & { recipe_id: string; version: number })[]>();
-    if (error) throw new Error(`Loading what the runs declare failed: ${error.code}`);
-    for (const { title, steps, jobs, ...version } of data) declared.set(keyOf(version), { title, steps, jobs });
+    const found = await rows<Declared & { recipe_id: string; version: number }>("Loading what the runs declare", sql`
+      select recipe_id, version, definition->>'title' as title, definition->'steps' as steps, definition->'jobs' as jobs from recipe_versions
+      where recipe_id = any(${[...new Set(missing.map(({ recipe_id }) => recipe_id))]}) and version = any(${[...new Set(missing.map(({ version }) => version))]})`);
+    for (const { title, steps, jobs, ...version } of found) declared.set(keyOf(version), { title, steps, jobs });
   }
   return (run: Pick<RecipeRun, "recipe_id" | "version">) => declared.get(keyOf(run));
 }
@@ -111,15 +94,9 @@ export const describe = (source: string) => said(describeRecipe({ source, helper
 
 // The version that the next save under this name gets. A deleted recipe goes on where it was.
 export async function nextVersionOf({ ownerId, projectId, name }: Named & { projectId: string }) {
-  const { data, error } = await adminClient()
-    .from("recipes")
-    .select("latest_version")
-    .eq("owner_id", ownerId)
-    .eq("project_id", projectId)
-    .eq("name", name)
-    .maybeSingle<Pick<StoredRecipe, "latest_version">>();
-  if (error) throw new Error(`Loading the version of a recipe failed: ${error.code}`);
-  return (data?.latest_version ?? 0) + 1;
+  const known = await row<Pick<StoredRecipe, "latest_version">>("Loading the version of a recipe", sql`
+    select latest_version from recipes where owner_id = ${ownerId} and project_id = ${projectId} and name = ${name}`);
+  return (known?.latest_version ?? 0) + 1;
 }
 
 type Saving = Named & { baseVersion: number | null; source: string; clientId: string | null };
@@ -151,14 +128,8 @@ type Starting = {
 };
 
 async function defaultsOf(projectId: string, recipe: string) {
-  const { data, error } = await adminClient()
-    .from("recipe_activations")
-    .select("inputs")
-    .eq("project_id", projectId)
-    .eq("recipe", recipe)
-    .maybeSingle<{ inputs: Outputs }>();
-  if (error) throw new Error(`Loading the activation failed: ${error.code}`);
-  return data?.inputs ?? {};
+  const active = await row<{ inputs: Outputs }>("Loading the activation", sql`select inputs from recipe_activations where project_id = ${projectId} and recipe = ${recipe}`);
+  return active?.inputs ?? {};
 }
 
 async function begin({ source, helpers }: StoredVersion, inputs: Outputs) {
@@ -170,7 +141,7 @@ async function begin({ source, helpers }: StoredVersion, inputs: Outputs) {
 export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, follow, idempotencyKey }: Starting) {
   const [stored, defaults] = await Promise.all([versionOf(recipe.id, version), defaultsOf(projectId, recipe.name)]);
   const begun = await begin(stored, { ...defaults, ...inputs });
-  const choice = wantsModel(wanted) ? chooseModel(await choiceOfProject(adminClient(), projectId), wanted) : null;
+  const choice = wantsModel(wanted) ? chooseModel(await choiceOfProject(projectId), wanted) : null;
   return call<RecipeRun>("start_recipe_version", {
     p_client_id: clientId,
     p_project_id: projectId,
@@ -189,13 +160,12 @@ export async function startRun({ clientId, projectId, recipe, version, inputs, e
 // Stores default inputs, and lets a recipe that says so start after another one. Nobody is there to fill in what that
 // one needs, so its defaults have to be enough.
 export async function setActive({ ownerId, projectId, name }: Named & { projectId: string }, active: boolean, inputs: Outputs) {
-  const table = adminClient().from("recipe_activations");
   if (active) {
     const { id, latest_version, latest } = await findRecipe({ ownerId, projectId, name });
     if (latest.definition.on) await begin(await versionOf(id, latest_version), inputs);
   }
-  const { error } = active
-    ? await table.upsert({ project_id: projectId, recipe: name, inputs })
-    : await table.delete().eq("project_id", projectId).eq("recipe", name);
-  if (error) throw new Error(`Changing the activation failed: ${error.code}`);
+  await rows("Changing the activation", active
+    ? sql`insert into recipe_activations (project_id, recipe, inputs) values (${projectId}, ${name}, ${JSON.stringify(inputs)})
+        on conflict (project_id, recipe) do update set inputs = excluded.inputs`
+    : sql`delete from recipe_activations where project_id = ${projectId} and recipe = ${name}`);
 }

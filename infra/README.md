@@ -45,9 +45,26 @@ With nothing to do, no machine runs. The database decides when that changes, and
 - **What waits for somebody to look:** whether the access to a repository was lost, and whether the change of an ended thread landed, are asked of GitHub while its person has anvil open (`people.looked_at`), while the project works, or when GitHub says that somebody pushed.
 - **A release** tells the database that it was there (`mark_release`). A new kind of work that AWS has to do needs its line in one of those two functions.
 
+## Who asks the database
+
+RDS is in private subnets, without a way in or out. Everything of anvil asks it through `packages/server/src/database/client.ts`, and with the same three lines of settings nobody notices where it is:
+
+| Who | How | Settings |
+| --- | --- | --- |
+| The website | It is in the same network and keeps two connections | `DATABASE_HOST`, `DATABASE_NAME`, `DATABASE_USER` |
+| `anvil-backend`, `anvil-flows` | They need GitHub, so they stay outside of the network and ask the function `anvil-database`, which is inside (`constructs/database-access.ts`) | `DATABASE_FUNCTION` |
+| A machine, the machines function | `/api/direct/<function>` of the backend, with a key for one thread or for the review. Only the functions in `packages/protocol/src/direct.ts` | None |
+| Anything else, such as Supabase or a database on this machine | One address | `DATABASE_URL` |
+
+- **No NAT:** a function inside the network has no internet without one, which costs $33 a month as a service, or about $7 as a small machine to look after. `anvil-database` costs only its calls.
+- **No password:** they connect as `anvil_app` with a token that is signed with their role.
+- **`anvil-database` runs what it is given**, so its role can do nothing but connect and write its log, and only the role of the website and the backend can call it. An answer has at most 6 MB, and no transaction goes over two calls: what belongs together is one statement or one function of the database.
+- **Another copy of the data:** `anvil-database-rehearsal` asks the database `rehearsal`. Nothing of production calls it.
+- **The signatures of the functions** are in `packages/server/src/database/schema.ts`. After a migration that changes one, `DATABASE_URL=... node packages/server/scripts/schema.mjs` writes it again, from a database that has every migration.
+
 ## When the database does not answer
 
-`supabaseFetch` of `packages/server`, through which the website and the backend ask everything, counts each question that failed or took over 3 s in the CloudWatch metric `anvil/database` `Trouble`. The alarm on it goes on with 3 in a minute. Silence does not end it: while it is on, `anvil-flows` asks the database once a minute (`recovery.ts`) and counts 3 when it did not answer within a second. Only after 5 good answers in a row it counts 0, which ends the incident. It calls `anvil-flows` at both moments, which tells the webhook endpoint with the name `delta` of the admin of anvil (`packages/server/src/webhooks/incident.ts`): `anvil.unwell` once, and `anvil.recovered` once, both with `wake` true and the start of the incident in the id. CloudWatch keeps what is an incident, so nothing of anvil has to remember it.
+`rows` of `packages/server/src/database/client.ts`, through which the website and the backend ask everything, counts each question that failed or took over 3 s in the CloudWatch metric `anvil/database` `Trouble`. The alarm on it goes on with 3 in a minute. Silence does not end it: while it is on, `anvil-flows` asks the database once a minute (`recovery.ts`) and counts 3 when it did not answer within a second. Only after 5 good answers in a row it counts 0, which ends the incident. It calls `anvil-flows` at both moments, which tells the webhook endpoint with the name `delta` of the admin of anvil (`packages/server/src/webhooks/incident.ts`): `anvil.unwell` once, and `anvil.recovered` once, both with `wake` true and the start of the incident in the id. CloudWatch keeps what is an incident, so nothing of anvil has to remember it.
 
 The database may be what is down, so the endpoint is read from the settings of the backend in Parameter Store, sealed as it is in the database. Each release and each change of an endpoint writes it there. What a page asks the database itself, from the browser, is not counted. One alarm and one metric are within what AWS gives for free.
 

@@ -1,15 +1,16 @@
 import "server-only";
+import { row, rows } from "@anvil/server/database/client";
+import { nothing, sql, type Sql } from "@anvil/server/database/sql";
 import type { StoredChoice, StoredSetup } from "@anvil/protocol";
 import { cache } from "react";
-import { ARTIFACT_COLUMNS, type StoredArtifact } from "@anvil/server/artifacts";
+import { type StoredArtifact } from "@anvil/server/artifacts";
 import { threadsMark } from "@/lib/look";
-import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
-import { COST_COLUMNS, totalCost, type CostRow } from "@anvil/server/machines/cost";
-import { adminClient } from "@anvil/server/supabase/admin";
-import { serverClient } from "@/lib/supabase/server";
-import { listParts, PAGE, type Row as PartRow } from "@anvil/server/threads/parts";
+import { type Loss } from "@/lib/machines/losses";
+import { totalCost, type CostRow } from "@anvil/server/machines/cost";
+import { requireAccess } from "@/lib/session";
+import type { Row as PartRow } from "@anvil/server/threads/parts";
 import type { Pace } from "@anvil/server/threads/model-calls";
-import { CHOICE, choiceOf } from "@anvil/server/threads/choice";
+import { choiceOf } from "@anvil/server/threads/choice";
 import { shortTitle } from "@anvil/server/threads/title";
 import type { Actor, ClaudeOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
 import { botLabel } from "@anvil/server/tokens/bot-name";
@@ -19,13 +20,27 @@ type Turn = { version: number; startedAt: string; ms: number | null };
 
 export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
 
-const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, not_achieved:outputs->not_achieved, project:projects(name, access_lost_at), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
-const DETAIL =
-  `mark:view_mark, setup:thread_setup, pace:thread_pace, claude, prompt, repository, access, delivery, ${CHOICE}, models_used, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, attachments, actor_kind, actor_id, delivered_at, removing_at, removed_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(seen_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
-const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
-// What only a thread that is not over yet says about itself.
-const WORK = "machines(seen_at), notices(kind, state_version)";
+// Of one row of a thread, as t, with its project and bot as p and c.
+const SUMMARY = sql`
+  t.id, t.title, t.state, t.state_version, t.waiting_for, t.updated_at, t.client_id, t.project_id, t.latest_plan_version, t.approved_plan_version,
+  t.outputs->'delivery' as delivered, t.outputs->'not_achieved' as not_achieved,
+  case when p.id is not null then json_build_object('name', p.name, 'access_lost_at', p.access_lost_at) end as project,
+  case when c.id is not null then json_build_object('name', c.name) end as client,
+  waits_for_room(t) as waits_for_room, waits_for_claude(t) as waits_for_claude, t.failure->>'code' as failure_code, t.failure->'delivery' as undelivered,
+  t.recipe_run_id, place(t) as place, unread(t) as unread, t.settled_at, t.settled_because, t.pinned_at, t.snoozed_until, t.used_at`;
+const FROM = sql`threads t left join projects p on p.id = t.project_id left join clients c on c.id = t.client_id`;
+// The rows that belong to a thread, as a list.
+const listOf = (columns: Sql, from: Sql, order: Sql) => sql`(select coalesce(json_agg(x order by ${order}), '[]') from (select ${columns} from ${from}) x)`;
+const NOTICES = listOf(sql`n.kind, n.state_version`, sql`notices n where n.thread_id = t.id`, sql`x.state_version`);
+const DETAIL = sql`
+  view_mark(t) as mark, thread_setup(t) as setup, thread_pace(t) as pace, claude(t) as claude, t.prompt, t.repository, t.access, t.delivery, t.model, t.effort, t.fast,
+  models_used(t) as models_used, t.latest_plan_sha256, t.failure, t.workflow->>'runsOn' as runs_on, ${NOTICES} as notices,
+  ${listOf(sql`m.id, m.message, m.attachments, m.actor_kind, m.actor_id, m.delivered_at, m.removing_at, m.removed_at, m.created_at, m.idempotency_key`, sql`thread_messages m where m.thread_id = t.id`, sql`x.created_at`)} as sent,
+  ${listOf(sql`l.state_version, l.lost_at, l.step, l.step_kind, l.vitals, l.vitals_at, l.ec2_state, l.ec2_reason, l.host_check, l.system_check, l.console, l.journal, l.journal_ended_at, loss_cause(l) as cause`, sql`lost_machines l where l.thread_id = t.id`, sql`x.lost_at`)} as lost_machines,
+  ${listOf(sql`m.seen_at, m.runs_on, m.hourly_usd, hours(m) as hours`, sql`machines m where m.thread_id = t.id`, sql`x.seen_at`)} as machines,
+  ${listOf(sql`a.seq, a.id, a.name, a.type, a.size, a.sha256`, sql`artifacts a where a.thread_id = t.id`, sql`x.seq`)} as artifacts,
+  ${listOf(sql`q.state_version, q.seq, q.part`, sql`thread_parts q where q.thread_id = t.id`, sql`x.state_version, x.seq`)} as parts,
+  ${listOf(sql`h.state_version, h.action, h.created_at, h.detail->'never_ran' as never_ran, h.actor_kind, h.actor_id, h.detail`, sql`thread_history h where h.thread_id = t.id`, sql`x.state_version`)} as thread_history`;
 
 const SILENT_AFTER = 2 * 60_000;
 
@@ -146,30 +161,18 @@ const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system:
 // only for those.
 async function listThreads(ownerId: string, rehearsals: boolean) {
   const [all, working] = await Promise.all([
-    adminClient()
-      .from("threads")
-      .select(SUMMARY)
-      .eq("owner_id", ownerId)
-      .in("is_rehearsal", rehearsals ? [true, false] : [false])
-      .order("settled_at", { ascending: false, nullsFirst: true })
-      .order("updated_at", { ascending: false })
-      .returns<Omit<SummaryRow, keyof Work>[]>(),
-    adminClient()
-      .from("threads")
-      .select(`id, ${WORK}, thread_history(${STEP})`)
-      .eq("owner_id", ownerId)
-      .is("hidden", false)
-      .in("state", ["queued", "running", "waiting"])
-      // The last step says how long it has been running. A thread has all of them.
-      .order("state_version", { referencedTable: "thread_history", ascending: false })
-      .limit(1, { referencedTable: "thread_history" })
-      .returns<(Work & { id: string })[]>(),
+    rows<Omit<SummaryRow, keyof Work>>("Loading the threads", sql`
+      select ${SUMMARY} from ${FROM} where t.owner_id = ${ownerId} ${rehearsals ? nothing : sql`and not t.is_rehearsal`}
+      order by t.settled_at desc nulls first, t.updated_at desc`),
+    // The last step says how long it has been running. A thread has all of them.
+    rows<Work & { id: string }>("Loading the threads that work", sql`
+      select t.id, ${listOf(sql`m.seen_at`, sql`machines m where m.thread_id = t.id`, sql`x.seen_at`)} as machines, ${NOTICES} as notices,
+        ${listOf(sql`h.state_version, h.action, h.created_at, h.detail->'never_ran' as never_ran`, sql`thread_history h where h.thread_id = t.id order by h.state_version desc limit 1`, sql`x.state_version`)} as thread_history
+      from threads t where t.owner_id = ${ownerId} and not hidden(t) and t.state in ('queued', 'running', 'waiting')`),
   ]);
-  const error = all.error ?? working.error;
-  if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
-  const workOf = new Map(working.data!.map((row) => [row.id, row]));
+  const workOf = new Map(working.map((row) => [row.id, row]));
   // What "hidden" says, which the database would look up for each thread again although its project is already here.
-  const shown = all.data!.filter(({ project }) => !project?.access_lost_at);
+  const shown = all.filter(({ project }) => !project?.access_lost_at);
   return shown.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }));
 }
 
@@ -197,25 +200,10 @@ export const threads = {
 
   // All of a thread in one question. Every page that opens asks it for several threads.
   async get(ownerId: string, threadId: string) {
-    const { data, error } = await adminClient()
-      .from("threads")
-      .select(`${SUMMARY}, ${DETAIL}, thread_history(${STEP}, actor_kind, actor_id, detail)`)
-      .eq("id", threadId)
-      .eq("owner_id", ownerId)
-      .is("hidden", false)
-      .order("state_version", { referencedTable: "thread_history" })
-      .order("created_at", { referencedTable: "sent" })
-      .order("seq", { referencedTable: "artifacts" })
-      .order("state_version", { referencedTable: "parts" })
-      .order("seq", { referencedTable: "parts" })
-      .maybeSingle<DetailRow>();
-    if (error) throw new Error(`The thread could not be loaded: ${error.code}`);
+    const data = await row<DetailRow>("Loading the thread", sql`select ${SUMMARY}, ${DETAIL} from ${FROM} where t.id = ${threadId} and t.owner_id = ${ownerId} and not hidden(t)`);
     if (!data) return null;
     const byBots = [...data.thread_history, ...data.sent].some(({ actor_kind }) => actor_kind === "bot");
-    const [bots, parts] = await Promise.all([
-      byBots ? directory.bots() : [],
-      data.parts.length < PAGE ? data.parts : listParts(threadId),
-    ]);
+    const bots = byBots ? await directory.bots() : [];
 
     const nameOf = ({ actor_kind, actor_id }: Pick<HistoryEntry, "actor_kind" | "actor_id">) => {
       if (actor_kind === "system") return null;
@@ -244,13 +232,14 @@ export const threads = {
       history: data.thread_history.map((entry) => ({ ...entry, by: nameOf(entry) })),
       sent: data.sent.map((item) => ({ ...item, by: nameOf(item) })),
     };
-    return { mark: data.mark, pace: data.pace, thread, parts, artifacts: data.artifacts, cost: totalCost(data.machines) };
+    return { mark: data.mark, pace: data.pace, thread, parts: data.parts, artifacts: data.artifacts, cost: totalCost(data.machines) };
   },
 
+  // Whoever asks has looked up the thread as theirs.
   async planVersions(threadId: string) {
     // Only the page of a plan needs what reads plans, and every page loads this file.
     const { listPlanVersions } = await import("@anvil/server/plans/store");
-    const versions = await listPlanVersions(await serverClient(), threadId);
+    const versions = await listPlanVersions(threadId);
     return versions.map((plan) => ({
       version: plan.version,
       sha256: plan.sha256,
@@ -262,13 +251,15 @@ export const threads = {
 
 export type ThreadDetail = NonNullable<Awaited<ReturnType<typeof threads.get>>>["thread"];
 
-async function named<Row>(table: "projects" | "clients", columns: string) {
-  const { data, error } = await (await serverClient()).from(table).select(columns).order("name").returns<Row[]>();
-  if (error) throw new Error(`Loading ${table} failed: ${error.code}`);
-  return data;
-}
-
+// Of the person who is signed in, and of nobody else.
 export const directory = {
-  projects: cache(() => named<Project>("projects", `id, name, repository, deliver_to_default, ${CHOICE}`)),
-  bots: () => named<Named>("clients", "id, name"),
+  projects: cache(async () => {
+    const { id } = await requireAccess("passkey");
+    return rows<Project>("Loading the projects", sql`
+      select id, name, repository, deliver_to_default, model, effort, fast from projects where owner_id = ${id} and access_lost_at is null order by name`);
+  }),
+  async bots() {
+    const { id } = await requireAccess("passkey");
+    return rows<Named>("Loading the bots", sql`select id, name from clients where owner_id = ${id} order by name`);
+  },
 };

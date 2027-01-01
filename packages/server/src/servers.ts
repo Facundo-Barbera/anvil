@@ -1,4 +1,6 @@
 import "server-only";
+import { call, row, rows } from "./database/client";
+import { sql } from "./database/sql";
 import { createHmac, randomBytes } from "node:crypto";
 import {
   openTicketText,
@@ -20,10 +22,10 @@ import type { EnvironmentStore } from "./environments";
 import type { RepositoryAccess } from "./github/service";
 import { answer, bearer, isRecord } from "./http";
 import type { TurnSecretAccess } from "./router/aws";
+import { refusalOf } from "./passing";
 import { ticketOffice } from "./router/tickets";
 import { secretPaths } from "./secrets";
 import { beginSetup } from "./setups";
-import { adminClient } from "./supabase/admin";
 import { ENVIRONMENT_FILE, readEnvironment } from "./workflow/environment";
 import { WorkflowError } from "./workflow/read";
 
@@ -70,54 +72,31 @@ type Row = {
 
 const ON: ServerState[] = ["building", "starting", "running"];
 
-function checked<T>(what: string, { data, error }: { data: T; error: { code: string } | null }) {
-  if (error) throw new Error(`${what} failed: ${error.code}`);
-  return data;
-}
-
-export async function serversOf(ownerId: string) {
-  return checked("Loading the dev servers", await adminClient().rpc("dev_servers_of", { p_owner: ownerId }, { get: true })) as ProjectServer[];
-}
+export const serversOf = (ownerId: string) => call<ProjectServer[]>("dev_servers_of", { p_owner: ownerId }, "Loading the dev servers");
 
 // Whether they can run on Fargate, and whether this person decides it.
 export async function serverSwitch(personId: string) {
-  const admin = adminClient();
   const [state, person] = await Promise.all([
-    admin.from("dev_server_switch").select("is_on").single<{ is_on: boolean }>(),
-    admin.from("people").select("is_admin").eq("user_id", personId).maybeSingle<{ is_admin: boolean }>(),
+    row<{ is_on: boolean }>("Loading the switch", sql`select is_on from dev_server_switch`),
+    row<{ is_admin: boolean }>("Loading the person", sql`select is_admin from people where user_id = ${personId}`),
   ]);
-  return {
-    on: checked("Loading the switch", state)!.is_on,
-    canSwitch: checked("Loading the person", person)?.is_admin ?? false,
-  };
+  return { on: state!.is_on, canSwitch: person?.is_admin ?? false };
 }
 
-async function load(project: string) {
-  return checked(
-    "Loading the dev server",
-    await adminClient()
-      .from("dev_servers")
-      .select("owner_id, branch, run, state, address, address_ready, project:projects(repository)")
-      .eq("project_id", project)
-      .maybeSingle<Row>(),
-  );
-}
+const load = (project: string) =>
+  row<Row>("Loading the dev server", sql`
+    select s.owner_id, s.branch, s.run, s.state, s.address, s.address_ready, json_build_object('repository', p.repository) as project
+    from dev_servers s join projects p on p.id = s.project_id where s.project_id = ${project}`);
 
 type Change = Partial<Pick<Row, "state" | "address" | "address_ready">> & { log?: string | null; container?: string };
 
 // Only while this run is on, so that nothing late changes a newer one. Says whether it did.
-async function record({ project, run }: Run, change: Change, from = ON) {
-  const changed = checked(
-    "Recording the dev server",
-    await adminClient()
-      .from("dev_servers")
-      .update({ ...change, updated_at: new Date().toISOString() })
-      .eq("project_id", project)
-      .eq("run", run)
-      .in("state", from)
-      .select("run"),
-  );
-  return Boolean(changed?.length);
+async function record({ project, run }: Run, { state, address, address_ready, log, container }: Change, from = ON) {
+  const set = Object.entries({ state, address, address_ready, log, container }).filter(([, value]) => value !== undefined);
+  const columns = { state: sql`state`, address: sql`address`, address_ready: sql`address_ready`, log: sql`log`, container: sql`container` };
+  const changes = set.reduce((before, [name, value]) => sql`${before}, ${columns[name as keyof typeof columns]} = ${value}`, sql`updated_at = now()`);
+  return (await row("Recording the dev server", sql`
+    update dev_servers set ${changes} where project_id = ${project} and run = ${run} and state = any(${from}) returning run`)) !== null;
 }
 
 type Options = {
@@ -254,26 +233,20 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
   }
 
   async function start(owner: string, project: string, wanted: string) {
-    const found = checked(
-      "Loading the project",
-      await adminClient().from("projects").select("repository").eq("id", project).eq("owner_id", owner).maybeSingle<{ repository: string | null }>(),
-    );
+    const found = await row<{ repository: string | null }>("Loading the project", sql`select repository from projects where id = ${project} and owner_id = ${owner}`);
     if (!found?.repository) throw new ServerError("There is no such project with a repository.");
     const { repository } = found;
     try {
       const branch = wanted || ((await code().read(owner, repository, "")) as { default_branch: string }).default_branch;
       if (!BRANCH.test(branch)) throw new ServerError("That is not the name of a branch.");
       const declared = await declaredBy(owner, repository);
-      const { data: run, error } = await adminClient().rpc("begin_dev_server", {
-        p_owner: owner,
-        p_project: project,
-        p_branch: branch,
-        p_cpu: declared.dev.cpu,
+      const run = await call<number>("begin_dev_server", { p_owner: owner, p_project: project, p_branch: branch, p_cpu: declared.dev.cpu }, "Starting the dev server").catch((error) => {
+        const { rule } = refusalOf(error);
+        if (rule === "dev_servers_off") throw new ServerError("Dev servers on Fargate are off.");
+        if (rule === "dev_server_not_startable") throw new ServerError("It is already on. Stop it first.");
+        throw error;
       });
-      if (error?.message === "dev_servers_off") throw new ServerError("Dev servers on Fargate are off.");
-      if (error?.message === "dev_server_not_startable") throw new ServerError("It is already on. Stop it first.");
-      if (error) throw new Error(`Starting the dev server failed: ${error.code}`);
-      await launchOrFail({ project, run: run as number }, { owner_id: owner, branch }, async () => declared, true);
+      await launchOrFail({ project, run }, { owner_id: owner, branch }, async () => declared, true);
     } catch (error) {
       throw known(error) ? new ServerError((error as Error).message) : error;
     }
@@ -353,14 +326,11 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     stop,
 
     async switch(person: string, on: boolean) {
-      const done = checked("Changing the switch", await adminClient().rpc("switch_dev_servers", { p_person: person, p_on: on }));
+      const done = await call<boolean>("switch_dev_servers", { p_person: person, p_on: on }, "Changing the switch");
       if (!done) throw new ServerError("Only the admin of anvil can change this.");
       if (on) return;
-      const running = checked(
-        "Loading the dev servers",
-        await adminClient().from("dev_servers").select("project_id, owner_id").in("state", ON).returns<{ project_id: string; owner_id: string }[]>(),
-      );
-      const stopped = await Promise.allSettled((running ?? []).map(({ project_id, owner_id }) => stop(owner_id, project_id)));
+      const running = await rows<{ project_id: string; owner_id: string }>("Loading the dev servers", sql`select project_id, owner_id from dev_servers where state = any(${ON})`);
+      const stopped = await Promise.allSettled(running.map(({ project_id, owner_id }) => stop(owner_id, project_id)));
       if (stopped.some(({ status }) => status === "rejected")) {
         throw new ServerError("It is off, but AWS did not stop every dev server. The rest stop when nobody used them for 10 minutes.");
       }
@@ -391,27 +361,23 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
       );
     },
 
-    async observed(servers: ObservedServer[]) {
-      checked("Recording the dev servers", await adminClient().rpc("record_dev_servers", { p_servers: servers }));
-    },
+    observed: (servers: ObservedServer[]) => call<void>("record_dev_servers", { p_servers: servers }, "Recording the dev servers"),
 
     // Those that waited for the container start now.
     async built(container: BuiltContainer) {
-      const waiting = checked("Recording the container", await adminClient().rpc("record_dev_container", { p_built: container })) as { project_id: string; run: number }[];
+      const waiting = await call<{ project_id: string; run: number }[]>("record_dev_container", { p_built: container }, "Recording the container");
       await Promise.all(
         waiting.map(async ({ project_id: project, run }) => {
-          const row = await load(project);
-          if (!row) return;
-          await launchOrFail({ project, run }, row, () => declaredBy(row.owner_id, row.project.repository), false).catch((error: unknown) =>
+          const waits = await load(project);
+          if (!waits) return;
+          await launchOrFail({ project, run }, waits, () => declaredBy(waits.owner_id, waits.project.repository), false).catch((error: unknown) =>
             console.error("A dev server did not start", error instanceof Error ? error.message : "unknown"),
           );
         }),
       );
     },
 
-    async unused(containers: string[]) {
-      return checked("Looking for unused containers", await adminClient().rpc("unused_dev_containers", { p_containers: containers })) as string[];
-    },
+    unused: (containers: string[]) => call<string[]>("unused_dev_containers", { p_containers: containers }, "Looking for unused containers"),
   };
 }
 

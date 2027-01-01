@@ -1,8 +1,9 @@
 import "server-only";
-import { databaseError, PassingError } from "../passing";
+import { row, rows } from "../database/client";
+import { sql } from "../database/sql";
+import { PassingError } from "../passing";
 import { presigner } from "../router/presign";
 import { invoker, type AwsAccess, type ThreadStorageAccess } from "../router/aws";
-import { adminClient } from "../supabase/admin";
 import type { Thread } from "../threads/types";
 import { deliveryKey, type Published } from "@anvil/protocol";
 import { asPerson } from "./as-person";
@@ -18,44 +19,35 @@ const plan = (version: number | null, sha256: string | null) =>
 
 const threadRepositories: ThreadRepositoryStore = {
   async load(threadId) {
-    const { data, error } = await adminClient()
-      .from("threads")
-      .select("*, project:projects(deliver_to_default)")
-      .eq("id", threadId)
-      .maybeSingle<Thread & { project: { deliver_to_default: boolean } | null }>();
-    if (error) throw databaseError("Loading the thread", error);
+    const thread = await row<Thread & { deliver_to_default: boolean | null }>("Loading the thread", sql`
+      select t.*, p.deliver_to_default from threads t left join projects p on p.id = t.project_id where t.id = ${threadId}`);
     return (
-      data && {
-        threadId: data.id,
-        ownerId: data.owner_id,
-        title: data.title,
-        state: data.state,
-        stateVersion: data.state_version,
-        repository: data.repository,
-        access: data.access,
-        latestPlan: plan(data.latest_plan_version, data.latest_plan_sha256),
-        approvedPlan: plan(data.approved_plan_version, data.approved_plan_sha256),
-        delivery: data.delivery,
-        deliverToDefault: data.project?.deliver_to_default ?? false,
+      thread && {
+        threadId: thread.id,
+        ownerId: thread.owner_id,
+        title: thread.title,
+        state: thread.state,
+        stateVersion: thread.state_version,
+        repository: thread.repository,
+        access: thread.access,
+        latestPlan: plan(thread.latest_plan_version, thread.latest_plan_sha256),
+        approvedPlan: plan(thread.approved_plan_version, thread.approved_plan_sha256),
+        delivery: thread.delivery,
+        deliverToDefault: thread.deliver_to_default ?? false,
       }
     );
   },
 
   async published({ threadId, stateVersion }, commit) {
-    const { data, error } = await adminClient()
-      .from("published_deliveries")
-      .select("published")
-      .match({ thread_id: threadId, state_version: stateVersion, commit })
-      .maybeSingle<{ published: Published }>();
-    if (error) throw databaseError("Looking for an earlier push", error);
-    return data?.published ?? null;
+    const known = await row<{ published: Published }>("Looking for an earlier push", sql`
+      select published from published_deliveries where thread_id = ${threadId} and state_version = ${stateVersion} and commit = ${commit}`);
+    return known?.published ?? null;
   },
 
   async keepPublished({ threadId, stateVersion }, commit, published) {
-    const { error } = await adminClient()
-      .from("published_deliveries")
-      .upsert({ thread_id: threadId, state_version: stateVersion, commit, published }, { ignoreDuplicates: true });
-    if (error) console.error(`What was pushed for ${threadId} was not kept: ${error.code || "no answer"}`);
+    await rows("Keeping what was pushed", sql`
+      insert into published_deliveries (thread_id, state_version, commit, published)
+      values (${threadId}, ${stateVersion}, ${commit}, ${JSON.stringify(published)}) on conflict do nothing`).catch((error) => console.error(`${threadId}: ${error.message}`));
   },
 };
 

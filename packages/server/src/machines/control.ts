@@ -1,8 +1,9 @@
 import "server-only";
+import { call, row } from "../database/client";
+import { sql } from "../database/sql";
 import type { MachinesReply, MachinesRequest } from "@anvil/protocol";
 import { recordBuild } from "../environments";
 import { invoker, type AwsAccess } from "../router/aws";
-import { adminClient } from "../supabase/admin";
 import type { ThreadQueue } from "../threads/queue";
 
 const ALIVE_WITHIN = 60_000;
@@ -23,26 +24,17 @@ export function machinesControl(access: AwsAccess, functionName: string, queue: 
     if (!reply.ok) throw reply.noRoom ? new NoRoom(reply.noRoom) : new MachineRefused(reply.message);
 
     if (reply.machine) {
-      const { error } = await adminClient().rpc("record_machines", {
-        p_machines: [reply.machine],
-        p_observed_at: reply.observedAt,
-      });
-      if (error) console.error("The machine was not recorded", error.code);
+      await call("record_machines", { p_machines: [reply.machine], p_observed_at: reply.observedAt }, "Recording the machine").catch((error) =>
+        console.error("The machine was not recorded", error.message),
+      );
     }
     return reply;
   }
 
-  async function isAlive(threadId: string) {
-    const { data, error } = await adminClient()
-      .from("machines")
-      .select("id")
-      .eq("thread_id", threadId)
-      .in("state", ["starting", "running"])
-      .gt("seen_at", new Date(Date.now() - ALIVE_WITHIN).toISOString())
-      .limit(1);
-    if (error) throw new Error(`Loading the machine failed: ${error.code}`);
-    return data.length > 0;
-  }
+  const isAlive = async (threadId: string) =>
+    (await row("Loading the machine", sql`
+      select id from machines where thread_id = ${threadId} and state in ('starting', 'running')
+        and seen_at > ${new Date(Date.now() - ALIVE_WITHIN).toISOString()} limit 1`)) !== null;
 
   return {
     async start(threadId: string, start: Start) {

@@ -13,7 +13,6 @@ import { directory } from "@/lib/delegation/sources";
 import { environmentsOf } from "@anvil/server/environments";
 import { listActiveWriteGrants } from "@/lib/github/own-write-grants";
 import { requireAccess, type Owner } from "@/lib/session";
-import { serverClient } from "@/lib/supabase/server";
 import { listBots } from "@/lib/tokens/bots";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 import { listNamedTokens } from "@anvil/server/tokens/named";
@@ -66,7 +65,7 @@ function NamedField({ label, name, options }: { label: string; name: string; opt
 }
 
 async function BotTokens({ ownerId }: { ownerId: string }) {
-  const [bots, tokens] = await Promise.all([listBots(), listNamedTokens(await serverClient(), ownerId)]);
+  const [bots, tokens] = await Promise.all([listBots(ownerId), listNamedTokens(ownerId)]);
   return bots.length === 0 ? (
     <EmptyState
       title="No bots yet"
@@ -100,7 +99,7 @@ async function Write({ ownerId }: { ownerId: string }) {
   const [bots, projects, grants, environments] = await Promise.all([
     directory.bots(),
     directory.projects(),
-    listActiveWriteGrants(),
+    listActiveWriteGrants(ownerId),
     environmentsOf(ownerId),
   ]);
   const ready = bots.length > 0 && projects.length > 0;

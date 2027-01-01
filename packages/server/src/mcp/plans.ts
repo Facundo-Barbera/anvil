@@ -3,7 +3,6 @@ import { hasWriteGrant } from "../github/write-grants";
 import { withChanges, withDiagram } from "../plans/drawn";
 import type { PlanChanges, PlanDraft } from "../plans/index";
 import { createPlan, readPlan, submitPlan } from "../plans/store";
-import { adminClient } from "../supabase/admin";
 import type { BotIdentity } from "../tokens/authenticate";
 import { ToolError } from "./errors";
 import { needsEveryProject } from "./scope";
@@ -26,7 +25,7 @@ export const botPlans = {
     const thread = await loadPlanned(bot, threadId);
     const stale = new ToolError("stale_plan", "The plan has another version by now. Read the latest one with plan, and change that.", { currentState: thread.state });
     if (version !== thread.latest_plan_version) throw stale;
-    const before = await readPlan(adminClient(), threadId, version);
+    const before = await readPlan(threadId, version);
     if (!before) throw stale;
     const saved = submitPlan(thread, withChanges(before.spec, changes), { kind: "bot", id: bot.id }, before.spec.identity.base_commit);
     return submitted(await translated(saved), thread.state);

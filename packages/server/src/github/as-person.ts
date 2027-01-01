@@ -1,17 +1,10 @@
 import "server-only";
+import { call } from "../database/client";
 import type { ActionRequest, ActionResponse, Standing } from "@anvil/protocol";
-import { databaseError } from "../passing";
-import { adminClient } from "../supabase/admin";
 import type { InvokeAction } from "./write-access";
 
 const LOOK_AGAIN_MS = 1_000;
 const TRIES = 20;
-
-async function call<T>(name: string, args: Record<string, unknown>) {
-  const { data, error } = await adminClient().rpc(name, args);
-  if (error) throw databaseError(name, error);
-  return data as T;
-}
 
 const personOf = (request: ActionRequest) => ("caller" in request && "person" in request.caller ? request.caller.person : null);
 
