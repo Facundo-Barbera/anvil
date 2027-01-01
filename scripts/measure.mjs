@@ -2,13 +2,15 @@
 // Fails if it cannot sign in or cannot measure, and says what is missing. Nothing it prints or keeps has a token, a cookie,
 // or an id or title of a thread: the log is public.
 import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { askMcp, E2E, E2E_ID, e2eToken, mcpAnswer, newToken, ORIGIN, pause, query, signInAs } from "./production.mjs";
+import { askMcp, call, E2E, E2E_ID, e2eToken, mcpAnswer, newToken, ORIGIN, pause, query, REPOSITORY, signInAs } from "./production.mjs";
 
 const FOLDER = process.argv[2] ?? "measure-evidence";
 const MIGRATION = "20270101012000";
 const CALLS = 10;
+const OPEN_THREADS = 10;
 // A review comes once a minute, so this has several of them.
 const WINDOW_MS = Number(process.env.WINDOW_S ?? 300) * 1000;
 const SAMPLE_MS = 250;
@@ -40,46 +42,75 @@ async function attempt(what, work) {
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`;
 const json = async (text, variables) => JSON.parse(await query(text, variables));
 
-// A bot of the e2e user that lives as long as this run. It starts no thread, so nothing keeps it from being deleted.
-// A run that was killed leaves one whose token ends within the hour, and the next run deletes it.
-const BOT = `measure-${newToken().hash.slice(0, 8)}`;
+// This bot of the e2e user stays, like release-check, because its threads name it. Between two runs it has no token and no open
+// thread. Each run has a token of its own, which reaches one project, so two runs at the same time do not end each other's.
+const BOT = "measure-check";
+const RUN = randomInt(100_000, 1_000_000);
+const TOKEN_NAME = `run ${RUN}`;
 
-async function makeBot() {
+async function makeToken() {
   const { token, hash, hint } = newToken();
   await query(
-    `begin;
-     create temp table old on commit drop as
-       select c.id from public.clients c
-       where c.owner_id = ${E2E_ID} and c.name ~ '^measure-[0-9a-f]{8}$'
-         and not exists (select 1 from public.client_tokens t where t.client_id = c.id and t.expires_at > now());
-     delete from public.client_tokens where client_id in (select id from old);
-     delete from public.clients where id in (select id from old);
-     with bot as (
-       insert into public.clients (owner_id, name, is_test) values (${E2E_ID}, :'bot', true) returning id, owner_id
-     )
-     insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
-     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;
-     commit;`,
-    { e2e: E2E, bot: BOT, hash, hint },
+    `insert into public.clients (owner_id, name, is_test) values (${E2E_ID}, :'bot', true) on conflict (owner_id, name) do nothing;
+     delete from public.client_tokens t using public.clients c
+     where c.id = t.client_id and c.owner_id = ${E2E_ID} and c.name = :'bot' and t.expires_at < now();
+     insert into public.client_tokens (client_id, owner_id, token_hash, hint, name, project_ids, expires_at)
+     select c.id, c.owner_id, :'hash', :'hint', :'name', array_agg(p.id), now() + interval '1 hour'
+     from public.clients c join public.projects p on p.owner_id = c.owner_id and p.repository = :'repository'
+     where c.owner_id = ${E2E_ID} and c.name = :'bot' group by c.id;`,
+    { e2e: E2E, bot: BOT, name: TOKEN_NAME, repository: REPOSITORY, hash, hint },
   );
   return token;
 }
 
-async function removeBot(token) {
+// An empty list is answered sooner than that of a bot that works. The database knows these words, and starts no machine for
+// the thread: it waits for room until it is canceled.
+async function openThreads(token) {
+  const made = await Promise.allSettled(
+    Array.from({ length: OPEN_THREADS }, (_, index) =>
+      call(
+        "create_thread",
+        { project: REPOSITORY, access: "none", model: "sonnet", title: `Measure ${RUN}, ${index + 1}`, prompt: `Browser check ${RUN} without a machine: say done.` },
+        token,
+      ),
+    ),
+  );
+  // Only now, because one that is still on its way would be left open.
+  const failed = made.find(({ status }) => status === "rejected");
+  if (failed) throw failed.reason;
+  return made.map(({ value }) => value.thread_id);
+}
+
+// Also those of a run that was killed, which are older than any token.
+const openOnes = () =>
+  query(
+    `select t.id from public.threads t join public.clients c on c.id = t.bot_id
+     where c.owner_id = ${E2E_ID} and c.name = :'bot' and t.state in ('queued', 'running', 'waiting')
+       and (t.title like 'Measure ' || :'run' || ', %' or t.created_at < now() - interval '1 hour');`,
+    { e2e: E2E, bot: BOT, run: RUN },
+  ).then((found) => found.split("\n").filter(Boolean));
+
+async function cancelThreads(token) {
+  const ids = await openOnes();
+  await Promise.allSettled(ids.map((thread_id) => call("cancel", { thread_id, reason: "The measurement ended" }, token)));
+  const left = (await openOnes()).length;
+  if (left) throw new Error(`${left} of ${ids.length} threads are still open`);
+  return `${ids.length} canceled, none left open`;
+}
+
+async function removeToken(token) {
   await query(
-    `begin;
-     delete from public.client_tokens where client_id in (select id from public.clients where name = :'bot' and owner_id = ${E2E_ID});
-     delete from public.clients where name = :'bot' and owner_id = ${E2E_ID};
-     commit;`,
-    { e2e: E2E, bot: BOT },
+    `delete from public.client_tokens t using public.clients c
+     where c.id = t.client_id and c.owner_id = ${E2E_ID} and c.name = :'bot' and t.name = :'name';`,
+    { e2e: E2E, bot: BOT, name: TOKEN_NAME },
   );
   const { status } = await askMcp("status", {}, token);
   if (status !== 401) throw new Error(`the deleted token still answers ${status}`);
-  return "deleted with its token, which now answers 401";
+  return "deleted, and it now answers 401";
 }
 
-// Each way says whether the answer is really one for the e2e user.
-function waysOf(cookie, token) {
+// Each way says whether the answer is really one for the e2e user, and what it listed.
+function waysOf(cookie, token, opened) {
   const get = (address) => (signedIn) =>
     fetch(`${ORIGIN}${address}`, { headers: signedIn ? { Cookie: cookie } : {}, redirect: "manual" });
   let ids = [];
@@ -97,7 +128,7 @@ function waysOf(cookie, token) {
            where not exists (select 1 from public.threads t where t.id = asked.id and t.owner_id = ${E2E_ID});`,
           { e2e: E2E },
         );
-        return foreign === "0";
+        return foreign === "0" && { threads: ids.length };
       },
     },
     {
@@ -105,42 +136,48 @@ function waysOf(cookie, token) {
       identity: `session of ${E2E}`,
       proof: "the page has threads of that user in it",
       ask: get("/threads"),
-      proves: (text) => ids.some((id) => text.includes(id)),
+      proves(text) {
+        const threads = ids.filter((id) => text.includes(id)).length;
+        return threads > 0 && { threads };
+      },
     },
     {
       name: "MCP status",
-      identity: `temporary bot ${BOT} of ${E2E}`,
-      proof: "the tool answered with its list, and the database saw the token of that bot used",
+      identity: `bot ${BOT} of ${E2E}, with a token of this run`,
+      proof: "the list has every thread that this run opened, and the database saw this token used",
       ask: (signedIn) => askMcp("status", {}, signedIn && token),
       async proves(text) {
         const { result } = mcpAnswer(text);
-        if (!result || result.isError || !Array.isArray(result.structuredContent?.threads)) return false;
+        const { threads, recipe_runs: runs } = (!result?.isError && result?.structuredContent) || {};
+        const listed = new Set(threads?.map(({ thread_id }) => thread_id));
+        if (!opened.length || !opened.every((id) => listed.has(id))) return false;
         const user = await query(
           `select u.email from public.client_tokens t join public.clients c on c.id = t.client_id join auth.users u on u.id = t.owner_id
-           where c.name = :'bot' and t.last_used_at is not null;`,
-          { bot: BOT },
+           where c.name = :'bot' and t.name = :'name' and t.last_used_at is not null;`,
+          { bot: BOT, name: TOKEN_NAME },
         );
-        return user === E2E;
+        return user === E2E && { threads: threads.length, runs: runs.length };
       },
     },
   ];
 }
 
 async function measure({ name, ask, proves }) {
-  const call = { name, at: new Date().toISOString(), ms: 0, status: null, authenticated: false };
+  const made = { name, at: new Date().toISOString(), ms: 0, status: null, authenticated: false };
   const from = performance.now();
   const took = () => Math.round(performance.now() - from);
   try {
     const response = await ask(true);
-    call.status = response.status;
+    made.status = response.status;
     const text = await response.text();
-    call.ms = took();
-    call.authenticated = response.status === 200 && (await proves(text));
+    made.ms = took();
+    made.listed = (response.status === 200 && (await proves(text))) || null;
+    made.authenticated = made.listed !== null;
   } catch (error) {
-    call.ms ||= took();
-    call.error = reason(error);
+    made.ms ||= took();
+    made.error = reason(error);
   }
-  return call;
+  return made;
 }
 
 // What the same address says to somebody without a session.
@@ -338,6 +375,8 @@ function judge(known, before, after, seen, machines) {
   return result;
 }
 
+const listedText = ({ threads, runs }) => `${threads} threads${runs === undefined ? "" : `, ${runs} runs`}`;
+
 function summarize({ name, identity, proof, without }, calls) {
   const own = calls.filter((call) => call.name === name);
   const sorted = own.map(({ ms }) => ms).toSorted((a, b) => a - b);
@@ -348,26 +387,28 @@ function summarize({ name, identity, proof, without }, calls) {
     const errors = new Set(own.map(({ error }) => error).filter(Boolean));
     problems.push(`${name}: ${authenticated} of ${CALLS} calls were answered as the e2e user (${[statuses, ...errors].join("; ")})`);
   }
-  return { name, identity, proof, calls: own.length, p50, max: sorted.at(-1), statuses, authenticated, without };
+  const lists = [...new Set(own.filter((call) => call.listed).map(({ listed }) => listedText(listed)))].join("; ") || "nothing";
+  return { name, identity, proof, lists, calls: own.length, p50, max: sorted.at(-1), statuses, authenticated, without };
 }
 
-function timingsText({ timings, calls, bot }) {
+function timingsText({ timings, calls, token, threads }) {
   if (!timings) return ["None were taken."];
   return [
     "From the request to the last byte, from the runner, spread over the window.",
     "",
-    "| Way | Calls | p50 | Max | HTTP | Answered as the e2e user | Without a session |",
-    "| --- | --- | --- | --- | --- | --- | --- |",
-    ...timings.map((way) => `| ${way.name} | ${way.calls} | ${seconds(way.p50)} | ${seconds(way.max)} | ${way.statuses} | ${way.authenticated} of ${way.calls} | ${way.without} |`),
+    "| Way | Calls | p50 | Max | Each answer had | HTTP | Answered as the e2e user | Without a session |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ...timings.map((way) => `| ${way.name} | ${way.calls} | ${seconds(way.p50)} | ${seconds(way.max)} | ${way.lists} | ${way.statuses} | ${way.authenticated} of ${way.calls} | ${way.without} |`),
     "",
     ...timings.map((way) => `- ${way.name}: as the ${way.identity}. Proof: ${way.proof}.`),
-    `- The temporary bot: ${bot}.`,
+    `- The token of this run: ${token}.`,
+    `- The ${OPEN_THREADS} threads that it opened, without a machine, so that status has something to list: ${threads}.`,
     "",
     "To compare, the incident of 2027-01-01 at 02:53 UTC: /threads 500 after 14.2 s, MCP status about 10 s. After it: /threads 200 in 1.45 s.",
     "",
-    "| Call | Started | ms | HTTP | As the e2e user |",
-    "| --- | --- | --- | --- | --- |",
-    ...calls.map((call) => `| ${call.name} | ${call.at} | ${call.ms} | ${call.status ?? "no answer"} | ${call.authenticated ? "Yes" : "No"} |`),
+    "| Call | Started | ms | HTTP | As the e2e user | Listed |",
+    "| --- | --- | --- | --- | --- | --- |",
+    ...calls.map((call) => `| ${call.name} | ${call.at} | ${call.ms} | ${call.status ?? "no answer"} | ${call.authenticated ? "Yes" : "No"} | ${call.listed ? listedText(call.listed) : "nothing"} |`),
   ];
 }
 
@@ -426,9 +467,10 @@ async function run() {
   if (known && !known.skips) problems.push("beat_worker does not skip rows that are locked");
   if (known && !known.schema) problems.push("The database: pg_stat_statements is not installed");
 
-  const token = cookie && known && (await attempt("The temporary bot", makeBot));
-  const ways = token ? waysOf(cookie, token) : [];
+  const token = cookie && known && (await attempt("The token of the bot", makeToken));
   try {
+    const opened = (token && (await attempt("Opening threads to list", () => openThreads(token)))) || [];
+    const ways = token ? waysOf(cookie, token, opened) : [];
     for (const way of ways) way.without = (await attempt(`${way.name} without a session`, () => stranger(way))) ?? "no answer";
     const before = known?.schema && (await attempt("The database", () => heartbeat(known.schema).then(() => counters(known.schema))));
     const stop = before && watch();
@@ -446,7 +488,10 @@ async function run() {
       });
     }
   } finally {
-    if (token) evidence.bot = (await attempt("Removing the temporary bot", () => removeBot(token))) ?? "NOT removed. Its token ends by itself within an hour";
+    if (token) {
+      evidence.threads = (await attempt("Canceling the threads", () => cancelThreads(token))) ?? "NOT all canceled. The next run cancels the rest";
+      evidence.token = (await attempt("Removing the token", () => removeToken(token))) ?? "NOT deleted. It ends by itself within an hour";
+    }
   }
 }
 
