@@ -38,13 +38,23 @@ It costs machines and computing time of the website, so what can share a thread 
 
 ### Timings and locks
 
-`scripts/measure.mjs` runs beside the other two jobs, because their machines send the heartbeats that it watches. It signs in as the [e2e user](e2e.md) with the token from AWS. Its tables are in the summary of the run and in the artifact `measure-evidence`, without ids or titles of threads.
+`scripts/measure.mjs` runs beside the other jobs, because their machines send the heartbeats that it watches. It signs in as the [e2e user](e2e.md) with the token from AWS. Its tables are in the summary of the run and in the artifact `measure-evidence`, without ids or titles of threads.
 
 - **Timings:** ten calls each of `/threads`, `/api/threads` and the MCP tool `status`, spread over 5 minutes, with p50, max and HTTP status. A call only counts if its answer is one for the e2e user: the threads in it are of that user in the database, and the token of the bot was used. It also shows what the same address says without a session.
 - **MCP:** a session cannot call it, so the job uses the bot `measure-check` of the e2e user, with a token that lasts an hour and reaches only the project anvil. An empty list would be answered sooner than that of a bot that works, so it first opens ten threads that wait for room and start no machine. At the end it cancels them and deletes the token, and the next run does it for a job that was killed. The report says how many threads and runs each answer had.
 - **Locks:** during those 5 minutes it looks 3 or 4 times a second at who waits for a lock of whom, and compares `pg_stat_statements` and `pg_stat_database` before and after. It changes no lock and no statistics.
 
 It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines, if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
+
+### The setup of machines
+
+The job `setup` runs `scripts/browse-setup.mjs` as the e2e user. It starts three threads with Sonnet, one after the other, and looks at the page of each from the first second: the second one has the first as its history, and the third is canceled as soon as its machine starts, which is a failure that touches nobody else. Then it starts the dev server of the project on Fargate, if the admin has that switched on.
+
+- **What it compares:** the steps on the page, those in `setup_steps`, and those in the MCP tool `status`, which it asks as a bot `setup-…` that it deletes at the end. At the end of a start they have to be the same, also after a reload.
+- **What it needs to see:** steps that change while the page is open, a median that says it is an estimate, and for the canceled thread the step that failed and why.
+- **What it keeps:** the artifact `setup-evidence` has each change with its time in `setup.json`, and pictures at 1440 and 393 in light and dark, at the first estimate, while the machine works and at the end. The pictures show threads of the e2e user.
+
+What it could not look at, such as Fargate while its switch is off, is a warning and not a pass. It cancels and settles its threads and stops their machines and the dev server, also after a failure.
 
 ### Real threads
 

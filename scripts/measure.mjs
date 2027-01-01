@@ -50,6 +50,7 @@ const TOKEN_NAME = `run ${RUN}`;
 
 async function makeToken() {
   const { token, hash, hint } = newToken();
+  console.log(`::add-mask::${token}`);
   await query(
     `insert into public.clients (owner_id, name, is_test) values (${E2E_ID}, :'bot', true) on conflict (owner_id, name) do nothing;
      delete from public.client_tokens t using public.clients c
