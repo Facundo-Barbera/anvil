@@ -1,17 +1,14 @@
 // Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
-// a lane of its own in each column between, so it stays straight and never passes behind a node. A loop goes back, so it
-// has no say in any of that: it returns above all the rest.
+// a lane of its own in each column between, so it stays straight and never passes behind a node.
 // A row that is too wide for its window, even as small as it can be read, has slimmer nodes, if that makes it fit.
 // In a narrow window the same graph is turned: its columns are rows from top to bottom. What can run at the same time stays
-// side by side, in as few rows as can be read, before anything that comes after it, and loops return on the left. Only what
-// this gives back is turned, so below everything is said as from left to right.
+// side by side, in as few rows as can be read, before anything that comes after it. Only what this gives back is turned, so
+// below everything is said as from left to right.
 
-export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string };
+export type Line = { from: string; to: string };
 // `rows` is how many lines of text a node has more than the others, and `slimRows` when it is slim and its words wrap.
 export type Item = { id: string; rows?: number; slimRows?: number };
-// `head` is the drawing of its arrowhead, and x and y are the middle of the room for its label.
-type Loop = { from: string; to: string; label?: string; d: string; head: string; x: number; y: number; width: number };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
@@ -39,16 +36,6 @@ const HEAD = 14;
 const CLOSE = 2 * HEAD;
 const AROUND = 12;
 const TURN = 8;
-// The height that each loop takes above the nodes, the one of its label, how far from a corner of a node it starts or
-// ends, and how far next to a node it passes when another one is above.
-const RETURN = 40;
-export const LABEL = 28;
-// What a loop takes next to a turned graph, how far its label begins before it, and the room around that label.
-const TRACK = 14;
-const BEFORE = 12;
-const APART = 6;
-const INSET = 20;
-const ASIDE = 10;
 // A line that is almost straight looks like a mistake.
 const ALMOST = 20;
 const STARTS = 6;
@@ -252,13 +239,6 @@ function tracksOf(columns: Spot[][], groups: Spot[][], shape: Shape) {
   return down.length === tracks.length ? { down, trackOf } : null;
 }
 
-// The loops of a turned graph return on the left, so in a stacked one its lanes go around to the right.
-const lanesLast = (columns: Spot[][]) =>
-  columns.map((column) => {
-    const at = column.findIndex(({ lane }) => !lane);
-    return [...column.slice(at), ...column.slice(0, at).toReversed()];
-  });
-
 // The height of the middle of each spot. A line that is the only one at both of its ends is straight, and so is a lane.
 // A turned graph with one node in each row has them all below each other, and its lanes next to them.
 function heightsOf(columns: Spot[][], shape: Shape) {
@@ -351,53 +331,7 @@ function draw(points: Point[]) {
     .join("");
 }
 
-// Each loop has a height of its own, the shortest one nearest to the nodes. It leaves and arrives at the top of a node, or
-// at its side when another node is above it. `labels` is where a turned graph has room for the label of each one.
-function loopsOf(lines: Line[], boxes: Map<string, Box>, top: number, turned: boolean, labels: Map<Line, Label>): Loop[] {
-  const spanOf = ({ from, to }: Line) => Math.abs(boxes.get(from)!.x - boxes.get(to)!.x);
-  const isTop = (box: Box) => ![...boxes.values()].some(({ x, y }) => x === box.x && y < box.y);
-  return lines
-    .toSorted((a, b) => spanOf(a) - spanOf(b))
-    .map((line, index) => {
-      const { from, to, label } = line;
-      const [start, end] = [boxes.get(from)!, boxes.get(to)!];
-      const y = turned ? top - (index + 1) * TRACK : top - (index + 1) * RETURN + LABEL / 2;
-      const right = start.x + start.width;
-      const out: Point[] = isTop(start) ? [[right - INSET, start.y], [right - INSET, y]] : [[right, start.y + INSET], [right + ASIDE, start.y + INSET], [right + ASIDE, y]];
-      const back: Point[] = isTop(end) ? [[end.x + INSET, y], [end.x + INSET, end.y]] : [[end.x - ASIDE, y], [end.x - ASIDE, end.y + INSET], [end.x, end.y + INSET]];
-      const [x1, x2] = [out.at(-1)![0], back[0]![0]];
-      const points = [...out, ...back].map(([x, y]): Point => (turned ? [y, x] : [x, y]));
-      const [headX, headY] = points.at(-1)!;
-      const drawn = { from, to, label, d: draw(points), head: `M${headX} ${headY}${isTop(end) === turned ? "l-8 -5v10z" : "l-5 -8h10z"}` };
-      const own = labels.get(line);
-      if (!own) return { ...drawn, x: (x1 + x2) / 2, y, width: Math.abs(x1 - x2) - 4 * TURN };
-      const width = own.end - (y - BEFORE);
-      return { ...drawn, x: y - BEFORE + width / 2, y: own.at, width };
-    });
-}
-
-// Where the label of a loop is in a turned graph: the column it comes after, its middle along the way, and where its room
-// ends across it, which is before the first line there.
-type Label = { column: number; at: number; end: number };
-
-// Each label goes on its loop, after the column that leaves it the most room, and not over a shorter loop if it can.
-function labelsOf(columns: Spot[][], returns: Line[], y: Map<Spot, number>, limit: number) {
-  const places = new Map(columns.flatMap((column, index) => column.map(({ id }) => [id, index])));
-  const spans = returns
-    .map((line) => ({ line, first: places.get(line.to)!, last: Math.max(places.get(line.to)!, places.get(line.from)! - 1) }))
-    .toSorted((a, b) => a.last - a.first - (b.last - b.first));
-  const free = columns.map((column) => Math.min(limit, ...column.filter(({ after }) => after.length).map((spot) => y.get(spot)!)) - APART);
-  return new Map(
-    spans.map(({ line, first, last }, index): [Line, Label] => {
-      const crossed = (column: number) => spans.slice(0, index).some((other) => column >= other.first && column <= other.last);
-      const all = columns.map((_, column) => column).slice(first, last + 1);
-      const column = all.toSorted((a, b) => Number(crossed(a)) - Number(crossed(b)) || free[b]! - free[a]! || b - a)[0]!;
-      return [line, { column, at: 0, end: free[column]! }];
-    }),
-  );
-}
-
-function place(columns: Spot[][], returns: Line[], shape: Shape) {
+function place(columns: Spot[][], shape: Shape) {
   const { turned } = shape;
   const flat = new Map<string, Box>();
   const middles = heightsOf(columns, shape);
@@ -405,26 +339,21 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
   // A lane can be the highest or the lowest of all.
   const edges = columns.flat().flatMap((spot) => [middles.get(spot)! - acrossOf(spot, shape) / 2, middles.get(spot)! + acrossOf(spot, shape) / 2]);
   const highest = Math.min(...edges);
-  const top = AROUND + returns.length * (turned ? TRACK : RETURN);
-  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + top]));
-  const bottom = Math.max(...edges) - highest + top;
+  const y = new Map([...middles].map(([spot, middle]) => [spot, middle - highest + AROUND]));
+  const bottom = Math.max(...edges) - highest + AROUND;
   const at = (x: number, y: number): Point => (turned ? [y, x] : [x, y]);
 
-  const labels = turned ? labelsOf(columns, returns, y, bottom) : new Map<Line, Label>();
   const paths: Edge[] = [];
   const line = (source: Spot, goal: Spot, points: Point[]) => paths.push({ d: draw(points.map(([x, y]) => at(x, y))), lines: source.carries.get(goal)! });
   let left = AROUND;
   let end = 0;
-  for (const [index, column] of columns.entries()) {
+  for (const column of columns) {
     const along = alongOf(column, shape);
     for (const spot of column) {
       const across = acrossOf(spot, shape);
       if (!spot.lane) flat.set(spot.id, { x: left, y: y.get(spot)! - across / 2, width: along, height: across });
     }
-    // The labels are right below the nodes, past the loops that leave there, and the lines turn after them.
-    const own = [...labels.values()].filter((label) => label.column === index);
-    for (const [place, label] of own.entries()) label.at = left + along + ASIDE + APART + place * (LABEL + APART) + LABEL / 2;
-    const right = left + along + own.length * (LABEL + APART);
+    const right = left + along;
     end = right;
     const { straight, row } = uprightsOf(column, y);
     const gap = Math.max(shape.gap, 2 * HEAD + (row.length - 1) * STEP);
@@ -449,15 +378,15 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
       return { id, d: turned ? `M${x + width / 2} ${y}l-5 -8h10z` : `M${x} ${y + height / 2}l-8 -5v10z` };
     });
   const [width, height] = at(end + AROUND, bottom + AROUND);
-  return { boxes, edges: paths, heads, loops: loopsOf(returns, flat, top, turned, labels), width, height };
+  return { boxes, edges: paths, heads, width, height };
 }
 
 // From left to right with nodes of their full size, unless only slimmer ones let all of it be read at once.
-function acrossWindow(items: Item[], lines: Line[], returns: Line[], room: Room) {
+function acrossWindow(items: Item[], lines: Line[], room: Room) {
   const placed = (along: number, slim: boolean) => {
     const sized = slim ? items.map(({ id, slimRows }) => ({ id, rows: slimRows })) : items;
     const columns = inOrder(columnsOf(sized, lines, placesOf(sized, lines), false));
-    return { ...place(columns, returns, { along, across: HEIGHT, space: SPACE, gap: slim ? CLOSE : GAP, turned: false }), slim };
+    return { ...place(columns, { along, across: HEIGHT, space: SPACE, gap: slim ? CLOSE : GAP, turned: false }), slim };
   };
   const fits = ({ width, height }: { width: number; height: number }) => width * READABLE <= room.width && height * READABLE <= room.height;
   const full = placed(WIDTH, false);
@@ -478,22 +407,19 @@ function acrossWindow(items: Item[], lines: Line[], returns: Line[], room: Room)
 type Room = { width: number; height: number };
 
 // A window that is `narrow` is too narrow to go from left to right.
-export function layout(items: Item[], all: Line[], room: Room, narrow: boolean) {
-  if (!items.length) return { boxes: new Map<string, Box>(), edges: [], heads: [], loops: [], width: 0, height: 0, slim: false };
-  const lines = all.filter(({ kind }) => kind !== "loop");
-  const returns = all.filter(({ kind }) => kind === "loop");
-  if (!narrow) return acrossWindow(items, lines, returns, room);
+export function layout(items: Item[], lines: Line[], room: Room, narrow: boolean) {
+  if (!items.length) return { boxes: new Map<string, Box>(), edges: [], heads: [], width: 0, height: 0, slim: false };
+  if (!narrow) return acrossWindow(items, lines, room);
   const turned = items.map(({ id, slimRows }) => ({ id, rows: slimRows }));
   // As many side by side as fit, and then as wide as they can be. Whole levels come first, unless keeping each branch
   // together crosses less. If not even one fits, the window shows a part of the graph.
   for (let most = MOST; ; most -= 1) {
     const ways = [levelsOf(turned, lines, most), placesOf(turned, lines, most)]
       .map((places) => inOrder(columnsOf(turned, lines, places, true)))
-      .map((ordered) => (returns.length && isStacked(ordered) ? lanesLast(ordered) : ordered))
       .toSorted((a, b) => crossingsOf(a) - crossingsOf(b));
     for (const columns of ways) {
       if (!isStacked(columns)) for (const column of columns) if (column.length === 1) column[0]!.alone = true;
-      const fitted = (across: number) => place(columns, returns, { along: HEIGHT, across, space: SPACE, gap: GAP, turned: true });
+      const fitted = (across: number) => place(columns, { along: HEIGHT, across, space: SPACE, gap: GAP, turned: true });
       let [least, limit] = [most > 1 ? BESIDE : SLIMMEST, WIDEST + 1];
       let best = fitted(least);
       if (best.width > room.width && most > 1) continue;

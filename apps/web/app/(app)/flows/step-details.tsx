@@ -6,9 +6,9 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
+import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { checksInWords, isBad, type Step, type StepRound } from "@anvil/server/recipes/steps";
+import { checksInWords, isBad, type Step } from "@anvil/server/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { Elapsed } from "../elapsed";
 import { FileGroup } from "../file-group";
@@ -52,50 +52,12 @@ function Checks({ checks }: { checks: Step["checks"] }) {
   );
 }
 
-// What the review said wins over how the step ended, because a review that sends the work back is done as well.
-function roundLook({ passed, state, unverified }: StepRound, waitsFor: string | null) {
-  if (passed === null || state !== "done") return stepLook(state, waitsFor);
-  if (unverified) return { icon: CircleHelp, word: "Could not check" };
-  return passed ? { icon: Check, word: "Passed" } : { icon: Undo2, word: "Did not pass" };
-}
-
-function Rounds({ rounds, waitsFor }: { rounds: StepRound[]; waitsFor: string | null }) {
-  return (
-    <section aria-label="Rounds" className="grid gap-2">
-      <h3>Rounds</h3>
-      <ol className="grid divide-y rounded-lg border">
-        {rounds.map((entry) => {
-          const { round, state, threadId, feedback, summary, stalled, escalated, startedAt, endedAt } = entry;
-          const { icon, word, busy } = roundLook(entry, waitsFor);
-          const said = feedback ?? summary;
-          return (
-            <li key={round} className="grid min-w-0 gap-2 px-3 py-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <h4>Round {round}</h4>
-                <StatusBadge icon={icon} busy={busy} tone={state === "failed" ? "problem" : "neutral"}>{word}</StatusBadge>
-                {stalled && <StatusBadge icon={Repeat} tone="attention">Stalled</StatusBadge>}
-                {escalated && <StatusBadge icon={TriangleAlert} tone="attention">Escalated</StatusBadge>}
-                {startedAt && <span className="text-sm text-muted-foreground"><Elapsed from={startedAt} to={endedAt} /></span>}
-              </div>
-              {said && (
-                <div className="grid min-w-0 gap-1">
-                  <p className="text-sm text-muted-foreground">Feedback</p>
-                  <Markdown>{said}</Markdown>
-                </div>
-              )}
-              {threadId && (
-                <AppLink href={`/threads/${threadId}`} aria-label={`Open thread of round ${round}`} className="target inline-flex items-center gap-1.5 justify-self-start">
-                  <MessagesSquare aria-hidden className="size-4" />
-                  Open thread
-                </AppLink>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
+const Said = ({ title, children }: { title: string; children: string }) => (
+  <section aria-label={title} className="grid min-w-0 gap-1">
+    <h3>{title}</h3>
+    <Markdown>{children}</Markdown>
+  </section>
+);
 
 const kinds = {
   agent: { icon: Bot, word: "Agent" },
@@ -111,12 +73,13 @@ const unused: Partial<Record<Step["state"], string>> = {
 
 // Everything there is to know about one step of a run.
 export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunView; onAnswer: ComponentProps<typeof Question>["onAnswer"] }) {
-  const { state, threadId, planOf, pullRequest, commit, checks, answer, startedAt, endedAt, cost } = step;
+  const { state, threadId, planOf, pullRequest, commit, checks, answer, startedAt, endedAt, cost, verdict, sentBack } = step;
   const { load } = useRuns();
   const pictures = inOrder(step.pictures);
-  const { icon, word, busy } = stepLook(state, step.waitsFor);
+  const { icon, word, busy } = stepLook(step);
   const ask = view.asks.find(({ wait }) => wait === step.wait);
   const { repository, failure } = view;
+  const said = verdict && (verdict.feedback ?? verdict.summary);
   const { icon: KindIcon, word: type } = kinds[step.kind ?? "unknown"];
   const facts = [
     { label: "Type", value: <span className="flex items-baseline gap-1.5"><KindIcon aria-hidden className="size-4 shrink-0 self-center" />{type}</span> },
@@ -136,6 +99,8 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
         <StatusBadge icon={icon} busy={busy} tone={state === "yours" || state === "stuck" ? "attention" : state === "failed" ? "problem" : "neutral"}>
           {word}
         </StatusBadge>
+        {verdict?.stalled && <StatusBadge icon={Repeat} tone="attention">Stalled</StatusBadge>}
+        {verdict?.escalated && <StatusBadge icon={TriangleAlert} tone="attention">Escalated</StatusBadge>}
       </div>
       {state === "failed" && failure && (
         <Notice kind="error" title={`It failed at “${step.label}”`}>
@@ -174,7 +139,8 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
           {commit && repository && outside(`https://github.com/${repository}/commit/${commit}`, <GitCommitHorizontal aria-hidden />, `Commit ${commit.slice(0, 7)}`)}
         </div>
       )}
-      {step.rounds?.length ? <Rounds rounds={step.rounds} waitsFor={step.waitsFor} /> : null}
+      {sentBack && <Said title="Why it runs again">{sentBack}</Said>}
+      {said && <Said title="Feedback">{said}</Said>}
       {checks.length > 0 && <Checks checks={checks} />}
       {pictures.length > 0 && (
         <Disclosure title={`${pictures.length} ${pictures.length === 1 ? "picture" : "pictures"}`} defaultOpen>

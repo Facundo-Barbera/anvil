@@ -1,6 +1,6 @@
 import { models, readChoice, type StoredChoice } from "@anvil/protocol";
 import type { Action, Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
-import type { Line as GraphLine } from "@anvil/ui/graph";
+import type { Line } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import { choiceOf } from "../threads/choice";
 import type { ThreadState } from "../threads/types";
@@ -10,15 +10,17 @@ export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck"
 
 type PullRequest = { url: string; number: number };
 
-// What the review of a round said about it, and the same in a few words as short. Nothing is known until its gate decided.
-type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null; unverified: boolean };
-export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
+// What a gate said at the end of its round. One that could not check something found nothing to fix.
+type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated" | "passed"> & { unverified: boolean };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
 type StepKind = NonNullable<Definition["jobs"][string]["kind"]> | "decision";
 
 export type Step = {
   id: string;
+  // The name that the recipe has for it, which all of its rounds share, and which of them this is.
+  base: string;
+  round: number;
   label: string;
   // Null while only the script knows, before it starts.
   kind: StepKind | null;
@@ -34,7 +36,7 @@ export type Step = {
   planOf: string | null;
   // Who has to answer what it asks: you, or the name of a bot.
   waitsFor: string | null;
-  // The open question it asks, by the name of the record. In a later round that is not the id of the step.
+  // The open question it asks, by the name of the record.
   wait: string | null;
   pictures: ViewerFile[];
   commit: string | null;
@@ -42,19 +44,18 @@ export type Step = {
   checks: { name: string; conclusion: string | null; url: string | null }[];
   answer: { choice: string; note: string | null; by: string } | null;
   cost: number | null;
-  // Only for a step in a loop: the round it is in, every one so far, and the last feedback in a few words.
-  round?: number;
-  rounds?: StepRound[];
-  feedbackSummary?: string | null;
+  // Only for the step that a gate judged, in the round it did.
+  verdict?: Verdict;
+  // What an earlier round said, for the step that it sent the work back to.
+  sentBack?: string;
+  // Before anything ran: a gate can send the work back, and then this step runs again.
+  repeats?: boolean;
 };
-
-// The second step comes after the first one. A loop goes back instead, from a review to where its next round starts.
-export type Line = GraphLine & { round?: number; feedback?: string };
 
 // A record with the thread it runs, as the database joins them.
 export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null }) | null };
 
-type Named = Pick<Definition, "steps">;
+type Named = Pick<Definition, "steps"> & Partial<Pick<Definition, "jobs">>;
 // What a recipe declares about its order.
 type Shape = Named & Pick<Definition, "jobs"> & Partial<Pick<Definition, "inputs">> & { version: number };
 
@@ -92,6 +93,8 @@ export const picturesOf = (files: StoredArtifact[] = [], toView?: ToView) =>
   toView ? files.filter(({ type }) => type.startsWith("image/")).map(toView) : [];
 
 const ROUND = /-(\d+)$/;
+// What the server adds to the name of a step that lands work, for each conflict it solves. See land.ts of packages/recipes.
+const RESOLVES = /-resolve-\d+$/;
 const idOf = ({ job, name }: RecipeRecord) => `${job}/${name}`;
 
 // The engine keeps what a review decided in a step of its own, which is not one to show.
@@ -99,9 +102,8 @@ const GATE = /^_gate(-\d+)?$/;
 const isGate = ({ name }: RecipeRecord) => GATE.test(name);
 // What it asks when a round found the same as an earlier one, or could not check something. Older helpers called that
 // access. See judge in helpers.ts of packages/recipes.
-const ASKED = /^(?:stall|missing|access)-round-(\d+)$/;
+const ASKED = /^(?:stall|missing|access)-round(?:-\d+)?$/;
 
-const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false, unverified: false };
 const firstLine = (value: string | null) => value?.split("\n").find((line) => line.trim())?.trim() ?? null;
 
 // A check as the summary of an event about checks has it, one in each line. See events.ts of packages/recipes.
@@ -125,40 +127,29 @@ function inShort(summary: string | null) {
 // A round that older helpers stored says what it could not check in missing_access.
 type StoredGate = Pick<GateResult, "round" | "passed" | "findings" | "stalled" | "escalated"> & { missing_access?: string[] };
 
+// What each gate said, by its job and round, and the same in a few words as short.
 function verdictsOf(records: RecipeRecord[], job: string) {
   return new Map(
-    records.flatMap((record): [number, Verdict][] => {
+    records.flatMap((record): [number, { at: number; short: string | null; verdict: Verdict }][] => {
       if (record.job !== job || !isGate(record) || !record.result) return [];
       const { round, passed, findings, stalled, escalated, missing_access: lacked, missing = lacked ?? [], ...said } = record.result.outputs._loop as Partial<GateResult> & StoredGate;
       const feedback = said.feedback ?? text([...findings, ...missing].map((finding) => `- ${finding}`).join("\n"));
       const summary = said.summary ?? firstLine(feedback);
-      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated, unverified: missing.length > 0 }]];
+      const verdict = { feedback, summary, passed, stalled, escalated, unverified: missing.length > 0 };
+      return [[round, { at: Date.parse(record.created_at), short: inShort(summary), verdict }]];
     }),
   );
 }
 
-// Several reviews can send the same job back.
-function joined(reviews: Map<number, Verdict>[]) {
-  // One that could not check something sent nothing back.
-  const all = Map.groupBy(reviews.flatMap((review) => [...review].filter(([, { unverified }]) => !unverified)), ([round]) => round);
-  const words = (values: (string | null)[], between: string) => values.filter(Boolean).join(between) || null;
-  return new Map(
-    [...all].map(([round, entries]): [number, Verdict] => {
-      const verdicts = entries.map(([, verdict]) => verdict);
-      return [round, {
-        feedback: words(verdicts.map(({ feedback }) => feedback), "\n\n"),
-        summary: words(verdicts.map(({ summary }) => summary), "; "),
-        short: words(verdicts.map(({ short }) => short), "; "),
-        passed: verdicts.every(({ passed }) => passed),
-        stalled: verdicts.some(({ stalled }) => stalled),
-        escalated: verdicts.some(({ escalated }) => escalated),
-        unverified: false,
-      }];
-    }),
-  );
+// Each gate that can send the work back, with the job it goes back to and every job that then runs again.
+function loopsOf(jobs: Definition["jobs"] = {}) {
+  const comesAfter = (job: string, first: string): boolean => job === first || (jobs[job]?.needs ?? []).some((need) => comesAfter(need, first));
+  return Object.entries(jobs).flatMap(([review, { on_fail }]) => {
+    if (!on_fail || !jobs[on_fail.goto]) return [];
+    const { goto } = on_fail;
+    return [{ review, goto, jobs: Object.keys(jobs).filter((job) => comesAfter(job, goto) && comesAfter(review, job)) }];
+  });
 }
-
-const latest = <T>(rounds: Map<number, T>) => rounds.get(Math.max(...rounds.keys()));
 
 // The name of the only record that a job without code of its own makes. See automate in helpers.ts of packages/recipes.
 const RECORDED: Record<Action, string> = {
@@ -202,13 +193,16 @@ function labelOf(recipe: Named | undefined, id: string) {
   const place = recipe?.steps.findIndex(({ names }) => id in names || plain in names) ?? -1;
   const names = recipe?.steps[place]?.names;
   const name = id.split("/")[1] ?? id;
-  const label = names?.[id] ?? names?.[plain] ?? `${name[0]?.toUpperCase()}${name.slice(1).replaceAll("-", " ")}`;
+  const label = names?.[id] ?? names?.[plain] ?? (ASKED.test(name) ? "Decide how to go on" : `${name[0]?.toUpperCase()}${name.slice(1).replaceAll("-", " ")}`);
   return { label, place, round: names && !(id in names) ? Number(ROUND.exec(id)?.[1]) : null };
 }
 
-// The same step in a later round, or next to others like it, has its number.
+const inRound = (label: string, round: number) => (round > 1 ? `${label} · round ${round}` : label);
+
+// The same step in a later round of a loop says so, and one next to others like it has its number.
 export function titleOf(recipe: Named | undefined, id: string, among: number) {
   const { label, round } = labelOf(recipe, id);
+  if (round && among === 1 && loopsOf(recipe?.jobs).some(({ jobs }) => jobs.includes(id.split("/")[0]!))) return inRound(label, round);
   return round && (round > 1 || among > 1) ? `${label} ${round}` : label;
 }
 
@@ -279,16 +273,16 @@ function summaryOf({ result, error, options }: JoinedRecord, checks: Step["check
   return branch && commit ? `${branch} at ${commit}` : commit ? `Commit ${commit}` : branch;
 }
 
-const planned = (id: string, label: string, state: StepState): Step => ({
-  id, label, state,
+const planned = (id: string, base: string, round: number, label: string, state: StepState): Step => ({
+  id, base, round, state,
+  label: inRound(label, round),
   kind: null, model: null, summary: null,
   startedAt: null, endedAt: null, threadId: null, planOf: null, waitsFor: null, wait: null, pictures: [], commit: null, pullRequest: null, checks: [], answer: null, cost: null,
 });
 
 // Records that ran at the same time, or that the recipe names together, are one group. The others came one after the other.
-function together(records: JoinedRecord[], recipe: Named | undefined) {
+function together(records: JoinedRecord[], placeOf: (record: JoinedRecord) => number) {
   const groups: { records: JoinedRecord[]; until: number }[] = [];
-  const placeOf = (record: JoinedRecord) => recipe?.steps.findIndex(({ names }) => idOf(record) in names) ?? -1;
   for (const record of records) {
     const until = record.settled_at ? Date.parse(record.settled_at) : Infinity;
     const last = groups.at(-1);
@@ -302,9 +296,8 @@ function together(records: JoinedRecord[], recipe: Named | undefined) {
   return groups.map((group) => group.records.toSorted((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })));
 }
 
-// A line that others say already, by way of steps in between, is left out. A loop says something else, so it stays.
-function direct(all: Line[]) {
-  const [lines, loops] = [all.filter(({ kind }) => kind !== "loop"), all.filter(({ kind }) => kind === "loop")];
+// A line that others say already, by way of steps in between, is left out.
+function direct(lines: Line[]) {
   const nextOf = Map.groupBy(lines, ({ from }) => from);
   const reached = new Map<string, Set<string>>();
   const allAfter = (id: string): Set<string> => {
@@ -314,13 +307,13 @@ function direct(all: Line[]) {
     reached.set(id, found);
     return found;
   };
-  return [...lines.filter(({ from, to }) => !nextOf.get(from)!.some((other) => other.to !== to && allAfter(other.to).has(to))), ...loops];
+  return lines.filter(({ from, to }) => !nextOf.get(from)!.some((other) => other.to !== to && allAfter(other.to).has(to)));
 }
 
-// The graph of a run: every step, and a line to each one from what it comes after. Inside a job, a group of steps comes
-// after the group before it. The first group of a job comes after the last one of every job it needs. What happened has
-// its place by job and time, and what the recipe declares and did not happen yet follows it. The rounds of a loop share
-// their steps, and a line goes back from its review to where the next round starts.
+// The graph of a run as it happened: every step, and a line to each one from what it comes after. Inside a job, a group of
+// steps comes after the group before it. The first group of a job comes after the last one of every job it needs. Each
+// round of a loop has steps of its own, after all of the round before it, so no line goes back. What the recipe declares
+// and did not happen yet follows at the end, in the round it is going to be. Without a run it is what the recipe declares.
 export function graphOf({ recipe: declares, run, records: stored = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[] } {
   const open = !run || isOpen(run);
   const recipe = declares && asRecorded(declares);
@@ -331,35 +324,75 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
   // Between two steps the next one is code that runs, except after a wait: what came out of it decides what is next.
   const between = run?.state === "running" && !records.some(({ state }) => state === "pending") && records.at(-1)?.kind !== "wait";
 
+  const jobs = shape ? Object.keys(shape.jobs) : [""];
+  const jobOf = (id: string) => (shape ? id.split("/")[0]! : "");
   const needsOf = (job: string) => shape?.jobs[job]?.needs ?? [];
-  const comesAfter = (job: string, first: string): boolean => job === first || needsOf(job).some((need) => comesAfter(need, first));
-  const loops = Object.entries(shape?.jobs ?? {}).flatMap(([review, { on_fail }]) => {
-    if (!on_fail || !shape?.jobs[on_fail.goto]) return [];
-    const { goto } = on_fail;
-    const between = Object.keys(shape.jobs).filter((job) => comesAfter(job, goto) && comesAfter(review, job));
-    return [{ review, goto, jobs: new Set([goto, ...between, review]), verdicts: verdictsOf(stored, review) }];
-  });
+  const loops = loopsOf(shape?.jobs).map((loop) => ({ ...loop, verdicts: verdictsOf(stored, loop.review) }));
   const loopOf = (review: string) => loops.find((loop) => loop.review === review);
-  // If the last round of a review let the run go on: it passed, or whoever was asked accepted the work as it is.
-  const isOpened = (review: string) => {
-    const verdicts = loopOf(review)?.verdicts;
-    if (!verdicts?.size || latest(verdicts)!.passed) return true;
-    const last = Math.max(...verdicts.keys());
-    return records.some(({ job, name, result }) => job === review && Number(ASKED.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
-  };
-  const verdictsFor = (job: string) => loopOf(job)?.verdicts ?? joined(loops.filter(({ goto }) => goto === job).map(({ verdicts }) => verdicts));
 
-  // The step that a record is a round of. One that the recipe names is its own, and so is one of several that are
-  // numbered from 1, because a first round has no number.
-  const declared = new Set(recipe?.steps.flatMap(({ names }) => Object.keys(names)));
-  const known = new Set([...declared, ...records.map(idOf)]);
-  const nodeOf = (id: string) => {
-    const plain = id.replace(ROUND, "");
-    const isRound = loops.some(({ jobs }) => jobs.has(id.split("/")[0]!)) && !declared.has(id) && !known.has(`${plain}-1`);
-    return isRound && Number(ROUND.exec(id)?.[1]) > 1 ? plain : id;
+  // Loops that share a job go round together, as the engine has it.
+  const circles: Set<string>[] = [];
+  for (const loop of loops) {
+    const shared = circles.filter((circle) => loop.jobs.some((job) => circle.has(job)));
+    for (const circle of shared) circles.splice(circles.indexOf(circle), 1);
+    circles.push(new Set([...loop.jobs, ...shared.flatMap((circle) => [...circle])]));
+  }
+  const circleOf = (job: string) => circles.find((circle) => circle.has(job));
+  const gatesOf = (job: string) => loops.filter(({ review }) => circleOf(job)?.has(review));
+
+  // The engine puts the number of a later round at the end of every name, and a script can number its own names too. A
+  // round starts when every gate of the one before it has decided, so a name from before that has a number of its own.
+  const roundOf = (id: string, since = Infinity) => {
+    const round = Number(ROUND.exec(id.replace(RESOLVES, ""))?.[1] ?? 1);
+    const decided = gatesOf(jobOf(id)).flatMap(({ verdicts }) => verdicts.get(round - 1)?.at ?? []);
+    return decided.length && since >= Math.max(...decided) ? round : 1;
   };
-  const roundOf = (id: string) => (nodeOf(id) === id ? 1 : Number(ROUND.exec(id)![1]));
-  const failedNode = failedStep && nodeOf(failedStep);
+  // The name that the recipe has for it, without the round.
+  const baseOf = (id: string, round: number) => (round > 1 ? id.replace(new RegExp(`-${round}(?=$|-resolve-\\d+$)`), "") : id);
+
+  const key = (job: string, round: number) => `${job} ${round}`;
+  const ran = Map.groupBy(records, (record) => key(shape ? record.job : "", roundOf(idOf(record), Date.parse(record.created_at))));
+  const failedAt = failedStep && key(jobOf(failedStep), roundOf(failedStep));
+  const hasRun = (job: string, round: number) => ran.has(key(job, round)) || failedAt === key(job, round);
+
+  // The gates that did not let a round go on, where each one sends the work, and why. One is open when it passed, or when
+  // whoever was asked accepted the work. One that could not check something runs again itself, unless the answer was to
+  // send the work back. See judge in helpers.ts of packages/recipes.
+  const closedIn = (job: string, round: number) =>
+    gatesOf(job).flatMap(({ review, goto, verdicts }) => {
+      const verdict = verdicts.get(round)?.verdict;
+      const { choice, note } = ran.get(key(review, round))?.find(({ name }) => ASKED.test(name))?.result?.outputs ?? {};
+      if (!verdict || verdict.passed || choice === "accept-anyway") return [];
+      const isSent = !verdict.unverified || choice === "send-back";
+      const why = [choice === "send-back" ? null : verdict.feedback, text(note)].filter(Boolean).join("\n\n");
+      return [{ review, goto: isSent ? goto : review, why }];
+    });
+  // The last round that something ran in, and the one that is going to be the last, which has started or is next.
+  const reachedBy = (job: string) => {
+    const members = [...(circleOf(job) ?? [])];
+    let round = 1;
+    while (members.some((member) => hasRun(member, round + 1))) round += 1;
+    return round;
+  };
+  const lastOf = (job: string) => reachedBy(job) + (open && closedIn(job, reachedBy(job)).length ? 1 : 0);
+
+  const isAfter = (job: string, first: string): boolean => job === first || needsOf(job).some((need) => isAfter(need, first));
+  // If a job has a place in a round: it ran in it or is still going to. What an open gate let through is kept, and runs
+  // again only when it comes after the job that the work went back to.
+  const isIn = (job: string, round: number): boolean => {
+    if (hasRun(job, round)) return true;
+    const [reached, last] = [reachedBy(job), lastOf(job)];
+    if (round < reached) return false;
+    const earlier = Array.from({ length: round - 1 }, (_, index) => index + 1);
+    const isDue = !earlier.some((other) => hasRun(job, other)) || closedIn(job, round - 1).some(({ goto }) => isAfter(job, goto));
+    // Next to a gate that closed, the rest of its round still goes on.
+    return isDue && (round === last || !closedIn(job, round).some(({ review }) => isAfter(job, review)));
+  };
+  // A job ended when something that needs it ran, when its gate decided, or when a later round began.
+  const hasEnded = (job: string, round: number) =>
+    loopOf(job)?.verdicts.has(round) ||
+    reachedBy(job) > round ||
+    jobs.some((other) => needsOf(other).includes(job) && (circleOf(other) && circleOf(other) === circleOf(job) ? hasRun(other, round) : records.some((record) => record.job === other)));
 
   // A flow made from a plan names every step that has a thread in its input `models`. Others can have one input `model` for
   // all of them. A step for which neither names one is going to have the model of the run. Once there is a thread, its own model
@@ -380,33 +413,12 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
   };
 
-  // A step of code is stored when it ends, so how long it took is not known.
-  const timesOf = (record: JoinedRecord) => ({
-    startedAt: record.kind === "step" && !record.thread_id ? null : record.created_at,
-    endedAt: record.settled_at ?? (open ? null : (run?.updated_at ?? null)),
-  });
-
-  function roundsOf(own: JoinedRecord[]) {
-    const { job } = own[0]!;
-    // What a review asks is no round of it.
-    const isQuestion = loopOf(job) && ASKED.test(own[0]!.name);
-    if (isQuestion || !loops.some(({ jobs }) => jobs.has(job))) return {};
-    const verdicts = verdictsFor(job);
-    const rounds = own.map((record): StepRound => {
-      const [id, round] = [idOf(record), roundOf(idOf(record))];
-      return { ...noVerdict, ...verdicts.get(round), round, state: stateOf(record, open, id === failedStep, by), threadId: record.thread_id, ...timesOf(record) };
-    });
-    // Code that fails is not stored as a step.
-    if (failedStep && failedNode === nodeOf(idOf(own[0]!)) && !own.some((record) => idOf(record) === failedStep)) {
-      rounds.push({ ...noVerdict, round: roundOf(failedStep), state: "failed", threadId: null, startedAt: null, endedAt: null });
-    }
-    return { round: rounds.at(-1)!.round, rounds, feedbackSummary: latest(verdicts)?.short ?? null };
-  }
-
-  // Every round of a step, which is only one outside of a loop. The last one says how it is.
-  const happened = (own: JoinedRecord[], among: number): Step => {
-    const record = own.at(-1)!;
-    const id = nodeOf(idOf(record));
+  const taken = new Set(records.map(idOf));
+  const isNamed = (id: string) => recipe?.steps.some(({ names }) => id in names) ?? false;
+  // What a record came to, in the round it ran.
+  const happened = (record: JoinedRecord, round: number, among: number): Step => {
+    const id = idOf(record);
+    const base = baseOf(id, round);
     const outputs = record.result?.outputs ?? {};
     const asks = "ask" in record.options;
     const checks = Array.isArray(outputs.checks) ? (outputs.checks as Step["checks"]).map(({ name, conclusion, url }) => ({ name, conclusion, url })) : [];
@@ -414,88 +426,131 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
       asks && record.result
         ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }
         : null;
-    const inRounds = roundsOf(own);
-    const state = stateOf(record, open, id === failedNode, by);
+    // A step that failed and that its gate sent back did not end the run.
+    const judged = record.state === "failed" && id !== failedStep && loopOf(record.job)?.verdicts.has(round);
+    const state = judged ? "done" : stateOf(record, open, id === failedStep, by);
+    // A script can try a step again without a loop. The first time has no number, and one of several at once is no retry.
+    const attempt = Number(ROUND.exec(base)?.[1]);
+    const isRetry = among === 1 && attempt > 1 && !isNamed(base) && taken.has(base.replace(ROUND, ""));
     return {
       id,
-      ...madeBy(id, record),
-      // What the last review said is only the result of a step that ended.
-      summary: state === "stuck" ? record.stuck : summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
-      label: titleOf(recipe, id, among),
+      base,
+      round,
+      ...madeBy(base, record),
+      summary: state === "stuck" ? record.stuck : summaryOf(record, checks, answer),
+      label: inRound(isRetry ? inRound(labelOf(recipe, base).label, attempt) : titleOf(recipe, base, among), round),
       state,
-      ...timesOf(record),
+      // A step of code is stored when it ends, so how long it took is not known.
+      startedAt: record.kind === "step" && !record.thread_id ? null : record.created_at,
+      endedAt: record.settled_at ?? (open ? null : (run?.updated_at ?? null)),
       threadId: record.thread_id,
       planOf: open && record.thread?.waiting_for === "approval" ? record.thread_id : null,
       waitsFor: asks && open && record.state === "pending" ? answererOf(record.options, by) : null,
-      wait: asks && open && record.state === "pending" ? idOf(record) : null,
+      wait: asks && open && record.state === "pending" ? id : null,
       pictures: picturesOf(record.result?.artifacts, toView),
       commit: asks ? null : commitOf(outputs),
       pullRequest: pullRequestOf(outputs),
       checks,
       answer,
       cost: null,
-      ...inRounds,
     };
   };
 
-  const chains = new Map<string, Step[][]>();
-  function chainOf(job: string): Step[][] {
-    const known = chains.get(job);
-    if (known) return known;
-    const mine = shape ? records.filter((record) => record.job === job) : records;
-    const rounds = Map.groupBy(mine, (record) => nodeOf(idOf(record)));
-    const firsts = [...rounds.values()].map((own) => own[0]!);
-    const groups = together(firsts, recipe).map((group) => group.map((record) => happened(rounds.get(nodeOf(idOf(record)))!, group.length)));
-    // Code that fails is not stored as a step.
-    if (failedNode && (!shape || failedNode.startsWith(`${job}/`)) && !groups.flat().some(({ id }) => id === failedNode)) {
-      groups.push([{ ...planned(failedNode, labelOf(recipe, failedNode).label, "failed"), ...madeBy(failedNode), summary: firstLine(run?.failure ? plainFailure(run.failure) : null) }]);
-    }
-    chains.set(job, groups);
-    if (!shape) return groups;
+  // The name that the engine is going to give it. See named in helpers.ts of packages/recipes.
+  const idIn = (id: string, round: number) => {
+    let name = round > 1 && !id.endsWith(`-${round}`) ? `${id}-${round}` : id;
+    while (round > 1 && taken.has(name)) name += `-${round}`;
+    return name;
+  };
 
-    // The last group that the recipe declares says how far the job is. A step of its own in between says nothing.
-    const placeOf = (group: Step[]) => Math.max(...group.map(({ id }) => labelOf(shape, id).place));
-    const last = groups.findLast((group) => placeOf(group) >= 0) ?? [];
-    const reached = last.length ? placeOf(last) : -1;
-    // After a review that did not pass comes another round, and not what follows it.
-    const ready = between && needsOf(job).every((need) => isOpened(need) && chainOf(need).flat().every(({ state }) => state === "done"));
-    const came = new Set(last.flatMap(({ id }) => [id, id.replace(ROUND, "")]));
-    // A step that a run may not need is not promised.
-    const rest = shape.steps.flatMap(({ names, sometimes }, place) => {
-      const own = Object.entries(names).filter(([id]) => id.startsWith(`${job}/`) && !came.has(id));
-      return sometimes || place < reached || (place === reached && last !== groups.at(-1)) || !own.length ? [] : [{ place, own }];
-    });
-    const working = rest.find(({ place }) => place > reached);
-    for (const { place, own } of rest) {
-      const steps = own.map(([id, label]) => ({
-        ...planned(id, label, !open ? "skipped" : ready && place === working?.place ? "running" : "pending"),
-        ...madeBy(id),
-      }));
-      if (place === reached) last.push(...steps);
-      else groups.push(steps);
+  // The groups of steps of a job in one round.
+  const chains = new Map<string, Step[][]>();
+  function chainOf(job: string, round: number): Step[][] {
+    const at = key(job, round);
+    const known = chains.get(at);
+    if (known) return known;
+    const placeOf = (id: string) => labelOf(recipe, baseOf(id, round)).place;
+    const groups = together(ran.get(at) ?? [], (record) => (isNamed(baseOf(idOf(record), round)) ? placeOf(idOf(record)) : -1)).map((group) => group.map((record) => happened(record, round, group.length)));
+    // Code that fails is not stored as a step.
+    if (failedStep && failedAt === at && !groups.flat().some(({ id }) => id === failedStep)) {
+      const base = baseOf(failedStep, round);
+      groups.push([{ ...planned(failedStep, base, round, labelOf(recipe, base).label, "failed"), ...madeBy(base), summary: firstLine(run?.failure ? plainFailure(run.failure) : null) }]);
     }
+    chains.set(at, groups);
+
+    const said = loopOf(job)?.verdicts.get(round);
+    // What a gate asks when it stalls comes after what it judged.
+    const judged = groups.flat().findLast(({ id }) => !ASKED.test(id.split("/")[1] ?? ""));
+    if (said && judged) {
+      const { verdict, short } = said;
+      Object.assign(judged, { verdict, summary: verdict.passed ? (judged.summary ?? short) : (short ?? judged.summary) });
+    }
+    if (shape && !hasEnded(job, round)) {
+      // The last group that the recipe declares says how far the job is. A step of its own in between says nothing.
+      const placeIn = (group: Step[]) => Math.max(...group.map(({ id }) => placeOf(id)));
+      const last = groups.findLast((group) => placeIn(group) >= 0) ?? [];
+      const reached = last.length ? placeIn(last) : -1;
+      const ready = between && startsAfter(job, round).every(({ state }) => state === "done");
+      const came = new Set(last.map(({ id }) => baseOf(id, round)).flatMap((id) => [id, id.replace(ROUND, "")]));
+      // A step that a run may not need is not promised.
+      const rest = shape.steps.flatMap(({ names, sometimes }, place) => {
+        const own = Object.entries(names).filter(([id]) => id.startsWith(`${job}/`) && !came.has(id) && !taken.has(idIn(id, round)));
+        return sometimes || place < reached || (place === reached && last !== groups.at(-1)) || !own.length ? [] : [{ place, own }];
+      });
+      const working = rest.find(({ place }) => place > reached);
+      for (const { place, own } of rest) {
+        const steps = own.map(([id, label]) => ({
+          ...planned(idIn(id, round), id, round, label, !open ? "skipped" : ready && place === working?.place ? "running" : "pending"),
+          ...madeBy(id),
+          ...(open && !records.length && circleOf(job) ? { repeats: true } : {}),
+        }));
+        if (place === reached) last.push(...steps);
+        else groups.push(steps);
+      }
+    }
+    const sent = round > 1 ? closedIn(job, round - 1).flatMap(({ goto, why }) => (goto === job && why ? why : [])) : [];
+    if (sent.length) for (const step of groups[0] ?? []) step.sentBack = sent.join("\n\n");
     return groups;
   }
 
   // A job without a step to show passes on what it waits for.
-  const endsOf = (job: string): Step[] => chainOf(job).at(-1) ?? startsAfter(job);
-  const startsAfter = (job: string): Step[] => [...new Set(needsOf(job).flatMap(endsOf))];
-  const jobs = shape ? Object.keys(shape.jobs) : [""];
-  const lines = jobs.flatMap((job) =>
-    chainOf(job).flatMap((group, index, groups) => {
-      const before = index ? groups[index - 1]! : startsAfter(job);
+  const endsOf = (job: string, round: number): Step[] => chainOf(job, round).at(-1) ?? startsAfter(job, round);
+  // The last round up to this one that a job has a place in.
+  const latest = (job: string, upTo: number) => {
+    let round = upTo;
+    while (round > 1 && !isIn(job, round)) round -= 1;
+    return round;
+  };
+  function startsAfter(job: string, round: number): Step[] {
+    const circle = circleOf(job);
+    const isInside = (need: string) => circle?.has(need) ?? false;
+    const needs = needsOf(job).flatMap((need) => {
+      if (isInside(need)) return endsOf(need, latest(need, round));
+      // What a later round needs from outside was there before the first one.
+      return round > 1 ? [] : endsOf(need, latest(need, lastOf(need)));
+    });
+    // A round begins when all of the one before it ended.
+    const begins = round > 1 && !needsOf(job).some((need) => isInside(need) && isIn(need, round));
+    const before = begins ? [...circle!].filter((other) => isIn(other, round - 1)) : [];
+    const ends = before.filter((other) => !before.some((next) => needsOf(next).includes(other)));
+    return [...new Set([...needs, ...ends.flatMap((other) => endsOf(other, round - 1))])];
+  }
+
+  // Every job in each of its rounds, and the jobs of a loop round by round.
+  const places = jobs.flatMap((job) => {
+    const circle = circleOf(job);
+    const members = circle ? jobs.filter((other) => circle.has(other)) : [job];
+    if (members[0] !== job) return [];
+    return Array.from({ length: lastOf(job) }, (_, index) => index + 1).flatMap((round) => members.filter((member) => isIn(member, round)).map((member) => ({ job: member, round })));
+  });
+  const lines = places.flatMap(({ job, round }) =>
+    chainOf(job, round).flatMap((group, index, groups) => {
+      const before = index ? groups[index - 1]! : startsAfter(job, round);
       return group.flatMap(({ id: to }) => before.map(({ id: from }) => ({ from, to })));
     }),
   );
-  const returns = loops.flatMap(({ review, goto, jobs: inside, verdicts }): Line[] => {
-    const verdict = latest(verdicts);
-    const chain = chainOf(review);
-    const [from, to] = [((verdict && chain.findLast((group) => group[0]?.rounds)) ?? chain.at(-1))?.[0], chainOf(goto)[0]?.[0]];
-    if (!from || !to) return [];
-    if (!verdict || verdict.unverified) return [{ from: from.id, to: to.id, kind: "loop", label: "On fail" }];
-    const round = Math.max(...verdicts.keys(), ...[...inside].flatMap((job) => chainOf(job).flat().map((step) => step.round ?? 1)));
-    const label = [`Round ${round}`, verdict.short].filter(Boolean).join(" · ");
-    return [{ from: from.id, to: to.id, kind: "loop", round, label, feedback: verdict.feedback ?? undefined }];
-  });
-  return { steps: jobs.flatMap((job) => chainOf(job).flat()), lines: direct([...lines, ...returns]) };
+  return {
+    steps: places.flatMap(({ job, round }) => chainOf(job, round).flat()),
+    lines: direct(lines),
+  };
 }
