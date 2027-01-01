@@ -4,7 +4,7 @@ import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, MessageSquareTex
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { LABEL, layout, type Box, type Item, type Line } from "./graph-layout";
+import { LABEL, layout, READABLE, type Box, type Item, type Line } from "./graph-layout";
 
 export type { Line };
 
@@ -36,8 +36,6 @@ type Size = { width: number; height: number };
 type View = { x: number; y: number; scale: number; keep?: string; live?: boolean };
 type Point = { x: number; y: number };
 
-// The text of a node is 14 px. Under this scale it would be smaller than 13 px, so the graph opens at its full size.
-const READABLE = 13 / 14;
 // In a window as narrow as a phone the graph goes from top to bottom, so that it is whole there and its text can be read.
 const NARROW = 640;
 const CLOSEST = 2;
@@ -78,13 +76,13 @@ const kinds = {
   unknown: { icon: CircleHelp, word: "Type unknown" },
 };
 
-// In a narrow window two nodes share the width of a phone, so long words get another line there.
+// A slim node, as in a narrow window where two share the width of a phone, gives long words another line.
 const LONG = { name: 24, state: 12 };
 
 // How many lines of text a node has more than its name, its state and its time.
-function rowsOf(node: Node, narrow: boolean) {
+function rowsOf(node: Node, slim: boolean) {
   const { kind, model, summary, feedback, name, state } = node;
-  const more = [kind !== undefined, summary, feedback, isLater(node), narrow && model, narrow && name.length > LONG.name, narrow && state.length > LONG.state];
+  const more = [kind !== undefined, summary, feedback, isLater(node), slim && model, slim && name.length > LONG.name, slim && state.length > LONG.state];
   return more.filter(Boolean).length;
 }
 
@@ -165,9 +163,10 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   }, []);
 
   // A graph is asked for every few seconds and is nearly always the same, so it is placed again only when it changed.
-  const narrow = room && room.width < NARROW ? room.width : null;
-  const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: rowsOf(node, narrow !== null) })), lines]);
-  const { boxes, heads, edges, loops, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), narrow), [shape, narrow]);
+  const narrow = room !== undefined && room.width < NARROW;
+  const [across, down] = [room?.width ?? Infinity, room?.most ?? Infinity];
+  const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: rowsOf(node, false), slimRows: rowsOf(node, true) })), lines]);
+  const { boxes, heads, edges, loops, slim, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), { width: across, height: down }, narrow), [shape, across, down, narrow]);
   const nameOf = (id: string) => nodes.find((node) => node.id === id)?.name;
   const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
@@ -175,7 +174,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const settle = (view: View) => settled(view, graph, size, boxes);
   // Until somebody moves it, it shows everything, or where it begins if everything would be too small to read.
   const whole = wholeOf(graph, size);
-  const view = settle(moved ?? (whole < READABLE ? opening(boxes, narrow !== null, size) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (whole < READABLE ? opening(boxes, narrow, size) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
@@ -284,7 +283,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   // The label of a long loop stays in the part of it that is in sight, as long as there is room for it.
   const inSight = ({ x, width }: { x: number; width: number }) => {
     const [first, last] = [Math.max(x - width / 2, seen.x), Math.min(x + width / 2, seen.x + size.width / view.scale)];
-    return narrow === null && last - first >= ICON ? { left: first, width: last - first } : { left: x - width / 2, width };
+    return !narrow && last - first >= ICON ? { left: first, width: last - first } : { left: x - width / 2, width };
   };
   const small = Math.min(MAP.width / graph.width, MAP.height / graph.height);
   return (
@@ -328,7 +327,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
             </svg>
             {loops.map(({ from, to, label: words, x, y, width }) => (
               // The list below the canvas says the same to a screen reader.
-              <div key={`${from} ${to}`} aria-hidden className={cn("absolute flex", narrow === null && "justify-center", !isLit({ from, to }) && faded)} style={{ ...inSight({ x, width }), top: y - LABEL / 2, height: LABEL }}>
+              <div key={`${from} ${to}`} aria-hidden className={cn("absolute flex", !narrow && "justify-center", !isLit({ from, to }) && faded)} style={{ ...inSight({ x, width }), top: y - LABEL / 2, height: LABEL }}>
                 <span title={words} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--line) bg-card px-2 font-mono text-sm font-medium">
                   {width >= ICON && <RotateCw className="size-3.5 shrink-0" />}
                   <span className="truncate">{words}</span>
@@ -365,7 +364,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         isChosen && "border-2 border-solid border-foreground outline-2 outline-foreground focus-visible:outline-offset-4 focus-visible:outline-ring",
                       )}
                     >
-                      <span className={cn("col-span-2 text-base wrap-break-word", narrow === null ? "line-clamp-2" : "line-clamp-3", !quiet && "font-medium", isChosen && "font-strong")}>{name}</span>
+                      <span className={cn("col-span-2 text-base wrap-break-word", slim ? "line-clamp-3" : "line-clamp-2", !quiet && "font-medium", isChosen && "font-strong")}>{name}</span>
                       {kind !== undefined && (
                         <span className="col-span-2 flex flex-wrap items-center gap-x-2 text-sm/5">
                           <span className="sr-only">, </span>
@@ -374,7 +373,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                             {word}
                           </span>
                           {model && (
-                            <span className={cn("truncate font-mono text-muted-foreground", narrow !== null && "basis-full")}>
+                            <span className={cn("truncate font-mono text-muted-foreground", slim && "basis-full")}>
                               <span className="sr-only">, </span>
                               {model}
                             </span>
@@ -383,7 +382,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         </span>
                       )}
                       <Icon aria-hidden className={cn("mt-0.5 size-4", busy && "motion-safe:animate-spin")} />
-                      <span className={cn("text-base", narrow === null ? "truncate" : "line-clamp-2", !quiet && "font-medium")}>{state}</span>
+                      <span className={cn("text-base", slim ? "line-clamp-2" : "truncate", !quiet && "font-medium")}>{state}</span>
                       {time && (
                         <span className="col-start-2 truncate text-base text-muted-foreground">
                           <span className="sr-only">, </span>
@@ -427,7 +426,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
       </div>
       {loops.length > 0 && (
         // In a narrow window the graph shows only the start of a long label, so there all of it is below.
-        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", narrow === null && "sr-only")}>
+        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", !narrow && "sr-only")}>
           {loops.map(({ from, to, label: words }) => (
             <li key={`${from} ${to}`} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
               <RotateCw aria-hidden className="mt-0.5 size-4" />
