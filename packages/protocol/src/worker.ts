@@ -184,6 +184,9 @@ export type Delivery = { commit: string; unresolved?: string | null } | { error:
 // The turn is still open: the agent solves this, and the worker reports again.
 export type DeliveryConflict = { branch: string; repository: RepositoryGrant };
 
+// Said with 503: something that the delivery needs did not work now, and the worker reports again later.
+export type DeliveryDelayed = { code: "delivery_delayed"; message: string };
+
 export type FinishReply = { conflict?: DeliveryConflict };
 
 export type SavedArtifacts = { saved: number; problems: string[] };
