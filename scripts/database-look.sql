@@ -1,15 +1,13 @@
-\timing on
-\set shape 'left(regexp_replace(regexp_replace(query, $q$''[^'']*''$q$, $q$''?''$q$, $q$g$q$), $q$\\s+$q$, $q$ $q$, $q$g$q$), 170)'
-select now(), pg_postmaster_start_time() as up_since, current_setting('max_connections') as max_conn, current_setting('shared_buffers') as buffers, current_setting('effective_cache_size') as cache, current_setting('work_mem') as work_mem;
-select usename, left(application_name, 30) app, backend_type, state, count(*), max(round(extract(epoch from now() - state_change))) oldest_s from pg_stat_activity group by 1,2,3,4 order by 5 desc;
-select pid, usename, state, wait_event_type, wait_event, round(extract(epoch from now() - xact_start)::numeric, 1) tx_s, round(extract(epoch from now() - query_start)::numeric, 1) q_s, pg_blocking_pids(pid) blocked_by, :shape q from pg_stat_activity where state <> 'idle' and pid <> pg_backend_pid() order by xact_start nulls last limit 30;
-select mode, granted, count(*) from pg_locks group by 1,2 order by 3 desc;
-select j.jobname, j.schedule, date_trunc('minute', d.start_time) - make_interval(mins => extract(minute from d.start_time)::int % 5) as five, count(*), round(max(extract(epoch from d.end_time - d.start_time))::numeric * 1000) max_ms, round(avg(extract(epoch from d.end_time - d.start_time))::numeric * 1000) avg_ms, count(*) filter (where d.status <> 'succeeded') bad from cron.job j join cron.job_run_details d using (jobid) where d.start_time > now() - interval '75 minutes' group by 1,2,3 order by 1,3;
-select relname, pg_size_pretty(pg_total_relation_size(relid)) size, n_live_tup, n_dead_tup, seq_scan, seq_tup_read, n_tup_upd, last_autovacuum::time(0), last_autoanalyze::time(0) from pg_stat_user_tables order by pg_total_relation_size(relid) desc limit 15;
-select pg_size_pretty(pg_database_size('postgres')) size, xact_commit, xact_rollback, blks_read, blks_hit, temp_files, pg_size_pretty(temp_bytes) temp, deadlocks, stats_reset from pg_stat_database where datname = 'postgres';
-select round(total_exec_time) total_ms, calls, round(mean_exec_time::numeric, 1) mean, round(max_exec_time) max, shared_blks_read, shared_blks_hit, temp_blks_written, :shape q from extensions.pg_stat_statements order by total_exec_time desc limit 25;
-create temp table before as select * from extensions.pg_stat_statements;
-create temp table before_db as select clock_timestamp() at, * from pg_stat_database where datname = 'postgres';
-select pg_sleep(60);
-select round((a.total_exec_time - coalesce(b.total_exec_time, 0))::numeric) ms, a.calls - coalesce(b.calls, 0) calls, a.shared_blks_read - coalesce(b.shared_blks_read, 0) read, a.shared_blks_hit - coalesce(b.shared_blks_hit, 0) hit, left(regexp_replace(a.query, '\s+', ' ', 'g'), 220) q from extensions.pg_stat_statements a left join before b using (userid, dbid, queryid, toplevel) where a.calls > coalesce(b.calls, 0) order by 1 desc limit 25;
-select extract(epoch from clock_timestamp() - b.at) secs, a.xact_commit - b.xact_commit commits, a.blks_read - b.blks_read read, a.blks_hit - b.blks_hit hit from pg_stat_database a, before_db b where a.datname = 'postgres';
+\pset footer off
+select now();
+select calls, round(total_exec_time) ms, round(mean_exec_time::numeric,1) mean, temp_blks_read tr, temp_blks_written tw, left(regexp_replace(query, '\s+', ' ', 'g'), 700) q from extensions.pg_stat_statements where temp_blks_written > 0 order by temp_blks_written desc limit 12;
+select calls, shared_blks_hit / calls hit_per_call, shared_blks_hit hits, round(total_exec_time) ms, round(stddev_exec_time::numeric) sd, round(min_exec_time::numeric,2) min, round(mean_exec_time::numeric,1) mean, wal_bytes / calls wal, left(substring(query from '"public"\."[a-z_]+"\(?'), 60) about, left(regexp_replace(query, '\s+', ' ', 'g'), 330) q from extensions.pg_stat_statements order by shared_blks_hit desc limit 25;
+select calls, shared_blks_dirtied dirtied, pg_size_pretty(wal_bytes) wal, left(regexp_replace(query, '\s+', ' ', 'g'), 260) q from extensions.pg_stat_statements order by wal_bytes desc limit 12;
+select s.name, s.setting, s.unit from pg_settings s where name in ('shared_buffers','work_mem','maintenance_work_mem','autovacuum_max_workers','autovacuum_work_mem','max_worker_processes','wal_buffers','jit','max_parallel_workers_per_gather','effective_io_concurrency','autovacuum_naptime','track_io_timing','temp_file_limit','hash_mem_multiplier','statement_timeout','log_min_duration_statement','checkpoint_timeout','max_wal_size','shared_preload_libraries','superuser_reserved_connections');
+select rolname, rolconnlimit, rolconfig from pg_roles where rolname in ('authenticator','anon','authenticated','service_role','postgres');
+select extname, extversion from pg_extension;
+select pid, backend_type, usename, left(application_name, 20) app, backend_start from pg_stat_activity order by backend_start;
+select name, pg_size_pretty(allocated_size) from pg_shmem_allocations order by allocated_size desc nulls last limit 6;
+select c.relname, count(*) * 8 / 1024 mb from extensions.pg_buffercache b join pg_class c on b.relfilenode = pg_relation_filenode(c.oid) group by 1 order by 2 desc limit 15;
+select relname, n_tup_ins, n_tup_upd, n_tup_hot_upd, autovacuum_count av, autoanalyze_count aa from pg_stat_user_tables order by n_tup_upd + n_tup_ins desc limit 12;
+select date_trunc('hour', start_time) h, max(round(extract(epoch from end_time - start_time) * 1000)) max_ms, round(avg(extract(epoch from end_time - start_time) * 1000)) avg_ms, count(*) n from cron.job_run_details where start_time > '2026-12-30 20:00+00' group by 1 order by 1;
