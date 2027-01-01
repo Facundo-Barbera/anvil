@@ -4,7 +4,7 @@ import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
-import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
+import { defaultChoice, readChoice, RepositoryError, setupSteps, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
@@ -13,6 +13,7 @@ import { checksAnvil } from "@/lib/plans/last-check";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "@/lib/servers";
+import { beginSetup } from "@/lib/setups";
 import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
@@ -35,6 +36,7 @@ import type {
   NextReply,
   Progress,
   SavedArtifacts,
+  SetupReports,
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
@@ -64,6 +66,8 @@ type RouterOptions = {
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
   servers: Pick<DevServers, "readerOf">;
+  // Goes on after the answer, so that nobody waits for it.
+  later: (work: () => Promise<void>) => void;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
@@ -160,6 +164,7 @@ export function createRouter({
   repositories,
   plans,
   servers,
+  later,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
@@ -194,6 +199,19 @@ export function createRouter({
     return { workflow: declared, environment: found.environment };
   }
 
+  // Until the machine speaks for itself, only EC2 knows how far it is.
+  async function followStart(threadId: string, machineId: string, setup: SetupReports) {
+    const standing = await machines.watch(threadId, machineId);
+    if (standing?.state === "running") {
+      setup.end("start");
+      const { host_check: host, system_check: system } = standing;
+      setup.begin("boot", host && system ? `When EC2 said that it runs, its status checks were ${host} (host) and ${system} (system)` : undefined);
+    } else if (standing?.state && standing.state !== "pending") {
+      setup.fail(standing.reason ?? `EC2 says that the machine is ${standing.state}`);
+    }
+    await setup.sent();
+  }
+
   async function launch(thread: QueuedThread) {
     const { id, stateVersion } = thread;
     if (thread.access !== "none" && !repositories) {
@@ -203,17 +221,34 @@ export function createRouter({
       });
       return;
     }
+    const { key, reports: setup } = beginSetup({ thread: id }, stateVersion);
+    setup.begin("request");
     try {
       const { workflow, environment } = await declaredBy(thread);
-      const outcome = await machines.start(id, {
+      setup.runsOn(workflow.runsOn);
+      const { outcome, machine } = await machines.start(id, {
         runsOn: workflow.runsOn,
-        boot: bootWith("boot", { threadId: id, stateVersion }),
+        boot: { ...bootWith("boot", { threadId: id, stateVersion }), setup: key },
         rehearsedError: thread.rehearsedAwsError,
         template: environment.template && (await environments.wanted(environment.template)),
         ownerId: thread.ownerId,
       });
-      if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
+      if (outcome === "wait") {
+        setup.begin("request", "The machine is still going off or on, and is asked again within about a minute");
+        await queue.postpone(id, stateVersion, after(MINUTE), null);
+      } else if (outcome === "running") {
+        // Its worker takes the turn without a start.
+        setup.end("request");
+        for (const step of setupSteps.ec2) setup.skip(step, "The machine was already on");
+        setup.finish();
+      } else {
+        setup.end("request");
+        setup.begin("start");
+        if (machine) later(() => followStart(id, machine.id, setup));
+      }
     } catch (error) {
+      const why = error instanceof WorkflowError || error instanceof NoRoom || error instanceof MachineRefused || error instanceof RepositoryError;
+      setup.fail(why ? error.message : "anvil could not reach AWS");
       if (error instanceof WorkflowError) {
         await queue.fail(id, stateVersion, { code: "workflow_invalid", message: error.message.slice(0, 2000) });
         return;
@@ -223,8 +258,9 @@ export function createRouter({
         return;
       }
       console.error("A machine could not be started", error instanceof Error ? error.message : "unknown");
-      const known = error instanceof MachineRefused || error instanceof RepositoryError;
-      await queue.postpone(id, stateVersion, after(MINUTE), known ? error.message : "anvil could not reach AWS");
+      await queue.postpone(id, stateVersion, after(MINUTE), why ? error.message : "anvil could not reach AWS");
+    } finally {
+      later(setup.sent);
     }
   }
 

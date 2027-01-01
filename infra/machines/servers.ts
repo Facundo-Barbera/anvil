@@ -32,6 +32,7 @@ import {
   type ObservedServer,
   type ServersReply,
   type ServersRequest,
+  type TaskTimes,
   type WantedServer,
 } from "@anvil/protocol";
 import { addressFor, forgetAddress, keepOnlyAddresses, pointAddress, readAddresses } from "./addresses";
@@ -140,9 +141,9 @@ async function define({ project, cpu, services, boot }: WantedServer, container:
           ...mounted,
           name: "server",
           image: imageOf(container),
-          command: ["/bin/bash", "-c", serverScript(boot.release)],
+          command: ["/bin/bash", "-c", serverScript(boot)],
           environment: [
-            { name: "ANVIL_BOOT", value: JSON.stringify({ url: boot.url, code: boot.code }) },
+            { name: "ANVIL_BOOT", value: JSON.stringify({ url: boot.url, code: boot.code, setup: boot.setup }) },
             { name: "ANVIL_DISK", value: DISK_PATH },
             { name: "ANVIL_IDLE_MS", value: String(idleLimit) },
           ],
@@ -177,10 +178,11 @@ async function startServer(wanted: WantedServer): Promise<ServersReply> {
   const { project, owner, branch } = wanted;
   const [{ container, ready }, address] = await Promise.all([containerFor(wanted), addressFor(project, owner)]);
   if (!ready) return { ok: true, outcome: "building", container, ...address };
-  const started: ServersReply = { ok: true, outcome: "started", container, ...address };
+  const started = (task: Task): ServersReply => ({ ok: true, outcome: "started", container, task: task.taskArn!, ...address });
 
   const running = await tasksOf(project);
-  if (running.some((task) => task.startedBy === startedBy(wanted))) return started;
+  const same = running.find((task) => task.startedBy === startedBy(wanted));
+  if (same) return started(same);
   await Promise.all(running.map((task) => stop(task, "Another start replaces it")));
 
   // Only one that is ready can be used. Without it the server gets its code again, as on a first start.
@@ -218,11 +220,37 @@ async function startServer(wanted: WantedServer): Promise<ServersReply> {
         ],
       }),
     );
-    if (!tasks.length) return { ok: false, message: `AWS did not start the server: ${failures[0]?.reason ?? "no reason"}` };
+    const [task] = tasks;
+    return task ? started(task) : { ok: false, message: `AWS did not start the server: ${failures[0]?.reason ?? "no reason"}` };
   } finally {
     await forgetDefinition(definition).catch((error: unknown) => console.error("A task definition stays", error instanceof Error ? error.name : "unknown"));
   }
-  return started;
+}
+
+const WATCH_FOR = 50_000;
+const WATCH_EVERY = 1_500;
+
+const timesOf = (task: Task): TaskTimes => {
+  const said = (time: Date | undefined) => time?.toISOString() ?? null;
+  return {
+    status: task.lastStatus ?? "PROVISIONING",
+    created_at: said(task.createdAt),
+    pull_started_at: said(task.pullStartedAt),
+    pull_stopped_at: said(task.pullStoppedAt),
+    started_at: said(task.startedAt),
+    stopped_at: said(task.stoppedAt),
+    reason: task.stoppedReason ?? null,
+  };
+};
+
+async function watchServer(arn: string, known: TaskTimes | null): Promise<ServersReply> {
+  const same = (times: TaskTimes) => known !== null && (Object.keys(times) as (keyof TaskTimes)[]).every((key) => times[key] === known[key]);
+  for (const until = Date.now() + WATCH_FOR; ; ) {
+    const { tasks = [] } = await ecs.send(new DescribeTasksCommand({ cluster: settings.cluster, tasks: [arn] }));
+    const times = tasks[0] ? timesOf(tasks[0]) : null;
+    if ((times && !same(times)) || Date.now() >= until) return { ok: true, outcome: "watched", times };
+    await new Promise((resolve) => setTimeout(resolve, WATCH_EVERY));
+  }
 }
 
 async function routeServer(project: string): Promise<ServersReply> {
@@ -250,6 +278,8 @@ export async function answerServers(request: ServersRequest): Promise<ServersRep
         return await routeServer(request.project);
       case "stop-server":
         return await stopServer(request.project);
+      case "watch-server":
+        return await watchServer(request.task, request.known);
     }
   } catch (error) {
     const name = error instanceof Error ? error.name : "unknown";

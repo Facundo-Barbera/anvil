@@ -37,6 +37,10 @@ type MessageListProps<Message> = {
   status: ChatStatus;
   assistant: string;
   waiting?: string;
+  // Takes the place of the line that says who is waited for.
+  progress?: ReactNode;
+  // What belongs between a message and the one before.
+  above?: (message: Message) => ReactNode;
   // What there is to say after the last message.
   children?: ReactNode;
 };
@@ -47,6 +51,8 @@ export function MessageList<Message extends UIMessage>({
   status,
   assistant,
   waiting = `Waiting for ${assistant}`,
+  progress,
+  above,
   children,
 }: MessageListProps<Message>) {
   const log = useRef<HTMLDivElement>(null);
@@ -101,6 +107,7 @@ export function MessageList<Message extends UIMessage>({
             const blocks = blocksOf(parts);
             return (
               <article key={id} aria-label={asked ? "Request" : assistant} className={cn("mx-auto grid w-full max-w-176 gap-2 *:min-w-0", asked && "justify-items-end gap-1")}>
+                {above?.(message)}
                 <div {...(!asked && quotable)} className={cn("grid max-w-full gap-4 *:min-w-0", asked && "gap-2 rounded-lg bg-tint px-4 py-2 desk:max-w-[85%]")}>
                   {blocks.map((block, index) =>
                     Array.isArray(block) ? (
@@ -115,7 +122,8 @@ export function MessageList<Message extends UIMessage>({
             );
           })}
         <div className="mx-auto grid w-full max-w-176 gap-4 empty:hidden *:min-w-0">
-          {(status === "submitted" || status === "streaming") && (
+          {progress}
+          {!progress && (status === "submitted" || status === "streaming") && (
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <LoaderCircle aria-hidden className="size-4 shrink-0 motion-safe:animate-spin" />
               {status === "submitted" ? waiting : `${assistant} is working`}
