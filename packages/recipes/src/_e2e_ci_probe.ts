@@ -1,1 +1,1 @@
-export const e2eCiProbe: number = "intentional-ci-type-error";
+export const e2eCiProbe: number = 42;
