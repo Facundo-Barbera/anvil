@@ -47,7 +47,7 @@ export class Backend extends Construct {
     };
     const handler = create("", backendName, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
     const flows = create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
-    // One alarm for each time that the database fails or is slow: it goes on at once, and ends after 5 minutes without trouble.
+    // One alarm for each time that the database fails or is slow: it goes on at once, and ends some 10 minutes after the last trouble.
     const trouble = new Alarm(this, "DatabaseTrouble", {
       alarmDescription: "The database of anvil fails or is slow. anvil-flows tells a bot, also when it is over",
       metric: new Metric({ ...troubleMetric, statistic: "Sum", period: Duration.minutes(1) }),
