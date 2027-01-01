@@ -71,6 +71,7 @@ const removeAll = () =>
 create temp table gone on commit drop as
   select 'recipe_runs' as what, id::text from public.recipe_runs where owner_id = ${E2E_ID} and recipe like :'recipe' || '%'
   union all select 'threads', id from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}';
+delete from public.thread_events where thread_id in (select id from gone where what = 'threads');
 do $$
 declare
   parent text;
