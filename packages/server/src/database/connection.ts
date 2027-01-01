@@ -40,6 +40,8 @@ function connections() {
     types,
     max: AT_ONCE,
     idleTimeoutMillis: IDLE_MS,
+    // A function of AWS only ends its answer when nothing is left to wait for, and a connection that rests is nothing.
+    allowExitOnIdle: true,
     connectionTimeoutMillis: LOST_MS,
     query_timeout: LOST_MS,
     statement_timeout: GIVES_UP_MS,
