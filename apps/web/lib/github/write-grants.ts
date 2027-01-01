@@ -61,10 +61,11 @@ export async function projectAccess(bot: BotIdentity) {
 }
 
 export const writeLog: WriteLog = {
-  async start(threadId, branch) {
+  async start(threadId, branch, commit) {
     const { data, error } = await adminClient().rpc("start_repository_write", {
       p_thread_id: threadId,
       p_branch: branch,
+      p_commit: commit,
     });
     if (error?.message === "write_not_granted") {
       throw new RepositoryError(
