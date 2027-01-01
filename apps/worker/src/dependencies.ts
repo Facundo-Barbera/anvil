@@ -20,14 +20,20 @@ async function install(user: AgentUser, command: string[], commands: Commands, s
   return ok ? null : output;
 }
 
-// Installs what the lockfile of npm asks for, before the agent starts: its own commands cannot replace
-// node_modules/.bin. npm writes its copy of the lockfile last, so an older one means there is something to install.
-// Without it the agent can still work, so a failure is only told in the log.
+// The install of a project that declares none, or null if there is nothing to install. npm writes its copy of the lockfile
+// last, so an older one means that something is missing.
+export async function automaticInstall(workspace: string) {
+  const wanted = await changedAt(path.join(workspace, "package-lock.json"));
+  const present = await changedAt(path.join(workspace, "node_modules/.package-lock.json"));
+  return !wanted || present >= wanted ? null : INSTALL;
+}
+
+// Runs before the agent starts: its own commands cannot replace node_modules/.bin. Without it the agent can still work, so
+// a failure is only told in the log.
 export async function installDependencies(user: AgentUser, commands: Commands, signal: AbortSignal) {
-  const wanted = await changedAt(path.join(user.workspace, "package-lock.json"));
-  const present = await changedAt(path.join(user.workspace, "node_modules/.package-lock.json"));
-  if (!wanted || present >= wanted || signal.aborted) return;
-  await install(user, INSTALL, commands, signal);
+  const command = await automaticInstall(user.workspace);
+  if (!command || signal.aborted) return;
+  await install(user, command, commands, signal);
 }
 
 // The command that a project declares takes its place. anvil does not know what it depends on, so it runs once while

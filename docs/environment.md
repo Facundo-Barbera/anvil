@@ -51,7 +51,7 @@ People with the same repository share the image. It holds only what the default 
 
 With `on: fargate` a project can have its dev server in a container of its own, at an address that only its owner can open. Settings, "Dev servers" starts, stops and opens it. **It is off until the admin turns it on there.** While it is off, the dev server only runs on the machines of threads, the page says why, and nothing is made or costs anything in AWS.
 
-- It runs one branch, the default one if you name no other. It gets the code, runs `install` and then `dev.run`, with the secrets of the project, and is ready when `dev.ready` answers.
+- It runs one branch, the default one if you name no other. It gets the code, runs `install`, or without one the same automatic install as a thread, and then `dev.run`, with the secrets of the project, and is ready when `dev.ready` answers.
 - `dev.cpu` has 4 GB of memory for each vCPU: 4, 8 or 16 GB.
 - The first start makes a container with `packages`, `tools` and `setup`, which takes minutes. So does the first address of a project.
 - Docker does not run on Fargate. `postgres` and `redis` run beside the server, at the same addresses as on a machine.

@@ -6,6 +6,7 @@ import type { ServerGrant, ServerReport } from "@anvil/protocol";
 import { git, installIdentity, relayAddress } from "../repo/git.js";
 import { checkout } from "../repo/workspace.js";
 import { pause, post, surely, TURN_TIMEOUT } from "./anvil.js";
+import { automaticInstall } from "./dependencies.js";
 import { commandEnvironment, type AgentUser } from "./environment.js";
 import { gitHubRelayOf, repositoryOf } from "./github.js";
 import { redactor } from "./redact.js";
@@ -106,7 +107,7 @@ const answers = (port: number, ready: string | null) =>
     () => false,
   );
 
-async function serve({ repository: grant, branch, install, dev, secrets, token, openKey, openUrl }: ServerGrant, report: (what: ServerReport) => Promise<unknown>) {
+async function serve({ repository: grant, branch, install: declared, dev, secrets, token, openKey, openUrl }: ServerGrant, report: (what: ServerReport) => Promise<unknown>) {
   const gate = serverGate({ openKey, openUrl, port: dev.port });
   await gate.listen(ANVIL_PORT ? Number(ANVIL_PORT) : undefined);
   const user = await devUser();
@@ -119,6 +120,7 @@ async function serve({ repository: grant, branch, install, dev, secrets, token, 
   await gitHubRelayOf(user, () => token).use(grant);
   await getCode(user, repository, branch);
 
+  const install = declared ?? (await automaticInstall(user.workspace))?.join(" ");
   if (install) {
     const late = setTimeout(() => end("SIGKILL"), INSTALL_LIMIT);
     const ended = await run(install, user, env);

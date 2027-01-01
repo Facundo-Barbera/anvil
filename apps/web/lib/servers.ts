@@ -40,7 +40,7 @@ export type ProjectServer = {
   project_id: string;
   project: string;
   repository: string;
-  // Its file asked for Fargate in the latest thread.
+  // Its file asked for Fargate in the latest thread that read it.
   wanted: boolean;
   // Null, like the rest, while it never had a server.
   branch: string | null;
