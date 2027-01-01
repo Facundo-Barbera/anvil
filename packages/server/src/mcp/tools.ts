@@ -1074,3 +1074,7 @@ export const tools = [
     },
   }),
 ];
+
+// What the last check of a plan gets, which is all reads. flow_history is only for it: a bot has no one project.
+const OF_A_CHECK = ["list_recipes", "status", "flow_history"];
+export const toolsFor = ({ verifying }: BotIdentity) => tools.filter(({ name }) => (verifying ? OF_A_CHECK.includes(name) : name !== "flow_history"));
