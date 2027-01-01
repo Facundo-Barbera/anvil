@@ -110,6 +110,7 @@ anvil sends a `POST` with this JSON:
 {
   "type": "thread.finished",
   "id": "evt_...",
+  "wake": false,
   "occurred_at": "2026-12-29T12:00:00Z",
   "thread": {
     "id": "thr_...",
@@ -126,6 +127,7 @@ anvil sends a `POST` with this JSON:
 }
 ```
 
+- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` of a run with `follow` true. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
 - `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why. When it is `conflict`, the event is `thread.failed` and `files` are the ones in conflict with the default branch.
 - Any 2xx answer within 10 seconds counts as delivered. Otherwise anvil tries again after about 5 minutes, 15 minutes, 1 hour and 6 hours.
@@ -151,7 +153,7 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | `recipe.finished` | A recipe run is done. Report its `outputs` |
 | `recipe.failed` | A recipe run failed. Report its `failure`, and the thread it names |
 
-The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
+The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. `recipe_run.follow` is the `follow` of the run. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
 
 # Writing to a thread
 
@@ -237,6 +239,7 @@ A recipe runs several threads, code and waits in order, such as "change it, wait
 
 - `list_recipes` with `project` shows what that project can use, with the inputs of each one. Look there first.
 - `start_recipe` with `project`, `recipe`, `inputs` and an `idempotency_key` starts a run and returns its `recipe_run_id`. `invalid_input` says which inputs are wrong. `version` starts an earlier one.
+- `follow` says whether you want to be woken when the run finishes: `recipe.finished` then has `wake` true. It is true unless you send false, in `start_recipe`, in `approve` with `as_flow` and in `relaunch_step`, which sets it again. Send false for a run whose end you do not have to act on. A question or a failure wakes you in any case. `status` shows the stored `follow`. A run that starts by itself after another one has false, and the flow of your plan has true when the owner starts it.
 - `activate_recipe` is only for default `inputs` of a project, and for a recipe with `starts_after`: once on, it starts by itself after that one. Every recipe can be started without it.
 - `status` with `recipe_run_id` shows the run: `state`, `waits`, `records` (each thread, step and wait, with its thread and outputs), `outputs` and `failure`.
 - A run writes to GitHub only if you have write access to the project, and the bot that saved that version has it too. What the owner saves needs nothing more.

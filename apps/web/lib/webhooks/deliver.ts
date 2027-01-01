@@ -59,9 +59,13 @@ async function describe({ thread_id, state_version }: AboutThread) {
   return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? failure?.delivery ?? null };
 }
 
-const heading = ({ type, id, occurred_at }: ClaimedEvent) => ({
+// What the bot has to act on. Everything else is also sent, as news.
+const WAKES = ["input.needed", "plan.ready", "recipe.failed", "thread.failed"];
+
+const heading = ({ type, id, occurred_at }: ClaimedEvent, follow = false) => ({
   type,
   id,
+  wake: WAKES.includes(type) || (type === "recipe.finished" && follow),
   occurred_at: new Date(occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
 });
 
@@ -76,7 +80,7 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
     state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, for: options.for ?? "bot", choices: options.choices }] : [],
   );
   return JSON.stringify({
-    ...heading(event),
+    ...heading(event, run.follow),
     recipe_run: {
       id: runId,
       recipe: run.recipe,
@@ -85,6 +89,7 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
       state_version: event.state_version,
       summary: run.failure ? shorten(run.failure) : null,
       outputs: run.outputs,
+      follow: run.follow,
       waits,
     },
     next: { tool: "status", args: { recipe_run_id: runId } },

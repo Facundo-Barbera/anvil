@@ -38,6 +38,7 @@ function present(run: Listed, records: RecipeRecord[]) {
     failure: run.failure,
     claude_account: run.claude_account?.name ?? null,
     model: readChoice(run),
+    follow: run.follow,
     waits: records.flatMap((record) => {
       const { options } = record;
       if (record.state !== "pending" || !("ask" in options)) return [];
@@ -164,12 +165,12 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; follow: boolean; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
-    const { inputs, wanted, idempotencyKey, version = recipe.latest_version } = input;
+    const { inputs, wanted, follow, idempotencyKey, version = recipe.latest_version } = input;
     const claudeAccountId = await accountId(bot, input.claudeAccount);
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, idempotencyKey }));
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, follow, idempotencyKey }));
     return get(bot, run.id);
   },
 
@@ -179,8 +180,8 @@ export const botRecipes = {
     return get(bot, id);
   },
 
-  async relaunch(bot: BotIdentity, id: string, step?: string) {
-    await translated(relaunchStep(await load(bot, id), step));
+  async relaunch(bot: BotIdentity, id: string, wanted: { step?: string; follow: boolean }) {
+    await translated(relaunchStep(await load(bot, id), wanted));
     return get(bot, id);
   },
 
