@@ -101,7 +101,7 @@ const userMessage = (content: string, uuid: string = randomUUID()): SDKUserMessa
 type Refusal = { rejected: boolean; until: number | undefined; session: boolean };
 
 // The API can add a date to the id, and Claude Code says with it how large the context is and that it answers fast.
-const isModel = (ran: string, asked: string) => ran === asked || ran.replace(/\[1m\]$/, "").replace(/-(fast|\d{8})$/, "") === asked;
+const isModel = (ran: string, asked: string) => ran === asked || ran.replace(/(-\d{8})?(-fast)?(\[1m\])?$/, "") === asked;
 
 function reportOf(message: SDKResultMessage, limit: Refusal, modelId: string): FinishReport {
   if (message.subtype === "success" && !message.is_error && message.result.trim()) {

@@ -26,7 +26,7 @@ export type Attachment = { id: string; name: string; type: string; size: number 
 
 export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
 
-// What a worker says of itself each time it asks for work: it runs whatever model id it gets. One that does not say it has
+// What a worker says of itself when it asks for work and reports it: it runs whatever model id it gets. One that does not say it has
 // a list of its own, and may run another model in the place of one it does not know. So it gets no turn and no choice.
 export type Able = { anyModel: true };
 

@@ -221,6 +221,10 @@ export function threadQueue(changed: () => void) {
     // For the worker that the machine starts with next. False when a worker already began with the turn.
     handBack: (threadId: string, stateVersion: number) => changing("hand_back_turn", { p_thread_id: threadId, p_state_version: stateVersion }),
 
+    // The id of a model that the turn was asked for and that its worker did not run. models has those to look for.
+    modelNotRun: (threadId: string, stateVersion: number, models: Record<string, string>, ended: boolean) =>
+      call<string | null>("model_not_run", { p_thread_id: threadId, p_state_version: stateVersion, p_models: models, p_ended: ended }),
+
     async startSave(threadId: string, stateVersion: number, codeHash: string) {
       const turnId = await call<string | null>("start_save", {
         p_thread_id: threadId,

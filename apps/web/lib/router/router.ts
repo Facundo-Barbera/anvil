@@ -4,7 +4,7 @@ import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
-import { ModelChoiceError, readChoice, RepositoryError, toRun } from "@anvil/protocol";
+import { ModelChoiceError, modelNames, models, readChoice, RepositoryError, toRun } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
@@ -80,6 +80,9 @@ const after = (ms: number) => new Date(Date.now() + ms);
 // it gets no more turns: its machine starts again with the current worker, which has the same disk and conversation.
 const takesAnyModel = (value: unknown) => isRecord(value) && value.anyModel === true;
 const OUTDATED = "The machine started with a worker that cannot be told which model to run, so the turn did not start";
+// Every outdated worker knows these. One that runs a turn from an earlier website may have put Opus in the place of any other.
+const KNOWN_TO_ALL = new Set(["opus", "sonnet", "fable"]);
+const doubtful = Object.fromEntries(modelNames.filter((name) => !KNOWN_TO_ALL.has(name)).map((name) => [name, models[name].id]));
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
@@ -425,6 +428,17 @@ export function createRouter({
     return answer(await storage.issue(ticket.threadId));
   }
 
+  // True when it failed the turn, because its outdated worker ran another model than the one that was chosen.
+  async function failsForModel(threadId: string, stateVersion: number, ended: boolean) {
+    const asked = await queue.modelNotRun(threadId, stateVersion, doubtful, ended);
+    if (!asked) return false;
+    await queue.fail(threadId, stateVersion, {
+      code: "agent_error",
+      message: `This turn had to run ${asked}, but its worker was from before that model and ran another one. The turn was stopped and its answer is not used. What it changed is still on the disk of the thread. Reply to go on: the next turn has a current worker.`,
+    });
+    return true;
+  }
+
   async function heartbeat(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -440,14 +454,16 @@ export function createRouter({
     ]);
     // An outdated worker cannot change to any model. A message that chose one, and those after it, wait for the next turn,
     // which another worker does.
-    const choosing = takesAnyModel(value) ? -1 : messages.findIndex(({ model }) => model !== null);
+    const able = takesAnyModel(value);
+    const wrong = !able && working && (await failsForModel(ticket.threadId, ticket.stateVersion, false));
+    const choosing = able ? -1 : messages.findIndex(({ model }) => model !== null);
     const given = await messagesFor(choosing < 0 ? messages : messages.slice(0, choosing)).catch(async (error) => {
       if (!(error instanceof ModelChoiceError)) throw error;
       await queue.fail(ticket.threadId, ticket.stateVersion, { code: "agent_error", message: error.message });
       return null;
     });
     const reply: HeartbeatReply = {
-      continue: working && given !== null,
+      continue: working && !wrong && given !== null,
       desktop,
       controlled,
       crash,
@@ -549,6 +565,8 @@ export function createRouter({
     if (!report) return answer({ code: "invalid_input" }, 400);
 
     const { threadId, stateVersion } = ticket;
+    // Before anything of it is delivered or proposed.
+    if (report.outcome !== "failed" && !takesAnyModel(value) && (await failsForModel(threadId, stateVersion, true))) return answer({ ok: true });
     if (report.outcome === "planned") {
       const errors = await plans.submit(threadId, stateVersion, report.plan);
       if (errors.length) {

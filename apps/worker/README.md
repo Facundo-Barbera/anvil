@@ -149,11 +149,12 @@ Web sends the id that the provider gives the model, such as `claude-mythos-5-2`,
 
 `applyFlagSettings` takes any name without an error, so that it did not fail proves nothing. A call that began before the agent read the message can still have the earlier model.
 
-A worker says `anyModel` when it boots, asks for a turn and sends a heartbeat. One that does not is from before this, has a list of its own, and ran Opus for a model that was not in it. Web gives it no turn, whatever the model:
+A worker says `anyModel` when it boots, asks for a turn, sends a heartbeat and reports the turn. One that does not is from before this, has a list of its own, and ran Opus for a model that was not in it. Web gives it no turn, whatever the model:
 
 - **When it asks for the next turn** it is told to leave. Its work is saved, and its machine starts again with the current worker, the same disk and the same conversation. A turn that it was given and did not hear of is given back first (`hand_back_turn`).
 - **When it boots** it is refused, and the turn is tried again after a minute. After three starts the thread fails and says why.
 - **While it works** it gets messages up to the first that chooses a model. That one and those after it wait for the next turn, which another worker does.
+- **When it runs a turn that an earlier website gave it** it may have put Opus in the place of a model it does not know. `claude_turns.model` has what the turn began with, `thread_messages` what was chosen while it ran, and `model_calls` what was called. If the chosen model was never called and another was, the next heartbeat or the report fails the turn, and nothing of it is delivered (`model_not_run`). A model that every such worker knows, Opus, Sonnet or Fable, is not looked for. One case stays unseen: the turn began with Mythos before the release, and before the release a later message of the same turn chose another model. Then nothing tells any more what it began with.
 
 ## Dev servers on Fargate
 
