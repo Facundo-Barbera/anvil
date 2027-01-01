@@ -4,6 +4,7 @@ import { recordsOf, type RecipeRun } from "../recipes/runs";
 import { threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
 import { adminClient } from "../supabase/admin";
+import { whyNotAchieved } from "../threads/result";
 import { post, publicAddresses } from "./address";
 import { isAllowedUrl, listEndpoints } from "./endpoints";
 import { unseal } from "./seal";
@@ -32,7 +33,7 @@ type Attempt = { accepted: boolean; status: number | null; failure: string | nul
 
 type Change = {
   detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string; delivery?: DeliveryOutput }; outputs?: { delivery?: DeliveryOutput } };
-  thread: { project: { name: string } | null };
+  thread: { follow: boolean | null; recipe_run_id: string | null; project: { name: string } | null };
 };
 
 function shorten(text: string) {
@@ -42,11 +43,11 @@ function shorten(text: string) {
 
 type AboutThread = ClaimedEvent & { thread_id: string };
 
-async function describe({ thread_id, state_version }: AboutThread) {
+async function describe({ thread_id, state_version, thread_state }: AboutThread) {
   const admin = adminClient();
   const { data, error } = await admin
     .from("thread_history")
-    .select("detail, thread:threads(project:projects(name))")
+    .select("detail, thread:threads(follow, recipe_run_id, project:projects(name))")
     .eq("thread_id", thread_id)
     .eq("state_version", state_version)
     .single<Change>();
@@ -54,18 +55,29 @@ async function describe({ thread_id, state_version }: AboutThread) {
 
   const { response, failure, reason, plan_version, outputs } = data.detail;
   const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
-  const text = response ?? failure?.message ?? reason ?? plan?.summary;
+  const notAchieved = thread_state === "done" ? whyNotAchieved(outputs ?? {}) : null;
+  const text = notAchieved ?? response ?? failure?.message ?? reason ?? plan?.summary;
   const summary = text ? shorten(text) : null;
-  return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? failure?.delivery ?? null };
+  const { recipe_run_id, project } = data.thread;
+  const follow = data.thread.follow === true;
+  return {
+    project: project?.name ?? null,
+    summary,
+    delivery: outputs?.delivery ?? failure?.delivery ?? null,
+    result: thread_state !== "done" ? null : notAchieved === null ? "achieved" : "not_achieved",
+    follow,
+    // Not achieved is a failure to whoever launched it. What a step did not achieve is for its run.
+    wakes: follow || (notAchieved !== null && !recipe_run_id),
+  };
 }
 
 // What the bot has to act on. Everything else is also sent, as news.
 const WAKES = ["input.needed", "plan.ready", "recipe.failed", "thread.failed"];
 
-const heading = ({ type, id, occurred_at }: ClaimedEvent, follow = false) => ({
+const heading = ({ type, id, occurred_at }: ClaimedEvent, wakes = false) => ({
   type,
   id,
-  wake: WAKES.includes(type) || (type === "recipe.finished" && follow),
+  wake: WAKES.includes(type) || ((type === "recipe.finished" || type === "thread.finished") && wakes),
   occurred_at: new Date(occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
 });
 
@@ -96,9 +108,9 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
   });
 }
 
-function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<ReturnType<typeof describe>>) {
+function eventBody(event: AboutThread, { project, summary, delivery, result, follow, wakes }: Awaited<ReturnType<typeof describe>>) {
   return JSON.stringify({
-    ...heading(event),
+    ...heading(event, wakes),
     thread: {
       id: event.thread_id,
       title: event.thread_title,
@@ -107,8 +119,10 @@ function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<R
       state: event.thread_state,
       waiting_for: event.waiting_for,
       state_version: event.state_version,
+      result,
       summary,
       delivery,
+      follow,
     },
     next: {
       tool: event.waiting_for === "approval" ? "plan" : "status",

@@ -153,8 +153,9 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   }
   // The same call again, after the server stopped in the middle of it, does nothing twice. A relaunch is another call.
   const once = "idempotency_key" in tool.input.shape && wanted.arguments.idempotency_key === undefined && (tool.name !== "approve" || wanted.arguments.as_flow) ? { idempotency_key: [run.id, id, ...(run.relaunches ? [run.relaunches] : [])].join(":") } : {};
-  // A run that a step starts is followed like its own, unless the step says otherwise.
-  const followed = "follow" in tool.input.shape ? { follow: run.follow } : {};
+  // A run or thread that a step starts is followed like its own run, unless the step says otherwise. An answer to a run starts none.
+  const starts = "follow" in tool.input.shape && (tool.name !== "reply" || wanted.arguments.recipe_run_id === undefined);
+  const followed = starts ? { follow: run.follow } : {};
   const input = tool.input.safeParse({ ...followed, ...wanted.arguments, ...once });
   if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
   try {

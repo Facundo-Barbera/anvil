@@ -1,4 +1,4 @@
-import type { Setup, TurnGrant } from "@anvil/protocol";
+import { NOT_ACHIEVED, type Setup, type TurnGrant } from "@anvil/protocol";
 
 // What every agent is told about its machine, after the instructions of Claude Code.
 const MACHINE = `# Your machine
@@ -19,7 +19,8 @@ JS
 - If the repository has a package-lock.json, its dependencies are already installed in node_modules, without their install scripts, so do not install them again to begin with. After you change package.json or the lockfile, or if node_modules is missing something, run \`npm ci\` or \`npm install\` with start_process and wait_process. In Bash they fail with EBUSY on node_modules/.bin. Do not copy the repository to install there.
 - If the repository uses turbo, its cache has what other machines and CI built, so a check of what did not change takes seconds.
 - git and gh read the repository of the thread on GitHub without a login: fetch, clone, and with gh its runs, logs, artifacts and checks, such as \`gh run list\` and \`gh run view --log\`. They cannot push or change anything there, and pull requests and GraphQL are not open. anvil delivers your commits.
-- Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.`;
+- Look at a screenshot with Read. To let the people who read this thread see it, or any other file, use save_artifacts.
+- If you end without having done what you were asked, because something is missing or failed, call set_outputs with "${NOT_ACHIEVED}", the reason in one or two sentences, and then answer as usual. Whoever started this thread is told so instead of that it went well. Work that was done does not need it, also when what you found is bad news. If you get it done after all, call it again with null.`;
 
 const TIME = `# Your time
 

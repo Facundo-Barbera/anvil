@@ -25,9 +25,9 @@ export type Decision = {
   planSha256: string;
 } & (
   // The model is for the work, instead of the one that wrote the plan. With handOver something else does the work, so the
-  // thread is done, and that is what it answers. The answers are the ones that differ from the plan. The note says them
+  // thread is done, that is what it answers, and it is not followed. The answers are the ones that differ from the plan. The note says them
   // too, because it is what the thread reads.
-  | { decision: "approved"; note?: string; answers?: PlanComment[]; wanted?: WantedModel; handOver?: string }
+  | { decision: "approved"; note?: string; answers?: PlanComment[]; wanted?: WantedModel; handOver?: string; follow?: boolean }
   | { decision: "changes_requested"; comments: PlanComment[] }
 );
 
@@ -83,6 +83,7 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
     p_note: input.decision === "approved" ? input.note?.trim() || null : null,
     p_comments: input.decision === "changes_requested" ? input.comments : input.answers?.length ? input.answers : null,
     p_hand_over: input.decision === "approved" ? (input.handOver ?? null) : null,
+    p_follow: input.decision === "approved" ? input.follow : undefined,
     ...choiceArgs(choice),
   });
 
