@@ -9,9 +9,7 @@
         "typecheck"
       ],
       "env": [
-        "NEXT_PUBLIC_*",
-        "ANVIL_AWS_BACKEND_URL",
-        "VERCEL"
+        "NEXT_PUBLIC_*"
       ]
     }
   }

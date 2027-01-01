@@ -16,7 +16,7 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 
 | Folder | What it is |
 | --- | --- |
-| `apps/web` | The website, on Vercel |
+| `apps/web` | The website, a container on AWS |
 | `apps/backend` | The two Lambdas for the MCP server, the API of machines and the GitHub proxy, and for the flows and the webhooks |
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
@@ -62,7 +62,7 @@ Around the composer:
 - **Not read yet.** Messages that the agent did not read are above the composer, with Edit and Remove. The agent can read one while you press, and only its worker knows, so anvil says "Removing" until it is sure, and then that it is gone or that Claude had already read it. If nothing else was asked, the turn does not begin and the thread is again what it was. There is no "Send now": the agent gets every message at its next step.
 - **Quote.** Select text of an answer or a plan and press Quote. It goes to the composer as a quotation, or into the comment of the review while a plan waits for approval, because its thread takes messages only from its bot then.
 
-Changing screens does not wait for the server. The browser keeps the list of threads and the threads it opened, and loads another one as soon as the pointer or the focus reaches its link (`app/(app)/thread-store.tsx`). A click draws the thread from there at once and the address follows; a thread it does not have yet shows its title until it arrives. Links to other pages are prefetched whole at the same moment and kept for 5 minutes. What is shown is brought up to date in the background: a page that somebody looks at asks the database one small question, `look_as_me`, every 5 seconds, and every second while an agent writes. It asks with the session of the person and not through the website, whose computing time is limited; `/api/session` only renews that session. The answer has a mark for each thing on the page, and only what has another mark is loaded again. A hidden page asks nothing of this, and catches up when it is looked at (`app/(app)/look.ts`). Sending, stopping and canceling show their result at once, and go back with an error if anvil refuses.
+Changing screens does not wait for the server. The browser keeps the list of threads and the threads it opened, and loads another one as soon as the pointer or the focus reaches its link (`app/(app)/thread-store.tsx`). A click draws the thread from there at once and the address follows; a thread it does not have yet shows its title until it arrives. Links to other pages are prefetched whole at the same moment and kept for 5 minutes. What is shown is brought up to date in the background: a page that somebody looks at asks the database one small question, `look_as_me`, every 5 seconds, and every second while an agent writes. It asks with the session of the person and not through the website; `/api/session` only renews that session. The answer has a mark for each thing on the page, and only what has another mark is loaded again. A hidden page asks nothing of this, and catches up when it is looked at (`app/(app)/look.ts`). Sending, stopping and canceling show their result at once, and go back with an error if anvil refuses.
 
 The browser names a new thread, so its address and its composer are there from the moment it is sent. What is written or stopped before anvil has the thread waits in the browser and follows in order. It stays there until anvil confirms it, also when the page closes, and nothing that is sent twice happens twice (`app/(app)/ask.ts`). Files are the exception: they are safe once they are uploaded.
 
@@ -70,11 +70,10 @@ In a conversation, tool calls in a row are one line that opens, and each one rea
 
 ## Machines
 
-Threads stay queued until every variable below is set in Vercel. The `Release` workflow sets them, together with `ANVIL_AWS_GITHUB_ACTION_NAME`. Set `ANVIL_WORKER_TICKET_KEY`, a random key of at least 32 bytes, and `ANVIL_SWEEPER_TOKEN` yourself.
+Threads stay queued until every variable below is set. In production the stack and the `Release` workflow set them, together with `ANVIL_AWS_GITHUB_ACTION_NAME`. Put `ANVIL_WORKER_TICKET_KEY`, a random key of at least 32 bytes, in [the settings](docs/deploy.md#the-settings) yourself.
 
 | Variable | Stack output or source |
 | --- | --- |
-| `ANVIL_AWS_APP_ROLE_ARN` | `AppRoleArn` |
 | `ANVIL_AWS_BACKEND_URL` | `BackendUrl` |
 | `ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN` | `ClaudeTokenRoleArn` |
 | `ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN` | `ClaudeTokenSecret` |
@@ -131,7 +130,7 @@ A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tok
 
 ## Webhooks and the skill
 
-anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Its value in production is `WEBHOOK_HOSTS` in `.github/workflows/release.yml`, and each release that deploys the website writes it to Vercel. Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoints, as many as it wants, with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes each one under "Webhooks" in Settings, "Bots and tokens". Each event has one row in `webhook_outbox` for every endpoint of its bot, with the same id and body, so each endpoint has its own tries and failures. The Authorization header and the signing secret of each endpoint are stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`). `ANVIL_SWEEPER_TOKEN` (32 characters or more) protects the call with which the backend asks the website to [store its settings](docs/deploy.md#the-settings-of-the-backend).
+anvil tells a bot about its own threads with a webhook, such as a Grok Bot routine. `ANVIL_WEBHOOK_HOSTS` is a comma-separated list of allowed hosts, or `*` for any public https host; when it is empty, nothing is sent and no endpoint can be registered. Its value in production is `WEBHOOK_HOSTS` in `.github/workflows/release.yml`, and each release writes it to [the settings](docs/deploy.md#the-settings). Hosts with an internal address are always refused, when registering and when sending, and redirects are not followed. A bot registers its own endpoints, as many as it wants, with the MCP tools `register_webhook`, `rotate_webhook_secret`, `list_webhooks` and `remove_webhook`, and the owner sees and removes each one under "Webhooks" in Settings, "Bots and tokens". Each event has one row in `webhook_outbox` for every endpoint of its bot, with the same id and body, so each endpoint has its own tries and failures. The Authorization header and the signing secret of each endpoint are stored encrypted. `ANVIL_WEBHOOK_SEALING_KEY` is 32 random bytes in base64 (`openssl rand -base64 32`).
 
 Every body has a top-level `wake`. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` and `thread.finished` when the run or thread has `follow` true, which the bodies show as `recipe_run.follow` and `thread.follow`. It is also true for `thread.finished` with `thread.result` "not_achieved", unless the thread is a step of a run. It is false for everything else. It only says whether the bot has to wake up: every event is sent either way. See [docs/recipes.md](docs/recipes.md#who-hears-the-end-of-a-run).
 

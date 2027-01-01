@@ -10,8 +10,6 @@ import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
 import { backendName, backendSettings, flowsName, rehearsalSettings, troubleAlarm, troubleMetric, type FlowsRequest } from "@anvil/protocol";
 
-const tokenParameter = "/anvil/sweeper-token";
-
 interface BackendProps {
   // The role that the website takes too: both run the same code of packages/server.
   readonly role: Role;
@@ -49,7 +47,7 @@ export class Backend extends Construct {
         retryAttempts: 0,
         // flows calls itself while the database does not answer, and ends with that. See recovery.ts of packages/server.
         recursiveLoop: RecursiveLoop.ALLOW,
-        environment: { ...environment, TOKEN_PARAMETER: tokenParameter, ...(isRehearsal && { ANVIL_FLOWS_NAME: rehearsalFlows, ANVIL_SETTINGS_NAME: rehearsalSettings }) },
+        environment: { ...environment, ...(isRehearsal && { ANVIL_FLOWS_NAME: rehearsalFlows, ANVIL_SETTINGS_NAME: rehearsalSettings }) },
         logGroup,
       });
     };
@@ -62,7 +60,6 @@ export class Backend extends Construct {
 
     const parameter = (name: string) => stack.formatArn({ service: "ssm", resource: "parameter", resourceName: name.slice(1) });
     role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter", "ssm:PutParameter"], resources: [parameter(settings)] }));
-    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [parameter(tokenParameter)] }));
     // By their names, because the functions wait for the policy of their role, which is one of the callers.
     const named = [name, flowsOf].map((resourceName) =>
       stack.formatArn({ service: "lambda", resource: "function", resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME }),

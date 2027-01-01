@@ -7,7 +7,7 @@ import { GoOn } from "./go-on";
 import { PasskeyForm } from "./passkey-form";
 import { RecoveryForm } from "./recovery-form";
 
-// A file, so that nobody without a session costs anything, such as the browser with which Vercel looks at every release.
+// A file, so that it asks nothing of the database. The load balancer asks for it every few seconds to see that the website is well.
 export const dynamic = "error";
 
 export default function SignIn() {

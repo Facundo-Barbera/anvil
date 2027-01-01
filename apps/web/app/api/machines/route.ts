@@ -10,7 +10,6 @@ import {
 } from "@/lib/machines/owner";
 import { requireAccess, type Owner } from "@/lib/session";
 
-export const maxDuration = 60;
 
 const threadId = z.string().min(1).max(100);
 

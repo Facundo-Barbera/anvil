@@ -1,6 +1,6 @@
 import type { Writable } from "node:stream";
 import type { FlowsRequest } from "@anvil/protocol";
-import { finishLater, hostOnAws } from "@anvil/server/later";
+import { finishLater, hostInFunction } from "@anvil/server/later";
 import { tellIncident } from "@anvil/server/webhooks/incident";
 import { streamifyResponse } from "./http";
 import { settle } from "./settings";
@@ -9,7 +9,7 @@ import { onMinute } from "./minute";
 import { onTick } from "./tick";
 import { onWake } from "./wake";
 
-hostOnAws(onWake);
+hostInFunction(onWake);
 
 async function onCall(request: FlowsRequest) {
   await settle();

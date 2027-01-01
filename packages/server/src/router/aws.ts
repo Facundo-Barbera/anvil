@@ -1,29 +1,26 @@
 import type { Credentials } from "@aws-sdk/client-sts";
-import { awsCredentialsProvider } from "@vercel/oidc-aws-credentials-provider";
 import { claudeAccountSecrets, threadSessionTag, type StorageReply, type TurnGrant } from "@anvil/protocol";
 import { once } from "../once";
 
 const SHORTEST_SESSION = 900;
 const CHAINED_SESSION = 3600;
 
-export type AwsAccess = { region: string; credentials: ReturnType<typeof awsCredentialsProvider> };
+type Identity = { accessKeyId: string; secretAccessKey: string; sessionToken?: string; expiration?: Date };
+export type AwsAccess = { region: string; credentials: () => Promise<Identity> };
 
 const REGION = "us-east-1";
 
-// Both already run with the role that the website takes on Vercel. A function finds it in its environment, and a container asks
-// for it again before it ends.
-async function ownCredentials() {
+// The website and the backend run with the same role. A function finds it in its environment, and a container asks for it again
+// before it ends.
+async function credentials(): Promise<Identity> {
   const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey, AWS_SESSION_TOKEN: sessionToken } = process.env;
   if (accessKeyId && secretAccessKey) return { accessKeyId, secretAccessKey, sessionToken };
   const { fromHttp } = await import("@aws-sdk/credential-provider-http");
   return fromHttp()();
 }
 
-let access: AwsAccess | undefined;
-export function awsAccess() {
-  const roleArn = process.env.ANVIL_AWS_APP_ROLE_ARN?.trim();
-  return (access ??= { region: REGION, credentials: roleArn ? awsCredentialsProvider({ roleArn, clientConfig: { region: REGION } }) : ownCredentials });
-}
+const access: AwsAccess = { region: REGION, credentials };
+export const awsAccess = () => access;
 
 const tokenService = (access: AwsAccess) =>
   once(async () => {

@@ -26,6 +26,7 @@ import type { Role } from "aws-cdk-lib/aws-iam";
 import type { FunctionUrl } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
+import { backendSettings } from "@anvil/protocol";
 import { CLOUDFRONT } from "./network";
 
 const PORT = 3000;
@@ -70,7 +71,7 @@ export class Web extends Construct {
         exclude: ["*", "!Dockerfile", "!public", "!.next/standalone", "!.next/static"],
       }),
       portMappings: [{ containerPort: PORT }],
-      environment,
+      environment: { ...environment, ANVIL_SETTINGS_NAME: backendSettings },
       logging: LogDrivers.awsLogs({
         streamPrefix: "web",
         logGroup: new LogGroup(this, "Logs", { retention: RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),

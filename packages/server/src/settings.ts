@@ -8,8 +8,8 @@ const parameters = once(async () => {
   return { ...commands, client: new SSMClient(awsAccess()) };
 });
 
-// What the owner keeps only in Vercel and the backend needs too. The website stores it in AWS when it changed, so that
-// every value still has one place where it is changed.
+// What the website and the backend know that is not in their environment. A release sets what it knows, and the owner the rest.
+// See docs/deploy.md.
 const SHARED = [
   "DATABASE_URL",
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -31,7 +31,7 @@ const SHARED = [
 // The rehearsal has settings of its own, so that it never changes those of production.
 const stored = () => process.env.ANVIL_SETTINGS_NAME ?? backendSettings;
 
-// Null before the website stored any.
+// Null before there are any.
 export async function readSettings() {
   const { client, GetParameterCommand, ParameterNotFound } = await parameters();
   try {
@@ -47,8 +47,6 @@ async function write(settings: Record<string, string | undefined>) {
   const { client, PutParameterCommand } = await parameters();
   await client.send(new PutParameterCommand({ Name: stored(), Value: JSON.stringify(settings), Type: "SecureString", Overwrite: true }));
 }
-
-export const storeSettings = () => write(Object.fromEntries(SHARED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))));
 
 export async function changeSettings(changes: Record<string, string>) {
   const before = await readSettings();

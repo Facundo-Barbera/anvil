@@ -12,8 +12,8 @@ function sessionCookies() {
 const root = path.join(import.meta.dirname, "../..");
 
 const nextConfig: NextConfig = {
-  // What the container on AWS runs. Vercel makes its own.
-  output: process.env.VERCEL ? undefined : "standalone",
+  // What the container runs. See the Dockerfile.
+  output: "standalone",
   outputFileTracingRoot: root,
   poweredByHeader: false,
   transpilePackages: ["@anvil/server", "@anvil/ui"],
@@ -24,7 +24,7 @@ const nextConfig: NextConfig = {
   async redirects() {
     const missing = sessionCookies();
     return [
-      // Who has no session goes to the sign-in without a function, which Vercel would count. proxy.ts checks those who have one.
+      // Who has no session goes to the sign-in without asking anything. proxy.ts checks those who have one.
       ...(missing
         ? [{ source: "/:page((?!api/|_next/|sign-in$|.*\\.(?:ico|svg|png|webmanifest|js)$).*)", missing, destination: "/sign-in", statusCode: 303 as const }]
         : []),
@@ -36,32 +36,6 @@ const nextConfig: NextConfig = {
       { source: "/bots", has: [{ type: "query", key: "tab", value: "(?<tab>\\w+)" }], destination: "/settings/:tab", permanent: true },
       { source: "/bots", destination: "/settings/tokens", permanent: true },
       { source: "/approvals/:thread*", destination: "/plans/:thread*", permanent: true },
-    ];
-  },
-  // The backend on AWS answers these. Vercel sends them on by itself, without starting a function, so nobody has to learn
-  // another address. An answer has to begin within 120 s.
-  async rewrites() {
-    const backend = process.env.ANVIL_AWS_BACKEND_URL;
-    if (!backend) return [];
-    return ["/api/mcp", "/api/worker/:action", "/api/proxy/:path*", "/api/webhooks/github", "/api/github/ready", "/api/servers/:action(boot|report)"].map(
-      (source) => ({ source, destination: new URL(source.replace(/\(.*\)/, ""), backend).href }),
-    );
-  },
-  async headers() {
-    return [
-      {
-        source: "/:path*",
-        headers: [
-          {
-            key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
-          },
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "Referrer-Policy", value: "no-referrer" },
-        ],
-      },
-      // How a bot signs in. AWS gives this header another name on the way.
-      { source: "/api/mcp", headers: [{ key: "WWW-Authenticate", value: "Bearer" }] },
     ];
   },
 };

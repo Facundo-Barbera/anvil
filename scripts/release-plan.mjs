@@ -25,9 +25,9 @@ function changedPackages() {
 }
 
 function changedParts() {
-  if (superseded) return { migrations: false, worker: false, infra: false, web: false };
-  if (goingBack) return { migrations: false, worker: false, infra: Boolean(INFRA_FROM), web: true };
-  if (!last || FORCE_ALL === "true") return { migrations: true, worker: true, infra: true, web: true };
+  if (superseded) return { migrations: false, worker: false, infra: false, settings: false };
+  if (goingBack) return { migrations: false, worker: false, infra: Boolean(INFRA_FROM), settings: true };
+  if (!last || FORCE_ALL === "true") return { migrations: true, worker: true, infra: true, settings: true };
   const packages = changedPackages();
   const [worker, infra] = [packages.has("worker"), packages.has("infra")];
   const changed = (path) => Boolean(run("git", "diff", "--name-only", last, "HEAD", "--", path));
@@ -35,8 +35,8 @@ function changedParts() {
     migrations: changed("supabase/migrations"),
     worker,
     infra,
-    // The workflow has values of variables, which the website gets with a deploy.
-    web: worker || infra || packages.has("web") || changed(".github/workflows/release.yml"),
+    // The workflow has values of some of them.
+    settings: worker || infra || changed(".github/workflows/release.yml"),
   };
 }
 
@@ -64,7 +64,7 @@ const summary = [
   "| Step | |",
   "| --- | --- |",
   ...Object.entries(parts).map(([part, runs]) => `| ${part} | ${runs ? "**Runs**" : "Skipped"} |`),
-  ...(WORKER_VERSION ? ["", `Web will use ${WORKER_VERSION}.`] : []),
+  ...(WORKER_VERSION ? ["", `Machines will use ${WORKER_VERSION}.`] : []),
   ...(INFRA_FROM ? ["", `Infra will return to ${INFRA_FROM}.`] : []),
 ].join("\n");
 

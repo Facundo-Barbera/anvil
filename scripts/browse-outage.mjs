@@ -174,8 +174,6 @@ const environment = {
   TMPDIR: process.env.TMPDIR ?? "/tmp",
   NEXT_TELEMETRY_DISABLED: "1",
   TURBO_TELEMETRY_DISABLED: "1",
-  // The container on AWS gets settings from there before it answers, and this one has them all here.
-  VERCEL: "1",
   NEXT_PUBLIC_SUPABASE_URL: SIGN_IN,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "stand-in",
   SUPABASE_SECRET_KEY: "stand-in-secret",

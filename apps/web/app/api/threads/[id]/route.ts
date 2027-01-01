@@ -7,8 +7,6 @@ import { draft, perform } from "@/lib/threads/requests";
 import { threadCore } from "@anvil/server/threads/server";
 import { withTimes } from "@anvil/server/timing";
 
-// No maxDuration here: Vercel would put this into another function than the list of threads, which every open page keeps warm.
-
 type Context = RouteContext<"/api/threads/[id]">;
 
 export const GET = (_: Request, { params }: Context) =>

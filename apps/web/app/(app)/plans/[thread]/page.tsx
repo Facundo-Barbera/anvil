@@ -23,9 +23,6 @@ import { PlanView } from "../plan-view";
 import { PlanWork } from "../plan-work";
 import { WatchPlans } from "../watch-plans";
 
-// Starting a flow also moves its run on, and that can take as long as GitHub does.
-export const maxDuration = 300;
-
 const now = () => Date.now();
 
 export default async function Plan({ params, searchParams }: PageProps<"/plans/[thread]">) {

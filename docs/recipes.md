@@ -163,7 +163,7 @@ anvil looks when GitHub says that something happened, once more at the next minu
 
 1. The address is `https://anvil.bixku.dev/api/webhooks/github`, and the content type is `application/json`.
 2. The events are Check suites, Check runs, Workflow runs, Deployment statuses and Pushes.
-3. The secret is also the variable `GITHUB_WEBHOOK_SECRET` in the production environment of Vercel, from where the [backend](deploy.md#the-settings-of-the-backend) gets it. Without that variable, or without a valid `X-Hub-Signature-256`, anvil answers 401, and flows go on only at the next tick.
+3. The secret is also `GITHUB_WEBHOOK_SECRET` in [the settings](deploy.md#the-settings). Without that variable, or without a valid `X-Hub-Signature-256`, anvil answers 401, and flows go on only at the next tick.
 
 A webhook only wakes the flows that wait for that repository. What happened is always read from GitHub, so a false one changes nothing. The code is in `apps/backend/src/github-webhook.ts` and `packages/recipes/src/events.ts`.
 

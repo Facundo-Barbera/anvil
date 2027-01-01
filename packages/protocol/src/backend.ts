@@ -6,10 +6,9 @@ import type { Tick } from "./machines.js";
 export const backendName = "anvil-backend";
 export const flowsName = "anvil-flows";
 
-// What only the website knows, as one SecureString of Parameter Store. See settings.ts of packages/server.
+// What the website and the backend know besides their environment, as one SecureString of Parameter Store. See settings.ts of packages/server.
 export const backendSettings = "/anvil/backend-settings";
 export const rehearsalSettings = "/anvil/rehearsal-settings";
-export const settingsPath = "/api/internal/settings";
 
 export type Wake =
   // Every flow that can go on, then the threads that wait for a machine and the webhooks that are due. repository is the one
@@ -20,9 +19,8 @@ export type Wake =
   // What a run that is over sent to CI.
   | { kind: "discard"; run: { id: string; owner_id: string; project_id: string } };
 
-// What a release knows: a hash of when each variable of Vercel that it does not set itself changed, and the worker it
-// published.
-export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEASE_URL: string; ANVIL_WORKER_RELEASE_SHA256: string } };
+// The settings that a release knows, by the names of their variables, such as the worker that it published.
+export type ReleaseSettings = Record<string, string>;
 
 // What a release asks backend directly. Everybody else comes over its address, and every route there asks who it is.
 export type BackendRequest = { release: ReleaseSettings };

@@ -12,13 +12,13 @@
 - Screens use packages/ui. No Radix, shadcn or own copies in web.
 
 ## Where code goes
-- apps/web: pages, and the routes that only pages ask. Vercel counts its
-  CPU, so who has no session gets a file or a redirect of next.config.ts.
+- apps/web: pages, and the routes that only pages ask, in one container on
+  AWS. Who has no session gets a file or a redirect of next.config.ts.
   What goes on without a page is in apps/backend, and web only wakes it
   with wake of packages/server. What a machine asks all
   the time goes to apps/backend with askDirect of packages/protocol
 - apps/backend: the two functions on AWS: one answers MCP, machines, the
-  GitHub proxy and webhooks of GitHub, and the other does the flows. apps/web sends the public addresses on
+  GitHub proxy and webhooks of GitHub, and the other does the flows. CloudFront sends the public addresses on
 - packages/server: what web and backend share, anything that asks the
   database. Always with database/client.ts, and every question says whose
   data it wants: nothing behind it checks that again

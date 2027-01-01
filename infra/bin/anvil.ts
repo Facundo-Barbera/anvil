@@ -14,8 +14,6 @@ function required(name: string) {
 new AnvilStack(app, "Anvil", {
   env: { region: "us-east-1" },
   terminationProtection: true,
-  vercelTeam: required("vercelTeam"),
-  vercelProject: required("vercelProject"),
   alertEmail: required("alertEmail"),
   appUrl: "https://anvil.bixku.dev",
   // For *.bixku.dev, made by hand because it waits for a record in Cloudflare. While the name pointed to Vercel, AWS could not

@@ -51,7 +51,7 @@ jobs:
       migrations: ${{ steps.plan.outputs.migrations }}
       worker: ${{ steps.plan.outputs.worker }}
       infra: ${{ steps.plan.outputs.infra }}
-      web: ${{ steps.plan.outputs.web }}
+      settings: ${{ steps.plan.outputs.settings }}
       going_back: ${{ steps.plan.outputs.going_back }}
       source: ${{ steps.plan.outputs.source }}
       version: ${{ steps.plan.outputs.version }}
@@ -105,69 +105,24 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SOURCE: ${{ needs.plan.outputs.source }}
       VERSION: ${{ needs.plan.outputs.version }}
-      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
-      VERCEL_TELEMETRY_DISABLED: "1"
       # Where anvil may send webhooks: Grok Bot routines, and anvil itself for the endpoints of Verify.
       WEBHOOK_HOSTS: api2.cursor.sh,anvil.bixku.dev
     steps:
       - name: Check that every setting exists
         env:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD != '' }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN != '' }}
           SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF != '' }}
           SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST != '' }}
           AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
-          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID != '' }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID != '' }}
-          vercelTeam: ${{ vars.vercelTeam != '' }}
-          vercelProject: ${{ vars.vercelProject != '' }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL != '' }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY != '' }}
           alertEmail: ${{ secrets.alertEmail != '' || vars.alertEmail != '' }}
         run: |
           missing=0
-          for name in SUPABASE_DB_PASSWORD VERCEL_TOKEN SUPABASE_PROJECT_REF SUPABASE_POOLER_HOST \
-            AWS_DEPLOY_ROLE_ARN VERCEL_ORG_ID VERCEL_PROJECT_ID vercelTeam vercelProject alertEmail \
+          for name in SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF SUPABASE_POOLER_HOST AWS_DEPLOY_ROLE_ARN alertEmail \
             NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
             if [ "${!name}" != true ]; then
               echo "::error::$name is not set in the production environment"
-              missing=1
-            fi
-          done
-          exit "$missing"
-      - name: Check the variables stored in Vercel
-        id: variables
-        if: needs.plan.outputs.web == 'true'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          NEW_WORKER: ${{ needs.plan.outputs.worker == 'true' || inputs.worker_version != '' }}
-        run: |
-          stored="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
-            --fail --silent --show-error \
-            "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID" |
-            jq '[.envs[] | select(.target | index("production")) | {key, updatedAt, type, target}]')"
-          names="$(jq -r '.[].key' <<< "$stored")"
-          # When each one that a release does not set changed, and the hosts that it sets, which tells the backend whether it
-          # needs them again.
-          echo "version=$(jq -c 'map(select(.key | test("^(DATABASE_URL$|ANVIL_(AWS_|WORKER_RELEASE_|WEBHOOK_HOSTS$))") | not) | {key, updatedAt})
-            | sort_by(.key) + [env.WEBHOOK_HOSTS, "DATABASE_URL"]' <<< "$stored" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          # Vercel does not turn a Sensitive variable into a plain one, so this one stays as it is stored.
-          echo "webhook_hosts=$(jq -c 'map(select(.key == "ANVIL_WEBHOOK_HOSTS") | {type, target: ([.target] | flatten)})[0] // {}' <<< "$stored")" >> "$GITHUB_OUTPUT"
-          required=(
-            "NEXT_PUBLIC_SUPABASE_URL"
-            "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            "SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY"
-            "ANVIL_SWEEPER_TOKEN"
-            "ANVIL_WORKER_TICKET_KEY"
-          )
-          if [ "$NEW_WORKER" != true ]; then
-            required+=("ANVIL_WORKER_RELEASE_URL" "ANVIL_WORKER_RELEASE_SHA256")
-          fi
-          missing=0
-          for name in "${required[@]}"; do
-            if ! grep -qxE "$name" <<< "$names"; then
-              echo "::error::${name//|/ or } is not set for production in Vercel"
               missing=1
             fi
           done
@@ -205,8 +160,6 @@ jobs:
         if: needs.plan.outputs.infra == 'true'
         env:
           INFRA_FROM: ${{ inputs.infra_from }}
-          VERCEL_TEAM: ${{ vars.vercelTeam }}
-          VERCEL_PROJECT: ${{ vars.vercelProject }}
           ALERT_EMAIL: ${{ secrets.alertEmail || vars.alertEmail }}
           # The pages have them in their code, so the container of the website is built with them.
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
@@ -224,12 +177,10 @@ jobs:
           npx turbo run build --filter=infra^...
           cd infra
           npx cdk synth Anvil --quiet --output cdk.out/release \
-            -c "vercelTeam=$VERCEL_TEAM" \
-            -c "vercelProject=$VERCEL_PROJECT" \
             -c "alertEmail=$ALERT_EMAIL"
           echo "directory=$root/infra" >> "$GITHUB_OUTPUT"
       - name: Sign in to AWS
-        if: needs.plan.outputs.web == 'true'
+        if: needs.plan.outputs.settings == 'true'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -288,127 +239,32 @@ jobs:
           echo "Worker: $tag" >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for the secrets stored in AWS
         id: aws
-        if: needs.plan.outputs.web == 'true'
+        if: needs.plan.outputs.settings == 'true'
         run: scripts/check-secrets.sh
 
-      - name: Install the Vercel CLI
-        if: needs.plan.outputs.web == 'true'
-        run: npm install --global --ignore-scripts --no-audit --no-fund vercel@69.10.0
-      - name: Set the variables that come from this release
-        if: needs.plan.outputs.web == 'true'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          STACK: ${{ steps.aws.outputs.stack }}
-          RELEASE_URL: ${{ steps.worker.outputs.url }}
-          RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
-          STORED_WEBHOOK_HOSTS: ${{ steps.variables.outputs.webhook_hosts }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-          POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
-        run: |
-          jq -n '
-            (env.STACK | fromjson) as $stack
-            | {
-                ANVIL_AWS_APP_ROLE_ARN: $stack.AppRoleArn,
-                ANVIL_AWS_BACKEND_URL: $stack.BackendUrl,
-                ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: $stack.ClaudeTokenRoleArn,
-                ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: $stack.ClaudeTokenSecret,
-                ANVIL_AWS_SECRETS_ROLE_ARN: $stack.SecretsRoleArn,
-                ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: $stack.ThreadStorageRoleArn,
-                ANVIL_AWS_FILES_BUCKET: $stack.FilesBucket,
-                ANVIL_AWS_MACHINES_NAME: $stack.MachinesName,
-                ANVIL_AWS_GITHUB_ACTION_NAME: $stack.GitHubActionName
-              }
-            + (if env.RELEASE_URL != "" then
-                {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}
-              else {} end)
-            | to_entries
-            | map(if (.value // "") == "" then error("\(.key) has no value") else . end)
-            | map({key, value, type: "plain", target: ["production"]})
-            # The port that lends a connection for one question, so that many servers share the few that the database has.
-            | . + [{key: "DATABASE_URL", type: "encrypted", target: ["production"],
-                value: "postgresql://postgres.\(env.PROJECT_REF):\(env.SUPABASE_DB_PASSWORD | @uri)@\(env.POOLER_HOST):6543/postgres"}]
-            | . + [{key: "ANVIL_WEBHOOK_HOSTS", value: env.WEBHOOK_HOSTS, type: "plain", target: ["production"]}
-                + (env.STORED_WEBHOOK_HOSTS | fromjson)]
-          ' > "$RUNNER_TEMP/variables.json"
-          status="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
-            --silent --show-error --request POST \
-            --header "Content-Type: application/json" \
-            --data-binary "@$RUNNER_TEMP/variables.json" \
-            --output "$RUNNER_TEMP/response.json" --write-out '%{http_code}' \
-            "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?upsert=true&teamId=$VERCEL_ORG_ID")"
-          if [ "$status" != 201 ] || ! jq -e '.failed == []' "$RUNNER_TEMP/response.json" > /dev/null; then
-            echo "::error::Vercel did not accept the variables (HTTP $status)"
-            jq -r '[.error, (.failed // [])[].error] | map(select(. != null) | "\(.code) \(.envVarKey // .key // "")") | .[]' \
-              "$RUNNER_TEMP/response.json"
-            exit 1
-          fi
-      # Measures the website that kept nothing in the browser, right before the one that does replaces it.
-      # It runs once: the release after that one has the file it looks for. It never stops a release.
-      - name: Look for the website to compare with
-        id: before
-        if: needs.plan.outputs.web == 'true'
-        run: |
-          live="$(git tag --list 'release-*' --sort=-version:refname | head -n 1)"
-          if [ -n "$live" ] && ! git cat-file -e "$live:apps/web/app/api/threads/route.ts" 2> /dev/null; then
-            echo "measure=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Sign in to AWS, only to read the e2e token
-        id: e2e
-        if: steps.before.outputs.measure
-        continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
-          aws-region: us-east-1
-          output-credentials: true
-          output-env-credentials: false
-      - name: Measure the website before it is replaced
-        if: steps.before.outputs.measure && steps.e2e.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 30
-        env:
-          AWS_ACCESS_KEY_ID: ${{ steps.e2e.outputs.aws-access-key-id }}
-          AWS_SECRET_ACCESS_KEY: ${{ steps.e2e.outputs.aws-secret-access-key }}
-          AWS_SESSION_TOKEN: ${{ steps.e2e.outputs.aws-session-token }}
-        run: |
-          npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
-          playwright install --with-deps chromium-headless-shell
-          NODE_PATH="$(npm root --global)" node scripts/browse.mjs browser-before
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && steps.before.outputs.measure
-        continue-on-error: true
-        with:
-          name: browser-before
-          path: browser-before/
-          if-no-files-found: ignore
-      - name: 4. Web
-        if: needs.plan.outputs.web == 'true'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          NEXT_PUBLIC_COGNITO_POOL: ${{ vars.NEXT_PUBLIC_COGNITO_POOL }}
-        run: |
-          vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
-          vercel build --prod
-          url="$(vercel deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN")"
-          echo "Web: $url" >> "$GITHUB_STEP_SUMMARY"
-
-      # The website has just got the settings that the backend on AWS works with too, such as a new worker.
       - name: Sign in to AWS, only to tag the release and call the backend
-        if: needs.plan.outputs.web == 'true' || needs.plan.outputs.going_back == 'false'
+        if: needs.plan.outputs.settings == 'true' || needs.plan.outputs.going_back == 'false'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-release
           aws-region: us-east-1
-      - name: 5. Settings of the backend
-        if: needs.plan.outputs.web == 'true'
+      # The website and the backend read them again within a minute.
+      - name: 4. Settings
+        if: needs.plan.outputs.settings == 'true'
         env:
-          VARIABLES: ${{ steps.variables.outputs.version }}
+          STACK: ${{ steps.aws.outputs.stack }}
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           RELEASE_URL: ${{ steps.worker.outputs.url }}
           RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
         run: |
-          jq -nc '{release: ({variables: env.VARIABLES} + (if env.RELEASE_URL != "" then
-            {worker: {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}}
+          jq -nc '{release: ({
+            NEXT_PUBLIC_SUPABASE_URL: env.SUPABASE_URL,
+            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_KEY,
+            ANVIL_AWS_BACKEND_URL: (env.STACK | fromjson).BackendUrl,
+            ANVIL_WEBHOOK_HOSTS: env.WEBHOOK_HOSTS
+          } + (if env.RELEASE_URL != "" then
+            {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}
           else {} end))}' > "$RUNNER_TEMP/release.json"
           # An error leaves no answer, because this function streams what it says.
           aws lambda invoke --function-name anvil-backend --cli-binary-format raw-in-base64-out \

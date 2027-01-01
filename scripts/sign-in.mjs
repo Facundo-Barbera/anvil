@@ -101,8 +101,7 @@ async function serveMcp(folder) {
 async function serveSite() {
   const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(SITE_PORT)], {
     cwd: path.join(ROOT, "apps/web"),
-    // As on Vercel, it keeps the settings that it gets here. Otherwise it would take those of production from Parameter Store.
-    env: { ...process.env, NODE_ENV: "production", VERCEL: "1" },
+    env: { ...process.env, NODE_ENV: "production" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const log = [];

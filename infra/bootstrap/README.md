@@ -82,8 +82,7 @@ cat > anvil-cfn-exec.json <<'JSON'
       "Action": "iam:*",
       "Resource": [
         "arn:aws:iam::800407728644:role/Anvil-*",
-        "arn:aws:iam::800407728644:instance-profile/Anvil-*",
-        "arn:aws:iam::800407728644:oidc-provider/oidc.vercel.com/*"
+        "arn:aws:iam::800407728644:instance-profile/Anvil-*"
       ]
     },
     { "Effect": "Allow", "Action": "s3:*", "Resource": "arn:aws:s3:::anvil-*" },

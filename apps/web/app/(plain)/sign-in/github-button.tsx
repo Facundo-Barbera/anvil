@@ -12,7 +12,7 @@ export function GitHubButton() {
   const failed = useSearchParams()?.get("github") === "failed";
 
   useEffect(() => {
-    // The backend on AWS answers it, and Vercel keeps the answer for a minute.
+    // The backend answers it, and CloudFront keeps the answer for a minute.
     fetch("/api/github/ready")
       .then((response) => response.json())
       .then((answer: { ready?: boolean }) => setReady(answer.ready === true))

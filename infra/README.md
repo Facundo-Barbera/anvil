@@ -1,14 +1,12 @@
 # anvil infrastructure
 
-The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `anvil-backend`, `anvil-flows` and `machines` Lambdas and a $40 monthly budget alert.
+The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the website, the `anvil-backend`, `anvil-flows` and `machines` Lambdas and a $40 monthly budget alert.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
 ## Deploy
 
-Only the `Release` workflow deploys. See [docs/deploy.md](../docs/deploy.md), which also explains how to store the Claude token, the sweeper token and the GitHub App credentials. [bootstrap/](bootstrap/README.md) gives the workflow its access to AWS.
-
-The Vercel project must use the team OIDC issuer. Only its production environment can use the app role.
+Only the `Release` workflow deploys. See [docs/deploy.md](../docs/deploy.md), which also explains how to store the Claude token and the GitHub App credentials. [bootstrap/](bootstrap/README.md) gives the workflow its access to AWS.
 
 ## Bucket layout
 
@@ -19,6 +17,15 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `artifacts/<thread>/` | The thread writes, the app reads |
 | `passing/` | Large answers of the GitHub proxy. The app role writes them and gives signed links, and the bucket deletes them after a day |
 | `environments/` | The app role, which gives signed links to one template. `machines` reads the results |
+
+## The website
+
+`constructs/web.ts` has it: `anvil.bixku.dev` is a distribution of CloudFront, which asks an internal load balancer over a VPC origin, and that the one container of `apps/web` on Fargate, ARM with half a CPU and 1 GB. It is always on.
+
+- **Who reaches it:** only CloudFront reaches the load balancer, and only that the container. The container has a public address to reach the internet without a NAT, and lets nobody in by it.
+- **What CloudFront keeps:** the files of a build (`/_next/static`) and whether people can sign in with GitHub. Everything else is asked every time. It also adds the security headers.
+- **A release:** the new container answers before the old one goes. One that does not come up is taken back.
+- **Its log** is the log group in `Anvil/Web/Logs`, for two weeks.
 
 ## The backend
 
@@ -31,14 +38,14 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 - **Why two:** an instance takes one call at a time. What goes on by itself can take seconds or minutes, and whoever asked something in that time found no instance and waited over a second for a new one.
 - **Cold starts:** nothing keeps them warm on purpose, and at rest nothing calls them. AWS takes an instance away after about 5 to 7 minutes without a call, and calls that arrive together or after a release start new ones, which takes over a second.
-- **Addresses:** those on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
+- **Addresses:** those on `anvil.bixku.dev` are the same as before: CloudFront sends them to the function, without the website. New machines get the address of the function itself.
 - **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. For a flow, a thread or a webhook it only sends a `wake` to `anvil-flows`, which AWS takes without an answer. A call that fails is not repeated: the next minute of [the database](#at-rest) does it.
 - **Large answers:** AWS ends an answer at 200 MB and sends all but its first 6 MB slowly. What the GitHub proxy reads over 5 MB therefore goes to `passing/`, and the relay of the worker reads it there with a signed link.
-- **Settings:** see [deploy.md](../docs/deploy.md#the-settings-of-the-backend).
+- **Settings:** see [deploy.md](../docs/deploy.md#the-settings).
 
 ## At rest
 
-With nothing to do, no machine runs. The database decides when that changes, and AWS asks it each minute. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Each minute EventBridge Scheduler calls `anvil-flows`, which asks the database `is_anything_due`. That settles threads (`settle_by_rules`), and says whether something is due (`private.aws_is_due` and `private.work_is_due`). Only then it starts the cleanup of `machines` and, with it, the flows.
+With nothing to do, no machine runs, only the website and the database. The database decides when that changes, and AWS asks it each minute. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Each minute EventBridge Scheduler calls `anvil-flows`, which asks the database `is_anything_due`. That settles threads (`settle_by_rules`), and says whether something is due (`private.aws_is_due` and `private.work_is_due`). Only then it starts the cleanup of `machines` and, with it, the flows.
 
 - **Nothing stays asleep:** there is nothing to turn on or off. The row that makes work is what wakes anvil, whoever wrote it, and while it is due the call is made again every minute. AWS can have a machine whose row was never written, so `claim_thread` leaves a mark before it is asked for, and anvil looks for 5 more minutes after that and after the last machine is gone (`worked_at`). What is launched also wakes the flows at once, without waiting for the minute.
 - **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off because its work could not be saved, until a release brings another worker.

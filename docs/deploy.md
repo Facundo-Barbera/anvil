@@ -10,10 +10,9 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
 | 1. Migrations | `supabase/migrations` | `scripts/migrate.sh`, each one in a transaction of its own |
-| 2. Infra | `infra`, `apps/backend`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
+| 2. Infra | `infra`, `apps/web`, `apps/backend`, `apps/publisher`, or a package they use | Builds the container of the website, shows the diff, deploys `Anvil`. AWS starts the new container, and the one before it goes once the new one answers. One that does not answer is taken back, and the release fails |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
-| 4. Web | `apps/web`, any package it uses, `release.yml`, or after 2 or 3 | Sets the variables that come from AWS and the worker and `ANVIL_WEBHOOK_HOSTS`, builds, deploys |
-| 5. Settings | After 4 | The backend gets the new worker, and [its settings](#the-settings-of-the-backend) if they changed |
+| 4. Settings | After 2 or 3, or when `release.yml` changed | Writes what the release knows to [the settings](#the-settings), such as the new worker |
 
 anvil works on the same tables while 1 runs. A migration that does not get a table within half a second gives up, everything it did is undone, and it is tried again for up to 10 minutes. This keeps it out of a deadlock with a call that waits for it. Change one table per migration where you can, so that it never holds one table while it waits for another. When it needs several, take them all at the top, in the order that anvil uses (`threads`, `thread_runs`, `thread_messages`, `machines`). Otherwise it may never find a quiet moment:
 
@@ -131,8 +130,6 @@ Each size goes through its steps once. Every picture is taken light and dark on 
 
 The tables are in the summary of the run, and a click that took over a second says which request it waited for. The artifact `browser-evidence` has every timing and picture: the main screens at 1440x900, 1024x640 and 390x844, the phones as `phone-*`, places as `places-*` and Flows as `flows-*`. It stops the machines of its threads even when a check fails. Playwright is installed on the runner and is not a dependency of anvil.
 
-The first release that keeps threads in the browser also measures the website it replaces, right before "4. Web", into the artifact `browser-before`. That step turns itself off after that release and never stops one.
-
 The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the same secret as `Release`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
 
 ## Load
@@ -155,13 +152,12 @@ A bot that administers a project can issue a token for it over MCP, with `issue_
 
 | Part | How |
 | --- | --- |
-| Web | In Vercel, promote the previous deployment. It keeps the values it was built with. |
-| The backend | It is part of AWS. |
+| The website and the backend | They are part of AWS. |
 | Worker | Run `Release` with `worker_version`, such as `worker-v20261229-1`. |
 | AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
 | Database | Write a new migration. |
 
-With `worker_version` or `infra_from`, web is built again from the last release, not from `main`, and nothing else is deployed. They cannot be combined with `force_all`. That part stays on the earlier version until it changes again or a release uses `force_all`. Releases start by themselves, so also revert the cause on `main`, or the next change to that part deploys it again.
+With `worker_version` or `infra_from`, only that part and the settings are deployed. They cannot be combined with `force_all`. That part stays on the earlier version until it changes again or a release uses `force_all`. Releases start by themselves, so also revert the cause on `main`, or the next change to that part deploys it again.
 
 `CI` checks pushes to `main` and pull requests. It has no secrets and no environment.
 
@@ -182,39 +178,32 @@ Add these to the environment, not to the repository:
 | Secret | Source |
 | --- | --- |
 | `SUPABASE_DB_PASSWORD` | Supabase project, Database settings. It can only be reset, not read. |
-| `VERCEL_TOKEN` | vercel.com/account/tokens, limited to the team `bixku-projects`, with an expiry date |
 
 | Variable | Value |
 | --- | --- |
 | `SUPABASE_PROJECT_REF` | Supabase project, General settings: the project ID |
 | `SUPABASE_POOLER_HOST` | Supabase project, Connect, Session pooler: the host. GitHub cannot reach the direct address, which is IPv6 only |
 | `AWS_DEPLOY_ROLE_ARN` | Output of [infra/bootstrap](../infra/bootstrap/README.md) |
-| `VERCEL_ORG_ID` | Vercel team `bixku-projects`, Settings: the Team ID |
-| `VERCEL_PROJECT_ID` | Vercel project `anvil`, Settings: the Project ID |
-| `vercelTeam` | `bixku-projects` |
-| `vercelProject` | `anvil` |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project, Connect. The pages have them in their code, so a change needs `Release` with `force_all` |
 | `alertEmail` | Address for the budget alert. AWS sends it without a confirmation |
 
 GitHub shows variable names in capitals. Variables are visible in the logs. To keep the address for the budget alert out of them, store `alertEmail` as a secret with the same name instead.
 
 In Settings, Actions, General, require approval for workflows from all outside contributors, and require actions to be pinned to a full-length commit SHA. In Settings, Rules, protect `main`: whoever can change it can change what a release does.
 
-Keep the automatic deploy of Supabase's GitHub integration off, so that migrations run only from a release. `apps/web/vercel.json` does the same for Vercel.
+Keep the automatic deploy of Supabase's GitHub integration off, so that migrations run only from a release.
 
 ## First release
 
 1. Follow [infra/bootstrap](../infra/bootstrap/README.md) in CloudShell.
 2. Set up the GitHub environment as above.
-3. In Vercel, set the production variables that the release does not set:
-   - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Do not mark these two as Sensitive: the build needs them, and `vercel pull` cannot read sensitive values.
-   - `SUPABASE_SECRET_KEY`, `ANVIL_SWEEPER_TOKEN`, `ANVIL_WORKER_TICKET_KEY`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and `ANVIL_WEBHOOK_SEALING_KEY` if webhooks are used. See the [README](../README.md).
-4. In Vercel, set the Root Directory to `apps/web`.
-5. In Actions, Release, choose "Run workflow" on `main`.
-6. The release creates the stack and then **waits up to 30 minutes** for the AWS secrets that are missing. Store them as shown below and it goes on by itself. If the time runs out, store them and run `Release` again.
+3. Store [the settings](#the-settings) that a release does not know.
+4. In Actions, Release, choose "Run workflow" on `main`.
+5. The release creates the stack and then **waits up to 30 minutes** for the AWS secrets that are missing. Store them as shown below and it goes on by itself. If the time runs out, store them and run `Release` again.
 
-The Claude token and the sweeper token are required. The sweeper token does not depend on the stack, so it can be stored before the first release. The GitHub App key is optional: without it threads that ask for repository access fail, and once it is stored they work without another release.
+The Claude token is required. The GitHub App key is optional: without it threads that ask for repository access fail, and once it is stored they work without another release.
 
-Step 4 writes the stack outputs, the worker address and its hash to the Vercel project through the Vercel API. None of them are secret. They must not already exist in Vercel as Sensitive variables; if they do, delete them once. It also writes `ANVIL_WEBHOOK_HOSTS` from `WEBHOOK_HOSTS` of the workflow, which can be Sensitive already and then stays so.
+The address is a CNAME of `anvil.bixku.dev` in Cloudflare, without its proxy, to the host in the output `WebUrl` of the stack. The certificate is in ACM, in `infra/bin/anvil.ts` by its ARN, and a second CNAME there proves that the name is ours. AWS renews it for as long as that one exists.
 
 ## AWS secrets
 
@@ -226,15 +215,6 @@ The Claude token of the default account, from `claude setup-token`. The first re
 read -rsp 'Claude token: ' VALUE; echo
 printf %s "$VALUE" | aws secretsmanager put-secret-value --region us-east-1 \
   --secret-id anvil/claude-token --secret-string file:///dev/stdin
-unset VALUE
-```
-
-The sweeper token, at least 32 characters, with which the backend asks the website for its settings. It must equal `ANVIL_SWEEPER_TOKEN` in Vercel:
-
-```sh
-read -rsp 'Sweeper token: ' VALUE; echo
-printf %s "$VALUE" | aws ssm put-parameter --region us-east-1 \
-  --name /anvil/sweeper-token --type SecureString --overwrite --value file:///dev/stdin
 unset VALUE
 ```
 
@@ -250,9 +230,21 @@ jq -Rs --arg appId "$APP_ID" '{appId: $appId, privateKey: .}' | aws secretsmanag
 stty echo
 ```
 
-## The settings of the backend
+## The settings
 
-The backend needs some variables that the owner keeps in Vercel, and most are Sensitive there, so only the website can read them. When one changed since the last release, or the release sets other webhook hosts, and whenever it finds none, the backend asks `/api/internal/settings`. A release without a change asks nothing of the website, because Vercel counts the computing time. The website then stores those in `SHARED` (`packages/server/src/settings.ts`) as the SecureString `/anvil/backend-settings`, which costs nothing. The backend reads it at most once a minute. **After a change of a variable in Vercel, run `Release` with `force_all`.** What comes from the stack is in the environment of the function.
+What the website and the backend know besides what the stack puts in their environment is one JSON object, the SecureString `/anvil/backend-settings` in Parameter Store, which costs nothing. Both read it when they start and then about once a minute, so a change needs no release. The names they take are in `SHARED` (`packages/server/src/settings.ts`).
+
+- **A release writes:** the address and public key of Supabase, `ANVIL_AWS_BACKEND_URL`, `ANVIL_WEBHOOK_HOSTS` from `WEBHOOK_HOSTS` of the workflow, and the worker. It leaves the rest as it is.
+- **The owner writes:** `SUPABASE_SECRET_KEY`, `ANVIL_WORKER_TICKET_KEY`, `GITHUB_WEBHOOK_SECRET`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and `ANVIL_WEBHOOK_SEALING_KEY` if webhooks are used. In CloudShell:
+
+```sh
+read -rp 'Name: ' NAME; read -rsp 'Value: ' VALUE; echo
+{ aws ssm get-parameter --region us-east-1 --name /anvil/backend-settings --with-decryption \
+    --query Parameter.Value --output text 2> /dev/null || echo '{}'; } |
+  NAME="$NAME" VALUE="$VALUE" jq -c '.[env.NAME] = env.VALUE' |
+  aws ssm put-parameter --region us-east-1 --name /anvil/backend-settings --type SecureString --overwrite --value file:///dev/stdin
+unset VALUE
+```
 
 ## Claude accounts
 

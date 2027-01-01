@@ -22,8 +22,6 @@ stages() {
 
 missing_secrets() {
   [[ "$(stages ClaudeTokenSecret)" == *AWSCURRENT* ]] || echo "Claude token"
-  [ "$(aws ssm describe-parameters --parameter-filters Key=Name,Values=/anvil/sweeper-token \
-    --query 'length(Parameters)' --output text)" = 1 ] || echo "sweeper token"
 }
 
 deadline=$((SECONDS + 30 * 60))

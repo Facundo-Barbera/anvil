@@ -2,7 +2,6 @@ import { Duration, Stack } from "aws-cdk-lib";
 import {
   ArnPrincipal,
   CompositePrincipal,
-  OidcProviderNative,
   PolicyStatement,
   Role,
   ServicePrincipal,
@@ -12,11 +11,9 @@ import {
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { claudeAccountSecrets, passingFiles, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
+import { backendSettings, claudeAccountSecrets, passingFiles, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
-  readonly vercelTeam: string;
-  readonly vercelProject: string;
   readonly bucket: IBucket;
   readonly claudeToken: CfnSecret;
 }
@@ -96,8 +93,8 @@ export class Access extends Construct {
     return role;
   }
 
-  // It can only call the publisher, which the stack grants, read its name from the outputs of the stack,
-  // and read two quotas and the instances that use them.
+  // It can only call the publisher and the backend, which the stack grants, read their names from the outputs of the stack, the
+  // settings, and two quotas and the instances that use them.
   private createReleaseRole() {
     const role = this.createWorkflowRole(
       "ReleaseRole",
@@ -109,6 +106,13 @@ export class Access extends Construct {
       new PolicyStatement({
         actions: ["cloudformation:DescribeStacks"],
         resources: [stack.formatArn({ service: "cloudformation", resource: "stack", resourceName: `${stack.stackName}/*` })],
+      }),
+    );
+    // The workflow Images reads in it which worker machines use.
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [stack.formatArn({ service: "ssm", resource: "parameter", resourceName: backendSettings.slice(1) })],
       }),
     );
     // For scripts/quotas.sh, which only prints them.
@@ -148,25 +152,11 @@ export class Access extends Construct {
     return role;
   }
 
-  private createAppRole({ vercelTeam, vercelProject, bucket, claudeToken }: AccessProps) {
-    const issuer = `oidc.vercel.com/${vercelTeam}`;
-    const provider = new OidcProviderNative(this, "Vercel", {
-      url: `https://${issuer}`,
-      clientIds: [`https://vercel.com/${vercelTeam}`],
-    });
+  private createAppRole({ bucket, claudeToken }: AccessProps) {
     const role = new Role(this, "AppRole", {
-      description: "anvil on Vercel, production only, and its website and backend on AWS",
+      description: "The website of anvil and its backend",
       maxSessionDuration: Duration.hours(1),
-      assumedBy: new CompositePrincipal(
-        new WebIdentityPrincipal(provider.oidcProviderArn, {
-          StringEquals: {
-            [`${issuer}:aud`]: `https://vercel.com/${vercelTeam}`,
-            [`${issuer}:sub`]: `owner:${vercelTeam}:project:${vercelProject}:environment:production`,
-          },
-        }),
-        new ServicePrincipal("lambda.amazonaws.com"),
-        new ServicePrincipal("ecs-tasks.amazonaws.com"),
-      ),
+      assumedBy: new CompositePrincipal(new ServicePrincipal("lambda.amazonaws.com"), new ServicePrincipal("ecs-tasks.amazonaws.com")),
     });
     role.addToPrincipalPolicy(
       new PolicyStatement({

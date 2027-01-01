@@ -157,9 +157,6 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 
-# Vercel
-.vercel
-
 # What anvil keeps after each turn, see .anvil/workflow.yml
 /artifacts/
 

@@ -17,8 +17,6 @@ import { Web } from "../constructs/web";
 import { GitHubAction } from "./github";
 
 interface AnvilStackProps extends StackProps {
-  readonly vercelTeam: string;
-  readonly vercelProject: string;
   readonly alertEmail: string;
   readonly appUrl: string;
   readonly certificateArn: string;
@@ -49,8 +47,6 @@ export class AnvilStack extends Stack {
     claudeToken.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const access = new Access(this, "Access", {
-      vercelTeam: props.vercelTeam,
-      vercelProject: props.vercelProject,
       bucket,
       claudeToken,
     });
@@ -105,7 +101,6 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });
     new CfnOutput(this, "TurboCacheBucket", { value: turboCache.bucket.bucketName });
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });
-    new CfnOutput(this, "AppRoleArn", { value: access.appRole.roleArn });
     new CfnOutput(this, "ClaudeTokenRoleArn", { value: access.claudeTokenRole.roleArn });
     new CfnOutput(this, "SecretsRoleArn", { value: access.secretsRole.roleArn });
     new CfnOutput(this, "ThreadStorageRoleArn", { value: access.threadStorageRole.roleArn });

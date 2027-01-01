@@ -1,6 +1,5 @@
 import "server-only";
 import { flowsName, type FlowsRequest, type Wake } from "@anvil/protocol";
-import { waitUntil } from "@vercel/functions";
 import { awsAccess, invoker } from "./router/aws";
 
 type Work = () => Promise<unknown>;
@@ -8,7 +7,7 @@ type Work = () => Promise<unknown>;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "unknown");
 const safely = (work: Work) => work().catch((error) => console.error("What goes on after an answer failed", reasonOf(error)));
 
-let onAws = false;
+let inFunction = false;
 // Only the flows function has it. It does by itself what everybody else asks it for.
 let onWake: ((wake: Wake) => Promise<unknown>) | undefined;
 // AWS stops a function as soon as its handler returns, so what goes on after an answer is kept here until it is done.
@@ -21,8 +20,8 @@ function begin(work: Work) {
   running.add(done);
 }
 
-export function hostOnAws(wakes?: (wake: Wake) => Promise<unknown>) {
-  onAws = true;
+export function hostInFunction(wakes?: (wake: Wake) => Promise<unknown>) {
+  inFunction = true;
   onWake = wakes;
 }
 
@@ -34,10 +33,9 @@ export async function finishLater() {
   answered = false;
 }
 
-// Goes on without holding back the answer.
+// Goes on without holding back the answer. The container of the website goes on running, so there it just begins.
 export function later(work: Work) {
-  if (!onAws) waitUntil(safely(work));
-  else if (answered) begin(work);
+  if (!inFunction || answered) begin(work);
   else waiting.push(work);
 }
 

@@ -54,21 +54,18 @@ jobs:
           package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Read which worker the website asks for
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      - name: Sign in to AWS, only to read the settings
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-release
+          aws-region: us-east-1
+      - name: Read which worker machines use
         run: |
-          printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
-            --fail --silent --show-error --output "$RUNNER_TEMP/variables.json" \
-            "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID"
+          settings="$(aws ssm get-parameter --name /anvil/backend-settings --with-decryption --query Parameter.Value --output text)"
           for name in URL SHA256; do
-            value="$(jq -r --arg key "ANVIL_WORKER_RELEASE_$name" \
-              '.envs[] | select(.key == $key and (.target | index("production"))) | .value' \
-              "$RUNNER_TEMP/variables.json")"
+            value="$(jq -r ".ANVIL_WORKER_RELEASE_$name // empty" <<< "$settings")"
             if [ -z "$value" ]; then
-              echo "::error::ANVIL_WORKER_RELEASE_$name is not set for production in Vercel"
+              echo "::error::ANVIL_WORKER_RELEASE_$name is not in the settings"
               exit 1
             fi
             echo "WORKER_$name=$value" >> "$GITHUB_ENV"
