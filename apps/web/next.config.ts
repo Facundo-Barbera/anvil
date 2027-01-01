@@ -42,6 +42,8 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
+      // How a bot signs in. AWS gives this header another name on the way.
+      { source: "/api/mcp", headers: [{ key: "WWW-Authenticate", value: "Bearer" }] },
     ];
   },
 };
