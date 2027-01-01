@@ -1,6 +1,6 @@
 // Places the nodes of a graph in columns from left to right: each one a column after the deepest one it comes after, and
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
-// a lane of its own in each column between, so it stays straight and never passes behind a node.
+// a lane in each column between, so it stays straight and never passes behind a node.
 // A row that is too wide for its window, even as small as it can be read, has slimmer nodes, if that makes it fit.
 // In a narrow window the same graph is turned: its columns are rows from top to bottom. What can run at the same time stays
 // side by side, in as few rows as can be read, before anything that comes after it. Only what this gives back is turned, so
@@ -85,14 +85,14 @@ function levelsOf(items: Item[], lines: Line[], most: number) {
   return places;
 }
 
-// In a turned graph the lines that leave the same node, or that end at the same one, share their lanes.
-function columnsOf(items: Item[], lines: Line[], places: Map<string, number>, turned: boolean) {
+// With `shared` the lines that leave the same node, or that end at the same one, share their lanes.
+function columnsOf(items: Item[], lines: Line[], places: Map<string, number>, shared: boolean) {
   const spots = new Map<string, Spot>(items.map(({ id, rows = 0 }) => [id, { id, column: places.get(id)!, lane: false, rows, before: [], after: [], carries: new Map() }]));
   const columns: Spot[][] = Array.from({ length: Math.max(...places.values()) + 1 }, () => []);
   for (const spot of spots.values()) columns[spot.column]!.push(spot);
   const long = lines.filter(({ from, to }) => places.get(to)! - places.get(from)! > 1);
   const laneOf = ({ from, to }: Line) => {
-    if (!turned) return `${from} ${to}`;
+    if (!shared) return `${from} ${to}`;
     const [out, into] = [long.filter((line) => line.from === from).length, long.filter((line) => line.to === to).length];
     return out >= into ? `${from} >` : `> ${to}`;
   };
@@ -123,9 +123,10 @@ function crossingsOf(columns: Spot[][]) {
   let count = 0;
   for (const [index, column] of columns.entries()) {
     const places = new Map(columns[index + 1]?.map((spot, place) => [spot, place]));
-    const ends = column.map(({ after }) => after.map((spot) => places.get(spot)!));
+    const ends = column.map(({ after }) => after.map((spot) => places.get(spot)!).toSorted((a, b) => a - b));
     for (const [at, own] of ends.entries()) {
-      for (const lower of ends.slice(at + 1)) for (const a of own) for (const b of lower) if (a > b) count += 1;
+      // Those with the same ends share one upright, see uprightsOf.
+      for (const lower of ends.slice(at + 1)) if (own.join() !== lower.join()) for (const a of own) for (const b of lower) if (a > b) count += 1;
     }
   }
   return count;
@@ -385,7 +386,9 @@ function place(columns: Spot[][], shape: Shape) {
 function acrossWindow(items: Item[], lines: Line[], room: Room) {
   const placed = (along: number, slim: boolean) => {
     const sized = slim ? items.map(({ id, slimRows }) => ({ id, rows: slimRows })) : items;
-    const columns = inOrder(columnsOf(sized, lines, placesOf(sized, lines), false));
+    const places = placesOf(sized, lines);
+    // Shared lanes keep two lines from running over each other, unless the graph crosses less without them.
+    const columns = [true, false].map((shared) => inOrder(columnsOf(sized, lines, places, shared))).toSorted((a, b) => crossingsOf(a) - crossingsOf(b))[0]!;
     return { ...place(columns, { along, across: HEIGHT, space: SPACE, gap: slim ? CLOSE : GAP, turned: false }), slim };
   };
   const fits = ({ width, height }: { width: number; height: number }) => width * READABLE <= room.width && height * READABLE <= room.height;
