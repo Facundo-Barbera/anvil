@@ -103,11 +103,14 @@ const explained = (failure: string) =>
   EXPLANATIONS.reduce((words, [error, plain]) => words.replace(error, plain as string), plainFailure(failure));
 
 // What the database and the library that asks it say when there was no answer in time, or no connection.
-const NO_ANSWER = /failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|$)/;
+const NO_DATABASE = /failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|$)/;
+
+// What fetch says by itself, about GitHub or AWS.
+const NO_SERVICE = /^(?:fetch failed|The operation was aborted due to timeout)$/;
 
 function heldUpOf({ advance_error: error, advance_failed_at: at }: Row) {
   if (!error || !at) return null;
-  return { reason: NO_ANSWER.test(error) ? "the database did not answer" : plainFailure(error), at };
+  return { reason: NO_DATABASE.test(error) ? "the database did not answer" : NO_SERVICE.test(error) ? "a service outside of anvil did not answer" : plainFailure(error), at };
 }
 
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;

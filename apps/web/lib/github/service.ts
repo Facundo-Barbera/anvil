@@ -3,7 +3,7 @@ import type { Published, RepositoryGrant } from "@anvil/protocol";
 import { gitHubProxy, RepositoryError } from "@anvil/protocol";
 import { ORIGIN, threadUrl } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
-import { proxyGitHub, type Reader } from "./proxy";
+import { askGitHub, proxyGitHub, type Reader } from "./proxy";
 import { signed } from "./signature";
 import type { WriteAccess } from "./write-access";
 
@@ -82,8 +82,13 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       const { token } = await writeAccess.readToken(person, repository);
       const response = await ask(token, repository, path);
       if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
-      return response.json();
+      return response.json().catch((error) => {
+        throw error instanceof SyntaxError ? new RepositoryError("internal", `GitHub answered ${response.status} without JSON for ${path}`) : error;
+      });
     },
+
+    // As a machine reads it, for the server itself.
+    readAs: (request: Request, reader: Reader) => askGitHub(request, () => Promise.resolve(reader), writeAccess.proxyToken),
 
     // When each change got to the default branch, or its pull request was merged or closed. "before" is a change that
     // is there and has no time of its own, and null one that is not there yet.

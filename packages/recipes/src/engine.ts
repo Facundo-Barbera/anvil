@@ -51,11 +51,16 @@ function checked<Shape extends z.ZodType>(shape: Shape, given: unknown, id: stri
   throw new Error(`${id} was not given what it needs:\n${z.prettifyError(read.error)}`);
 }
 
-// An error of anvil itself, which is not a result of the recipe.
-class Broken extends Error {}
+// An error of anvil itself, which is not a result of the recipe. A host throws it where a script would otherwise take
+// the error for an answer.
+export class Broken extends Error {
+  constructor(cause: unknown) {
+    super("anvil could not go on", { cause });
+  }
+}
 const keep = <T>(work: Promise<T>) =>
   work.catch((error) => {
-    throw new Broken("anvil could not go on", { cause: error });
+    throw new Broken(error);
   });
 
 // Runs the script from its first line. A verb that already has a result returns it, and one that has none starts and
