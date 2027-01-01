@@ -99,9 +99,10 @@ async function serveMcp(folder) {
 }
 
 async function serveSite() {
-  const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--port", String(SITE_PORT)], {
+  const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(SITE_PORT)], {
     cwd: path.join(ROOT, "apps/web"),
-    env: { ...process.env, NODE_ENV: "production" },
+    // As on Vercel, it keeps the settings that it gets here. Otherwise it would take those of production from Parameter Store.
+    env: { ...process.env, NODE_ENV: "production", VERCEL: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const log = [];
@@ -167,12 +168,11 @@ async function checkBot() {
   const { token, hash, hint } = newToken();
   sql(
     `with bot as (
-       insert into public.clients (owner_id, name, is_test) select id, 'sign-in-check', true from auth.users where email = :'e2e'
-       on conflict (owner_id, name) do update set is_test = true returning id, owner_id
+       insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e' returning id, owner_id
      )
      insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;`,
-    { e2e: TEST_PEOPLE[0], hash, hint },
+    { e2e: TEST_PEOPLE[0], bot: `sign-in-${hash.slice(0, 8)}`, hash, hint },
   );
   const call = (as) =>
     fetch(`${SITE}/api/mcp`, {
