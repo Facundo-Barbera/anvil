@@ -66,6 +66,46 @@ export function issue() {
   );
 }
 
+// A bot of the e2e user with a name of its own, which lives as long as one check. It starts no thread, so nothing keeps it
+// from being deleted. A check that was killed leaves one whose token ends within the hour, and the next one deletes it.
+export async function borrowBot(kind) {
+  const own = newToken();
+  const name = `${kind}-${own.hash.slice(0, 8)}`;
+  console.log(`::add-mask::${own.token}`);
+  await query(
+    `begin;
+     create temp table old on commit drop as
+       select c.id from public.clients c
+       where c.owner_id = ${E2E_ID} and c.name ~ ('^' || :'kind' || '-[0-9a-f]{8}$')
+         and not exists (select 1 from public.client_tokens t where t.client_id = c.id and t.expires_at > now());
+     delete from public.client_tokens where client_id in (select id from old);
+     delete from public.clients where id in (select id from old);
+     with bot as (
+       insert into public.clients (owner_id, name, is_test) values (${E2E_ID}, :'bot', true) returning id, owner_id
+     )
+     insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
+     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;
+     commit;`,
+    { e2e: E2E, kind, bot: name, hash: own.hash, hint: own.hint },
+  );
+  return {
+    name,
+    token: own.token,
+    async remove() {
+      await query(
+        `begin;
+         delete from public.client_tokens where client_id in (select id from public.clients where name = :'bot' and owner_id = ${E2E_ID});
+         delete from public.clients where name = :'bot' and owner_id = ${E2E_ID};
+         commit;`,
+        { e2e: E2E, bot: name },
+      );
+      const { status } = await askMcp("status", {}, own.token);
+      if (status !== 401) throw new Error(`the deleted token still answers ${status}`);
+      return "deleted with its token, which now answers 401";
+    },
+  };
+}
+
 // The e2e token, from AWS Secrets Manager. It is only ever sent to anvil, see docs/e2e.md.
 export const e2eToken = () =>
   execFileSync(

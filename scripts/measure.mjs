@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { askMcp, E2E, E2E_ID, e2eToken, mcpAnswer, newToken, ORIGIN, pause, query, signInAs } from "./production.mjs";
+import { askMcp, borrowBot, E2E, E2E_ID, e2eToken, mcpAnswer, ORIGIN, pause, query, signInAs } from "./production.mjs";
 
 const FOLDER = process.argv[2] ?? "measure-evidence";
 const MIGRATION = "20270101012000";
@@ -40,46 +40,8 @@ async function attempt(what, work) {
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`;
 const json = async (text, variables) => JSON.parse(await query(text, variables));
 
-// A bot of the e2e user that lives as long as this run. It starts no thread, so nothing keeps it from being deleted.
-// A run that was killed leaves one whose token ends within the hour, and the next run deletes it.
-const BOT = `measure-${newToken().hash.slice(0, 8)}`;
-
-async function makeBot() {
-  const { token, hash, hint } = newToken();
-  await query(
-    `begin;
-     create temp table old on commit drop as
-       select c.id from public.clients c
-       where c.owner_id = ${E2E_ID} and c.name ~ '^measure-[0-9a-f]{8}$'
-         and not exists (select 1 from public.client_tokens t where t.client_id = c.id and t.expires_at > now());
-     delete from public.client_tokens where client_id in (select id from old);
-     delete from public.clients where id in (select id from old);
-     with bot as (
-       insert into public.clients (owner_id, name, is_test) values (${E2E_ID}, :'bot', true) returning id, owner_id
-     )
-     insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
-     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;
-     commit;`,
-    { e2e: E2E, bot: BOT, hash, hint },
-  );
-  return token;
-}
-
-async function removeBot(token) {
-  await query(
-    `begin;
-     delete from public.client_tokens where client_id in (select id from public.clients where name = :'bot' and owner_id = ${E2E_ID});
-     delete from public.clients where name = :'bot' and owner_id = ${E2E_ID};
-     commit;`,
-    { e2e: E2E, bot: BOT },
-  );
-  const { status } = await askMcp("status", {}, token);
-  if (status !== 401) throw new Error(`the deleted token still answers ${status}`);
-  return "deleted with its token, which now answers 401";
-}
-
 // Each way says whether the answer is really one for the e2e user.
-function waysOf(cookie, token) {
+function waysOf(cookie, bot) {
   const get = (address) => (signedIn) =>
     fetch(`${ORIGIN}${address}`, { headers: signedIn ? { Cookie: cookie } : {}, redirect: "manual" });
   let ids = [];
@@ -109,16 +71,16 @@ function waysOf(cookie, token) {
     },
     {
       name: "MCP status",
-      identity: `temporary bot ${BOT} of ${E2E}`,
+      identity: `temporary bot ${bot.name} of ${E2E}`,
       proof: "the tool answered with its list, and the database saw the token of that bot used",
-      ask: (signedIn) => askMcp("status", {}, signedIn && token),
+      ask: (signedIn) => askMcp("status", {}, signedIn && bot.token),
       async proves(text) {
         const { result } = mcpAnswer(text);
         if (!result || result.isError || !Array.isArray(result.structuredContent?.threads)) return false;
         const user = await query(
           `select u.email from public.client_tokens t join public.clients c on c.id = t.client_id join auth.users u on u.id = t.owner_id
            where c.name = :'bot' and t.last_used_at is not null;`,
-          { bot: BOT },
+          { bot: bot.name },
         );
         return user === E2E;
       },
@@ -426,8 +388,8 @@ async function run() {
   if (known && !known.skips) problems.push("beat_worker does not skip rows that are locked");
   if (known && !known.schema) problems.push("The database: pg_stat_statements is not installed");
 
-  const token = cookie && known && (await attempt("The temporary bot", makeBot));
-  const ways = token ? waysOf(cookie, token) : [];
+  const bot = cookie && known && (await attempt("The temporary bot", () => borrowBot("measure")));
+  const ways = bot ? waysOf(cookie, bot) : [];
   try {
     for (const way of ways) way.without = (await attempt(`${way.name} without a session`, () => stranger(way))) ?? "no answer";
     const before = known?.schema && (await attempt("The database", () => heartbeat(known.schema).then(() => counters(known.schema))));
@@ -446,7 +408,7 @@ async function run() {
       });
     }
   } finally {
-    if (token) evidence.bot = (await attempt("Removing the temporary bot", () => removeBot(token))) ?? "NOT removed. Its token ends by itself within an hour";
+    if (bot) evidence.bot = (await attempt("Removing the temporary bot", bot.remove)) ?? "NOT removed. Its token ends by itself within an hour";
   }
 }
 
