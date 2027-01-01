@@ -73,6 +73,8 @@ export async function advance(
   const stored = new Map(records.map((record) => [`${record.job}/${record.name}`, record]));
   const used = new Set<string>();
   const stepping = new Set<string>();
+  // How often each step put a commit on a branch in this pass.
+  const landings = new Map<string, number>();
 
   function resultOf({ job, name }: Key) {
     const id = `${job}/${name}`;
@@ -97,15 +99,32 @@ export async function advance(
       if (asked.method === "defaultBranch") return github.defaultBranch();
       if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
       const change = checked(verbs.change, asked.argument, `github.change in ${id}`);
-      const lands = job?.uses === "anvil/land" || job?.uses === "anvil/merge" || (change.kind === "forward-branch" && asked.name === "push-main");
-      if (!lands || (change.kind !== "forward-branch" && change.kind !== "merge-into-branch")) return github.change(change);
+      // Whatever the step is called. Counted first, so that two landings of one step never share their parts.
+      if (change.kind !== "forward-branch" && change.kind !== "merge-into-branch" && change.kind !== "merge-pull-request") return github.change(change);
+      const count = (landings.get(id) ?? 0) + 1;
+      landings.set(id, count);
+      // A script also merges into branches of its own, where nothing lands.
+      if (change.kind === "merge-into-branch" && job?.uses !== "anvil/merge" && change.branch !== (await github.defaultBranch())) return github.change(change);
       const landed = await land(github, change, {
-        step: asked.name,
-        exists: (name) => stored.has(`${asked.job}/${name}`),
-        async run(name, options) {
-          const thread = { job: asked.job, name };
-          const known = resultOf(thread);
-          if (!known) await keep(host.startThread(thread, options));
+        step: count > 1 ? `${asked.name}-also-${count}` : asked.name,
+        has: (name) => stored.has(`${asked.job}/${name}`),
+        async keep(name, make) {
+          const known = resultOf({ job: asked.job, name });
+          if (known && known !== HELD) return known.outputs;
+          const outputs = await make();
+          await keep(host.saveStep({ job: asked.job, name }, { outputs, artifacts: [] }));
+          return outputs;
+        },
+        async run(name, start) {
+          const part = { job: asked.job, name };
+          const record = stored.get(`${asked.job}/${name}`);
+          if (record?.state === "failed") return { failed: record.error ?? `${asked.job}/${name} has no result` };
+          const known = resultOf(part);
+          if (!known) {
+            if ("thread" in start) await keep(host.startThread(part, start.thread));
+            else if ("machine" in start) await keep(host.startMachine(part, start.machine));
+            else await keep(host.addWait(part, start.wait));
+          }
           return known === HELD ? null : known;
         },
       });

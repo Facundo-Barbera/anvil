@@ -101,6 +101,13 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       });
     },
 
+    async pullRequest(person: string, repository: string, number: number): Promise<unknown> {
+      const { token } = await writeAccess.reviewToken(person, repository);
+      const response = await ask(token, repository, `/pulls/${number}`);
+      if (!response.ok) throw await notRead(response, `/pulls/${number}`);
+      return response.json();
+    },
+
     // As a machine reads it, for the server itself.
     readAs: (request: Request, reader: Reader) => askGitHub(request, () => Promise.resolve(reader), writeAccess.proxyToken),
 
