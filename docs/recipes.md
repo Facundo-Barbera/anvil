@@ -114,7 +114,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 
 | Event | `match` | When it has happened |
 | --- | --- | --- |
-| `github.checks` | `sha` or `branch`, and `pull` and `known` | Every check of the commit ended, and at least one passed or failed. With `pull`, the number of a pull request at `sha`, it happens once GitHub no longer holds that one back, or every check there is ended and one failed. With `known: "true"` too, once GitHub knows that it is at `sha` |
+| `github.checks` | `sha` or `branch`, and `pull` and `known` | Every check of the commit ended, and at least one passed or failed. With `pull`, the number of a pull request at `sha`, it happens once GitHub no longer holds that one back, or every check there is ended and one failed, which can also be a status of the commit. With `known: "true"` too, once GitHub knows that it is at `sha` |
 | `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. With `contained: "true"`, a run of a newer commit that contains `sha` counts if `sha` got none of its own, as in a release that takes the newest commit |
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
@@ -122,7 +122,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
 - What never comes is waited for until you cancel it: a repository without checks, a workflow with another name, or a release that does not start because CI failed. So wait for CI before you wait for the release.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
-- The GitHub App needs Checks (read) and Actions (read). `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
+- The GitHub App needs Checks (read) and Actions (read). To see in a private repository that a required status of a commit failed, `github.checks` with `pull` also needs Commit statuses (read), which anvil does not ask for: there it waits until GitHub no longer holds the pull request back. `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
 
 anvil looks when GitHub says that something happened, and once a minute in any case. For the first, add a webhook to the repository or to the GitHub App:
 
@@ -249,6 +249,7 @@ There is no limit on rounds. Each has its number in the records of the run, next
 | --- | --- |
 | `<step>-combine-<round>` | The merge, or that it conflicts |
 | `<step>-recheck-<round>` | The machine that checks it |
+| `<step>-mergeable-<round>` | The wait until GitHub knows whether a pull request can be merged |
 | `<step>-noticed-<round>` | The wait until GitHub knows what was put on the branch of a pull request |
 | `<step>-required-<round>` | The wait for the checks that GitHub requires of a pull request |
 | `<step>-resolve-<round>` | The thread |
@@ -258,7 +259,7 @@ No server waits for them: the run goes on when the machine, the thread or the ch
 This is in `packages/recipes/src/land.ts`. The server runs it for what a step does, whatever its name is and whatever helpers its version was saved with, so it also works for stored versions and for a step that a bot wrote itself:
 
 - every `forward-branch`, as in `pushMain`, `anvil/land`, `mergeQueue` and the flows of plans
-- every `merge-pull-request`, as in `mergePr`. GitHub merges the pull request itself, right after anvil saw that its base is still where it was checked. If a thread had to solve it, the branch of the pull request is forwarded to the commit that was checked, and GitHub merges it there, so this also works where the base only takes pull requests. If GitHub requires checks of that commit first, the run waits for them, also for those that start later, and a thread fixes what fails. A pull request that also needs a review keeps waiting until it has both. If GitHub refuses it only for something else, such as a missing review, the run fails and says so. `anvil-land/<commit>-pull` keeps what was put there, so a relaunch goes on from it without another thread. Only if anvil cannot write the branch, such as one in a fork, the base is forwarded to the commit itself, which closes the pull request as merged
+- every `merge-pull-request`, as in `mergePr`. GitHub merges the pull request itself, right after anvil saw that its base is still where it was checked. If a thread had to solve it, the branch of the pull request is forwarded to the commit that was checked, and GitHub merges it there, so this also works where the base only takes pull requests. The same happens without a thread if the base requires branches to be up to date: GitHub then refuses the original commit because the base moved, so the merge that passed the checks is put on the branch of the pull request. A base without that rule gets the original commit. If GitHub requires checks of what was put there first, the run waits for them, also for those that start later, and a thread fixes what fails. A pull request that also needs a review keeps waiting until it has both. If GitHub refuses it only for something else, such as a missing review, the run fails and says so. `anvil-land/<commit>-pull` keeps what was put there, so a relaunch goes on from it without another thread. Only if anvil cannot write the branch, such as one in a fork, the base is forwarded to the commit itself, which closes the pull request as merged
 - `merge-into-branch` in `anvil/merge`, and in any step if it is for the default branch
 
 So `refused` no longer says that the branch moved or that it conflicts there, and a landing that GitHub refuses for another reason still fails the run. The outputs name the commit that landed. A version with older helpers can still name the commit it was given, which the branch contains.
