@@ -122,6 +122,8 @@ function present(run: Row, declares: Declared, records: JoinedRecord[], files: F
     by: starterOf(run),
     createdAt: run.created_at,
     updatedAt: run.updated_at,
+    // Nothing of it goes on, and a wait for GitHub cannot end.
+    stuck: now.length > 0 && now.every(({ stuck }) => stuck),
     now: now.map((record) => titleOf(recipe, stepId(record), now.length)),
     failure: run.failure && {
       step: failedStep && titleOf(recipe, failedStep, 1),

@@ -10,7 +10,10 @@ export type Result = {
   response?: string;
   thread_id?: string;
   answered_by?: string;
+  // Of a step that landed a commit: the one it was given, and the one the branch got.
+  landed?: Landed;
 };
+type Landed = { commit: string; as: string };
 
 type Key = { job: string; name: string };
 
@@ -68,6 +71,21 @@ export async function advance(
   const stored = new Map(records.map((record) => [`${record.job}/${record.name}`, record]));
   const used = new Set<string>();
   const stepping = new Set<string>();
+  // What landed, by the job that did it, in the order it happened. A step is here when it is stored.
+  const landings = records.flatMap(({ job, result }) => (result?.landed ? [{ job, ...result.landed }] : []));
+  const landing = new Map<string, Landed>();
+
+  // A merge lands as another commit, which is the one that GitHub checks and releases. What a wait after it names is then
+  // that one, also for a script that goes on with the commit it gave. It is here and not in the helpers, so it also
+  // works for the recipes that were saved with older ones.
+  function asLanded(job: string, options: WaitOptions): WaitOptions {
+    if (!("event" in options)) return options;
+    // A set also goes through what is added to it meanwhile.
+    const before = new Set([job]);
+    for (const name of before) for (const need of (Object.hasOwn(definition.jobs, name) && definition.jobs[name]?.needs) || []) before.add(need);
+    const landed = landings.findLast((each) => before.has(each.job) && each.commit === options.match.sha);
+    return landed ? { ...options, match: { ...options.match, sha: landed.as } } : options;
+  }
 
   function resultOf({ job, name }: Key) {
     const id = `${job}/${name}`;
@@ -104,12 +122,15 @@ export async function advance(
           return known === HELD ? null : known;
         },
       });
+      if (landed?.commit) landing.set(id, { commit: change.commit, as: landed.commit });
       return landed ?? HELD;
     }
     if (asked.kind === "save") {
       if (!stepping.delete(id)) throw new Error(`${id} is not running`);
-      const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [] };
+      const landed = landing.get(id);
+      const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [], ...(landed && { landed }) };
       await keep(host.saveStep(key, result));
+      if (landed) landings.push({ job: asked.job, ...landed });
       return result;
     }
     const known = resultOf(key);
@@ -127,7 +148,7 @@ export async function advance(
     }
     if (asked.kind === "thread") await keep(host.startThread(key, checked(verbs.thread, asked.options, id)));
     else if (asked.kind === "machine") await keep(host.startMachine(key, checked(verbs.machine, asked.options, id)));
-    else await keep(host.addWait(key, checked(verbs.wait, asked.options, id)));
+    else await keep(host.addWait(key, asLanded(asked.job, checked(verbs.wait, asked.options, id))));
     return HELD;
   }
 

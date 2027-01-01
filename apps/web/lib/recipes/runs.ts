@@ -51,6 +51,8 @@ export type RecipeRecord = StoredRecord & {
   kind: "thread" | "step" | "wait";
   thread_id: string | null;
   options: ShownWait;
+  // Why a wait for GitHub cannot end as GitHub is now, in words. Null while it can.
+  stuck: string | null;
   created_at: string;
   settled_at: string | null;
 };

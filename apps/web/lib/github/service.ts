@@ -34,6 +34,10 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     return { repository: thread.repository, access };
   }
 
+  // What is not there is an answer of GitHub, which a wait tells from a read that did not work.
+  const refusal = (status: number, path: string) =>
+    new RepositoryError(status === 404 ? "not_found" : status === 422 ? "invalid_input" : "internal", `GitHub answered ${status} for ${path}`);
+
   function ask(token: string, repository: string, path: string, accept = "application/vnd.github+json") {
     return fetch(`https://api.github.com/repos/${repository}${path}`, {
       headers: {
@@ -81,7 +85,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     async read(person: string, repository: string, path: string): Promise<unknown> {
       const { token } = await writeAccess.readToken(person, repository);
       const response = await ask(token, repository, path);
-      if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+      if (!response.ok) throw refusal(response.status, path);
       return response.json();
     },
 

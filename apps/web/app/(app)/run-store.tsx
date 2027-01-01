@@ -70,6 +70,7 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     by: "you",
     createdAt: now,
     updatedAt: now,
+    stuck: false,
     now: [],
     failure: null,
     asks: [],

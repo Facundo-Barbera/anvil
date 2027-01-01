@@ -246,19 +246,18 @@ async function lookForEvents(repositories: RepositoryAccess | null, repository?:
     .returns<(RecipeRecord & { run: RecipeRun })[]>();
   if (error) throw new Error(`Loading the events to look for failed: ${error.code}`);
   await Promise.all(
-    data.map(async ({ run, job, name, options }) => {
+    data.map(async ({ run, job, name, options, stuck }) => {
       if (!("event" in options)) return;
+      const at = { p_run_id: run.id, p_job: job, p_name: name };
       try {
         const project = await projectOf(run);
         if (repository && project.repository?.toLowerCase() !== repository.toLowerCase()) return;
-        const outputs = await events[options.event]?.look(gitHubFor(run, project, repositories, {}), options.match);
-        if (!outputs) return;
-        await call("settle_recipe_wait", {
-          p_run_id: run.id,
-          p_job: job,
-          p_name: name,
-          p_result: { outputs, artifacts: [], answered_by: options.event },
-        });
+        const seen = await events[options.event]!.look(gitHubFor(run, project, repositories, {}), options.match);
+        if ("outputs" in seen) {
+          await call("settle_recipe_wait", { ...at, p_result: { outputs: seen.outputs, artifacts: [], answered_by: options.event } });
+        } else if (seen.stuck !== stuck) {
+          await call("mark_recipe_wait", { ...at, p_stuck: seen.stuck });
+        }
       } catch (error) {
         console.error("An event could not be read", run.id, error instanceof Error ? error.message : "unknown");
       }

@@ -97,13 +97,14 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 
 | Event | `match` | When it has happened |
 | --- | --- | --- |
-| `github.checks` | `sha` or `branch` | Every check of the commit ended, and at least one passed or failed |
-| `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. With `contained: "true"`, a run of a newer commit that contains `sha` counts if `sha` got none of its own, as in a release that takes the newest commit |
+| `github.checks` | `sha` or `branch` | Every check of the commit ended, and at least one passed or failed. If none of `sha` says anything and the default branch contains it, those of the newest commit there count |
+| `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. If `sha` got none of its own, the run of a newer commit of the default branch (or of `branch`) that contains it counts, as for a commit that landed in a merge. With `contained: "true"` that commit can be on any branch. A run for a pull request never counts for another commit |
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
 - With `branch` it is about the newest commit of the branch when anvil looks.
 - Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
-- What never comes is waited for until you cancel it: a repository without checks, a workflow with another name, or a release that does not start because CI failed. So wait for CI before you wait for the release.
+- A wait that cannot end as GitHub is now shows as **Stuck** on its step, with why: a commit, branch or workflow that does not exist, a workflow that is turned off or that nothing starts for this commit, or a release that was skipped because CI failed. No time limit decides this. Every look reads it again, and the wait still ends by itself when what it is about comes. Where GitHub does not show enough to be sure, such as another app that can still report a check, it stays Waiting for GitHub. The code is in `packages/recipes/src/actions.ts`.
+- Wait for CI before you wait for the release, because a release does not start when CI failed.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
 
@@ -224,7 +225,7 @@ A round stalls when it finds the same as any earlier round of that gate. Upper c
 2. On a conflict a thread with access write merges it on its own branch, keeps what both sides meant, runs the checks of the project and commits. The run shows it as `<step>-resolve-<round>`, such as `push-main-resolve-1`.
 3. The branch moves to that commit, or it starts again from 1 if the branch moved meanwhile. There is no limit on rounds.
 
-The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. The merge commit is not checked by CI before it lands: a flow that needs that uses `mergeQueue`, which checks exactly what it moves the branch to.
+The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. The step that landed it keeps both (`landed`), and a wait for an event in the same job, or in one that needs it, that names the given commit is stored with the one that landed. The merge commit is not checked by CI before it lands: a flow that needs that uses `mergeQueue`, which checks exactly what it moves the branch to.
 
 This is in `packages/recipes/src/land.ts`, which the server runs for every `forward-branch` of a step named `push-main`, and for `anvil/land` and `anvil/merge` in any round. A forward that GitHub refuses for another reason still fails the run. A step with another name gets `refused` and decides itself, as `mergeQueue` and the flows of plans do.
 

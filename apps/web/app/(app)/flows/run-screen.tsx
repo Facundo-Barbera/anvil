@@ -65,6 +65,7 @@ function Everything({ view }: { view: RunView }) {
   const chosen =
     kept ||
     urgent ||
+    steps.find(({ state }) => state === "stuck") ||
     steps.find(({ state }) => ["running", "starting", "waiting", "bot"].includes(state)) ||
     steps.findLast(({ state }) => state === "done") ||
     steps[0];
@@ -130,7 +131,7 @@ function Everything({ view }: { view: RunView }) {
                 name: label,
                 state: word,
                 quiet: state === "pending" || state === "skipped",
-                strong: state === "failed" || state === "yours",
+                strong: state === "failed" || state === "stuck" || state === "yours",
                 time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
               };
             })}
@@ -224,7 +225,7 @@ export function RunScreen({ id }: { id: string }) {
         actions={
           <>
             <span className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground touch:min-h-11">
-              <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
+              <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck"].includes(word) ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
                 {word}
               </StatusBadge>
               <span>
