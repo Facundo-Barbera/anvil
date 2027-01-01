@@ -1,14 +1,16 @@
 import { Card } from "@anvil/ui/card";
-import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { Suspense } from "react";
 import { PasskeyButton } from "@/app/passkey-button";
 import { ForgetWorker } from "./forget-worker";
 import { GitHubButton } from "./github-button";
+import { GoOn } from "./go-on";
 import { RecoveryForm } from "./recovery-form";
 
-export default async function SignIn({ searchParams }: PageProps<"/sign-in">) {
-  const { github } = await searchParams;
+// A file, so that nobody without a session costs anything, such as the browser with which Vercel looks at every release.
+export const dynamic = "error";
+
+export default function SignIn() {
   return (
     <>
       <PageHeader title="Sign in to anvil" />
@@ -17,10 +19,10 @@ export default async function SignIn({ searchParams }: PageProps<"/sign-in">) {
         <Suspense>
           <GitHubButton />
         </Suspense>
-        {github === "failed" && <Notice kind="error" title="GitHub did not sign you in. Try again." />}
       </Card>
       <RecoveryForm />
       <ForgetWorker />
+      <GoOn />
     </>
   );
 }

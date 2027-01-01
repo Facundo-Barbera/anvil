@@ -7,8 +7,8 @@ on:
       minutes:
         description: How far back to look
         default: "28"
-      schema:
-        description: Also list what can be asked
+      thread:
+        description: Also start one real thread
         type: boolean
         default: false
 
@@ -18,24 +18,21 @@ jobs:
   look:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment: production
-    permissions: {}
+    permissions:
+      contents: read
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       TEAM: ${{ vars.VERCEL_ORG_ID }}
       PROJECT: ${{ vars.VERCEL_PROJECT_ID }}
       MINUTES: ${{ inputs.minutes }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install
         run: npm install --global --ignore-scripts --no-audit --no-fund --silent vercel@69.10.0
-      - name: Schema
-        if: inputs.schema
-        run: |
-          vercel metrics schema --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | grep -iE "function|middleware|request|cpu|isr|image" | head -70
-          for metric in vercel.function_invocation.function_cpu_time_ms vercel.request.count; do
-            vercel metrics schema "$metric" --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | head -60
-          done
       - name: Measure
         run: |
           until="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -53,3 +50,12 @@ jobs:
           ask vercel.request.count --group-by route --group-by clientUserAgent
           ask vercel.function_invocation.count --group-by route --group-by clientUserAgent
           vercel billing usage --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | grep -E "Active CPU|Last 30" || true
+      - name: One real thread
+        if: inputs.thread
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: node scripts/cutover-thread.mjs 18374315562 39643496

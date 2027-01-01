@@ -132,15 +132,20 @@ jobs:
           done
           exit "$missing"
       - name: Check the variables stored in Vercel
+        id: variables
         if: needs.plan.outputs.web == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           NEW_WORKER: ${{ needs.plan.outputs.worker == 'true' || inputs.worker_version != '' }}
         run: |
-          names="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
+          stored="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
             --fail --silent --show-error \
             "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID" |
-            jq -r '.envs[] | select(.target | index("production")) | .key')"
+            jq '[.envs[] | select(.target | index("production")) | {key, updatedAt}]')"
+          names="$(jq -r '.[].key' <<< "$stored")"
+          # When each one that a release does not set changed, which tells the backend whether it needs them again.
+          echo "version=$(jq -c 'map(select(.key | test("^ANVIL_(AWS|WORKER_RELEASE)_") | not)) | sort_by(.key)' <<< "$stored" |
+            sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           required=(
             "NEXT_PUBLIC_SUPABASE_URL"
             "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY"
@@ -381,10 +386,17 @@ jobs:
           aws-region: us-east-1
       - name: 5. Settings of the backend
         if: needs.plan.outputs.web == 'true'
+        env:
+          VARIABLES: ${{ steps.variables.outputs.version }}
+          RELEASE_URL: ${{ steps.worker.outputs.url }}
+          RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
         run: |
+          jq -nc '{release: ({variables: env.VARIABLES} + (if env.RELEASE_URL != "" then
+            {worker: {ANVIL_WORKER_RELEASE_URL: env.RELEASE_URL, ANVIL_WORKER_RELEASE_SHA256: env.RELEASE_SHA256}}
+          else {} end))}' > "$RUNNER_TEMP/release.json"
           # An error leaves no answer, because this function streams what it says.
           aws lambda invoke --function-name anvil-backend --cli-binary-format raw-in-base64-out \
-            --payload '{"settings":"renew"}' "$RUNNER_TEMP/backend.json" > /dev/null
+            --payload "file://$RUNNER_TEMP/release.json" "$RUNNER_TEMP/backend.json" > /dev/null
           if ! jq -e '.ok == true' "$RUNNER_TEMP/backend.json" > /dev/null; then
             echo "::error::The backend did not take its settings. Its log in AWS says why"
             exit 1

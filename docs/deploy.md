@@ -13,7 +13,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 | 2. Infra | `infra`, `apps/backend`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Web | `apps/web`, any package it uses, or after 2 or 3 | Sets the variables that come from AWS and the worker, builds, deploys |
-| 5. Settings | After 4 | The backend has the website [store its settings](#the-settings-of-the-backend) again |
+| 5. Settings | After 4 | The backend gets the new worker, and [its settings](#the-settings-of-the-backend) if they changed |
 
 anvil works on the same tables while 1 runs. A migration that does not get a table within half a second gives up, everything it did is undone, and it is tried again for up to 10 minutes. This keeps it out of a deadlock with a call that waits for it. Change one table per migration where you can, so that it never holds one table while it waits for another. When it needs several, take them all at the top, in the order that anvil uses (`threads`, `thread_runs`, `thread_messages`, `machines`). Otherwise it may never find a quiet moment:
 
@@ -78,7 +78,7 @@ Only the owner of the database can set those three columns. The account is never
 
 It also counts the list of the owner before and after the run, without titles, and fails if the run changed it or made a thread, plan, recipe run or recipe in any account but that of the e2e user; checks that every thread and run of a check has the mark of a test, but the one like the composer, and no other does; and saves a [recipe](recipes.md), starts it, and edits and deletes it while it runs. Each version of the recipes it knows runs until it passes once, on a scratch branch that it deletes, with write access that it writes in the database and ends with the run. The recipes are those of the e2e user.
 
-Meanwhile the bot has two webhook endpoints, both on the sign-in page of anvil, which answers any `POST` with 200. So `ANVIL_WEBHOOK_HOSTS` must have `anvil.bixku.dev` or be `*`; otherwise the check fails and says so. The first one alone gets the events of one run, and then every event has to reach both, with the same id. The summary lists the events with the answer of each endpoint, and the last event of each endpoint that is older than this, such as that of the owner's bot. Both endpoints are removed at the end, also after a failure.
+Meanwhile the bot has two webhook endpoints, both at `/api/github/ready` of anvil, which answers any `POST` with 200. So `ANVIL_WEBHOOK_HOSTS` must have `anvil.bixku.dev` or be `*`; otherwise the check fails and says so. The first one alone gets the events of one run, and then every event has to reach both, with the same id. The summary lists the events with the answer of each endpoint, and the last event of each endpoint that is older than this, such as that of the owner's bot. Both endpoints are removed at the end, also after a failure.
 
 The pictures of `visual-evidence` are in the artifact `recipe-evidence`.
 
@@ -225,7 +225,7 @@ stty echo
 
 ## The settings of the backend
 
-The backend needs some variables that the owner keeps in Vercel, and most are Sensitive there, so only the website can read them. At the end of each release, and whenever it finds none, the backend asks `/api/internal/settings`. The website then stores those in `SHARED` (`packages/server/src/settings.ts`) as the SecureString `/anvil/backend-settings`, which costs nothing. The backend reads it at most once a minute. **After a change of a variable in Vercel, run `Release` with `force_all`.** What comes from the stack is in the environment of the function.
+The backend needs some variables that the owner keeps in Vercel, and most are Sensitive there, so only the website can read them. When one changed since the last release, and whenever it finds none, the backend asks `/api/internal/settings`. A release without a change asks nothing of the website, because Vercel counts the computing time. The website then stores those in `SHARED` (`packages/server/src/settings.ts`) as the SecureString `/anvil/backend-settings`, which costs nothing. The backend reads it at most once a minute. **After a change of a variable in Vercel, run `Release` with `force_all`.** What comes from the stack is in the environment of the function.
 
 ## Claude accounts
 

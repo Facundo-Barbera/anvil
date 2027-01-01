@@ -1,6 +1,14 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+// The cookies of a session, by the names that Supabase gives them. A long one is in parts.
+function sessionCookies() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return null;
+  const name = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
+  return [name, `${name}.0`].map((key) => ({ type: "cookie" as const, key }));
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   transpilePackages: ["@anvil/server", "@anvil/ui"],
@@ -9,7 +17,12 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "4.5mb" }, staleTimes: { dynamic: 300 } },
   turbopack: { root: path.join(import.meta.dirname, "../..") },
   async redirects() {
+    const missing = sessionCookies();
     return [
+      // Who has no session goes to the sign-in without a function, which Vercel would count. proxy.ts checks those who have one.
+      ...(missing
+        ? [{ source: "/:page((?!api/|_next/|sign-in$|.*\\.(?:ico|svg|png|webmanifest|js)$).*)", missing, destination: "/sign-in", statusCode: 303 as const }]
+        : []),
       // Pages from before they asked the database themselves load again when an answer comes from elsewhere.
       { source: "/api/look", destination: "/manifest.webmanifest", permanent: false },
       { source: "/threads/new", destination: "/threads", permanent: false },
@@ -25,7 +38,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     const backend = process.env.ANVIL_AWS_BACKEND_URL;
     if (!backend) return [];
-    return ["/api/mcp", "/api/worker/:action", "/api/proxy/:path*", "/api/webhooks/github", "/api/servers/:action(boot|report)"].map(
+    return ["/api/mcp", "/api/worker/:action", "/api/proxy/:path*", "/api/webhooks/github", "/api/github/ready", "/api/servers/:action(boot|report)"].map(
       (source) => ({ source, destination: new URL(source.replace(/\(.*\)/, ""), backend).href }),
     );
   },

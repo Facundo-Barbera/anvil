@@ -327,7 +327,7 @@ async function leadsToSignIn(browser, title, cookies) {
     Object.values(PAGES).map(async ({ at }) => {
       const response = await context.request.get(`${SITE}${at}`, { maxRedirects: 0 });
       const to = response.headers().location ?? "";
-      check(`${title}: ${at} leads to the sign-in`, response.status() === 303 && to.endsWith("/sign-in"), `${response.status()} ${to}`);
+      check(`${title}: ${at} leads to the sign-in`, response.status() === 303 && new URL(to, SITE).pathname === "/sign-in", `${response.status()} ${to}`);
     }),
   );
   await context.close();

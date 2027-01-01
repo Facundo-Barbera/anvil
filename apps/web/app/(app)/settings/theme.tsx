@@ -6,7 +6,7 @@ import { useState } from "react";
 
 const themes = { system: "Same as this device", dark: "Dark", light: "Light" };
 
-// The server only reads the cookie, to draw the first page in the right colors.
+// app/layout.tsx reads the cookie before the first picture.
 function apply(theme: string) {
   const age = theme === "system" ? 0 : 31_536_000;
   document.cookie = `theme=${theme}; path=/; max-age=${age}; samesite=lax; secure`;

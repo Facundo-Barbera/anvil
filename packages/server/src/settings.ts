@@ -8,7 +8,7 @@ const parameters = once(async () => {
   return { ...commands, client: new SSMClient(awsAccess()) };
 });
 
-// What the owner keeps only in Vercel and the backend needs too. The website stores it in AWS after each release, so that
+// What the owner keeps only in Vercel and the backend needs too. The website stores it in AWS when it changed, so that
 // every value still has one place where it is changed.
 const SHARED = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -27,27 +27,37 @@ const SHARED = [
   "RESEND_API_KEY",
 ];
 
-export async function storeSettings() {
+// Null before the website stored any.
+export async function readSettings() {
+  const { client, GetParameterCommand, ParameterNotFound } = await parameters();
+  try {
+    const { Parameter } = await client.send(new GetParameterCommand({ Name: backendSettings, WithDecryption: true }));
+    return JSON.parse(Parameter?.Value ?? "{}") as Record<string, string>;
+  } catch (error) {
+    if (error instanceof ParameterNotFound) return null;
+    throw error;
+  }
+}
+
+async function write(settings: Record<string, string | undefined>) {
   const { client, PutParameterCommand } = await parameters();
-  const known = Object.fromEntries(SHARED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
-  await client.send(
-    new PutParameterCommand({ Name: backendSettings, Value: JSON.stringify(known), Type: "SecureString", Overwrite: true }),
-  );
+  await client.send(new PutParameterCommand({ Name: backendSettings, Value: JSON.stringify(settings), Type: "SecureString", Overwrite: true }));
+}
+
+export const storeSettings = () => write(Object.fromEntries(SHARED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))));
+
+export async function changeSettings(changes: Record<string, string>) {
+  const stored = await readSettings();
+  if (Object.entries(changes).some(([name, value]) => stored?.[name] !== value)) await write({ ...stored, ...changes });
 }
 
 // What was stored last, in place of what there was before.
 export async function takeSettings() {
-  const { client, GetParameterCommand, ParameterNotFound } = await parameters();
-  try {
-    const { Parameter } = await client.send(new GetParameterCommand({ Name: backendSettings, WithDecryption: true }));
-    const stored = JSON.parse(Parameter?.Value ?? "{}") as Record<string, string>;
-    for (const name of SHARED) {
-      if (stored[name] === undefined) delete process.env[name];
-      else process.env[name] = stored[name];
-    }
-    return true;
-  } catch (error) {
-    if (error instanceof ParameterNotFound) return false;
-    throw error;
+  const stored = await readSettings();
+  if (!stored) return false;
+  for (const name of SHARED) {
+    if (stored[name] === undefined) delete process.env[name];
+    else process.env[name] = stored[name];
   }
+  return true;
 }

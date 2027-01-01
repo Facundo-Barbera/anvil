@@ -17,5 +17,9 @@ export type Wake =
   // What a run that is over sent to CI.
   | { kind: "discard"; run: { id: string; owner_id: string; project_id: string } };
 
+// What a release knows: a hash of when each variable of Vercel that it does not set itself changed, and the worker it
+// published.
+export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEASE_URL: string; ANVIL_WORKER_RELEASE_SHA256: string } };
+
 // Whoever may call the function directly. Everybody else comes over its address, and every route there asks who it is.
-export type BackendRequest = { wake: Wake } | { tick: Tick } | { settings: "renew" };
+export type BackendRequest = { wake: Wake } | { tick: Tick } | { release: ReleaseSettings };

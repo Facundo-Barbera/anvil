@@ -7,7 +7,6 @@ import { supabaseConfig } from "@anvil/server/supabase/config";
 import { supabaseFetch } from "@anvil/server/supabase/fetch";
 
 function redirectFor(pathname: string, access: Access) {
-  if (pathname === "/sign-in") return access === "passkey" ? "/" : null;
   if (access === "passkey") return null;
   if (access === "code") return pathname === "/passkey" ? null : "/passkey";
   return "/sign-in";
@@ -54,7 +53,8 @@ export async function proxy(request: NextRequest) {
   return withCookies(refusal, response);
 }
 
-// Every route under /api asks who calls by itself, so this would only do the same work twice.
+// Every route under /api asks who calls by itself, so this would only do the same work twice. The sign-in is a file, and who
+// has no session at all gets there without this: see redirects in next.config.ts.
 export const config = {
-  matcher: ["/((?!api/|_next/static/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|manifest\\.webmanifest$|sw\\.js$|icon-[a-z0-9-]+\\.png$).*)"],
+  matcher: ["/((?!api/|sign-in$|_next/static/|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$|manifest\\.webmanifest$|sw\\.js$|icon-[a-z0-9-]+\\.png$).*)"],
 };

@@ -13,9 +13,10 @@
 
 ## Where code goes
 - apps/web: pages, and the routes that only pages ask. Vercel counts its
-  CPU, so everything that goes on without a page is in apps/backend, and
-  web only wakes it with wake of packages/server. What asks all the time
-  asks a database function with askDatabase of packages/protocol
+  CPU, so who has no session gets a file or a redirect of next.config.ts.
+  What goes on without a page is in apps/backend, and web only wakes it
+  with wake of packages/server. What asks all the time asks a database
+  function with askDatabase of packages/protocol
 - apps/backend: the function on AWS for MCP, machines, the GitHub proxy,
   webhooks of GitHub and the flows. apps/web sends the public addresses on
 - packages/server: what web and backend share, anything that reads Supabase

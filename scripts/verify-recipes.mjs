@@ -239,9 +239,9 @@ async function cleanUp() {
   console.log(`Deleted ${left.length} branches: ${left.join(", ")}`);
 }
 
-// The test endpoints of the bot, on a page that answers any POST with 200. Returns when the endpoint began to listen.
+// The test endpoints of the bot, at an address that answers any POST with 200. Returns when the endpoint began to listen.
 async function listen(name) {
-  await call("register_webhook", { name, url: `${ORIGIN}/sign-in?endpoint=${name}` }).catch((error) => {
+  await call("register_webhook", { name, url: `${ORIGIN}/api/github/ready?endpoint=${name}` }).catch((error) => {
     throw new Error(`${error.message} This check needs ${new URL(ORIGIN).host} in ANVIL_WEBHOOK_HOSTS.`);
   });
   return sql("select clock_timestamp();");
