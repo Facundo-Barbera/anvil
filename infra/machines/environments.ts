@@ -33,6 +33,9 @@ export async function resultOf(key: string, startedAt: string) {
   }
 }
 
+// The builds that this instance told of.
+const told = new Set<string>();
+
 // The backend hears of the end before the machine goes, so that a message that did not arrive is sent again a minute later.
 async function tend(builder: Machine, now: number) {
   const fail = async (log: string) => {
@@ -40,7 +43,10 @@ async function tend(builder: Machine, now: number) {
     await destroy(builder.id);
   };
   if (builder.state !== "stopped") {
-    if (now - Date.parse(builder.started_at) > buildLimit) await fail("The machine was not ready after an hour.");
+    if (now - Date.parse(builder.started_at) > buildLimit) return fail("The machine was not ready after an hour.");
+    // The database calls this function for as long as it knows of a build, so it must not miss one.
+    if (!told.has(builder.id)) await tellBackend({ kind: "build", build: buildOf(builder, "building") });
+    told.add(builder.id);
     return;
   }
 
