@@ -12,6 +12,11 @@ on:
         type: boolean
         default: false
 
+      session:
+        description: Look as somebody with a session, and cancel the threads that a check left in the queue
+        type: boolean
+        default: false
+
 permissions: {}
 
 jobs:
@@ -51,14 +56,23 @@ jobs:
           ask vercel.request.count --group-by route --group-by clientUserAgent
           ask vercel.function_invocation.count --group-by route --group-by clientUserAgent
           vercel billing usage --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | grep -E "Active CPU|Last 30" || true
-      - if: inputs.thread
+      - if: inputs.session
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
           aws-region: us-east-1
       - name: Somebody with a session
-        if: inputs.thread
+        if: inputs.session
         run: node scripts/cutover-session.mjs
+      - name: Threads that were left in the queue
+        if: inputs.session
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: node scripts/cutover-stale.mjs
       - name: One real thread
         if: inputs.thread
         env:
