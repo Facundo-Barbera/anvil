@@ -7,7 +7,7 @@ import { Button } from "./button";
 import { cn } from "./cn";
 import { menuContent, menuItem, menuLine } from "./menu";
 
-export type Option = { value: string; label: string; note?: string };
+export type Option = { value: string; label: string; note?: ReactNode };
 
 type ChoiceProps = {
   label: string;

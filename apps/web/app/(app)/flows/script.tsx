@@ -2,6 +2,7 @@
 
 import { Button } from "@anvil/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
+import { Choice } from "@anvil/ui/choice";
 import { CodeEditor } from "@anvil/ui/code-editor";
 import { CodeView } from "@anvil/ui/code-view";
 import { Field, Input } from "@anvil/ui/field";
@@ -15,11 +16,14 @@ import { every, LOST_READ_MS, post, readSurely } from "../ask";
 import { useDraft } from "../drafts";
 import { useRuns } from "../run-store";
 import { Stale } from "../stale";
+import { When } from "../threads/when";
 
 const AGAIN_MS = 3_000;
 
 export type Script = { name: string; version: number; source: string };
-type Stored = Script & { deleted: boolean };
+type Saved = { version: number; by: string; createdAt: string };
+// `versions` has all of them, the newest first.
+type Stored = Script & { deleted: boolean; versions: Saved[] };
 
 // Asked for once there is a path, and again until it is there.
 export function useLoaded<Found>(path: string | false) {
@@ -72,6 +76,21 @@ const NotSaved = ({ children }: { children: string }) => (
   </Notice>
 );
 
+// A version never changes, so an earlier one is only read, and editing it makes a new one.
+function Earlier({ id, version, children }: { id: string; version: number; children: (source: string) => ReactNode }) {
+  const loaded = useLoaded<Stored>(`/api/recipes/stored/${id}?version=${version}`);
+  return (
+    <Loaded {...loaded} what={`version ${version}`}>
+      {(stored) => (
+        <>
+          <CodeView {...stored} language="js" />
+          {children(stored.source)}
+        </>
+      )}
+    </Loaded>
+  );
+}
+
 type Draft = { base: number; source: string };
 export type Deleted = { recipe: Offered; undo: () => ReturnType<typeof save> };
 
@@ -82,6 +101,8 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
   const [text, setText] = useDraft(`script ${recipe.id}`);
   const draft = text ? (JSON.parse(text) as Draft) : null;
   const [opened, setOpened] = useState(false);
+  // Without one it shows the latest.
+  const [picked, setPicked] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState<{ text: string; undo?: () => void } | null>(null);
@@ -96,13 +117,22 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
       const now = await load();
       setError(now && (now.version !== from.version || now.deleted !== from.deleted) ? undefined : result.error);
     } else {
-      setFound({ ...from, deleted: false, version: result.data.version, source });
+      setFound({ ...from, deleted: false, version: result.data.version, source, versions: [{ version: result.data.version, by: "you", createdAt: new Date().toISOString() }, ...from.versions] });
       setText(() => "");
       setOpened(false);
+      setPicked(undefined);
       setDone({ text: `Saved as version ${result.data.version}` });
       void loadOptions();
     }
     setBusy(false);
+  }
+
+  // What is the same as the latest version is not a change yet.
+  function edit({ version, source }: Stored, from: string) {
+    if (from !== source) setText(() => JSON.stringify({ base: version, source: from }));
+    setOpened(true);
+    setError(undefined);
+    setDone(null);
   }
 
   async function remove({ source }: Stored) {
@@ -121,30 +151,54 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
     <div className="grid gap-4 border-t pt-4 *:min-w-0">
       <Loaded found={latest} failed={failed} load={load} what="the script">
         {(stored) => {
-          const { version, source, deleted } = stored;
+          const { version, source, deleted, versions } = stored;
           const newer = draft !== null && (draft.base !== version || deleted);
           if (!draft && !opened) {
+            const shown = versions.find((saved) => saved.version === picked) ?? versions[0]!;
             return (
               <>
-                <CodeView {...stored} language="js" />
-                {error && <Notice kind="error" title="It was not deleted"><p>{error}</p></Notice>}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    disabled={busy}
-                    onClick={() => {
-                      setOpened(true);
-                      setError(undefined);
-                      setDone(null);
-                    }}
-                  >
-                    <Pencil aria-hidden />
-                    Edit
-                  </Button>
-                  <Button variant="ghost" disabled={busy} aria-label={`Delete: ${recipe.title}`} onClick={() => void remove(stored)}>
-                    <Trash2 aria-hidden />
-                    {busy ? "Deleting" : "Delete"}
-                  </Button>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+                  <span className="font-medium">Version</span>
+                  <Choice
+                    label="Version"
+                    value={String(shown.version)}
+                    onChange={(next) => setPicked(Number(next))}
+                    options={versions.map(({ version: each, by, createdAt }) => ({
+                      value: String(each),
+                      label: each === version ? `${each}, latest` : String(each),
+                      note: <>{by}, <When at={createdAt} /></>,
+                    }))}
+                    className="bg-tint text-foreground"
+                  />
+                  <span className="text-muted-foreground">
+                    Saved by {shown.by}, <When at={shown.createdAt} />
+                  </span>
                 </div>
+                {shown.version === version ? (
+                  <>
+                    <CodeView {...stored} language="js" />
+                    {error && <Notice kind="error" title="It was not deleted"><p>{error}</p></Notice>}
+                    <div className="flex flex-wrap gap-2">
+                      <Button disabled={busy} onClick={() => edit(stored, source)}>
+                        <Pencil aria-hidden />
+                        Edit
+                      </Button>
+                      <Button variant="ghost" disabled={busy} aria-label={`Delete: ${recipe.title}`} onClick={() => void remove(stored)}>
+                        <Trash2 aria-hidden />
+                        {busy ? "Deleting" : "Delete"}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <Earlier key={shown.version} id={recipe.id} version={shown.version}>
+                    {(earlier) => (
+                      <Button className="justify-self-start" onClick={() => edit(stored, earlier)}>
+                        <Pencil aria-hidden />
+                        Edit from version {shown.version}
+                      </Button>
+                    )}
+                  </Earlier>
+                )}
               </>
             );
           }

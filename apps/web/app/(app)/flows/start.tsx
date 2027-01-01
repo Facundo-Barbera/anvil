@@ -222,6 +222,7 @@ function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted
             </StatusBadge>
           )}
         </CardHeader>
+        <p className="text-sm text-muted-foreground">Version {recipe.version}</p>
         <p className="max-w-[70ch] text-prose text-muted-foreground">{recipe.description}</p>
       </div>
       {error && <Notice kind="error" title={error} />}

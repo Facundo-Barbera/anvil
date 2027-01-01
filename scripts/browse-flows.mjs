@@ -699,6 +699,16 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         await main(page).getByRole("button", { name: "Set up and start: One pull request" }).waitFor();
         await main(page).getByRole("button", { name: "Set up and start: One pull request" }).click();
       }));
+    await attempt("the pictures of a script", () =>
+      shoot("script", "/flows", async (page) => {
+        await tab(page, "Start");
+        const card = main(page).getByRole("region", { name: "One pull request", exact: true });
+        await card.getByRole("button", { name: "Script: One pull request" }).click();
+        await card.getByRole("button", { name: `Version: ${versions["one-pr"]}, latest` }).waitFor();
+        await card.getByRole("button", { name: "Edit", exact: true }).click();
+        await card.getByRole("textbox").waitFor();
+        await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
+      }));
   } catch (error) {
     problems.push(`Flows: ${error.message}`);
   } finally {
