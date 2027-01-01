@@ -1,3 +1,4 @@
+export * from "./agents.js";
 export * from "./claude.js";
 export * from "./direct.js";
 export * from "./environment.js";

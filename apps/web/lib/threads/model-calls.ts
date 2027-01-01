@@ -39,6 +39,7 @@ export async function saveModelCalls(threadId: string, stateVersion: number, { f
     wait_ms: call.waitMs,
     total_ms: call.totalMs,
     ended_at: call.endedAt,
+    cost_usd: call.costUsd ?? null,
   }));
   const { error } = await adminClient().from("model_calls").upsert(rows);
   if (error) console.error(`The model calls were not saved: ${error.code}`);

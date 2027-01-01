@@ -1,6 +1,6 @@
 "use server";
 
-import { chooseModel, defaultChoice, ModelChoiceError, type ModelChoice } from "@anvil/protocol";
+import { AGENT_MODEL, agents, chooseModel, defaultChoice, ModelChoiceError, wantedAgent, type Agent, type ModelChoice } from "@anvil/protocol";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
@@ -24,7 +24,7 @@ import { ServerError, type DevServers } from "@/lib/servers";
 import { requireAccess, type Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import { chooseForProject } from "@/lib/threads/choice";
+import { chooseAgentForProject, chooseForProject } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
 import { setSettleAfterDays } from "@/lib/threads/settling";
 import { botHandle } from "@/lib/tokens/bot-name";
@@ -93,38 +93,47 @@ export async function saveNoticeEmail(form: FormData) {
 
 const written = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 
-export async function addClaude(form: FormData) {
-  return change("Adding a Claude account", async ({ id }) => {
-    await addClaudeAccount(id, written(form, "name"), written(form, "token"));
+export async function addAccount(agent: Agent, form: FormData) {
+  return change("Adding an account", async ({ id }) => {
+    await addClaudeAccount(id, written(form, "name"), written(form, "token"), z.enum(agents).parse(agent));
     return {};
   });
 }
 
-export async function renameClaude(accountId: string, form: FormData) {
-  return change("Renaming a Claude account", async ({ id }) => {
+export async function renameAccount(accountId: string, form: FormData) {
+  return change("Renaming an account", async ({ id }) => {
     await renameClaudeAccount(id, accountId, written(form, "name"));
     return {};
   });
 }
 
-export async function replaceClaude(accountId: string, form: FormData) {
-  return change("Replacing the token of a Claude account", async ({ id, isTest }) => {
+export async function replaceAccount(accountId: string, form: FormData) {
+  return change("Replacing the secret of an account", async ({ id, isTest }) => {
     await replaceClaudeToken(id, accountId, written(form, "token"), !isTest);
     return {};
   });
 }
 
-export async function removeClaude(accountId: string) {
-  return change("Removing a Claude account", async ({ id }) => {
+export async function removeAccount(accountId: string) {
+  return change("Removing an account", async ({ id }) => {
     await removeClaudeAccount(id, accountId);
     return {};
   });
 }
 
-export async function chooseClaude(projectId: string, accountId: string | null) {
-  return change("Choosing the Claude account of a project", async ({ id }) => {
-    await chooseClaudeAccount(id, { project: projectId }, accountId);
+export async function chooseAccount(agent: Agent, projectId: string, accountId: string | null) {
+  return change("Choosing the account of a project", async ({ id }) => {
+    await chooseClaudeAccount(id, { project: projectId }, accountId, z.enum(agents).parse(agent));
     return {};
+  });
+}
+
+// Without a model it is the one that the agent takes by itself.
+export async function chooseAgentOf(project: string, agent: Agent, model: string | null) {
+  return change("Choosing the agent of a project", async ({ id }) => {
+    const wanted = z.object({ agent: z.enum(agents), agent_model: z.string().regex(AGENT_MODEL).optional() }).parse({ agent, agent_model: model ?? undefined });
+    wantedAgent(wanted);
+    return (await chooseAgentForProject(adminClient(), id, project, wanted)) ? {} : { error: "There is no such project." };
   });
 }
 

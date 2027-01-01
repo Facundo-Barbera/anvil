@@ -1,5 +1,5 @@
 import "server-only";
-import type { StoredChoice } from "@anvil/protocol";
+import type { Agent, StoredChoice } from "@anvil/protocol";
 import type { InputProblem, Outputs, RecipeEvent, StoredRecord, WaitOptions } from "@anvil/recipes";
 import { adminClient } from "@/lib/supabase/admin";
 import type { ThreadState } from "@/lib/threads/types";
@@ -18,6 +18,9 @@ export class RecipeError extends Error {
 
 // Its model is for every step that names none. Without one it is that of the project.
 export type RecipeRun = StoredChoice & {
+  // Null is that of the project.
+  agent: Agent | null;
+  agent_model: string | null;
   id: string;
   owner_id: string;
   // The bot that started it, or null when its owner did.

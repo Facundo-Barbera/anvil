@@ -1,9 +1,9 @@
-import { models, readChoice, type StoredChoice } from "@anvil/protocol";
+import { agentNames, models, readChoice, type StoredChoice } from "@anvil/protocol";
 import type { Action, Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import { choiceOf } from "@/lib/threads/choice";
-import type { ThreadState } from "@/lib/threads/types";
+import type { Thread, ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
 export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
@@ -52,7 +52,7 @@ export type Step = {
 export type Line = GraphLine & { round?: number; feedback?: string };
 
 // A record with the thread it runs, as the database joins them.
-export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null }) | null };
+export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & Pick<Thread, "agent" | "agent_model"> & { state: ThreadState; waiting_for: string | null }) | null };
 
 type Named = Pick<Definition, "steps">;
 // What a recipe declares about its order.
@@ -370,6 +370,9 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     };
     const after = ({ kind, options }: JoinedRecord) => (kind === "thread" ? "agent" : "ask" in options ? "decision" : "automation");
     const kind = record ? after(record) : before();
+    // The run only counts for a step that names nothing itself.
+    const worker = record?.thread ?? (text(part(own).model) ?? text(inputs.model) ? null : run);
+    if (kind === "agent" && worker?.agent === "opencode") return { kind, model: worker.agent_model ?? agentNames.opencode };
     const choice = record?.thread ? choiceOf(record.thread) : readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
     return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
   };

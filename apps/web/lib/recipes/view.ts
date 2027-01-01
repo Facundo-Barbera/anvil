@@ -1,6 +1,6 @@
 import "server-only";
-import { listClaudeAccounts } from "@/lib/claude/accounts";
-import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
+import { agentsOf } from "@/lib/claude/accounts";
+import { defaultChoice, readChoice, type StoredChoice, type WantedAgent, type WantedModel, wantedAgent } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
@@ -9,18 +9,20 @@ import { threadCosts } from "@/lib/machines/cost";
 import { connection } from "@/lib/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
+import { CHOICE } from "@/lib/threads/choice";
 import { shortTitle } from "@/lib/threads/title";
+import type { Thread } from "@/lib/threads/types";
 import { botLabel } from "@/lib/tokens/bot-name";
 import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
 import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
-type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
+type Row = RecipeRun & { mark?: string; project: StoredChoice & Pick<Thread, "agent" | "agent_model"> & { name: string; repository: string | null }; client: { name: string } | null };
 
 const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
-    .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
+    .select(`*, project:projects(name, repository, ${CHOICE}), client:clients(name)${more}`)
     .eq("owner_id", id)
     .is("hidden", false);
 
@@ -28,7 +30,7 @@ async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
   const { data, error } = await adminClient()
     .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
+    .select(`*, thread:threads(state, waiting_for, ${CHOICE})`)
     .in("run_id", runIds)
     .order("created_at")
     .returns<JoinedRecord[]>();
@@ -210,9 +212,10 @@ export async function getRun(owner: Owner, id: string) {
     const bot = bots.find(({ id }) => by === `bot ${id}`);
     return bot ? botLabel(bot.name) : "a bot";
   };
+  const agentOfRun = ({ agent, agent_model, project }: Row) => (agent ? { agent, agent_model } : { agent: project.agent, agent_model: project.agent_model });
   // What starts later uses the choice of the run, or else that of the project, as advance.ts has it.
   const choice = isOpen(run) ? (readChoice(run) ?? readChoice(run.project) ?? defaultChoice) : null;
-  const { steps, lines } = graphOf({ run: { ...run, ...choice }, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
+  const { steps, lines } = graphOf({ run: { ...run, ...choice, ...agentOfRun(run) }, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps) {
@@ -303,10 +306,10 @@ export type InputField = Offered["fields"][number];
 // Everything a person needs to start a run: the projects, what each one can use and has on, and the threads that pushed
 // something a recipe can work with.
 export async function startOptions({ id, isTest }: Owner) {
-  const [projects, recipes, accounts, pushed] = await Promise.all([
+  const [projects, recipes, working, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
-    listClaudeAccounts(id),
+    agentsOf(id),
     adminClient()
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
@@ -321,13 +324,15 @@ export async function startOptions({ id, isTest }: Owner) {
   const active = await activeRecipes(projects.map((project) => project.id));
   return {
     recipes: recipes.map(offeredOf),
-    accounts,
+    ...working,
     projects: projects
       .filter(({ repository }) => repository)
       .map((project) => ({
         id: project.id,
         name: project.name,
         choice: readChoice(project) ?? defaultChoice,
+        agent: project.agent,
+        agentModel: project.agent_model,
         // The ids of the recipes it can use. Its own win over general ones with the same name.
         recipes: usableIn(recipes, project.id).map((recipe) => recipe.id),
         active: Object.fromEntries(active.filter(({ project_id }) => project_id === project.id).map(({ recipe, inputs }) => [recipe, inputs])),
@@ -351,11 +356,11 @@ export async function turn(owner: Owner, projectId: string, recipe: string, on: 
   await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string } & WantedModel) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId, model, effort, fast, agent, agent_model }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string } & WantedModel & WantedAgent) {
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, follow: false, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, agent: wantedAgent({ agent, agent_model, model }), follow: false, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

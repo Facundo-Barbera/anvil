@@ -17,7 +17,7 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | Folder | What it is |
 | --- | --- |
 | `apps/web` | The website, the MCP server and the webhooks, on Vercel |
-| [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
+| [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code or OpenCode on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
 | `packages/recipes` | The engine that runs recipes, and the helpers their scripts import. The recipes are data in Supabase. See [docs/recipes.md](docs/recipes.md) |
@@ -95,7 +95,7 @@ While the page is connected it sends `watch` every 20 seconds, and the machine d
 
 ## What runs on a machine
 
-Every machine has the worker, Git, Node.js and Claude. A project can declare what a thread runs in `.anvil/workflow.yml`, see [docs/workflow.md](docs/workflow.md), and what its machine has installed in `.anvil/environment.yml`, see [docs/environment.md](docs/environment.md).
+Every machine has the worker, Git, Node.js, Claude Code and OpenCode. A project can declare what a thread runs in `.anvil/workflow.yml`, see [docs/workflow.md](docs/workflow.md), and what its machine has installed in `.anvil/environment.yml`, see [docs/environment.md](docs/environment.md).
 
 ## Plans and approval
 
@@ -103,7 +103,7 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
-- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread until they add one.
+- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread with Claude until they add one. [OpenCode](docs/deploy.md#opencode) has free models that need none.
 - Only the rule about pushing straight to the main branch is shared. It belongs to the repository (`repository_rules`), so a change applies to everybody who works on it, and is in the audit log of each of them.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.

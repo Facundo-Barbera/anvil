@@ -34,6 +34,12 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 - With `approve` they are for the work, instead of the model that wrote the plan. With `reply` they count from the next step on.
 - `status` shows `model`, for the next turn, and `model_used`, what Claude really used in the last one. `fast_refused` there says why fast mode was not given.
 
+# Agent
+
+- `agent`: `claude` (default) or `opencode`, for `create_thread` and `start_recipe`. Without it a thread uses what its flow or project has. Choose `opencode` only when the owner asked for it. A thread keeps its agent.
+- `agent_model`: the model of OpenCode, by its id, such as `opencode/big-pickle`. `list_opencode_accounts` shows the accounts and the models they offer. `model`, `effort` and `fast` are only for Claude.
+- `set_project_agent` changes what new threads of a project use. OpenCode works without an account, on its free models.
+
 # Projects
 
 - `list_projects` takes no arguments and lists every project: `project` (its name), `repository` (null without one), `write_access`, `write_access_until` and `deliver_to_default`.

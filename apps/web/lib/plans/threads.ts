@@ -7,7 +7,7 @@ import { botLabel } from "@/lib/tokens/bot-name";
 import type { PlanSpec } from "./index";
 import type { PlanComment } from "./outline";
 
-export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id" | "access" | "model" | "effort" | "fast" | "claude"> & {
+export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_version" | "waiting_for" | "recipe_run_id" | "access" | "model" | "effort" | "fast" | "agent" | "agent_model" | "claude"> & {
   // plan as long as no thread worked on it.
   place: ThreadSummary["place"];
   latest_plan_version: number;

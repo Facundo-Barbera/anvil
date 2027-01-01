@@ -1,3 +1,4 @@
+import { defaultChoice, readChoice, type Agent } from "@anvil/protocol";
 import { shortTitle } from "@/lib/threads/title";
 import type { ThreadView } from "./[id]/load";
 import { outgoing, type Written } from "./thread-composer";
@@ -7,11 +8,12 @@ export type Starting = Omit<Written, "files"> & {
   projectId: string | null;
   projectName: string | null;
   planFirst: boolean;
+  agent: Agent;
   claudeAccountId?: string;
 };
 
 // What there is to see of a thread that was sent and that anvil did not store yet. No turn has the version 0.
-export function viewOf(id: string, { message, model, effort, fast, files, projectId, projectName }: Starting): ThreadView {
+export function viewOf(id: string, { message, model, effort, fast, agent, agent_model, files, projectId, projectName }: Starting): ThreadView {
   const opening = message.split("\n")[0].slice(0, 80);
   const now = new Date().toISOString();
   return {
@@ -53,7 +55,9 @@ export function viewOf(id: string, { message, model, effort, fast, files, projec
       repository: null,
       access: "none",
       delivery: null,
-      choice: { model, effort, fast },
+      agent,
+      agentModel: agent_model ?? null,
+      choice: readChoice({ model, effort, fast }) ?? defaultChoice,
       used: [],
       state_version: 0,
       latest_plan_sha256: null,
@@ -69,5 +73,6 @@ export function viewOf(id: string, { message, model, effort, fast, files, projec
     messages: [outgoing(id, { message, files })],
     sent: [],
     accounts: [],
+    models: [],
   };
 }

@@ -1,4 +1,4 @@
-import type { Attachment, Environment, Failure as WorkerFailure, StoredChoice, WantedModel } from "@anvil/protocol";
+import type { Agent, Attachment, Environment, Failure as WorkerFailure, StoredChoice, WantedAgent, WantedModel } from "@anvil/protocol";
 import type { Workflow } from "@/lib/workflow/declaration";
 
 export type ThreadState = "queued" | "running" | "waiting" | "done" | "failed" | "canceled";
@@ -14,7 +14,7 @@ export type DeliveryRequest = {
   pullRequest?: { title?: string; body?: string; base?: string; draft?: boolean };
 };
 
-// The account that the next turn uses, and what the earlier turns did with each one, as the function claude says it.
+// The account of its agent that the next turn uses, and what the earlier turns did with each one, as the function claude says it.
 export type ClaudeOfThread = ClaudeState & {
   id: string;
   name: string;
@@ -33,6 +33,8 @@ export type ClaudeState = {
 
 // A message somebody wrote to a thread, as the table keeps it.
 export type SentMessage = StoredChoice & {
+  // The model it chose for an agent other than Claude.
+  agent_model: string | null;
   id: string;
   message: string;
   attachments: Attachment[];
@@ -59,10 +61,15 @@ export type ModelUse = {
   fast_refused: string | null;
   account: string | null;
   calls: number;
+  // In USD, when the agent says it. Claude does not.
+  cost_usd: number | null;
 };
 
 // Its model is the one of the next turn. Without one it is a thread from before there was a choice.
 export type Thread = StoredChoice & {
+  agent: Agent;
+  // By the id the agent has for it. Null is its own default, and always that for Claude.
+  agent_model: string | null;
   id: string;
   owner_id: string;
   client_id: string | null;
@@ -107,10 +114,10 @@ export type Thread = StoredChoice & {
 export type ListedThread = StoredChoice &
   Pick<
     Thread,
-    "id" | "title" | "project_id" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "settled_at" | "machine_report" | "models_used" | "undelivered"
+    "id" | "title" | "project_id" | "agent" | "agent_model" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "settled_at" | "machine_report" | "models_used" | "undelivered"
   > & { claude?: Pick<ClaudeOfThread, "name" | "state" | "until"> };
 
-export type NewThread = WantedModel & {
+export type NewThread = WantedModel & WantedAgent & {
   prompt: string;
   title?: string;
   project_id?: string;
@@ -118,12 +125,13 @@ export type NewThread = WantedModel & {
   access?: ThreadAccess;
   ask_first?: boolean;
   delivery?: DeliveryRequest;
+  // One of its agent.
   claude_account_id?: string;
   attachments?: Attachment[];
   idempotency_key?: string;
 };
 
-export type NewMessage = WantedModel & {
+export type NewMessage = WantedModel & Pick<WantedAgent, "agent_model"> & {
   message: string;
   attachments?: Attachment[];
   idempotency_key?: string;

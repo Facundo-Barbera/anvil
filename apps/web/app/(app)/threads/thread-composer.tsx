@@ -6,15 +6,19 @@ import { Button } from "@anvil/ui/button";
 import { Archive, Undo2 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
+import { openCodeChoices, type OpenCode } from "../agent-choice";
 import { post } from "../ask";
 import { composer, joined, sentFrom, useAwaited, useDraft, useDraftFiles, useStash, writeIn, type Held } from "../drafts";
 import { modelChoices, usable } from "../model-choice";
 import type { ThreadMessage } from "./[id]/messages";
 
-export type Draft = ModelChoice & { message: string; attachments: Attachment[] };
+// Claude has a model of anvil, and OpenCode one of its own.
+type Uses = Partial<ModelChoice> & { agent_model?: string };
+
+export type Draft = Uses & { message: string; attachments: Attachment[] };
 
 // What was written, before its files are stored.
-export type Written = ModelChoice & { message: string; files: Held[] };
+export type Written = Uses & { message: string; files: Held[] };
 
 // Those that anvil already has go along as they are.
 async function upload(files: Held[]): Promise<Attachment[]> {
@@ -68,14 +72,18 @@ type Props = {
   choice: ModelChoice;
   // The Claude account that will do the work has no usage credits.
   noCredits?: boolean;
+  // Set when OpenCode does the work, which has models of its own.
+  openCode?: OpenCode;
   onSend: (written: Written) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, noCredits, onSend, onStop, children }: Props) {
+export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, noCredits, openCode, onSend, onStop, children }: Props) {
   const [chosen, setChosen] = useState<ModelChoice>();
+  const [itsOwn, setItsOwn] = useState<string | null>();
   const value = chosen ?? choice;
+  const agentModel = itsOwn ?? openCode?.saved ?? null;
   const [text, setText] = useDraft(place);
   const [files, setFiles] = useDraftFiles(place);
   const stash = useStash(place);
@@ -117,9 +125,12 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
 
   async function send(message: string, files: Held[]) {
     recalled.current = -1;
-    const result = await onSend({ ...usable(value, noCredits), message: message || "See the attached files.", files });
+    const result = await onSend({ ...(openCode ? { agent_model: agentModel ?? undefined } : usable(value, noCredits)), message: message || "See the attached files.", files });
     // From here on the thread says it.
-    if (!result.error) setChosen((now) => (now === chosen ? undefined : now));
+    if (!result.error) {
+      setChosen((now) => (now === chosen ? undefined : now));
+      setItsOwn((now) => (now === itsOwn ? undefined : now));
+    }
     return result;
   }
 
@@ -141,7 +152,7 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
       <Composer
         label={label}
         placeholder={placeholder}
-        model={modelChoices({ value, onChange: setChosen, noCredits })}
+        model={openCode ? openCodeChoices({ ...openCode, value: agentModel, onChange: setItsOwn }) : modelChoices({ value, onChange: setChosen, noCredits })}
         autoFocus={autoFocus}
         disabled={disabled}
         text={text}

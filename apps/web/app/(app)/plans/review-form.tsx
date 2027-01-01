@@ -25,12 +25,14 @@ type Props = Omit<PlanViewProps, "flow" | "choice"> & {
   threadId: string;
   plan: { version: number; sha256: string };
   noCredits: boolean;
+  // Its model in words, when OpenCode does the work. It is not changed here.
+  openCode?: string;
   // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
   flow: string | null;
 };
 
 // The plan and one review of all of it: comments where they belong, answers, and one decision that sends everything.
-export function ReviewForm({ threadId, plan, sections, choice, noCredits, before, remarks, flow }: Props) {
+export function ReviewForm({ threadId, plan, sections, choice, noCredits, openCode, before, remarks, flow }: Props) {
   // It is kept, because a quote can come from the page of the thread.
   const place = reviewOf(threadId, plan.version);
   const [note, setNote] = useDraft(place);
@@ -87,7 +89,7 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, before
         sections={sections}
         before={before}
         remarks={remarks}
-        choice={work}
+        choice={openCode ? undefined : work}
         flow={flow !== null}
         writing={{
           texts: comments,
@@ -110,13 +112,19 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, before
         </Field>
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>Model for the work</span>
-          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
-          <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
-          {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
+          {openCode ? (
+            <p className="font-normal">{openCode}</p>
+          ) : (
+            <>
+              <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+              <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
+            </>
+          )}
+          {flow && !openCode && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
         </div>
         {shown && (
           <>
-            <FlowToRun flow={shown} work={usable(work, noCredits)} models={models} onChange={setModels} />
+            <FlowToRun flow={shown} work={usable(work, noCredits)} openCode={openCode} models={models} onChange={setModels} />
             <input type="hidden" name="flow" value={JSON.stringify({ name: shown.name, version: versionToRun(shown, models), models })} />
           </>
         )}

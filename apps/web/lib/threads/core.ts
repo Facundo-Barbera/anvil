@@ -1,6 +1,6 @@
-import { chooseModel } from "@anvil/protocol";
+import { agentNames, chooseModel, ModelChoiceError } from "@anvil/protocol";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
-import { CHOICE, changedChoice, choiceArgs, choiceOf, choiceOfProject } from "./choice";
+import { agentArgs, CHOICE, changedChoice, choiceArgs, choiceOf, choiceOfProject, wantsModel } from "./choice";
 import type {
   Actor,
   Caller,
@@ -106,6 +106,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_delivery: input.delivery,
         p_attachments: input.attachments,
         p_claude_account_id: input.claude_account_id,
+        ...agentArgs(input),
       });
       let { data, error } = await create();
       // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
@@ -116,12 +117,17 @@ export function createThreadCore(client: SupabaseClient) {
 
     async send(threadId: string, input: NewMessage, sender: Caller): Promise<SentMessage> {
       const thread = await getFree(threadId, sender);
+      const isClaude = thread.agent === "claude";
+      if (isClaude ? input.agent_model : wantsModel(input)) {
+        throw new ModelChoiceError(`This thread works with ${agentNames[thread.agent]}, and it keeps its agent. Name its model with ${isClaude ? "model" : "agent_model"}.`);
+      }
       const { data, error } = await client.rpc("send_message", {
         p_thread_id: threadId,
         p_message: input.message,
         p_actor_kind: sender.kind,
         p_actor_id: sender.kind === "bot" ? sender.id : null,
-        ...choiceArgs(changedChoice(choiceOf(thread), input)),
+        ...choiceArgs(isClaude ? changedChoice(choiceOf(thread), input) : null),
+        p_agent_model: input.agent_model ?? null,
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,
       });

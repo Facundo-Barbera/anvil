@@ -2,7 +2,6 @@ import type { Attachment, ThreadPart } from "@anvil/protocol";
 import type { UIMessage } from "ai/ui";
 import type { ThreadDetail } from "@/lib/delegation/sources";
 import { attachmentsOf } from "@/lib/threads/prompt";
-import type { ModelUse } from "@/lib/threads/types";
 import type { listParts } from "@/lib/threads/parts";
 import type { FilesToView } from "@/lib/files";
 import { usedInWords } from "../format";
@@ -76,15 +75,15 @@ export const sentOf = ({ sent, state }: ThreadDetail, files: FilesToView): Threa
     parts: [{ type: "text", text: message }, ...filesOf(attachments, files)],
   }));
 
-// What the agent of a turn used. Its helpers do not say their effort, and the details show them.
-function usedIn(used: ModelUse[], version: number) {
-  const own = used.filter(({ turn, effort }) => turn === version && effort);
+// What the agent of a turn used. The helpers of Claude do not say their effort, and the details show them.
+function usedIn({ used, agent }: Pick<ThreadDetail, "used" | "agent">, version: number) {
+  const own = used.filter(({ turn, effort }) => turn === version && (effort || agent !== "claude"));
   const words = own.map((use) => usedInWords(use) + (use.fast_refused ? `, fast mode not ${use.fast_refused === "not_said" ? "confirmed" : "given"}` : ""));
   return words.length ? words.join(", then ") : undefined;
 }
 
 export function messagesOf(
-  { id, history, prompt, turns, used }: ThreadDetail,
+  { id, history, prompt, turns, used, agent }: ThreadDetail,
   rows: Awaited<ReturnType<typeof listParts>>,
   files: FilesToView,
 ): ThreadMessage[] {
@@ -95,7 +94,7 @@ export function messagesOf(
     if (action === "start") {
       const parts = turnOf(version);
       const turn = turns.find((item) => item.version === version);
-      return parts.length ? turnMessage(version, parts, { ms: turn?.ms ?? undefined, used: usedIn(used, version) }) : null;
+      return parts.length ? turnMessage(version, parts, { ms: turn?.ms ?? undefined, used: usedIn({ used, agent }, version) }) : null;
     }
     if (action === "finish") {
       const response = String(detail.response);

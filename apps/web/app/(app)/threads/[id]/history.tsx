@@ -1,3 +1,4 @@
+import { agentNames, type Agent } from "@anvil/protocol";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Timeline, TimelineItem } from "@anvil/ui/timeline";
 import {
@@ -38,7 +39,7 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [OctagonX, "Failed"],
-  withdraw: [Undo2, "removed the message before Claude read it"],
+  withdraw: [Undo2, "removed the message before the agent read it"],
   requeue: [Clock, "The machine stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };
@@ -46,12 +47,12 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
 const wasStopped = ({ action, detail }: HistoryItem) =>
   action === "fail" && (detail.failure as { code?: string } | undefined)?.code === "stopped_by_owner";
 
-function noteOf({ action, detail }: HistoryItem) {
+function noteOf({ action, detail }: HistoryItem, agent: Agent) {
   if (action === "approve") return detail.note;
   if (action === "cancel") return detail.reason;
   if (action === "fail" || action === "requeue") {
     const { message, account, detail: said } = (detail.failure ?? {}) as { message?: string; account?: string; detail?: string };
-    return account ? `Claude account ${account}: ${said}` : message;
+    return account ? `${agentNames[agent]} account ${account}: ${said}` : message;
   }
   if (action === "request_changes") {
     return ((detail.comments ?? []) as { text: string }[]).map(({ text }) => text).join("\n");
@@ -72,11 +73,11 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
     const version = Number(entry.detail.plan_version);
     return <Link href={`/plans/${thread.id}?version=${version}`} className="target">Plan version {version}</Link>;
   }
-  const note = wasStopped(entry) ? null : noteOf(entry);
+  const note = wasStopped(entry) ? null : noteOf(entry, thread.agent);
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
-function Now({ thread: { state, silentMs, startSeconds, noRoom, outOfLimit } }: { thread: ThreadDetail }) {
+function Now({ thread: { agent, state, silentMs, startSeconds, noRoom, outOfLimit } }: { thread: ThreadDetail }) {
   if (state === "running") {
     return silentMs === null ? (
       <TimelineItem time="Now" icon={Play} title="Working" />
@@ -87,7 +88,7 @@ function Now({ thread: { state, silentMs, startSeconds, noRoom, outOfLimit } }: 
   if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
   if (outOfLimit) {
     return (
-      <TimelineItem time="Now" icon={Hourglass} title={`Waiting, the Claude account ${outOfLimit.name} is out of limit`}>
+      <TimelineItem time="Now" icon={Hourglass} title={`Waiting, the ${agentNames[agent]} account ${outOfLimit.name} is out of limit`}>
         <p className="text-sm text-muted-foreground">Until {until(outOfLimit.until)}</p>
       </TimelineItem>
     );

@@ -21,7 +21,7 @@ const states = {
 export const machineView = z.object({
   month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional(),
   by: z.string().max(40).default("mine"),
-  // The id of a Claude account.
+  // The id of an account.
   account: z.union([z.literal("all"), z.uuid()]).default("all"),
   state: z.enum(Object.keys(states) as (keyof typeof states)[]).default("all"),
   search: z.string().trim().max(100).default(""),
@@ -39,8 +39,8 @@ export type Machine = Costs & {
   thread_id: string;
   title: string;
   asked_by: string;
-  // The name of the one it used last.
-  claude_account: string;
+  // The name of the one it used last. Null when OpenCode worked without one.
+  claude_account: string | null;
   runs_on: string;
   state: "starting" | "running" | "stopping" | "stopped" | "destroyed";
   thread_state: string;
@@ -68,13 +68,14 @@ type AccountUse = {
   input_tokens: number;
   cached_tokens: number;
   output_tokens: number;
-  // What its calls would cost at the API. This and the rest of the money for Claude is an estimate.
+  // What its calls would cost at the API. For Claude it is an estimate, and OpenCode says it.
   model_usd: number;
 };
 
 // The calls of one model for one account. Null dollars are for a model whose price anvil does not know.
 type ModelTotals = {
-  account: string;
+  // Null for the free models of OpenCode without an account.
+  account: string | null;
   account_name: string;
   model: string;
   fast: boolean;

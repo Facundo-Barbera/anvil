@@ -1,6 +1,6 @@
 # anvil worker
 
-Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
+Runs one thread on one ARM machine: gets its work from anvil, runs the agent, which is Claude Code or OpenCode, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
 Between turns it asks the database every 2 seconds whether there is something for it (`worker_beat`), and takes a follow-up from `/api/worker/next` as soon as it arrives. Heartbeats and what the agent writes also go to the database (`worker_progress`), with a key that opens only those functions and only for this thread, and that ends when another machine starts for it. Web, whose computing time is limited, is asked only for what it alone can do, and whenever the database has no good answer. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
 
@@ -54,11 +54,11 @@ A machine that was started only to save says how it ended. A failure is in `mach
 People and bots can write to a thread at any time. Web keeps every message in `thread_messages`, and it stays undelivered until the worker reports that the agent read it.
 
 1. The grant of a turn has the messages that wait, and every heartbeat, one every 5 seconds, says when there are new ones.
-2. `src/agent.ts` gives them to Claude Code with streaming input, the way the Agent SDK supports for a session that is running. Claude Code reads them between two steps. Nothing is interrupted.
+2. `src/claude.ts` gives them to Claude Code with streaming input, the way the Agent SDK supports for a session that is running. Claude Code reads them between two steps. Nothing is interrupted.
 3. Each message has its own id in the conversation. `src/inbox.ts` counts it as read when that id is in the stored conversation, and the next heartbeat reports it. The conversation is stored after every entry for this (`sessionStoreFlush: "eager"`).
 4. Before the agent ends, the worker asks for messages once more. One that arrives later starts the next turn, in the database transaction that ends this one (`continue_after_turn`).
 
-Whoever wrote a message can want it back (`remove_message`). One that no worker got is removed in the database. For one that a worker has, a heartbeat names it, and the worker asks every 2 seconds while the agent has something to read. The worker takes it out of the queue of Claude Code with `cancelAsyncMessage`, which the Agent SDK has and its types do not list, and reports it as removed. Claude Code can answer no and still drop a message that had just arrived, so `src/agent.ts` also follows its `command_lifecycle` events. If the agent read it first, it is reported as read, and that stays.
+Whoever wrote a message can want it back (`remove_message`). One that no worker got is removed in the database. For one that a worker has, a heartbeat names it, and the worker asks every 2 seconds while the agent has something to read. The worker takes it out of the queue of Claude Code with `cancelAsyncMessage`, which the Agent SDK has and its types do not list, and reports it as removed. Claude Code can answer no and still drop a message that had just arrived, so `src/claude.ts` also follows its `command_lifecycle` events. If the agent read it first, it is reported as read, and that stays.
 
 If the worker or its machine is lost in between, the next turn gets the same messages again and first looks for their ids in the conversation, so the agent gets each one once.
 
@@ -67,6 +67,19 @@ A part `data-message` in the progress marks where the agent read a message, and 
 ## What the model took
 
 `src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written to the cache, written and thought, the effort that Claude Code applied, whether it answered in fast mode and why not, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
+
+OpenCode has no such stream, so for it the worker records what each turn reports: its tokens, and its cost in USD from `usage_update`.
+
+## Agents
+
+`src/agent.ts` runs a turn and knows no agent. What one can do is the `AgentRuntime` of `src/runtime.ts`, with two of them:
+
+- **Claude Code** (`src/claude.ts`), through the Agent SDK. It is the default.
+- **OpenCode** (`src/opencode.ts`), which runs as `opencode acp` and speaks the Agent Client Protocol over stdio. Its models are the `configOptions` of the session. A message that arrives while it works goes in with `_session/steering`, and if it does not have that, the prompt is cancelled and asked again with the message. `src/opencode-events.ts` turns what it reports into the same events as those of Claude.
+
+OpenCode starts with a home of its own, without a login that somebody left there, and with the key of the account only if there is one. At the end of a turn `src/opencode-database.ts` makes a safe copy of its SQLite database, which goes to S3 with the files of the thread, so the next machine goes on with the same session.
+
+The tools of anvil are a local MCP server named `anvil` (`src/tool-server.ts`): HTTP on `127.0.0.1`, with a token for each turn. Both agents use it.
 
 ## Planning turns
 
@@ -132,7 +145,7 @@ In every case the turn is queued again with the code `machine_lost`, at most twi
 
 The same file sets how the agent works: 10 minutes for a Bash command and up to 60 if it asks, and at most 16,000 characters of its output in the conversation. Longer output goes to a file.
 
-The model, its effort and fast mode are not in it, because each thread has its own. The grant of a turn names them, a message can change them in the middle of one, and `src/agent.ts` gives them to Claude Code. A worker says `choices` when it asks for work. One that does not is from before them: anvil leaves it only the turns it can do, Opus or Sonnet in medium.
+The model, its effort and fast mode are not in it, because each thread has its own. The grant of a turn names them, a message can change them in the middle of one, and `src/claude.ts` gives them to Claude Code. A worker says `choices` when it asks for work. One that does not is from before them: anvil leaves it only the turns it can do, Opus or Sonnet in medium.
 
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
 

@@ -56,10 +56,11 @@ function headOf(flow: FlowPreview, group: FlowPreview["steps"]) {
   return branches > 1 ? { icon: Merge, words: `Join: ${branches} branches come together` } : { icon: ArrowDown, words: "One step" };
 }
 
-type Props = { flow: FlowPreview; work: Chosen; models: ChangedModels; onChange: (models: ChangedModels) => void };
+// `openCode` is its model in words, when OpenCode does the work. Then every step uses that one.
+type Props = { flow: FlowPreview; work: Chosen; openCode?: string; models: ChangedModels; onChange: (models: ChangedModels) => void };
 
 // The recipe that is going to run: its name and version, its steps as a graph, and the model of each one, to change.
-export function FlowToRun({ flow, work, models, onChange }: Props) {
+export function FlowToRun({ flow, work, openCode, models, onChange }: Props) {
   const section = useRef<HTMLElement>(null);
   const [chosen, setChosen] = useState<string>();
   useEffect(() => section.current?.focus(), []);
@@ -75,6 +76,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
   }
 
   function modelWords(id: string) {
+    if (openCode) return openCode;
     const { model, effort, fast } = usable(modelOf(id), flow.noCredits);
     return `${facts[model].name}, ${effort}${fast ? ", fast" : ""}`;
   }
@@ -138,7 +140,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
                           {models[id] && <StatusBadge icon={Pencil}>Changed</StatusBadge>}
                           <StatusBadge icon={icon}>{words}</StatusBadge>
                           {kind === "agent" &&
-                            (flow.changedVersion === null ? (
+                            (openCode || flow.changedVersion === null ? (
                               <span className="text-sm">{modelWords(id)}</span>
                             ) : (
                               <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} className="max-w-full bg-tint text-foreground" />
@@ -153,7 +155,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
           })}
         </ol>
       )}
-      {flow.changedVersion === null && <p className="text-sm text-muted-foreground">Somebody edited this recipe, so its models are changed in its script, in Flows.</p>}
+      {!openCode && flow.changedVersion === null && <p className="text-sm text-muted-foreground">Somebody edited this recipe, so its models are changed in its script, in Flows.</p>}
     </section>
   );
 }

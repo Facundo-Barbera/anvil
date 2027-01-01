@@ -1,9 +1,10 @@
 import { serverPages } from "@anvil/protocol";
-import { CircleCheck, KeyRound, LockKeyhole, ScrollText, Send, Server, Settings, UserRound } from "lucide-react";
+import { Bot, CircleCheck, KeyRound, LockKeyhole, ScrollText, Send, Server, Settings, UserRound } from "lucide-react";
 
 export const sections = [
   { id: "general", href: "/settings", label: "General", icon: Settings },
   { id: "claude", href: "/settings/claude", label: "Claude accounts", icon: UserRound },
+  { id: "opencode", href: "/settings/opencode", label: "OpenCode accounts", icon: Bot },
   { id: "secrets", href: "/settings/secrets", label: "Secrets", icon: LockKeyhole },
   { id: "tokens", href: "/settings/tokens", label: "Bots and tokens", icon: KeyRound },
   { id: "write", href: "/settings/write", label: "Projects and write access", icon: Send },

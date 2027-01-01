@@ -1,5 +1,5 @@
 import "server-only";
-import { ModelChoiceError, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
+import { ModelChoiceError, readChoice, wantedAgent, type StoredChoice, type WantedAgent, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
 import { activeRecipes, answerWait, call, listedRecordsOf, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
 import { relaunchStep } from "@/lib/recipes/relaunch";
@@ -7,14 +7,14 @@ import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, u
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE } from "@/lib/threads/choice";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
-import { accountId } from "./claude-accounts";
+import { accountId, type NamedAccounts } from "./claude-accounts";
 import { ToolError } from "./errors";
 import { runUrl, threadUrl } from "./links";
 import { needsEveryProject, reaches } from "./scope";
 import { findProject } from "./threads";
 
 type Listed = Shown & RecipeRun;
-type Shown = StoredChoice & Pick<RecipeRun, "id" | "recipe" | "version" | "state" | "state_version" | "outputs" | "failure" | "follow"> & { project: { name: string }; claude_account: { name: string } | null };
+type Shown = StoredChoice & Pick<RecipeRun, "id" | "recipe" | "version" | "state" | "state_version" | "outputs" | "failure" | "follow" | "agent" | "agent_model"> & { project: { name: string }; claude_account: { name: string } | null };
 
 async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   try {
@@ -38,8 +38,11 @@ function present(run: Shown, records: RecipeRecord[]) {
     state_version: run.state_version,
     outputs: run.outputs,
     failure: run.failure,
-    claude_account: run.claude_account?.name ?? null,
+    claude_account: run.agent === "opencode" ? null : (run.claude_account?.name ?? null),
     model: readChoice(run),
+    agent: run.agent,
+    agent_model: run.agent_model,
+    opencode_account: run.agent === "opencode" ? (run.claude_account?.name ?? null) : null,
     follow: run.follow,
     waits: records.flatMap((record) => {
       const { options } = record;
@@ -170,12 +173,13 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; follow: boolean; idempotencyKey?: string }) {
-    const { id: projectId } = await findProject(bot, input.project);
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; accounts: NamedAccounts; wanted: WantedModel & WantedAgent; follow: boolean; idempotencyKey?: string }) {
+    const { id: projectId, agent: ofProject } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
     const { inputs, wanted, follow, idempotencyKey, version = recipe.latest_version } = input;
-    const claudeAccountId = await accountId(bot, input.claudeAccount);
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, follow, idempotencyKey }));
+    const agent = await translated((async () => wantedAgent(wanted))());
+    const claudeAccountId = await accountId(bot, agent.agent ?? ofProject, input.accounts);
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, agent, follow, idempotencyKey }));
     return get(bot, run.id);
   },
 

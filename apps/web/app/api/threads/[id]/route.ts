@@ -45,7 +45,7 @@ export async function POST(request: Request, { params }: Context) {
     }
     if (input.action === "remove") return { answer: await threadCore().remove(id, input.message, owner.id) };
     if (input.action === "place") return void (await threadCore().place(id, input.place, { kind: "owner", id: owner.id }));
-    const { message, model, effort, fast, attachments, key } = input;
-    return continueThread(owner.id, id, { prompt: message, model, effort, fast, attachments, idempotency_key: key });
+    const { message, model, effort, fast, agent_model, attachments, key } = input;
+    return continueThread(owner.id, id, { prompt: message, model, effort, fast, agent_model, attachments, idempotency_key: key });
   });
 }

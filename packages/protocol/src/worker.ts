@@ -1,3 +1,4 @@
+import type { AgentModel } from "./agents.js";
 import type { Direct } from "./direct.js";
 import type { Environment } from "./environment.js";
 import type { Effort, Model } from "./models.js";
@@ -22,6 +23,8 @@ export type SecretCredentials = {
   sessionToken: string;
 };
 
+export type SecretGrant = { secretId: string; region: string; credentials: SecretCredentials };
+
 export type Attachment = { id: string; name: string; type: string; size: number };
 
 export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
@@ -34,6 +37,8 @@ export type TurnMessage = {
   model: Model | null;
   effort?: Effort | null;
   fast?: boolean | null;
+  // The same for an agent other than Claude, by its own id.
+  agentModel?: string | null;
   attachments: AttachedFile[];
   offered: boolean;
   // Somebody wants it back, if the agent did not read it yet.
@@ -81,7 +86,10 @@ export type TurnGrant = Grant & {
   repository: RepositoryGrant | null;
   // Whose thread it is, for the folder of the turbo cache. An earlier website does not say.
   ownerId?: string;
-  claude: { secretId: string; region: string; credentials: SecretCredentials };
+  // Null when another agent does the work.
+  claude: SecretGrant | null;
+  // OpenCode does the work. Without a key it has its free models, and without a model it takes its own default.
+  opencode?: { key: SecretGrant | null; model: string | null };
   // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
   secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
   // What anvil itself gives the commands of this turn, hidden like a secret. An earlier website sends none.
@@ -127,7 +135,12 @@ export interface ModelCall {
   waitMs: number;
   totalMs: number;
   endedAt: string;
+  // In USD, when the agent says what it cost. Claude does not, and its calls are estimated from the prices.
+  costUsd?: number;
 }
+
+// The models that the agent of the thread offers on this account.
+export type OfferedModels = { models: AgentModel[] };
 
 export type ModelCalls = { from: number; calls: ModelCall[] };
 
@@ -169,7 +182,7 @@ export type Failure = {
   code: FailureCode;
   message: string;
   resetsAt?: string;
-  // The Claude account that is out of limit or whose session failed, and what Claude said.
+  // The account of the agent that is out of limit or whose session failed, and what the agent said.
   account?: string;
   detail?: string;
   workerEnd?: WorkerEnd;

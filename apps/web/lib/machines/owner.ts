@@ -18,7 +18,7 @@ function connected() {
   return current;
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "effort" | "fast" | "claude_account_id" | "attachments" | "idempotency_key">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "effort" | "fast" | "agent" | "agent_model" | "claude_account_id" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   const { router } = connected();
@@ -33,7 +33,7 @@ export async function launchThread(ownerId: string, task: Launch) {
 export async function continueThread(
   ownerId: string,
   threadId: string,
-  { prompt: message, ...rest }: Omit<Launch, "project_id" | "ask_first" | "claude_account_id">,
+  { prompt: message, ...rest }: Omit<Launch, "project_id" | "ask_first" | "agent" | "claude_account_id">,
 ) {
   const { router } = connected();
   await threadCore().send(threadId, { message, ...rest }, { kind: "owner", id: ownerId });
@@ -43,7 +43,8 @@ export async function continueThread(
 // A thread that waits because its account is out of limit starts at once with another one.
 export async function changeAccount(ownerId: string, threadId: string, accountId: string) {
   const { router } = connected();
-  await chooseClaudeAccount(ownerId, { thread: threadId }, accountId);
+  const { agent } = await ownThread(ownerId, threadId);
+  await chooseClaudeAccount(ownerId, { thread: threadId }, accountId, agent);
   after(() => router.dispatch());
 }
 

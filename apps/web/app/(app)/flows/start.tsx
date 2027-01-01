@@ -1,6 +1,6 @@
 "use client";
 
-import type { ModelChoice as Chosen } from "@anvil/protocol";
+import type { Agent, ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
@@ -16,6 +16,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { accountOf } from "@/lib/claude/account-of";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
+import { AgentChoice, offeredOn, OpenCodeModel } from "../agent-choice";
 import { ClaudeChoice } from "../claude-choice";
 import { ModelChoice, usable } from "../model-choice";
 import { every } from "../ask";
@@ -114,10 +115,12 @@ function inputsOf(fields: InputField[], valueOf: (field: InputField) => unknown)
 
 const ANOTHER = "";
 
-type StartFormProps = { recipe: Offered; project: Project } & Pick<StartOptions, "pushed" | "accounts">;
+type StartFormProps = { recipe: Offered; project: Project } & Pick<StartOptions, "pushed" | "accounts" | "offered">;
 
-function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
-  const [claudeAccountId, setAccount] = useState<string>();
+function StartForm({ recipe, project, pushed, accounts, offered }: StartFormProps) {
+  const [agent, setAgent] = useState<Agent>(project.agent);
+  const [chosenAccount, setAccount] = useState<string>();
+  const [agentModel, setAgentModel] = useState<string | null>(null);
   const [choice, setChoice] = useState<Chosen>();
   const { start, forms, write } = useRuns();
   const { go } = useGoing();
@@ -140,7 +143,10 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
   const byHand = picked ? [] : taken.filter(({ required }) => required);
   const needed = [...byHand, ...shown.filter(({ required }) => required)];
   const extra = shown.filter(({ required }) => !required);
-  const account = accounts.find(({ id }) => id === claudeAccountId) ?? accountOf(accounts, project.name);
+  // One that was chosen for the other agent does not count.
+  const claudeAccountId = accounts[agent].find(({ id }) => id === chosenAccount)?.id;
+  const account = accounts[agent].find(({ id }) => id === claudeAccountId) ?? accountOf(accounts[agent], project.name);
+  const savedModel = project.agent === "opencode" ? project.agentModel : null;
   const noCredits = account?.no_usage_credits;
   const control = (field: InputField) => <Control key={field.name} field={field} value={valueOf(field)} onChange={(value) => change({ [field.name]: value })} />;
 
@@ -150,7 +156,9 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
     const [first] = needed.length ? needed.filter(({ from }) => !from || from === "title") : [];
     const said = first && inputs[first.name];
     const asked = Array.isArray(said) ? said.join("\n") : String(said ?? recipe.title);
-    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, choice: noCredits && (choice ?? project.choice).fast ? usable(choice ?? project.choice, noCredits) : choice })}`);
+    const model = noCredits && (choice ?? project.choice).fast ? usable(choice ?? project.choice, noCredits) : choice;
+    const uses = agent === "opencode" ? { agent, agent_model: agentModel ?? undefined } : { agent, choice: model };
+    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, ...uses })}`);
   }
 
   return (
@@ -169,14 +177,22 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
       )}
       {needed.map(control)}
       <div className="grid justify-items-start gap-1.5 text-sm font-medium">
+        <span>Agent</span>
+        <AgentChoice value={agent} onChange={setAgent} className="max-w-full bg-tint text-foreground" />
+      </div>
+      <div className="grid justify-items-start gap-1.5 text-sm font-medium">
         <span>Model</span>
-        <ModelChoice value={choice ?? project.choice} onChange={setChoice} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+        {agent === "opencode" ? (
+          <OpenCodeModel saved={savedModel} models={offeredOn(offered, account)} value={agentModel ?? savedModel} onChange={setAgentModel} className="max-w-full bg-tint text-foreground" />
+        ) : (
+          <ModelChoice value={choice ?? project.choice} onChange={setChoice} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+        )}
         <p className="font-normal text-muted-foreground">For every step whose script names no other one.</p>
       </div>
-      {accounts.length > 1 && (
+      {accounts[agent].length > 1 && (
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
-          <span>Claude account</span>
-          <ClaudeChoice accounts={accounts} project={project.name} value={claudeAccountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
+          <span>Account</span>
+          <ClaudeChoice agent={agent} accounts={accounts[agent]} project={project.name} value={claudeAccountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
         </div>
       )}
       {extra.length > 0 && <Disclosure title="More choices">{extra.map(control)}</Disclosure>}
@@ -194,12 +210,13 @@ type CardProps = {
   project: Project;
   pushed: StartOptions["pushed"];
   accounts: StartOptions["accounts"];
+  offered: StartOptions["offered"];
   open: Part | null;
   onOpen: (part: Part | null) => void;
   onDeleted: (deleted: Deleted) => void;
 };
 
-function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted }: CardProps) {
+function RecipeCard({ recipe, project, pushed, accounts, offered, open, onOpen, onDeleted }: CardProps) {
   const { turn } = useRuns();
   const [error, setError] = useState<string>();
   const on = recipe.name in project.active;
@@ -246,7 +263,7 @@ function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted
           </Button>
         )}
       </div>
-      {open === "start" && <StartForm recipe={recipe} project={project} pushed={pushed} accounts={accounts} />}
+      {open === "start" && <StartForm recipe={recipe} project={project} pushed={pushed} accounts={accounts} offered={offered} />}
       {open === "script" && <ScriptOf recipe={recipe} onDeleted={onDeleted} />}
     </Card>
   );
@@ -338,6 +355,7 @@ export function Start() {
           project={project}
           pushed={options.pushed}
           accounts={options.accounts}
+          offered={options.offered}
           open={open?.id === recipe.id ? open.part : null}
           onOpen={(part) => setOpen(part && { id: recipe.id, part })}
           onDeleted={(gone) => void deleted(gone)}

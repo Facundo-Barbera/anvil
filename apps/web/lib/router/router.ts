@@ -4,14 +4,14 @@ import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
-import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
+import { agentNames, defaultAgent, defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import { passingReason } from "@/lib/passing";
 import { checksAnvil } from "@/lib/plans/last-check";
 import type { TurnPlans } from "@/lib/plans/turns";
-import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
+import { readJournal, readModelCalls, readOfferedModels, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "@/lib/servers";
 import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
@@ -38,8 +38,8 @@ import type {
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
-import type { ClaudeSecretAccess, ThreadStorageAccess, TurnSecretAccess } from "./aws";
-import { CLAUDE_ACCOUNTS_URL } from "@/lib/mcp/links";
+import type { AccountSecretAccess, ThreadStorageAccess, TurnSecretAccess } from "./aws";
+import { accountsUrl } from "@/lib/mcp/links";
 import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
 
 const MINUTE = 60_000;
@@ -56,7 +56,7 @@ type RouterOptions = {
   release: Boot["release"];
   queue: ThreadQueue;
   machines: MachinesControl;
-  claude: ClaudeSecretAccess;
+  accounts: AccountSecretAccess;
   secrets: TurnSecretAccess;
   storage: ThreadStorageAccess;
   artifacts: ArtifactStore;
@@ -152,7 +152,7 @@ export function createRouter({
   release,
   queue,
   machines,
-  claude,
+  accounts,
   secrets,
   storage,
   artifacts,
@@ -302,12 +302,20 @@ export function createRouter({
           id,
           text: withFiles(message, attachments),
           ...told,
+          agentModel: stored.agent_model,
           attachments: await fileLinks(attachments),
           offered: offered_at !== null,
           removing: removing_at !== null && delivered_at === null,
         };
       }),
     );
+
+  // What the worker gets in on, and with that which agent does the work.
+  async function accountFor({ id, agent, agentModel, account }: RunningThread): Promise<Pick<TurnGrant, "claude" | "opencode">> {
+    if (agent === "opencode") return { claude: null, opencode: { key: account && (await accounts.grant(id, account.secret_arn)), model: agentModel } };
+    if (!account) throw new Error("The turn has no Claude account");
+    return { claude: await accounts.grant(id, account.secret_arn) };
+  }
 
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
     const ticket = workerToken({ threadId: thread.id, stateVersion: thread.stateVersion });
@@ -346,14 +354,14 @@ export function createRouter({
         ownerId: thread.ownerId,
         workerToken: ticket,
         storage: files,
-        claude: await claude.grant(thread.id, thread.claude.secret_arn),
+        ...(await accountFor(thread)),
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
         variables: await testSession(thread),
       };
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
-        message: "The machine could not get access to the Claude token, the secrets or the attached files",
+        message: "The machine could not get access to the account of its agent, the secrets or the attached files",
       });
       return null;
     }
@@ -465,6 +473,16 @@ export function createRouter({
     return answer({ ok: true });
   }
 
+  // The models that the agent of the thread offers, for who chooses one later.
+  async function models(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket) return unauthorized();
+    const found = readOfferedModels(await readBody(request));
+    if (!found) return answer({ code: "invalid_input" }, 400);
+    await queue.offers(ticket.threadId, ticket.stateVersion, found.models);
+    return answer({ ok: true });
+  }
+
   async function leave(request: Request) {
     const ticket = tickets.readAny(bearer(request.headers));
     if (!ticket) return unauthorized();
@@ -510,24 +528,34 @@ export function createRouter({
     return answer({ ok: true });
   }
 
-  // Only what is about the Claude account of the turn is told to it, and the thread then says which one it is.
+  // Only what is about the account of the turn is told to it, and the thread then says which one it is.
   async function failureOf(threadId: string, stateVersion: number, failure: Failure): Promise<Failure> {
     const { code, message, resetsAt } = failure;
     const detail = message.replace(/\.$/, "");
     if (code !== "rate_limited" && code !== "session_failed") return failure;
-    const { name: account } = await queue.claudeOf(threadId, stateVersion);
+    const [turn, current] = await Promise.all([queue.accountOf(threadId, stateVersion), queue.current(threadId)]);
+    const agent = current?.agent ?? defaultAgent;
+    const name = agentNames[agent];
+    if (!turn) {
+      // Only OpenCode works without an account.
+      const why = code === "session_failed" ? "needs an account for this model" : "has no free use left now";
+      return { code, detail, message: `${name} ${why}: ${detail}. Add an account at ${accountsUrl(agent)}, or continue this thread with another model: agent_model in reply.` };
+    }
+    const account = turn.name;
+    const other = `${agent}_account in reply`;
     if (code === "session_failed") {
       await queue.reportClaude(threadId, stateVersion, "session_failed", detail);
+      const [refused, stored] = agent === "claude" ? ["session", "token"] : ["key", "key"];
       return {
         code, account, detail,
-        message: `Claude refused the session of the Claude account "${account}": ${detail}. The owner has to store a new token for it at ${CLAUDE_ACCOUNTS_URL}. Or continue this thread with another account: claude_account in reply.`,
+        message: `${name} refused the ${refused} of the ${name} account "${account}": ${detail}. The owner has to store a new ${stored} for it at ${accountsUrl(agent)}. Or continue this thread with another account: ${other}.`,
       };
     }
     const until = pauseEnd(resetsAt);
     await queue.reportClaude(threadId, stateVersion, "out_of_limit", detail, until);
     return {
       code, account, detail, resetsAt: until.toISOString(),
-      message: `The Claude account "${account}" is out of limit until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC, and its threads wait until then. To go on now, continue this thread with another account: claude_account in reply. Claude said: ${detail}`,
+      message: `The ${name} account "${account}" is out of limit until ${until.toISOString().slice(0, 16).replace("T", " ")} UTC, and its threads wait until then. To go on now, continue this thread with another account: ${other}. ${name} said: ${detail}`,
     };
   }
 
@@ -600,5 +628,6 @@ export function createRouter({
     finish,
     leave,
     journal,
+    models,
   };
 }

@@ -1,0 +1,6 @@
+#!/bin/bash
+# The shell of OpenCode. Every command gets its own processes, so it does not see the one of OpenCode, which has its key.
+unset "${!OPENCODE_@}" "${!XDG_@}"
+if [ -n "${ANVIL_BEFORE_COMMAND:-}" ]; then . "$ANVIL_BEFORE_COMMAND"; fi
+unset ANVIL_BEFORE_COMMAND
+exec bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent -- /bin/bash "$@"

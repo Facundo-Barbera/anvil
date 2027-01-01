@@ -221,6 +221,14 @@ Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the 
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
+## OpenCode
+
+OpenCode can do the work of a thread instead of Claude. Claude is the default. A project chooses in Settings, OpenCode accounts, under Projects, and a thread, a flow or a step of a flow can name another agent: on the screen, or with `agent` and `agent_model` over MCP. A thread keeps its agent, because one cannot go on with the conversation of the other.
+
+Without an account OpenCode uses its free models, and nothing has to be set up. For the others, create an API key at https://opencode.ai/auth and add it in Settings, OpenCode accounts, or with `add_opencode_account`. Each key is a secret of its own, `anvil/opencode-accounts/<id>`, handled like the token of a Claude account.
+
+The models are those that OpenCode offers in its session, kept for each account in `agent_models`, so they show after the first thread. OpenCode says itself what a call costs, in USD, and `model_calls.cost_usd` has it. The version of OpenCode and its checksum are in `apps/worker/scripts/opencode.sh`. A machine from an older image installs it before its first turn with OpenCode.
+
 ## Secrets
 
 Settings, Secrets has what commands of a person's threads get as environment variables, for every project or for one. One of a project wins over one with the same name for every project. A project belongs to one person, so two people have their own secrets for the same repository.

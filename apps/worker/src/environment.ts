@@ -94,6 +94,8 @@ export function agentEnvironment(
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+    // A tool of anvil can be silent for an hour, such as wait_process.
+    CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "0",
     ...(secretsFile ? { CLAUDE_ENV_FILE: secretsFile } : {}),
   };
 }

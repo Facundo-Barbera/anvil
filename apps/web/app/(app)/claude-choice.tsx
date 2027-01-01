@@ -1,3 +1,4 @@
+import { agentNames, type Agent } from "@anvil/protocol";
 import { Choice } from "@anvil/ui/choice";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { CircleCheck, CircleX, Hourglass } from "lucide-react";
@@ -20,10 +21,10 @@ const noteOf = ({ state, until: reset, is_default }: ClaudeAccount) => {
 
 export const accountOptions = (accounts: ClaudeAccount[]) => accounts.map((account) => ({ value: account.id, label: account.name, note: noteOf(account) }));
 
-type Props = { accounts: ClaudeAccount[]; project?: string; value: string | undefined; onChange: (id: string) => void; className?: string };
+type Props = { agent: Agent; accounts: ClaudeAccount[]; project?: string; value: string | undefined; onChange: (id: string) => void; className?: string };
 
 // Shows the account of the project until another one is chosen. With one account there is nothing to choose.
-export function ClaudeChoice({ accounts, project, value, onChange, className }: Props) {
+export function ClaudeChoice({ agent, accounts, project, value, onChange, className }: Props) {
   if (accounts.length < 2) return null;
-  return <Choice label="Claude account" value={value ?? accountOf(accounts, project)?.id} onChange={onChange} options={accountOptions(accounts)} className={className} />;
+  return <Choice label={`${agentNames[agent]} account`} value={value ?? accountOf(accounts, project)?.id} onChange={onChange} options={accountOptions(accounts)} className={className} />;
 }

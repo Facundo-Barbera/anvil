@@ -1,5 +1,5 @@
 import "server-only";
-import { ModelChoiceError, type WantedModel } from "@anvil/protocol";
+import { defaultAgent, ModelChoiceError, wantedAgent, type Agent, type WantedAgent, type WantedModel } from "@anvil/protocol";
 import type { ArtifactPage } from "@/lib/artifacts";
 import { chooseClaudeAccount } from "@/lib/claude/accounts";
 import { decidePlan, type Decision } from "@/lib/delegation/decide";
@@ -19,7 +19,7 @@ import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "@/lib/threads/types";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
-import { accountId, accountWork } from "./claude-accounts";
+import { accountId, accountWork, type NamedAccounts } from "./claude-accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
 import { WRITE_ACCESS_URL } from "./links";
 import { needsEveryProject, reaches } from "./scope";
@@ -30,8 +30,8 @@ type NewThread = {
   project?: string;
   access?: ThreadAccess;
   planFirst?: boolean;
-  wanted: WantedModel;
-  claudeAccount?: string;
+  wanted: WantedModel & WantedAgent;
+  accounts: NamedAccounts;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
 };
@@ -79,6 +79,8 @@ function present(thread: ListedThread) {
     settled: thread.settled_at !== null,
     machine: thread.machine_report ?? null,
     failure: thread.failure?.message ?? null,
+    agent: thread.agent,
+    agentModel: thread.agent_model,
     choice: choiceOf(thread),
     used: used.filter(({ turn }) => turn === used.at(-1)?.turn),
     claude: thread.claude && { name: thread.claude.name, state: thread.claude.state, until: thread.claude.until },
@@ -91,13 +93,13 @@ export type BotThread = ReturnType<typeof present>;
 const actor = (bot: BotIdentity): Actor => ({ kind: "bot", id: bot.id });
 
 export async function findProject(bot: BotIdentity, name: string) {
-  let visible = adminClient().from("projects").select("id, name, repository").eq("owner_id", bot.ownerId).is("access_lost_at", null);
+  let visible = adminClient().from("projects").select("id, name, repository, agent").eq("owner_id", bot.ownerId).is("access_lost_at", null);
   if (bot.projectIds) visible = visible.in("id", bot.projectIds);
   const { data, error } = await visible
     .ilike(name.includes("/") ? "repository" : "name", name.replace(/[\\%_]/g, "\\$&"))
     .order("created_at")
     .limit(1)
-    .maybeSingle<{ id: string; name: string; repository: string | null }>();
+    .maybeSingle<{ id: string; name: string; repository: string | null; agent: Agent }>();
   if (error) throw new Error(`Loading the project failed: ${error.code}`);
   if (!data) throw new ToolError("project_not_found", `There is no project with the name or repository ${name}. list_projects shows them, and register_project adds one.`);
   return data;
@@ -229,6 +231,7 @@ export function botThreads() {
           `This bot has no write access to ${input.project}. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Access read still works.`,
         );
       }
+      const agent = await translated((async () => wantedAgent(input.wanted))());
       const thread = await translated(
         core.create(
           {
@@ -239,7 +242,8 @@ export function botThreads() {
             access,
             ask_first: input.planFirst,
             ...input.wanted,
-            claude_account_id: await accountId(bot, input.claudeAccount),
+            ...agent,
+            claude_account_id: await accountId(bot, agent.agent ?? project?.agent ?? defaultAgent, input.accounts),
             delivery: input.delivery,
             idempotency_key: input.idempotencyKey,
           },
@@ -331,10 +335,10 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string, wanted: WantedModel, idempotencyKey?: string, claudeAccount?: string) {
-      const account = await accountId(bot, claudeAccount);
-      await load(bot, threadId);
-      if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
+    async reply(bot: BotIdentity, threadId: string, message: string, wanted: WantedModel & Pick<WantedAgent, "agent_model">, idempotencyKey: string | undefined, accounts: NamedAccounts) {
+      const { agent } = await load(bot, threadId);
+      const account = await accountId(bot, agent, accounts);
+      if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account, agent));
       const sent = await translated(
         core.send(threadId, { message, ...wanted, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );

@@ -1,5 +1,5 @@
 import "server-only";
-import { efforts, ModelChoiceError, modelNames } from "@anvil/protocol";
+import { AGENT_MODEL, efforts, ModelChoiceError, modelNames } from "@anvil/protocol";
 import { z } from "zod";
 import { attachment } from "@/lib/artifacts";
 import { answer, isOwnPage } from "@/lib/http";
@@ -16,6 +16,8 @@ export const wantedModel = { model: z.enum(modelNames).optional(), effort: z.enu
 export const draft = z.object({
   message: z.string().trim().min(1),
   ...wantedModel,
+  // For a thread of OpenCode.
+  agent_model: z.string().regex(AGENT_MODEL).optional(),
   attachments: z.array(attachment),
 });
 

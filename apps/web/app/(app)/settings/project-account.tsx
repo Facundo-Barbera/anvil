@@ -1,14 +1,15 @@
 "use client";
 
+import { agentNames, type Agent } from "@anvil/protocol";
 import { Choice } from "@anvil/ui/choice";
 import { Notice } from "@anvil/ui/notice";
 import { useState } from "react";
 import { accountOf } from "@/lib/claude/account-of";
 import type { ClaudeAccount } from "@/lib/claude/accounts";
 import { accountOptions } from "../claude-choice";
-import { chooseClaude } from "./actions";
+import { chooseAccount } from "./actions";
 
-export function ProjectAccount({ id, name, accounts }: { id: string; name: string; accounts: ClaudeAccount[] }) {
+export function ProjectAccount({ id, name, agent, accounts }: { id: string; name: string; agent: Agent; accounts: ClaudeAccount[] }) {
   const saved = accountOf(accounts, name);
   const [chosen, setChosen] = useState<string>();
   const [error, setError] = useState<string>();
@@ -18,7 +19,7 @@ export function ProjectAccount({ id, name, accounts }: { id: string; name: strin
     setError(undefined);
     // The default one is not stored, so that the project goes on following it.
     const isDefault = accounts.find((account) => account.id === next)?.is_default;
-    const result = await chooseClaude(id, isDefault ? null : next).catch(() => ({ error: "anvil could not be reached. Try again." }));
+    const result = await chooseAccount(agent, id, isDefault ? null : next).catch(() => ({ error: "anvil could not be reached. Try again." }));
     setChosen(undefined);
     setError(result.error);
   }
@@ -27,7 +28,7 @@ export function ProjectAccount({ id, name, accounts }: { id: string; name: strin
   return (
     <div className="grid justify-items-start gap-2">
       <Choice
-        label={`Claude account of ${name}`}
+        label={`${agentNames[agent]} account of ${name}`}
         value={chosen ?? saved?.id}
         onChange={(next) => void choose(next)}
         options={accountOptions(accounts)}

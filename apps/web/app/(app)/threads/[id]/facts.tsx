@@ -1,3 +1,4 @@
+import { agentNames } from "@anvil/protocol";
 import { CopyText } from "@anvil/ui/copy-text";
 import { Facts } from "@anvil/ui/facts";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -7,13 +8,14 @@ import Link from "next/link";
 import type { DeliveryOutput, ThreadDetail } from "@/lib/delegation/sources";
 import { refusedInWords } from "@/lib/threads/fast-mode";
 import type { Pace } from "@/lib/threads/model-calls";
+import { modelInWords } from "../../agent-choice";
 import { Elapsed } from "../../elapsed";
 import { LossCard } from "../losses";
 import { settledBecause, until } from "../place";
 import { When } from "../when";
 import { AccountFacts } from "./claude-account";
 import type { ThreadView } from "./load";
-import { duration, fileSize, inWords, tokens, totalMs, usd, usedInWords } from "../format";
+import { duration, fileSize, tokens, totalMs, usd, usedInWords } from "../format";
 
 const access = { none: "no access", read: "can read", write: "can write" };
 
@@ -53,7 +55,7 @@ function whereItIs({ settledAt, settledBecause: because, snoozedUntil, pinned }:
 
 const seconds = (ms: number | null) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
 
-// What the last turn that asked Claude something really used.
+// What the last turn that asked a model something really used.
 function usedFacts({ used }: ThreadDetail) {
   const last = used.filter(({ turn }) => turn === used.at(-1)?.turn);
   if (!last.length) return [];
@@ -68,6 +70,12 @@ function usedFacts({ used }: ThreadDetail) {
       )),
     },
   ];
+}
+
+// What OpenCode said that its calls cost. Claude does not say it.
+function saidCost({ used }: ThreadDetail) {
+  const said = used.flatMap(({ cost_usd }) => cost_usd ?? []);
+  return said.length ? [{ label: "Model cost", value: usd(said.reduce((sum, cost) => sum + cost, 0)) }] : [];
 }
 
 // How much of the time was the model, and whether it wrote for long or only took long to begin.
@@ -87,9 +95,9 @@ function paceFacts(pace: Pace) {
   ];
 }
 
-type DetailsProps = { thread: ThreadDetail; cost: number; pace: Pace | null; accounts: ThreadView["accounts"] };
+type DetailsProps = { thread: ThreadDetail; cost: number; pace: Pace | null; accounts: ThreadView["accounts"]; models: ThreadView["models"] };
 
-export function Details({ thread, cost, pace, accounts }: DetailsProps) {
+export function Details({ thread, cost, pace, accounts, models }: DetailsProps) {
   const { id, state, turns, repository, pushed, latestPlan, planApproved } = thread;
   const last = turns.at(-1);
   return (
@@ -117,9 +125,11 @@ export function Details({ thread, cost, pace, accounts }: DetailsProps) {
           ...whereItIs(thread),
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
-          { label: "Claude account", value: <AccountFacts thread={thread} accounts={accounts} /> },
-          { label: "Next model", value: inWords(thread.choice) },
+          { label: "Agent", value: agentNames[thread.agent] },
+          { label: `${agentNames[thread.agent]} account`, value: <AccountFacts thread={thread} accounts={accounts} /> },
+          { label: "Next model", value: modelInWords(thread, models) },
           ...usedFacts(thread),
+          ...saidCost(thread),
           ...(pace ? paceFacts(pace) : []),
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },
           { label: "Created by", value: thread.createdByName },

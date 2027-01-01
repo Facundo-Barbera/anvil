@@ -32,9 +32,17 @@ type LocalState = {
   sequence: number;
   sessionId: string | null;
   incomplete: boolean;
+  // Of an agent whose conversation is in a database: the messages of the thread that it read, and what its session cost
+  // so far in USD.
+  read?: string[];
+  costUsd?: number;
 };
 
-type SessionMessage = { type: string; subtype?: string; session_id?: string };
+// Where an agent keeps its conversations, when that is a database in its home. copy says false when there is none.
+type Conversations = {
+  copy(file: string): Promise<boolean>;
+  place(file: string): Promise<void>;
+};
 
 export type Opened = {
   source: "fresh" | "disk" | "snapshot";
@@ -50,6 +58,7 @@ export class ThreadWorkspace {
   readonly #objects: ObjectStore;
   readonly #user: AgentUser | undefined;
   readonly #repository: RepositoryWorkspace | undefined;
+  readonly #conversations: Conversations;
   #state: LocalState = { sequence: 0, sessionId: null, incomplete: false };
 
   constructor(input: {
@@ -59,6 +68,7 @@ export class ThreadWorkspace {
     objects: ObjectStore;
     user?: AgentUser;
     repository?: RepositoryWorkspace;
+    conversations: Conversations;
   }) {
     this.#threadId = input.threadId;
     this.#cwd = input.cwd;
@@ -67,6 +77,7 @@ export class ThreadWorkspace {
     this.#objects = input.objects;
     this.#user = input.user;
     this.#repository = input.repository;
+    this.#conversations = input.conversations;
     this.sessionStore = new SpooledSessionStore(
       input.objects,
       `${threadPrefix(input.threadId)}transcripts/`,
@@ -97,13 +108,13 @@ export class ThreadWorkspace {
     return { source: "fresh", sessionId: null };
   }
 
-  async observe(message: SessionMessage) {
-    if (message.type === "system" && message.subtype === "mirror_error") {
-      await this.#writeState({ incomplete: true });
-    }
-    if (message.session_id && message.session_id !== this.#state.sessionId) {
-      await this.#writeState({ sessionId: message.session_id });
-    }
+  get state(): Readonly<LocalState> {
+    return this.#state;
+  }
+
+  async remember(change: Partial<Omit<LocalState, "sequence">>) {
+    const names = Object.keys(change) as (keyof typeof change)[];
+    if (names.some((name) => change[name] !== this.#state[name])) await this.#writeState(change);
   }
 
   // A turn is saved once, unless it went on after that.
@@ -111,10 +122,7 @@ export class ThreadWorkspace {
     if (this.#state.incomplete) {
       throw new Error("the session mirror lost entries; keep this disk");
     }
-    const { sessionId } = this.#state;
-    if (sessionId && !(await this.sessionStore.has(sessionId))) {
-      throw new Error("the session was never mirrored; set CLAUDE_CONFIG_DIR for the agent");
-    }
+    const { sessionId, read, costUsd } = this.#state;
     const saved = await readSnapshot(this.#objects, this.#threadId);
     if (saved?.turnId === turnId && !again) return saved;
 
@@ -123,6 +131,11 @@ export class ThreadWorkspace {
     await rm(bundles, { recursive: true, force: true });
     await mkdir(bundles, { mode: 0o700 });
     try {
+      const copy = join(bundles, "conversations.db");
+      const copied = await this.#conversations.copy(copy);
+      if (sessionId && !copied && !(await this.sessionStore.has(sessionId))) {
+        throw new Error("the session was never mirrored; set CLAUDE_CONFIG_DIR for the agent");
+      }
       const checkpoints = await createCheckpoint(
         this.#place,
         this.#repository?.base ?? null,
@@ -134,6 +147,8 @@ export class ThreadWorkspace {
         await this.#objects.putFile(key, bundle);
         uploaded.push({ ...checkpoint, key });
       }
+      const conversations = copied ? `${threadPrefix(this.#threadId)}conversations/${slot}.db` : null;
+      if (conversations) await this.#objects.putFile(conversations, copy);
       await this.sessionStore.flush();
 
       const sequence = Math.max(this.#state.sequence, saved?.sequence ?? 0) + 1;
@@ -148,6 +163,7 @@ export class ThreadWorkspace {
         savedAt: new Date().toISOString(),
         slot,
         checkpoints: uploaded,
+        ...(conversations ? { conversations, read, costUsd } : {}),
       };
       await this.#objects.put(
         snapshotKey(this.#threadId),
@@ -195,9 +211,17 @@ export class ThreadWorkspace {
       await restoreCheckpoint(this.#place, checkpoint, bundle);
       await rm(bundle);
     }
+    if (snapshot.conversations) {
+      await this.#objects.getFile(snapshot.conversations, bundle);
+      await chmod(bundle, 0o644);
+      await this.#conversations.place(bundle);
+      await rm(bundle);
+    }
     await this.#writeState({
       sequence: snapshot.sequence,
       sessionId: snapshot.sessionId,
+      read: snapshot.read,
+      costUsd: snapshot.costUsd,
     });
     await rm(marker);
   }

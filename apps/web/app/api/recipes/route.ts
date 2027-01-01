@@ -1,3 +1,4 @@
+import { AGENT_MODEL, agents } from "@anvil/protocol";
 import { z } from "zod";
 import { answer } from "@/lib/http";
 import { MARK, runsMark } from "@/lib/look";
@@ -18,7 +19,7 @@ export const GET = () => withTimes(async () => {
 
 const about = { projectId: z.uuid(), recipe: z.string() };
 const change = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()), claudeAccountId: z.uuid().optional(), ...wantedModel }),
+  z.object({ action: z.literal("start"), id: z.string().regex(/^run_[0-9a-f]{32}$/), ...about, inputs: z.record(z.string(), z.unknown()), claudeAccountId: z.uuid().optional(), agent: z.enum(agents).optional(), agent_model: z.string().regex(AGENT_MODEL).optional(), ...wantedModel }),
   z.object({ action: z.literal("turn"), ...about, on: z.boolean() }),
 ]);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ThreadPart } from "@anvil/protocol";
+import { agentNames, readChoice, type ThreadPart } from "@anvil/protocol";
 import { ChatFoot } from "@anvil/ui/chat-page";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
@@ -30,7 +30,7 @@ type Delivery = NonNullable<NonNullable<ThreadMessage["metadata"]>["delivery"]>;
 const deliveries: Record<Delivery, [LucideIcon, string]> = {
   sending: [Clock, "Sending"],
   waiting: [Clock, "Waiting, not read yet"],
-  removing: [Clock, "Removing, if Claude did not read it yet"],
+  removing: [Clock, "Removing, if the agent did not read it yet"],
   delivered: [Check, "Delivered"],
   undelivered: [TriangleAlert, "Not delivered"],
 };
@@ -55,7 +55,7 @@ const settledUntil = (parts: ThreadPart[]) => {
 type ConversationProps = { view: ThreadView; error?: string; onStop: () => void; children?: ReactNode };
 
 export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
-  const { id: threadId, state_version: version, state, startSeconds, choice } = view.thread;
+  const { id: threadId, state_version: version, state, startSeconds, agent, agentModel, choice } = view.thread;
   const { refused, load, act, moved } = useThreads();
   const { go } = useGoing();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
@@ -107,7 +107,8 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
       // A message brings a thread back, wherever it was.
       ...changeOf(view.thread, { settled: false, snoozed_until: null }),
       lastAt: new Date().toISOString(),
-      choice: { model: written.model, effort: written.effort, fast: written.fast },
+      choice: readChoice(written) ?? choice,
+      agentModel: written.agent_model ?? agentModel,
       ...(working ? {} : ({ state: "queued", stopped: false, failure: null, unread: false } as const)),
     };
     const { error } = await act(threadId, change, deliver(written, (draft) => errand(threadId, { action: "send", key, ...draft }, key)));
@@ -141,7 +142,7 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
     <>
       {!canceled && <QuoteButton onQuote={quote} />}
       <MessageList
-        assistant="Claude"
+        assistant={agentNames[agent]}
         waiting={!stored ? "Starting the thread" : startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
         messages={messages}
         footer={about}
@@ -158,11 +159,12 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             place={threadId}
             // Whoever just sent the first message with a keyboard goes on writing. A finger would open its keyboard over the thread.
             autoFocus={!stored && matchMedia("(pointer: fine)").matches}
-            label={working ? "Write to Claude while it works" : "Ask for a follow-up"}
+            label={working ? `Write to ${agentNames[agent]} while it works` : "Ask for a follow-up"}
             // Both fit beside the buttons of the narrowest phone.
             placeholder={working ? "Write more" : "Ask a follow-up"}
             choice={choice}
             noCredits={view.thread.claude?.no_usage_credits}
+            openCode={agent === "opencode" ? { saved: agentModel, models: view.models } : undefined}
             onSend={send}
             onStop={working ? onStop : undefined}
           />

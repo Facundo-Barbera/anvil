@@ -9,7 +9,8 @@ import { downloadAttachments } from "./attachments.js";
 import { anvilClient, databaseClient, pause, pauseAfter, Refused } from "./anvil.js";
 import { inbox } from "./inbox.js";
 import { installIdentity } from "../repo/git.js";
-import { NoClaudeToken, readClaudeToken } from "./claude-token.js";
+import { claudeToken, NoAgentKey, openCodeKey } from "./agent-key.js";
+import { claudeRuntime } from "./claude.js";
 import { ownerControl, type OwnerControl } from "./control.js";
 import { installDeclared, installDependencies } from "./dependencies.js";
 import type { Commands } from "./isolated.js";
@@ -26,12 +27,14 @@ import { interruptedTurn, journalOf, turnEnded, turnStarted } from "./last-turn.
 import { gitHubRelayOf, repositoryOf } from "./github.js";
 import { land, removeSecrets } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
+import { openCodeRuntime } from "./opencode.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import { defaultChoice, readChoice, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
+import { type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { finder, redactor } from "./redact.js";
+import type { AgentRuntime } from "./runtime.js";
 import { readSecrets, removeSecretsFile, writeSecretsFile } from "./secrets.js";
 import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
@@ -212,7 +215,6 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   let holdsSecret: ReturnType<typeof finder> = null;
   let secrets: { names: string[]; file: string | null } = { names: [], file: null };
   const measured = modelCalls();
-  const chosen = { now: readChoice(grant) ?? defaultChoice };
   const shown = progress(
     async (update) => {
       if (!(await database.progress(turn, update))) await anvil.progress(link.token(), update);
@@ -269,7 +271,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   let session: ThreadSession | null = null;
   let report: FinishReport;
   let outputs: Record<string, unknown> = {};
-  let claudeToken = "";
+  let runtime: AgentRuntime;
   // What of the environment of the project did not work. The agent hears of it, and works without.
   const problems: string[] = [];
   const { template, install } = grant.environment ?? {};
@@ -287,28 +289,34 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     problems.push(`\`${install}\` failed before you started. The end of its output:\n\n${output}`);
     shown.say(`\`${install}\` failed, and the work goes on without it. The end of its output:\n\n${fenced(output)}`);
   };
-  const askClaude = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>
+  const runtimeOf = (opened: ThreadSession, key: string | null): AgentRuntime => {
+    const given = { user, desktop: grant.desktop, repository, secretsFile: secrets.file, session: opened, calls: measured };
+    if (!grant.opencode) return claudeRuntime({ ...given, token: key ?? "", choice: grant });
+    return openCodeRuntime({
+      ...given,
+      key,
+      model: grant.opencode.model,
+      offers: (models) =>
+        void anvil.offered(link.token(), { models }).catch((error) => console.error(`The models were not told: ${describe(error)}`)),
+    });
+  };
+  const readKey = () => {
+    if (grant.opencode) return grant.opencode.key && openCodeKey(grant.opencode.key);
+    if (!grant.claude) throw new NoAgentKey("No Claude account came with this turn");
+    return claudeToken(grant.claude);
+  };
+  const askAgent = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>
     runAgent({
-      user,
-      claudeToken,
-      desktop: grant.desktop,
-      repository,
-      secrets,
+      runtime,
       prompt,
-      chosen,
-      instructions: instructions(grant, secrets.names, problems),
+      instructions: instructions(grant.opencode ? "opencode" : "claude", grant, secrets.names, problems),
       signal: abort.signal,
       control: link.control,
       prepare: () => prepare(user),
-      session: opened,
       planning,
       inbox: box,
       checkInbox: () => beat(),
-      observe(message) {
-        shown.observe(message);
-        measured.observe(message);
-      },
-      applied: measured.applied,
+      observe: shown.observe,
       tools: [
         ...processes(commands, box),
         artifactsTool(user.workspace, (paths) =>
@@ -324,18 +332,19 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     await prepare(user);
     const opened = await open(grant);
     session = opened;
-    claudeToken = await readClaudeToken(grant.claude);
+    const key = await readKey();
     const values = { ...(await readSecrets(grant.secrets)), ...grant.variables };
-    redact = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
+    redact = redactor([...(key ? [key] : []), grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
     holdsSecret = finder(Object.values(values));
     // The names that break the machine cannot be stored, so nothing of the environment of a command is lost here.
     commands.env = { ...commands.env, ...values };
     secrets = { names: Object.keys(values).sort(), file: await writeSecretsFile(values, user) };
+    runtime = runtimeOf(opened, key);
     await downloadAttachments(grant.attachments, abort.signal);
     const offered = grant.messages.filter((message) => message.offered);
-    if (offered.length) box.recall(await opened.conversation(), offered);
+    if (offered.length) box.recall(await runtime.holds(offered.map(({ id }) => id)));
     // The choice of the turn already counts the messages that came before it.
-    await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
+    await box.offer(grant.messages.map((message) => ({ ...message, model: null, agentModel: null })));
     await box.withdraw(wantedBack(grant.messages));
     taking = true;
     await prepareEnvironment();
@@ -355,7 +364,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
       },
       async askAgent(prompt, planning) {
         let proposal: Record<string, unknown> | null = null;
-        const answer = await askClaude(opened, prompt, planning, planning && grant.plan
+        const answer = await askAgent(opened, prompt, planning, planning && grant.plan
           ? [
               planTool({
                 schema: grant.plan.schema,
@@ -374,7 +383,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
       },
     });
   } catch (error) {
-    report = { outcome: "failed", failure: { code: error instanceof NoClaudeToken ? "session_failed" : "agent_error", message: describe(error) } };
+    report = { outcome: "failed", failure: { code: error instanceof NoAgentKey ? "session_failed" : "agent_error", message: describe(error) } };
   }
 
   await shown.flush();
@@ -404,7 +413,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
         // The same commits again mean that the agent changed nothing.
         const answered = commit === refusedCommit
           ? { unresolved: "The agent did not take it out" }
-          : await removeSecrets(places, (prompt) => askClaude(opened, prompt, false)).catch((error) => ({ unresolved: describe(error) }));
+          : await removeSecrets(places, (prompt) => askAgent(opened, prompt, false)).catch((error) => ({ unresolved: describe(error) }));
         refusedCommit = commit;
         await shown.flush();
         if ("said" in answered) {
@@ -440,7 +449,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     const landed = await land({
       conflict,
       session: opened,
-      ask: (prompt) => askClaude(opened, prompt, false),
+      ask: (prompt) => askAgent(opened, prompt, false),
       installDependencies: () => prepareDependencies(true),
     }).catch((error) => ({ unresolved: describe(error) }));
     await shown.flush();
@@ -483,7 +492,7 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
     session = await openSession({
       threadId: first.threadId,
       cwd: user.workspace,
-      user: { uid: user.uid, gid: user.gid },
+      user,
       storage: { ...first.storage, credentials: () => anvil.storage(link.token()) },
       repository,
     });

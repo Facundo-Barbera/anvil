@@ -12,7 +12,7 @@ import {
   type Permissions,
   type StoredArtifact,
 } from "@anvil/recipes";
-import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
+import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, wantedAgent, type WantedModel } from "@anvil/protocol";
 import { notRead, type RepositoryAccess } from "@/lib/github/service";
 import { signed } from "@/lib/github/signature";
 import { ToolError } from "@/lib/mcp/errors";
@@ -22,7 +22,7 @@ import { READS_GITHUB } from "@/lib/plans/flow";
 import { passingReason } from "@/lib/passing";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
-import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
+import { agentArgs, CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { startRun, versionOf } from "./stored";
@@ -120,7 +120,7 @@ const shownHash = (files: StoredArtifact[]) =>
   createHash("sha256").update(files.map(({ name, sha256 }) => `${sha256} ${name}\n`).join("")).digest("hex");
 
 // Their answer or what they are given is a secret, and a run stores and shows both.
-const WITH_SECRETS = ["issue_bot_token", "list_bot_tokens", "revoke_bot_token", "add_claude_account", "update_claude_account", "register_webhook", "rotate_webhook_secret"];
+const WITH_SECRETS = ["issue_bot_token", "list_bot_tokens", "revoke_bot_token", "add_claude_account", "update_claude_account", "add_opencode_account", "update_opencode_account", "register_webhook", "rotate_webhook_secret"];
 
 // Calls a tool of MCP as the bot that started the run, or else as the one that saved the recipe, and only in the project
 // of the run.
@@ -177,7 +177,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
 
     async startThread(key, options) {
       const access = options.access ?? (project.repository ? "read" : "none");
-      const choice = await choiceFor(options, options.continue).catch((error) => {
+      const { choice, agent } = await choiceFor(options, options.continue).then((choice) => ({ choice, agent: wantedAgent(options) })).catch((error) => {
         throw error instanceof ModelChoiceError ? new RecipeError("invalid_input", error.message, stepId(key)) : error;
       });
       return started(key, {
@@ -186,6 +186,8 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
         p_title: options.title ?? titled(key.name),
         p_access: access,
         ...choiceArgs(choice),
+        // Without one the database takes that of the run, and then that of the project.
+        ...agentArgs(agent),
         // The branch of a thread is how the next threads get its commits.
         p_delivery: access === "write" ? {} : null,
         p_continue: options.continue ?? null,
@@ -225,6 +227,7 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
       claudeAccountId: run.claude_account_id,
       wanted: readChoice(run) ?? undefined,
+      agent: run,
       follow: false,
       idempotencyKey: `after:${run.id}:${name}`,
     }).catch((error) => {

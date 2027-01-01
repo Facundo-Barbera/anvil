@@ -11,6 +11,10 @@ export type Snapshot = {
   savedAt: string;
   slot: "a" | "b";
   checkpoints: Array<RepoCheckpoint & { key: string }>;
+  // Where the database with the conversation is, when the agent has one, and what the worker knows of it.
+  conversations?: string;
+  read?: string[];
+  costUsd?: number;
 };
 
 export const threadPrefix = (threadId: string) => {

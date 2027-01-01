@@ -2,7 +2,7 @@ import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { beginRecipe, describeRecipe, HELPERS, ScriptError, type Definition, type Outputs, type RecipeEvent } from "@anvil/recipes";
 import { adminClient } from "@/lib/supabase/admin";
-import { choiceArgs, choiceOfProject, wantsModel } from "@/lib/threads/choice";
+import { agentArgs, choiceArgs, choiceOfProject, wantsModel } from "@/lib/threads/choice";
 import { call, RecipeError, type RecipeRun } from "./runs";
 
 type Author = { client_id: string | null; created_at: string; client: { name: string } | null };
@@ -145,6 +145,8 @@ type Starting = {
   // For all its threads, instead of the account of the project.
   claudeAccountId?: string | null;
   wanted?: WantedModel;
+  // For its threads that name none.
+  agent?: Parameters<typeof agentArgs>[0];
   // Whether its bot wants to be woken when it finishes. A repeat with the same key keeps what the first one stored.
   follow: boolean;
   idempotencyKey?: string;
@@ -167,7 +169,7 @@ async function begin({ source, helpers }: StoredVersion, inputs: Outputs) {
   throw new RecipeError("invalid_input", begun.problems.map(({ input, message }) => `inputs.${input}: ${message}`).join("\n"), null, begun.problems);
 }
 
-export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, follow, idempotencyKey }: Starting) {
+export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, agent = {}, follow, idempotencyKey }: Starting) {
   const [stored, defaults] = await Promise.all([versionOf(recipe.id, version), defaultsOf(projectId, recipe.name)]);
   const begun = await begin(stored, { ...defaults, ...inputs });
   const choice = wantsModel(wanted) ? chooseModel(await choiceOfProject(adminClient(), projectId), wanted) : null;
@@ -183,6 +185,7 @@ export async function startRun({ clientId, projectId, recipe, version, inputs, e
     p_claude_account_id: claudeAccountId ?? null,
     p_follow: follow,
     ...choiceArgs(choice),
+    ...agentArgs(agent),
   });
 }
 

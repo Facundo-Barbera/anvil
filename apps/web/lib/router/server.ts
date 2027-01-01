@@ -10,7 +10,7 @@ import { turnPlans } from "@/lib/plans/turns";
 import { devServers } from "@/lib/servers";
 import { threadChanged } from "@/lib/threads/changed";
 import { threadQueue } from "@/lib/threads/queue";
-import { claudeSecretAccess, claudeTokenStore, e2eTokenHash, invoker, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
+import { accountSecretAccess, accountSecretStore, e2eTokenHash, invoker, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
 import { createRouter } from "./router";
 
 const GITHUB_ACTION = "ANVIL_AWS_GITHUB_ACTION_NAME";
@@ -70,7 +70,7 @@ function connect(settings: Settings) {
     ...boot,
     queue,
     machines,
-    claude: claudeSecretAccess(access, {
+    accounts: accountSecretAccess(access, {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
@@ -87,7 +87,7 @@ function connect(settings: Settings) {
     machines,
     artifacts,
     repositories,
-    claudeTokens: claudeTokenStore(access, settings.claudeSecret),
+    accountSecrets: accountSecretStore(access, settings.claudeSecret),
     secrets: secretStore(access),
     router,
     servers,

@@ -124,7 +124,7 @@ export async function prepareFlow(
   const written = stored
     ? (await versionOf(stored.id, stored.latest_version)).source
     : flowSource({
-        threadId, version, spec: plan.spec,
+        threadId, version, agent: thread.agent, spec: plan.spec,
         note: note ?? (await readApproval(threadId))?.note ?? null,
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,
@@ -151,7 +151,7 @@ export async function prepareFlow(
       const recipe = kept ?? (await saveRecipe({ ownerId: owner.id, projectId: project.id, name, baseVersion: mine?.latest_version ?? null, source, clientId: clientId ?? null }));
       const run = await startRun({
         clientId: clientId ?? null, idempotencyKey, projectId: project.id, recipe: { id: recipe.id, name }, version: recipe.version,
-        inputs: { plan: { thread_id: threadId, version } }, wanted: choice,
+        inputs: { plan: { thread_id: threadId, version } }, wanted: choice, agent: thread,
         // The bot of the plan also hears about it when a person starts its flow.
         follow: follow ?? thread.client !== null,
       });

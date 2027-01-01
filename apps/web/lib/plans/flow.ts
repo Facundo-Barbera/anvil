@@ -1,10 +1,11 @@
-import type { WantedModel } from "@anvil/protocol";
+import type { Agent, WantedModel } from "@anvil/protocol";
 import { TEST_SESSION } from "@/lib/access";
 import { ORIGIN } from "@/lib/mcp/links";
 import type { PlanSpec } from "./spec";
 import { isSmall, namesStep, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
 type FlowOfPlan = {
+  agent: Agent;
   threadId: string;
   version: number;
   spec: PlanSpec;
@@ -55,9 +56,9 @@ const taskOf = (spec: PlanSpec, stream: Stream) =>
 // What each thread of the flow works with, by the name of its step.
 export type StepModels = Record<string, WantedModel>;
 
-// One without a model uses the one that was chosen for the work.
-function modelsOf(work: Stream[]): StepModels {
-  const small: WantedModel = { model: "sonnet" };
+// One without a model uses the one that was chosen for the work. Sonnet is a model of Claude, so another agent keeps its own.
+function modelsOf(work: Stream[], agent: Agent): StepModels {
+  const small: WantedModel = agent === "claude" ? { model: "sonnet" } : {};
   return {
     ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, isSmall({ simple, changes }) ? small : {}])),
     ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {} } : {}),
@@ -406,7 +407,7 @@ export default {
     models: {
       type: "json",
       description: "The model, effort and fast mode of each step that has a thread. What one does not name comes from the run",
-      ${modelsCode(modelsOf(work))},
+      ${modelsCode(modelsOf(work, plan.agent))},
     },
   },
   steps: [

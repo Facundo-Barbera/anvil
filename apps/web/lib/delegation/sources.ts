@@ -28,7 +28,7 @@ type Turn = { version: number; startedAt: string; ms: number | null };
 
 export type Named = { id: string; name: string };
 
-export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
+export type Project = Named & StoredChoice & Pick<Thread, "agent" | "agent_model"> & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
   "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name, access_lost_at), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
@@ -97,6 +97,8 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "model"
     | "effort"
     | "fast"
+    | "agent"
+    | "agent_model"
     | "latest_plan_sha256"
     | "failure"
   > & { mark: string | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
@@ -167,7 +169,7 @@ function summary(row: SummaryRow, newMachine: number) {
     // What came back is as new as what just changed.
     lastAt: latest(row.updated_at, row.used_at, asleep ? null : row.snoozed_until),
     noRoom: row.waits_for_room,
-    // Its Claude account is out of limit.
+    // Its account is out of limit.
     outOfLimit: row.waits_for_claude,
     // To the database a stopped thread failed. To a person it did what they asked.
     stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
@@ -259,12 +261,15 @@ export const threads = {
       ...summary(data, await newMachineFor([data])),
       prompt: data.prompt,
       runsOn: data.runs_on,
-      // Null only for a thread that this page is still starting.
+      // Null for a thread that this page is still starting, and for one of OpenCode without an account.
       claude: data.claude as ClaudeOfThread | null,
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
       // For its next turn.
+      agent: data.agent,
+      // The one of OpenCode. Null is the one that it takes by itself.
+      agentModel: data.agent_model,
       choice: choiceOf(data),
       used: data.models_used,
       state_version: data.state_version,

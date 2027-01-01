@@ -137,7 +137,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
             key={plan.version}
             sections={comparePlans(plan.spec)}
             remarks={await readRemarks(thread, plan.version)}
-            choice={choiceOf(thread)}
+            choice={thread.agent === "claude" ? choiceOf(thread) : undefined}
             flow={Boolean(thread.project?.repository)}
             answered={approved ? Object.fromEntries((approval?.answers ?? []).map(({ section_id, text }) => [section_id, text])) : undefined}
           />

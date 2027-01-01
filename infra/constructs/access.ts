@@ -11,7 +11,7 @@ import {
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { claudeAccountSecrets, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
+import { claudeAccountSecrets, openCodeAccountSecrets, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
   readonly vercelTeam: string;
@@ -167,11 +167,11 @@ export class Access extends Construct {
         resources: [this.e2eToken()],
       }),
     );
-    // It stores and removes the tokens of Claude accounts, and cannot read them.
+    // It stores and removes the secrets of the accounts of Claude and OpenCode, and cannot read them.
     role.addToPrincipalPolicy(
       new PolicyStatement({
         actions: ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue", "secretsmanager:DeleteSecret"],
-        resources: [this.claudeAccountTokens()],
+        resources: this.accountSecrets(),
       }),
     );
     role.addToPrincipalPolicy(
@@ -210,8 +210,9 @@ export class Access extends Construct {
     return role;
   }
 
-  private claudeAccountTokens() {
-    return Stack.of(this).formatArn({ service: "secretsmanager", resource: `secret:${claudeAccountSecrets}*` });
+  // Of every person and every agent.
+  private accountSecrets() {
+    return [claudeAccountSecrets, openCodeAccountSecrets].map((path) => Stack.of(this).formatArn({ service: "secretsmanager", resource: `secret:${path}*` }));
   }
 
   // anvil takes it for one turn with a policy that names only the secret of the account of that turn.
@@ -222,7 +223,7 @@ export class Access extends Construct {
       assumedBy: new ArnPrincipal(this.appRole.roleArn),
     });
     role.addToPrincipalPolicy(
-      new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [claudeToken.ref, this.claudeAccountTokens()] }),
+      new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [claudeToken.ref, ...this.accountSecrets()] }),
     );
     role.grantAssumeRole(this.appRole);
     return role;

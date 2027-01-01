@@ -1,8 +1,10 @@
+import type { Agent } from "@anvil/protocol";
+
 export const ORIGIN = "https://anvil.bixku.dev";
 
 export const GITHUB_APP_URL = "https://github.com/apps/anvil-bixku/installations/new";
 
-export const CLAUDE_ACCOUNTS_URL = `${ORIGIN}/settings/claude`;
+export const accountsUrl = (agent: Agent) => `${ORIGIN}/settings/${agent}`;
 
 export const WRITE_ACCESS_URL = `${ORIGIN}/settings/write`;
 

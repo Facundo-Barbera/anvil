@@ -11,7 +11,7 @@ import type { ThreadView } from "./load";
 type Props = { thread: ThreadDetail; accounts: ThreadView["accounts"] };
 
 // Which account the next turn uses. A thread that waits for its account starts at once with another one.
-export function ChooseAccount({ thread: { id, claude }, accounts }: Props) {
+export function ChooseAccount({ thread: { id, agent, claude }, accounts }: Props) {
   const { act } = useThreads();
   const [chosen, setChosen] = useState<string>();
   const [error, setError] = useState<string>();
@@ -25,7 +25,7 @@ export function ChooseAccount({ thread: { id, claude }, accounts }: Props) {
 
   return (
     <>
-      <ClaudeChoice accounts={accounts} value={chosen ?? claude?.id} onChange={(account) => void choose(account)} className="max-w-full bg-tint text-foreground" />
+      <ClaudeChoice agent={agent} accounts={accounts} value={chosen ?? claude?.id} onChange={(account) => void choose(account)} className="max-w-full bg-tint text-foreground" />
       {error && <Notice kind="error" title={error} />}
     </>
   );
@@ -35,7 +35,7 @@ const count = (amount: number, one: string) => `${amount.toLocaleString("en-GB")
 
 export function AccountFacts({ thread, accounts }: Props) {
   const { claude, state } = thread;
-  if (!claude) return null;
+  if (!claude) return <span>None, free models only</span>;
   const { used } = claude;
   const others = used.some(({ id }) => id !== claude.id);
   return (

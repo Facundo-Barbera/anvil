@@ -1,4 +1,4 @@
-import { computeTypes, efforts, modelNames, type RepositoryChange } from "@anvil/protocol";
+import { AGENT_MODEL, agents, computeTypes, efforts, modelNames, type RepositoryChange } from "@anvil/protocol";
 import { z } from "zod";
 import { events } from "./events.js";
 
@@ -219,6 +219,9 @@ const thread = z.strictObject({
   model: z.enum(modelNames).optional(),
   effort: z.enum(efforts).optional(),
   fast: z.boolean().optional(),
+  // model is for Claude, and agent_model for another agent. A thread that goes on keeps its agent.
+  agent: z.enum(agents).optional(),
+  agent_model: z.string().regex(AGENT_MODEL).optional(),
   continue: text.optional(),
 });
 export type ThreadOptions = z.output<typeof thread>;
