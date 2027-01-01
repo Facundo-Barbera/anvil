@@ -189,6 +189,24 @@ function fingerprint(findings: string[]) {
   return [...new Set(plain.filter(Boolean))].sort().join("\n");
 }
 
+type Work = { commit: string; branch: string | null };
+
+// The commits that the jobs before one made.
+function workOf(needs: Record<string, Outputs>): Work[] {
+  const made = new Map<string, Work>();
+  for (const outputs of Object.values(needs)) {
+    const from = [Object(outputs.delivery) as Outputs, outputs].find(({ commit }) => written(commit));
+    const commit = written(from?.commit);
+    if (commit && !made.has(commit)) made.set(commit, { commit, branch: written(from?.branch) });
+  }
+  return [...made.values()];
+}
+
+const MISSING_ACCESS = `If you could not check something only because this thread lacks access to it, such as a signed-in session, an account or a secret, that is nothing to fix. If everything else is right, set passed to false and also the output "missing_access": a list of texts that say which access is missing and for what. Leave missing_access out if anything has to be fixed.`;
+
+// What a thread or a job says that it had no access to.
+const missingIn = ({ missing_access: missing }: Outputs) => [missing ?? []].flat().map((item) => written(item) ?? JSON.stringify(item));
+
 const TEMPLATE = /\$\{\{\s*([\w-]+(?:\.[\w-]+)*)\s*\}\}/g;
 
 // Puts the values in that ${{ needs.build.commit }} and the like name. A text that is only one of them becomes its value.
@@ -223,8 +241,8 @@ async function automate(name: string, job: Job, given: Given, { step, wait, tool
   const options = filled(typeof job.with === "function" ? await job.with(given) : (job.with ?? {}), given) as Record<string, unknown>;
   const said = (key: string) => written(options[key]) ?? undefined;
   // What the jobs before it made. It is passed on, so that the one after a check still knows what was checked.
-  const made = [...new Set(Object.values(given.needs).flatMap((outputs) => written((Object(outputs.delivery) as Outputs).commit) ?? written(outputs.commit) ?? []))];
-  const carried = made.length === 1 ? { commit: made[0] } : {};
+  const made = workOf(given.needs);
+  const carried = made.length === 1 ? { commit: made[0]!.commit } : {};
   const commitFrom = (key: string) => {
     const commit = said(key) ?? carried.commit;
     if (commit) return commit;
@@ -298,12 +316,14 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
   // The names each job used, with the round that used them first.
   const usedBy = new Map<string, Map<string, number>>();
   // The threads of each job, in the order it asked for them.
-  const threadsOf = new Map<string, { name: string; round: number; id?: string }[]>();
+  const threadsOf = new Map<string, { name: string; round: number; id?: string; outputs?: Outputs }[]>();
+  // What each thread left on its branch.
+  const workBy = new Map<string, Work>();
   const threadBefore = (job: string, round: number, name?: string) =>
     threadsOf.get(job)?.findLast((thread) => thread.id && thread.round < round && (name === undefined || thread.name === name))?.id ?? null;
   const origins = new Set(Object.values(recipe.jobs).map(({ on_fail }) => on_fail?.goto));
 
-  function verbsOf(job: string, round: number) {
+  function verbsOf(job: string, round: number, needs: Record<string, Outputs>) {
     const used = usedBy.get(job) ?? new Map<string, number>();
     usedBy.set(job, used);
     // A later round has its number in every name. A script may write it there itself.
@@ -326,10 +346,20 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
       async thread(given: string, options: ThreadOptions) {
         // Work that came back is fixed where it was made: in the thread of the same name, or else in the last one.
         const before = origins.has(job) && options?.continue === undefined ? (threadBefore(job, round, given) ?? threadBefore(job, round)) : null;
-        const thread: { name: string; round: number; id?: string } = { name: given, round };
+        const thread: { name: string; round: number; id?: string; outputs?: Outputs } = { name: given, round };
         threadsOf.set(job, [...(threadsOf.get(job) ?? []), thread]);
-        const result = await verb("thread", named(given), { options: before ? { ...options, continue: before } : options });
+        const asked = before ? { ...options, continue: before } : { ...options };
+        if (recipe.jobs[job]!.on_fail && typeof asked.prompt === "string" && !asked.prompt.includes("missing_access")) asked.prompt += `\n\n${MISSING_ACCESS}`;
+        const result = await verb("thread", named(given), { options: asked });
         thread.id = result.thread_id;
+        // One that had nothing to add leaves the work as it got it: what it made itself before, or else what the jobs
+        // before it made. So that is what goes on from here, and it can land.
+        const got = workOf(needs);
+        const kept = (asked.continue && workBy.get(asked.continue)) || (got.length === 1 ? got[0] : undefined);
+        if (asked.access === "write" && !result.outputs.delivery && kept) result.outputs = { ...result.outputs, delivery: { status: "unchanged", ...kept } };
+        const [work] = workOf({ it: { delivery: result.outputs.delivery } });
+        if (work && result.thread_id) workBy.set(result.thread_id, work);
+        thread.outputs = result.outputs;
         return result;
       },
       wait: (given: string, options: WaitOptions) => verb("wait", named(given), { options }),
@@ -366,7 +396,25 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     const findings = Array.isArray(outputs.findings) ? outputs.findings.map((finding) => (typeof finding === "string" ? finding : JSON.stringify(finding))) : [];
     const summary = written(outputs.summary);
     const feedback = written(outputs.feedback) ?? (passed ? null : written(findings.join("\n")) ?? summary);
-    const verdict: Verdict = { round, job, passed, feedback, summary, findings };
+    // Access that is missing keeps a gate closed on its own only if no thread of it found anything else.
+    const said = (threadsOf.get(job) ?? []).flatMap((thread) => (thread.round === round && thread.outputs ? [thread.outputs] : []));
+    const ofThreads = said.some((its) => (its.passed === false || its.verdict === "fail") && !missingIn(its).length) ? [] : said.flatMap(missingIn);
+    const missing = passed ? [] : [...new Set(missingIn(outputs).length ? missingIn(outputs) : ofThreads)];
+    const verdict: Verdict = { round, job, passed, feedback, summary, findings, missing_access: missing };
+
+    if (missing.length) {
+      const _loop: GateResult = { round, goto, passed, feedback, summary, findings, missing_access: missing, stalled: false, escalated: false };
+      await step("_gate", () => ({ outputs: { _loop } }));
+      const notice = `${job} could not check everything in round ${round}, because it has no access to this:\n\n${missing.map((item) => `- ${item}`).join("\n")}\n\nIt found nothing to fix, so the work does not go back to ${goto}.${feedback ? ` It said:\n\n${feedback}` : ""}`;
+      const { outputs: answer } = await wait(`access-round-${round}`, {
+        ask: `${notice}\n\ncheck-again runs only this check again, once it has the access.`,
+        choices: ["check-again", "accept-anyway", "abort"],
+        ...(who ? { for: who } : {}),
+      });
+      if (answer.choice === "abort") throw new Error(notice);
+      const noted = { ...verdict, feedback: [feedback, written(answer.note)].filter(Boolean).join("\n\n") || null };
+      return { verdict: noted, open: answer.choice === "accept-anyway", escalate: false, goto: job };
+    }
 
     const found = foundBy.get(job) ?? { seen: new Set<string>(), escalated: new Set<string>() };
     foundBy.set(job, found);
@@ -375,9 +423,9 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     const escalate = stalled && on_stall !== "ask" && !found.escalated.has(print);
     if (!passed) found.seen.add(print);
     if (escalate) found.escalated.add(print);
-    const _loop: GateResult = { round, goto, passed, feedback, summary, findings, stalled, escalated: escalate };
+    const _loop: GateResult = { round, goto, passed, feedback, summary, findings, missing_access: [], stalled, escalated: escalate };
     await step("_gate", () => ({ outputs: { _loop } }));
-    if (!stalled || escalate) return { verdict, open: passed, escalate };
+    if (!stalled || escalate) return { verdict, open: passed, escalate, goto };
 
     const stall = `${job} found the same in round ${round} as in an earlier round, so ${goto} does not get further:\n\n${feedback ?? "It gave no feedback."}`;
     const { outputs: answer } = await wait(`stall-round-${round}`, {
@@ -387,8 +435,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
       ...(who ? { for: who } : {}),
     });
     if (answer.choice === "abort") throw new Error(stall);
-    if (answer.choice === "accept-anyway") return { verdict, open: true, escalate };
-    return { verdict: { ...verdict, feedback: [feedback, written(answer.note)].filter(Boolean).join("\n\n") }, open: false, escalate };
+    if (answer.choice === "accept-anyway") return { verdict, open: true, escalate, goto };
+    return { verdict: { ...verdict, feedback: [feedback, written(answer.note)].filter(Boolean).join("\n\n") }, open: false, escalate, goto };
   }
 
   const names = Object.keys(recipe.jobs);
@@ -435,7 +483,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
         }
         const mine = before.filter(({ reruns }) => reruns.has(name));
         const said = mine.flatMap(({ verdict: { job: gate, feedback } }) => (feedback ? [mine.length > 1 ? `${gate}:\n${feedback}` : feedback] : []));
-        const { tool, ...verbs } = verbsOf(name, round);
+        const { tool, ...verbs } = verbsOf(name, round, needs);
         try {
           const given: Given = {
             input,
@@ -463,7 +511,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
       };
       await Promise.all(members.map(roundOf));
 
-      const verdicts = members.flatMap((name) => (judged.has(name) ? [{ goto: recipe.jobs[name]!.on_fail!.goto, ...judged.get(name)! }] : []));
+      const verdicts = members.flatMap((name) => judged.get(name) ?? []);
       history.push(...verdicts.map(({ verdict }) => verdict));
       returned = verdicts.filter(({ open }) => !open);
       if (!returned.length) return done;
@@ -502,10 +550,13 @@ export const engine = {
 
 const short = (commit: string) => commit.slice(0, 12);
 
-// What a thread pushed: its branch and its commit. It is an error when the thread pushed nothing.
+// What a thread pushed: its branch and its commit. One that had nothing to add to work it got has that work. It is an error
+// when there is none.
 export function pushed({ thread_id, outputs }: Result) {
   const delivery = (outputs.delivery ?? {}) as { status?: string; branch?: string; commit?: string; message?: string };
   if (delivery.status === "published" && delivery.branch && delivery.commit) return { branch: delivery.branch, commit: delivery.commit };
+  // The jobs before it can have named only the commit.
+  if (delivery.status === "unchanged" && delivery.commit) return { branch: delivery.branch as string, commit: delivery.commit };
   throw new Error(`Thread ${thread_id} pushed nothing: ${delivery.message ?? "it made no commit"}`);
 }
 
@@ -552,6 +603,16 @@ export async function pushMain({ step }: Pick<Verbs, "step">, { commit }: { comm
     if (landed.refused) throw new Error(`${branch} did not take the commit: ${landed.refused}`);
     return { outputs: { branch, commit: landed.commit } };
   });
+}
+
+// The newest commit of the default branch if it has all of these commits, and else null.
+export async function alreadyLanded({ step }: Pick<Verbs, "step">, { commits }: { commits: string[] }) {
+  const { outputs } = await step("already-landed", async ({ github }) => {
+    const head = await headOf(github, await github.defaultBranch());
+    const compared = (await Promise.all(commits.map((commit) => github.read(`compare/${head}...${commit}?per_page=1`)))) as { status: string }[];
+    return { outputs: { commit: compared.every(({ status }) => status === "identical" || status === "behind") ? head : null } };
+  });
+  return outputs.commit as string | null;
 }
 
 // CI of most projects runs on pull requests, so what has to be checked gets one of its own. Deleting the branch closes it.

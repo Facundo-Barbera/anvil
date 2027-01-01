@@ -59,7 +59,8 @@ const onFail = z.strictObject({
 export type OnFail = z.output<typeof onFail>;
 
 // What a gate decided in a round, as _loop in the outputs of its step _gate. escalated says that the next round has to go
-// another way, because this one found the same as an earlier one.
+// another way, because this one found the same as an earlier one. missing_access is what the gate could not check, when
+// nothing else kept it closed. Nothing has to be fixed then, so the work did not go back.
 export type GateResult = {
   round: number;
   goto: string;
@@ -67,6 +68,8 @@ export type GateResult = {
   feedback: string | null;
   summary: string | null;
   findings: string[];
+  // Not there in rounds from before it was known.
+  missing_access?: string[];
   stalled: boolean;
   escalated: boolean;
 };

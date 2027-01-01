@@ -97,6 +97,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - `needs` says which jobs must finish first, and hands over their `outputs`. `concurrency` is the only limit on runs, and only a recipe can declare one.
 - `outputs` of a thread are what its agent passed to `set_outputs`, plus `delivery` and `artifacts` from anvil. A thread with access write pushes its commits to `anvil/<thread id>`, which is how later threads get them.
 - A job gets GitHub only for the `permissions` it declares. Every change goes through the publisher, needs the same write access as a thread of that bot, and is in the audit log. The default branch changes only if the project allows it.
+- A thread with access write that had nothing to add has no commit. If it continued a thread, or the jobs in `needs` have exactly one commit, that work is still what it is about: `delivery` then has it with `status` "unchanged", and `pushed` gives it. Without such work, `pushed` fails.
 - An error in a job fails the run and cancels its open threads. Their commits stay on their branches.
 - A run that has nothing left to wait for and does not end fails, and says so.
 
@@ -236,6 +237,17 @@ A round stalls when it finds the same as any earlier round of that gate. Upper c
 | `accept-anyway` | Opens the gate. Its outputs still say `passed: false` |
 | `abort` | Fails the run |
 
+#### Access that is missing
+
+A gate can be closed only because its thread has no access to something, such as a signed-in session. Nobody can fix that in the code, so the work does not go back:
+
+- The threads of a job with `on_fail` are told to set `missing_access` next to `passed: false`, a list of what access is missing and for what, if all else is right. A job can also return it itself. If another thread of the job found something to fix, the work goes back as always.
+- The wait `access-round-<round>` then asks whoever started the run, or the owner with `for: "owner"` in `on_fail`, and names what is missing. `check-again` runs only the gate again and what comes after it, `accept-anyway` opens the gate, and `abort` fails the run with the same words.
+- `_loop` has the list in `missing_access`. Such a round never counts as stalled.
+- The last check of a flow made from a plan has no gate. It fails the run with what access is missing, and `relaunch_step` of `verify/verify` runs only that check again.
+
+Versions that were saved before this have older helpers, so save them again to get it.
+
 ### When the branch moved
 
 The default branch can move between the approval of a commit and its landing. The step that lands then brings both together by itself and checks the result before it gets there, without a new approval and with the permissions the landing already needs:
@@ -245,6 +257,8 @@ The default branch can move between the approval of a commit and its landing. Th
 3. The branch moves to exactly the commit that passed. GitHub only does this while nobody moved the branch again. If somebody did, it starts again from 1.
 
 A thread with access write goes on with a conflict and with a result that does not pass. It merges the commit on its own branch, keeps what both sides meant, runs the checks and commits, and its commit starts again from 1. If a check fails for another reason, such as one that also fails on the default branch alone, it commits nothing and the run fails with what it says. A project without any of those scripts has no checks that run without an agent, so there a thread also does a merge without a conflict, and the branch moves to its commit if it did not move meanwhile.
+
+What lands can already be on the branch: it is the same commit, the branch contains it, or somebody else landed it meanwhile. That is a landing too, and gives the commit that the branch has now.
 
 The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. Every step that moves the default branch with `forward-branch`, `merge-into-branch` or `merge-pull-request`, whatever its name, keeps both and the branch (`landed`), as does one that lands on another branch with `push-main`, `anvil/land` or `anvil/merge`, and a wait for an event in the same job, or in one that needs it, that names either commit is stored with the one that landed and its branch.
 
