@@ -8,7 +8,8 @@ import { useState } from "react";
 import { addPasskey } from "@/lib/passkeys";
 import { PasskeyButton } from "@/app/passkey-button";
 
-export function EnrollPasskey() {
+// The page has the button to sign in by itself for who came with a code.
+export function EnrollPasskey({ cameWithCode }: { cameWithCode: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<"ready" | "pending" | "saved">("ready");
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function EnrollPasskey() {
           <Notice kind="info" title="Passkey saved">
             Sign in with it now to check that it works.
           </Notice>
-          <PasskeyButton />
+          {!cameWithCode && <PasskeyButton />}
         </>
       ) : (
         <Button variant="primary" onClick={enroll} disabled={step === "pending"}>

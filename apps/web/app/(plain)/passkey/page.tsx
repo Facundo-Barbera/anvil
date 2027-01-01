@@ -61,7 +61,7 @@ export default async function Passkey() {
           </ItemList>
         )}
         {access === "code" && passkeys.length > 0 && <PasskeyButton />}
-        <EnrollPasskey />
+        <EnrollPasskey cameWithCode={access === "code"} />
         {access === "passkey" ? (
           <Button asChild>
             <Link href="/">
