@@ -345,17 +345,25 @@ export function createRouter({
       }),
     );
 
+  // Ends the turn for a reason that would only come again. Anything that passes reaches the worker as an outage instead:
+  // it asks again, and gets the same turn as long as it has not begun it.
+  async function refuseTurn(thread: RunningThread, error: unknown, failure: Failure) {
+    console.error("A turn could not be granted", thread.id, error instanceof Error ? error.message : "unknown");
+    if (passingReason(error)) throw error;
+    await queue.fail(thread.id, thread.stateVersion, failure);
+    return null;
+  }
+
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
     const ticket = workerToken({ threadId: thread.id, stateVersion: thread.stateVersion });
     let repository: TurnGrant["repository"];
     try {
       repository = await repositoryFor(thread, ticket);
     } catch (error) {
-      await queue.fail(thread.id, thread.stateVersion, {
+      return refuseTurn(thread, error, {
         code: "access_unavailable",
         message: error instanceof RepositoryError ? error.message : "The repository could not be reached",
       });
-      return null;
     }
     try {
       const { setup, desktop, artifacts: paths } = thread.workflow;
@@ -386,12 +394,11 @@ export function createRouter({
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
         variables: await testSession(thread),
       };
-    } catch {
-      await queue.fail(thread.id, thread.stateVersion, {
+    } catch (error) {
+      return refuseTurn(thread, error, {
         code: "boot_failed",
         message: "The machine could not get access to the Claude token, the secrets or the attached files",
       });
-      return null;
     }
   }
 

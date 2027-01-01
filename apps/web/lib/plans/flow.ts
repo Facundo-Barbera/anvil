@@ -93,32 +93,36 @@ const joined = (work: Stream[]) =>
   work.filter(({ number, changes }) => changes !== null || !work.some(({ needs }) => needs.includes(number))).map(({ number }) => jobOf(number));
 
 // Only this needs judgment: a merge, and what came back from the jobs after it. A later round goes on in the same thread.
-const integration = (names: string[], title: string) => `    integrate: {
+const integration = (names: string[], title: string, toDefaultBranch: boolean) => `    integrate: {
       needs: ${quoted(names)},
-      async run({ input, needs, thread, feedback, escalate }) {
+      async run({ input, needs, thread, step, feedback, escalate }) {
         const commits = carried(needs);
         if (!commits.length) return { outputs: { commit: null, branches: [] } };
-        const { branch, commit } = pushed(
-          await thread("merge", {
-            title: ${quoted(`Put together: ${title}`)},
-            access: "write",
-            ...input.models["integrate/merge"],
-            prompt: feedback
-              ? [
-                  \`Your work came back:\\n\${feedback}\`,
-                  "Fetch the newest default branch and merge it into your branch. Then fix what came back, run the checks of the project, and commit it.",
-                  ...(escalate ? ["An earlier round came back with the same, so look for another cause and go another way."] : []),
-                  "Do not push and do not open a pull request. The flow does that.",
-                ].join("\\n\\n")
-              : [
-                  "You put together the work of the steps of a plan, as one step of a flow.",
-                  \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
-                  "Then run the checks of the project, and fix only what the merge broke.",
-                  "Do not push and do not open a pull request. The flow does that.",
-                  PLAN,
-                ].join("\\n\\n"),
-          }),
-        );
+        const merged = await thread("merge", {
+          title: ${quoted(`Put together: ${title}`)},
+          access: "write",
+          ...input.models["integrate/merge"],
+          prompt: feedback
+            ? [
+                \`Your work came back:\\n\${feedback}\`,
+                "Fetch the newest default branch and merge it into your branch. Then fix what came back, run the checks of the project, and commit it.",
+                ...(escalate ? ["An earlier round came back with the same, so look for another cause and go another way."] : []),
+                "Do not push and do not open a pull request. The flow does that.",
+              ].join("\\n\\n")
+            : [
+                "You put together the work of the steps of a plan, as one step of a flow.",
+                \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
+                "Then run the checks of the project, and fix only what the merge broke.",
+                "Do not push and do not open a pull request. The flow does that.",
+                PLAN,
+              ].join("\\n\\n"),
+        });
+        if (!merged.outputs.delivery) {
+          // It had nothing to merge if the default branch has all of it already.
+          const there = await alreadyLanded({ step }, { commits });
+          if (there) return { outputs: { commit: ${toDefaultBranch ? "there" : "null"}, branch: null, branches: Object.values(needs).flatMap((need) => need.branch ?? []) } };
+        }
+        const { branch, commit } = pushed(merged);
         return { outputs: { commit, branch, branches: [...Object.values(needs).flatMap((need) => need.branch ?? []), branch] } };
       },
     },`;
@@ -266,10 +270,14 @@ function verification(title: string, toDefaultBranch: boolean, releases: string[
             ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
             CHECKS,
             ${quoted(READS_GITHUB)},
-            'Call set_outputs with "verdict", "pass" or "fail", and with "not_checked", a list of what you could not check and why. Then write what you did and what you saw.',
+            'Call set_outputs with "verdict", "pass" or "fail", and with "not_checked", a list of what you could not check and why. If the verdict is "fail" only because you have no access that a check needs, also set "missing_access", a list of texts that say which access is missing and for what. Then write what you did and what you saw.',
             PLAN,
           ].join("\\n\\n"),
         });
+        const missing = [outputs.missing_access ?? []].flat();
+        if (outputs.verdict !== "pass" && missing.length) {
+          throw new Error(\`The check could not finish, because it has no access to this:\\n\${missing.map((access) => \`- \${access}\`).join("\\n")}\\n\\nNothing has to be fixed. Once it has the access, relaunch verify/verify, which runs only this check again. What it said:\\n\${response}\`);
+        }
         if (outputs.verdict !== "pass") throw new Error(\`The check did not pass: \${response}\`);
         return { outputs: { commit, url: url ?? null, not_checked: outputs.not_checked ?? [] } };
       },
@@ -291,6 +299,7 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[])
     ...(changes
       ? [
           entry({ "integrate/merge": "Put the steps together" }),
+          entry({ "integrate/already-landed": "Look if it is there already" }, true),
           ...(toDefaultBranch
             ? [
                 entry({ "land/push-main": "Push to the default branch" }),
@@ -331,7 +340,7 @@ export function flowSource(plan: FlowOfPlan) {
     `# What has to work\n\n${bullets([...work, ...checks].map(({ title, check }) => `${title}: ${check}`))}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
-  return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
+  return `import { ${["alreadyLanded", ...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
 
 // Made from version ${version} of the plan of thread ${threadId}.
 
@@ -396,7 +405,7 @@ ${stepsCode(work, toDefaultBranch, releases)}
   ],
   jobs: {
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
-${integration(joined(work), spec.title)}
+${integration(joined(work), spec.title, toDefaultBranch)}
 ${toDefaultBranch ? landing(releases) : proposal(spec.title)}
 ${verification(spec.title, toDefaultBranch, releases)}
   },
