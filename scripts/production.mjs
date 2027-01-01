@@ -153,6 +153,11 @@ export async function call(name, args, as = token) {
 export const stateOf = (id) => sql("select state from public.threads where id = :'id';", { id });
 export const viaMcp = async (id) => (await call("status", { thread_id: id })).threads[0];
 
+// A test loses its machine as soon as its turn ends and its work is saved. One that a check writes to again keeps it like a real
+// thread, until the check is done with it.
+export const KEEP_MACHINE = "update public.threads set keeps_machine = true where id = :'id';";
+export const LET_MACHINE_GO = "update public.threads set keeps_machine = false where id = :'id';";
+
 export function expect(met, what) {
   if (!met) throw new Error(what);
 }

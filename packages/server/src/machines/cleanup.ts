@@ -31,7 +31,8 @@ export function machineCleanup(
       const { error } = await adminClient().rpc("add_notice", { p_thread_id: threadId, p_kind: "save_failed" });
       if (error) throw new Error(`The notice was not stored: ${error.code}`);
     }
-    if (action === "stop") await queue.recordStop(id, threadId);
+    // One that is destroyed can still have been on, and a message can have reached it in that moment.
+    if (action === "stop" || action === "destroy") await queue.recordStop(id, threadId);
   }
 
   return async function tick(message: Tick) {

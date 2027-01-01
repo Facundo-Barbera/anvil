@@ -7,7 +7,7 @@ import { useAccess } from "./browse-access.mjs";
 import { useFlows } from "./browse-flows.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
 import { useTokens } from "./browse-tokens.mjs";
-import { E2E, e2eToken, query, signInAs } from "./production.mjs";
+import { E2E, e2eToken, KEEP_MACHINE, query, signInAs } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -213,6 +213,7 @@ async function create(prompt) {
   await page.waitForURL(/\/threads\/[^/?]+$/, { timeout: 60_000 });
   const { pathname } = new URL(page.url());
   console.log(`Created ${pathname}`);
+  await query(KEEP_MACHINE, { id: path.basename(pathname) });
   return { page, path: pathname };
 }
 
@@ -1008,6 +1009,10 @@ async function photograph(first) {
 
 // Threads are never deleted. Stopping ends the work, and anvil destroys the machine of an ended thread by itself.
 async function cleanUp() {
+  await query(
+    "update public.threads set keeps_machine = false where keeps_machine and prompt like :'words' || '%' and owner_id = (select id from auth.users where email = :'e2e');",
+    { e2e: E2E, words: `Browser check ${nonce}` },
+  );
   const started = Date.now();
   for (;;) {
     // Waiting asks the database, which costs the website nothing.

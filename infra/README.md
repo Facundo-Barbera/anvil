@@ -48,10 +48,15 @@ Each machine has the tags `anvil:thread` and `anvil:owner`, the thread and the u
 
 | Machine | Action |
 | --- | --- |
+| Its thread was settled or canceled, or is a test whose turn ended, with the work saved and no desktop viewer | Destroy it and its disk, on or off |
 | Running with nothing to do and no desktop viewer for 10 minutes | Stop |
 | Running, and its worker silent for 10 minutes | Stop. The backend queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
 | Stopped with work that is not saved | Start it to save, at most 3 times with each worker release, 10 minutes apart. Then leave a notice and keep the disk until a later release saves it or the owner deletes it |
 | Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
+
+A later message to a thread without a machine starts a new one, which gets the saved work back. A test is a thread with `threads.is_test` or `is_rehearsal`. One that a check writes to again has `threads.keeps_machine` until the check is done with it, and its machine lives like that of a real thread.
+
+With each look, `machines` also writes the memory and disk that each machine on uses to its log, and CloudWatch makes the metrics `MemoryUsed` and `DiskUsed` of the namespace `anvil/machines` from those lines, in MB, with the dimension `RunsOn`. They are what the worker said last, so a peak between two looks is not in them. `oomKills` in `machines.vitals` counts what the kernel killed for lack of memory. The lines also have the id of the machine and whether a check made it, for Logs Insights. They stay two weeks, and the metrics 15 months.
 
 Each minute it sends what it sees to the database (`watch_machines`), which answers with the state of each thread and whether there is work that only the backend can do (`private.work_is_due`): a thread that needs a machine, a flow, a webhook, an email, a change to look for in GitHub. Only then, or when it stopped something or has to save, it calls the backend, and then wakes the flows in a call of its own. Its key for the database comes from the backend and is kept only in memory, so a new instance of the function asks the backend first. The saved turn comes from `sessions/<thread>/snapshot.json`. A follow-up that arrives while its machine is being stopped stays queued, and the machine starts again from its disk once it is off. If the database does not answer it asks the backend, and if that does not either, idle machines still stop, but nothing is destroyed. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web. The same cleanup ends the sessions it started more than 60 seconds ago that are not connected or have no viewer.
 
@@ -75,7 +80,7 @@ The types that `runs-on` accepts, with their prices, are in `packages/protocol/s
 
 ### Images
 
-The stack `AnvilImages` holds one machine image for each type in `computeTypes`: Amazon Linux with the system packages, Node, git, gh, bun, pnpm, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes them with the same commands a machine runs for itself, and they contain no secrets. They also hold an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:runs-on`:
+The stack `AnvilImages` holds the one machine image that every type in `computeTypes` starts from: Amazon Linux with the system packages, Node, git, gh, bun, pnpm, Claude Code, Chromium and the worker already installed. EC2 Image Builder makes it with the same commands a machine runs for itself, and it contains no secrets. It also holds an npm cache with what anvil depends on (`scripts/npm-cache.sh` of the worker). `machines` starts new machines from the newest image with the tags `anvil:managed` and `anvil:base`:
 
 | Newest image | A new machine |
 | --- | --- |
@@ -83,7 +88,7 @@ The stack `AnvilImages` holds one machine image for each type in `computeTypes`:
 | Has another worker | Replaces the worker, and keeps the system packages |
 | Does not exist, or cannot be looked up | Starts from Amazon Linux and installs everything |
 
-After a release, the [`Images` workflow](../docs/deploy.md) builds new images if the worker, its package list or the image definition changed. Nothing builds them on a timer. The images they replace are deleted with their snapshots.
+After a release, the [`Images` workflow](../docs/deploy.md) builds a new image if the worker, its package list or the image definition changed. Nothing builds them on a timer. The image it replaces is deleted with its snapshot.
 
 ### Images of environments
 
@@ -94,7 +99,7 @@ A project with [`.anvil/environment.yml`](../docs/environment.md) gets an image 
 3. The cleanup of each minute makes the image from its disk, deletes the earlier images of the repository with their snapshots once the new one is ready, and destroys the machine. It tells web how it ended. A machine that is not ready after an hour has failed.
 4. Once an hour, images go whose repository is nobody's project any more, or has no template any more.
 
-The key is the hash of the template with the tag `anvil:base` of the base image: a hash of the files in `apps/worker/scripts` that decide what is installed. So another worker does not change it, and a new package list does. A base image without that tag gets no images of environments. While EC2 still shows the machine of a build, about an hour, no other starts for the same key, so a template that fails is not tried by every thread.
+The key is the hash of the template with the tag `anvil:base` of the base image: a hash of the files in `apps/worker/scripts` that decide what is installed. So another worker does not change it, and a new package list does. A base image without that tag gets no images of environments. An image whose disk is not that of `ec2-small`, from before that size changed, counts as missing. While EC2 still shows the machine of a build, about an hour, no other starts for the same key, so a template that fails is not tried by every thread.
 
 Only images with the tag `anvil:environment` can be deleted by `machines`. The templates in S3 are small and stay, because a thread can come back to an earlier one. The hours of these machines are in `environment_builds` and count for the person whose thread caused them. The storage of the images is not in the estimate.
 

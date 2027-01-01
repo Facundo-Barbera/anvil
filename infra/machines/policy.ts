@@ -15,6 +15,7 @@ interface Situation {
   running: boolean;
   working: boolean;
   saved: boolean;
+  finished: boolean;
   maySave: boolean;
   startedAt: number;
   idleSince: number;
@@ -27,6 +28,7 @@ type Action = "keep" | "stop" | "destroy" | "save" | "give_up";
 
 export function decide(machine: Situation, now: number): Action {
   if (machine.working) return "keep";
+  if (machine.finished && machine.saved) return "destroy";
 
   if (machine.running) {
     const idle = now - Math.max(machine.idleSince, machine.startedAt);

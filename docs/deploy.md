@@ -21,7 +21,7 @@ anvil works on the same tables while 1 runs. A migration that does not get a tab
 do $$ begin lock table public.thread_runs, public.machines; end $$;
 ```
 
-After a `Release` succeeds, the `Images` workflow (`.github/workflows/images.yml`) deploys `AnvilImages`, the [images](../infra/README.md#images) that new machines start from, with the image definition of the latest release and the worker that web asks for. When the worker, its package list or the image definition changed, it builds them and waits, which takes about 12 minutes; otherwise nothing changes. The release does not wait for it: until the images are ready, new machines start from the earlier ones and replace the worker, or install everything themselves. If it fails, run `Images` by hand with "Run workflow"; the next successful release also tries again.
+After a `Release` succeeds, the `Images` workflow (`.github/workflows/images.yml`) deploys `AnvilImages`, the [image](../infra/README.md#images) that new machines start from, with the image definition of the latest release and the worker that web asks for. When the worker, its package list or the image definition changed, it builds them and waits, which takes about 12 minutes; otherwise nothing changes. The release does not wait for it: until the images are ready, new machines start from the earlier ones and replace the worker, or install everything themselves. If it fails, run `Images` by hand with "Run workflow"; the next successful release also tries again.
 
 Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
 
@@ -35,7 +35,7 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 `Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main`, once production has that commit: the job `release` (`scripts/wait-release.sh`) waits for the release that deployed it, and fails if CI or that release did not pass. It blocks nothing, and only one runs at a time.
 
-It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on and then 4 hours of its disk. A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
+It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on. The machine of a test goes as soon as its turn ends and its work is saved, unless the check keeps it to write again (`KEEP_MACHINE` in `scripts/production.mjs`). A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 
 ### Timings and locks
 
@@ -59,11 +59,11 @@ What it could not look at, such as Fargate while its switch is off, is a warning
 
 ### Real threads
 
-All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
+All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, keeps each while its check runs, and then lets it go:
 
 | Thread | What it checks |
 | --- | --- |
-| Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the stop of an idle machine, settle and unsettle, and a follow-up after the stop |
+| Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the stop of an idle machine, a follow-up from its disk, settle and unsettle, the end of the machine of a settled thread, and a follow-up that gets the saved work on another one |
 | Like the composer | The live conversation, and that a "work not saved" notice selects the owner. It is the one thread of the e2e user without the mark of a test, which the check takes off. Only its address is replaced, with `threads.rehearsed_recipient`, by one of Resend that reaches nobody |
 | Memory and dev server | A command that runs out of memory leaves the worker working. Then a dev server is opened in Chromium in a later command, is still there in a follow-up, and is started again after the idle machine stopped. The screenshot is in the artifact `recipe-evidence`. Then it gets a Claude account with a made-up token: the thread names the account that Claude refused, and goes on with the default one |
 | Killed worker | `machines.crash_requested = 'worker'`. The thread says why, recovers the same disk and conversation, and does not get a message again that the lost turn had read |

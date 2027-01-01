@@ -22,6 +22,7 @@ import {
   type Instance,
 } from "@aws-sdk/client-ec2";
 import {
+  computeTypes,
   kernelLines,
   machineTags,
   type Boot,
@@ -187,10 +188,10 @@ export async function listImages(...filters: Filter[]) {
 export const tagOf = ({ Tags = [] }: Image, name: string) => Tags.find(({ Key }) => Key === name)?.Value;
 
 // Without an image the machine starts from the one in the template and installs everything itself.
-async function baseImage(runsOn: RunsOn) {
+async function baseImage() {
   try {
     const [newest] = await listImages(
-      { Name: `tag:${machineTags.runsOn}`, Values: [runsOn] },
+      { Name: "tag-key", Values: [machineTags.base] },
       { Name: "state", Values: ["available"] },
     );
     return newest;
@@ -256,10 +257,14 @@ export async function launch(
   ownerId: string | undefined,
 ) {
   const script = userData(bootScript(boot));
-  const base = await baseImage(runsOn);
+  const base = await baseImage();
   const environment = template && environmentOf(template, base);
   const images = environment
-    ? await listImages({ Name: `tag:${machineTags.environment}`, Values: [environment] }).catch(() => null)
+    ? await listImages(
+        { Name: `tag:${machineTags.environment}`, Values: [environment] },
+        // The builder has the smallest disk. An image from when that one was larger does not fit, so it counts as missing.
+        { Name: "block-device-mapping.volume-size", Values: [String(computeTypes["ec2-small"].diskGiB)] },
+      ).catch(() => null)
     : null;
   const ready = images?.find(({ State }) => State === "available");
   const machine = await run(
@@ -293,7 +298,7 @@ export async function startBuilder(template: WantedTemplate, { environment, base
 }
 
 export async function baseOfContainers() {
-  const base = await baseImage("ec2-small");
+  const base = await baseImage();
   const installed = base && tagOf(base, machineTags.base);
   if (!installed) throw new Error("There is no machine image that could make the container yet");
   return { image: base.ImageId!, installed };

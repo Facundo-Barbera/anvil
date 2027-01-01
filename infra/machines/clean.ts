@@ -101,6 +101,7 @@ async function review(machine: Machine, facts: MachineFacts | undefined, answere
       running,
       working: facts ? facts.working : !answered && !tags[machineTags.idleSince],
       saved,
+      finished: Boolean(facts?.finished),
       maySave: Boolean(facts?.save_boot),
       startedAt: time(machine.started_at),
       idleSince: time(tags[machineTags.idleSince]),
@@ -135,6 +136,23 @@ async function apply(machine: Machine, action: MachineChange["action"], facts: M
   return true;
 }
 
+// A line that CloudWatch makes metrics of. They are by type only, and the line also says which machine it was.
+function measure({ id, runs_on }: Machine, { vitals, is_check }: MachineFacts) {
+  if (!vitals) return;
+  const used = ({ totalMb, freeMb }: { totalMb: number; freeMb: number }) => totalMb - freeMb;
+  const Metrics = ["MemoryUsed", "DiskUsed"].map((Name) => ({ Name, Unit: "Megabytes" }));
+  const line = {
+    _aws: { Timestamp: Date.now(), CloudWatchMetrics: [{ Namespace: "anvil/machines", Dimensions: [["RunsOn"]], Metrics }] },
+    RunsOn: runs_on,
+    machine: id,
+    check: is_check,
+    MemoryUsed: used(vitals.memory),
+    DiskUsed: used(vitals.disk),
+  };
+  // Without what Lambda puts before the lines of console.log.
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+}
+
 export async function clean() {
   const now = new Date();
   const problems: string[] = [];
@@ -164,6 +182,7 @@ export async function clean() {
       .map(async (machine) => {
         try {
           const known = facts?.get(machine.id);
+          if (known && machine.state === "running") measure(machine, known);
           const action = await review(machine, known, facts !== undefined, now.getTime());
           if (action === "keep") return;
           const done = await apply(machine, action, known);

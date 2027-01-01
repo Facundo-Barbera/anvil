@@ -6,8 +6,9 @@ export function About() {
   return (
     <Disclosure title="Cleanup and machine types">
       <p>
-        An idle machine stops after 10 minutes and is removed 4 hours later, once its work is saved. An open desktop keeps
-        it on. A machine that does not answer for 10 minutes is stopped, and its thread can be continued.
+        An idle machine stops after 10 minutes and is removed 4 hours later, once its work is saved. When you settle or
+        cancel its thread it is removed as soon as the work is saved, and a new message starts another one with that work.
+        An open desktop keeps it on. A machine that does not answer for 10 minutes is stopped, and its thread can be continued.
       </p>
       <DataTable
         label="Machine types"

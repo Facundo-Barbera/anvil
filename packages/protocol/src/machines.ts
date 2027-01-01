@@ -1,6 +1,7 @@
 import type { Direct } from "./direct.js";
 import type { EnvironmentBuild, WantedTemplate } from "./environment.js";
 import type { BuiltContainer, ObservedServer } from "./servers.js";
+import type { Vitals } from "./worker.js";
 
 export const machineTags = {
   managed: "anvil:managed",
@@ -32,7 +33,7 @@ export const desktopPort = 5901;
 
 // On-demand Linux prices of us-east-1, from the price list of AWS.
 export const computeTypes = {
-  "ec2-small": { instanceType: "t4g.large", diskGiB: 20, hourlyUsd: 0.0672 },
+  "ec2-small": { instanceType: "t4g.large", diskGiB: 16, hourlyUsd: 0.0672 },
   "ec2-large": { instanceType: "m7g.xlarge", diskGiB: 60, hourlyUsd: 0.1632 },
 } as const;
 
@@ -113,6 +114,12 @@ export interface MachineFacts {
   turn_id: string | null;
   watched: boolean;
   lost: boolean;
+  // Nobody is expected to write to its thread again, so it goes once its work is saved.
+  finished: boolean;
+  // Of a thread that a check of anvil made.
+  is_check: boolean;
+  // The last figures of a machine that is on.
+  vitals: Vitals | null;
   // Said by the database, which cannot write the code that starts a machine to save.
   may_save?: boolean;
   // Said by the website.

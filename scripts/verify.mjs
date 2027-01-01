@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, TEST_PEOPLE, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, KEEP_MACHINE, LET_MACHINE_GO, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, TEST_PEOPLE, viaMcp } from "./production.mjs";
 import { checkModels, expectUsed } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
@@ -59,9 +59,8 @@ async function oneAfterAnother(...checks) {
   if (failed.length) throw new Error(failed.join("\n"));
 }
 
-// Nothing more is asked of this thread, so its machine does not wait 10 minutes for it. The real cleanup stops it.
-const rest = (id) =>
-  sql("update public.threads set updated_at = updated_at - interval '10 minutes' where id = :'id' and state in ('done', 'failed', 'canceled');", { id });
+const keep = (id) => sql(KEEP_MACHINE, { id });
+const letGo = (id) => sql(LET_MACHINE_GO, { id });
 
 const newMachines = () => sql("select public.new_machine_seconds();") || "an unknown number of";
 
@@ -75,14 +74,17 @@ function showStart(id) {
   console.log(`::notice::${id}: work started on a new machine after ${seconds} s`);
 }
 
-async function machineStopped(id) {
+async function machineIs(id, wanted) {
   const started = Date.now();
   while (Date.now() - started < PATIENCE_MS) {
-    if (sql("select state from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id }) === "stopped") return;
+    const [machine, state] = sql("select id, state from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id }).split("|");
+    if (state === wanted) return machine;
     await pause(LOOK_MS);
   }
-  throw new Error(`The machine of ${id} did not stop when it was idle`);
+  throw new Error(`The machine of ${id} was not ${wanted} in time`);
 }
+
+const machineStopped = (id) => machineIs(id, "stopped");
 
 // A machine whose work is not saved starts again within two minutes of its stop, to save it.
 const WATCH_MS = 4 * 60_000;
@@ -131,10 +133,14 @@ async function handledNotice(id) {
 
 async function bot() {
   const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT });
-  show(`Bot thread ${id}`, await finished(id, viaMcp));
-  showStart(id);
-  await oneAfterAnother(() => hotFollowUp(id), () => keptFile(id), () => settling(id));
-  rest(id);
+  keep(id);
+  try {
+    show(`Bot thread ${id}`, await finished(id, viaMcp));
+    showStart(id);
+    await oneAfterAnother(() => hotFollowUp(id), () => keptFile(id), () => settling(id));
+  } finally {
+    letGo(id);
+  }
 }
 
 async function hotFollowUp(id) {
@@ -142,13 +148,21 @@ async function hotFollowUp(id) {
   if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
 }
 
-// The machine stops here because it was idle for 10 minutes, with no clock moved.
+// The machine stops here because it was idle for 10 minutes, and goes on from its disk. Settled, it is destroyed, and the next
+// message gets the saved work on another one.
 async function settling(id) {
-  await machineStopped(id);
+  const stopped = await machineStopped(id);
+  await followUp(id, "Follow-up after the idle stop");
+  const same = recordOf(id).machines.map((machine) => machine.id).join();
+  expect(same === stopped, `${id}: it did not go on with the machine that stopped, ${stopped}: ${same}`);
   const settled = [await call("settle", { thread_id: id }), await call("settle", { thread_id: id }), await viaMcp(id)];
   const back = [await call("unsettle", { thread_id: id }), await viaMcp(id)];
   await call("settle", { thread_id: id });
-  await followUp(id, "Follow-up after the idle stop");
+  const destroyed = await machineIs(id, "destroyed");
+  await followUp(id, "Follow-up after its machine was destroyed");
+  const next = recordOf(id).machines.find((machine) => machine.id !== destroyed)?.id;
+  publish("The machine of a settled thread was destroyed, and its work went on with another", `Thread ${id}: ${destroyed} stopped when it was idle, started again and was destroyed once the thread was settled. Then ${next}`);
+  expect(destroyed === stopped && next, `${id}: it did not go from ${stopped} to another machine: ${destroyed}, ${next}`);
   const after = await viaMcp(id);
   const found = [settled, back, [after]].map((all) => all.map((thread) => thread.settled).join(" "));
   publish("A bot settles a thread and brings it back", `After settle, twice, and in status: ${found[0]}. After unsettle: ${found[1]}. After a message to it when it was settled: ${found[2]}`);
@@ -189,7 +203,6 @@ commit;`,
   const handled = await handledNotice(id);
   expect(handled === "owner true", `${id}: the notice of a real thread did not select the owner, or was not sent: ${handled}`);
   publish("The notice of a real thread selects the owner and is sent", `Thread ${id}, not marked as a test: recipient owner, accepted by Resend. Only the address was replaced, by delivered@resend.dev`);
-  rest(id);
 }
 
 // What happened to a thread, and what its commands printed, read from the database and not from the agent's answer.
@@ -240,12 +253,13 @@ async function rehearse(title, prompt, check, more = {}) {
 
 async function watch(title, id, check) {
   console.log(`${title}: ${id}`);
+  keep(id);
   try {
     await check(id);
   } finally {
     const { state } = await viaMcp(id);
     if (!FINAL.includes(state)) await call("cancel", { thread_id: id, reason: "The rehearsal ended" });
-    rest(id);
+    letGo(id);
   }
 }
 
@@ -356,10 +370,11 @@ const lostMachine = () =>
 // saved them already. Then one more turn has to save too.
 async function saveEarlier() {
   const ids = sql(
-    `select t.id from public.threads t join public.clients c on c.id = t.client_id
-     where c.name = :'bot' and c.is_test and c.owner_id = ${E2E_ID} and t.state = 'done'
+    `update public.threads t set keeps_machine = true from public.clients c
+     where c.id = t.client_id and c.name = :'bot' and c.is_test and c.owner_id = ${E2E_ID} and t.state = 'done'
        and exists (select 1 from public.machines m where m.thread_id = t.id and m.state <> 'destroyed' and (m.save_tried_at > t.updated_at
-         or exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')));`,
+         or exists (select 1 from public.notices n where n.thread_id = t.id and n.state_version = t.state_version and n.kind = 'save_failed')))
+     returning t.id;`,
     { bot: BOT, e2e: E2E },
   ).split("\n").filter(Boolean);
   if (!ids.length) return [];
@@ -373,6 +388,7 @@ async function saveEarlier() {
       return `saved by itself at ${at}, and again after one more turn`;
     }),
   );
+  ids.forEach(letGo);
   publish("Earlier rehearsals whose saves had failed 3 times", ids.map((id, index) => `${id}: ${results[index].reason?.message ?? results[index].value}`).join("\n"));
   return results.flatMap(({ reason }) => (reason ? [reason.message] : []));
 }

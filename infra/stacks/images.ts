@@ -77,53 +77,51 @@ export class ImagesStack extends Stack {
       data: document,
     });
 
-    for (const [runsOn, { instanceType }] of Object.entries(computeTypes)) {
-      const name = `anvil-${runsOn}`;
-      const recipe = new CfnImageRecipe(this, `${runsOn}-recipe`, {
-        name: `${name}-${contents}-${sha256}`,
-        version: "1.0.0",
-        parentImage: `arn:${Aws.PARTITION}:imagebuilder:${this.region}:aws:image/amazon-linux-2023-arm64/x.x.x`,
-        components: [
-          {
-            componentArn: component.attrArn,
-            parameters: [
-              { name: "url", value: [url] },
-              { name: "sha256", value: [sha256] },
-            ],
+    // Every type is ARM and starts from the same image. The disk of a machine grows to its own size when it starts.
+    const recipe = new CfnImageRecipe(this, "Recipe", {
+      name: `anvil-${contents}-${sha256}`,
+      version: "1.0.0",
+      parentImage: `arn:${Aws.PARTITION}:imagebuilder:${this.region}:aws:image/amazon-linux-2023-arm64/x.x.x`,
+      components: [
+        {
+          componentArn: component.attrArn,
+          parameters: [
+            { name: "url", value: [url] },
+            { name: "sha256", value: [sha256] },
+          ],
+        },
+      ],
+      blockDeviceMappings: [
+        { deviceName: "/dev/xvda", ebs: { volumeSize: 8, volumeType: "gp3", deleteOnTermination: true } },
+      ],
+    });
+    const infrastructure = new CfnInfrastructureConfiguration(this, "Infrastructure", {
+      name: "anvil",
+      instanceProfileName: builder.instanceProfileName,
+      instanceTypes: [computeTypes["ec2-small"].instanceType],
+      subnetId,
+      securityGroupIds: [securityGroup],
+      instanceMetadataOptions: { httpTokens: "required", httpPutResponseHopLimit: 1 },
+    });
+    const distribution = new CfnDistributionConfiguration(this, "Distribution", {
+      name: "anvil",
+      distributions: [
+        {
+          region: this.region,
+          amiDistributionConfiguration: {
+            Name: "anvil {{ imagebuilder:buildDate }}",
+            AmiTags: { [machineTags.managed]: "true", [machineTags.base]: base },
           },
-        ],
-        blockDeviceMappings: [
-          { deviceName: "/dev/xvda", ebs: { volumeSize: 8, volumeType: "gp3", deleteOnTermination: true } },
-        ],
-      });
-      const infrastructure = new CfnInfrastructureConfiguration(this, `${runsOn}-infrastructure`, {
-        name,
-        instanceProfileName: builder.instanceProfileName,
-        instanceTypes: [instanceType],
-        subnetId,
-        securityGroupIds: [securityGroup],
-        instanceMetadataOptions: { httpTokens: "required", httpPutResponseHopLimit: 1 },
-      });
-      const distribution = new CfnDistributionConfiguration(this, `${runsOn}-distribution`, {
-        name,
-        distributions: [
-          {
-            region: this.region,
-            amiDistributionConfiguration: {
-              Name: `${name} {{ imagebuilder:buildDate }}`,
-              AmiTags: { [machineTags.managed]: "true", [machineTags.runsOn]: runsOn, [machineTags.base]: base },
-            },
-          },
-        ],
-      });
-      new CfnImage(this, `${runsOn}-image`, {
-        imageRecipeArn: recipe.attrArn,
-        infrastructureConfigurationArn: infrastructure.attrArn,
-        distributionConfigurationArn: distribution.attrArn,
-        imageTestsConfiguration: { imageTestsEnabled: false },
-        enhancedImageMetadataEnabled: false,
-        deletionSettings: { executionRole: cleaner.roleArn },
-      });
-    }
+        },
+      ],
+    });
+    new CfnImage(this, "Image", {
+      imageRecipeArn: recipe.attrArn,
+      infrastructureConfigurationArn: infrastructure.attrArn,
+      distributionConfigurationArn: distribution.attrArn,
+      imageTestsConfiguration: { imageTestsEnabled: false },
+      enhancedImageMetadataEnabled: false,
+      deletionSettings: { executionRole: cleaner.roleArn },
+    });
   }
 }
