@@ -64,7 +64,7 @@ export class Data extends Construct {
     const role = access.createWorkflowRole("DataRole", "Anvil-github-data", "Workflows of anvil that work with its database");
     backups.grantReadWrite(role);
 
-    // Runs a script next to the database, which nothing outside reaches, and ends. Without a script it stays for 2 hours, and a
+    // Runs a script next to the database, which nothing outside reaches, and ends. Without a script it stays for 3 hours, and a
     // tunnel of Session Manager goes through it. It costs nothing until somebody starts it.
     const cluster = new Cluster(this, "Cluster", { vpc });
     const logs = new LogGroup(this, "Logs", { retention: RetentionDays.ONE_MONTH, removalPolicy: RemovalPolicy.DESTROY });
@@ -76,7 +76,7 @@ export class Data extends Construct {
     const secret = this.database.secret!;
     tools.addContainer("tools", {
       image: ContainerImage.fromRegistry("public.ecr.aws/amazonlinux/amazonlinux:2023"),
-      command: ["bash", "-c", 'dnf install -y -q postgresql17 awscli-2 diffutils > /dev/null && if [ -z "$SCRIPT" ]; then exec sleep 7200; fi && aws s3 cp --only-show-errors "$SCRIPT" /tmp/script.sh && bash /tmp/script.sh'],
+      command: ["bash", "-c", 'if [ -z "$SCRIPT" ]; then exec sleep 10800; fi; dnf install -y -q postgresql17 awscli-2 diffutils > /dev/null && aws s3 cp --only-show-errors "$SCRIPT" /tmp/script.sh && bash /tmp/script.sh'],
       environment: { PGHOST: this.database.dbInstanceEndpointAddress, PGUSER: "postgres" },
       secrets: { PGPASSWORD: Secret.fromSecretsManager(secret, "password") },
       logging: LogDrivers.awsLogs({ logGroup: logs, streamPrefix: "tools" }),
@@ -92,7 +92,16 @@ export class Data extends Construct {
     );
     tools.grantRun(role);
     logs.grantRead(role);
-    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ecs:DescribeTasks"], resources: ["*"], conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } } }));
+    // For scripts/with-database.sh.
+    secret.grantRead(role);
+    const tasks = stack.formatArn({ service: "ecs", resource: "task", resourceName: `${cluster.clusterName}/*` });
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["ssm:StartSession"],
+        resources: [tasks, stack.formatArn({ service: "ssm", resource: "document", resourceName: "AWS-StartPortForwardingSessionToRemoteHost", account: "" })],
+      }),
+    );
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ecs:DescribeTasks", "ecs:StopTask"], resources: ["*"], conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } } }));
     role.addToPrincipalPolicy(
       new PolicyStatement({
         actions: ["cloudformation:DescribeStacks"],

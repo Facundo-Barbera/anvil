@@ -15,9 +15,6 @@ on:
         description: Measure the latency
         type: boolean
         default: true
-      minutes:
-        description: How far back to look in the database
-        default: "30"
       thread:
         description: Also do one real thread
         type: boolean
@@ -41,7 +38,6 @@ jobs:
       PGSSLMODE: require
       SITE: ${{ inputs.site }}
       LABEL: ${{ inputs.label }}
-      MINUTES: ${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
