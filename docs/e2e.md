@@ -38,9 +38,10 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 Every thread and machine of a project for `Facundo-Barbera/anvil` with write access has test sessions by itself: a thread that somebody starts on the website or with `create_thread`, each reply to it, and every job of any recipe. Nothing has to be asked for or declared, and neither AWS nor the token is needed. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. The agent is told how to use it with what it knows about its machine (`USES_SESSION` in `packages/server/src/recipes/session.ts`).
 
 - **Who gets it:** a step that its run still waits for, in a run with write access to the project, whatever the access of the step. Any other thread needs access `write`, and if a bot started it, that bot needs write access to the project at that moment (`getsSession` in the same file). A thread that only reads gets none.
-- **How long it works:** while that turn runs, and at most 3 hours. Each turn gets a new one. Sessions that it opened last as long as all others.
-- **What it opens:** the two test people, and [reading the MCP](recipes.md#what-a-thread-of-anvil-reads). No AWS credentials. Deleting `anvil/e2e-token` turns the sessions off too.
-- **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).
+- **Reading the MCP as the test account:** `ANVIL_TEST_BOT_TOKEN`, which comes with it, is a bearer at `/api/mcp` with `status` and `list_recipes`. It sees every thread and flow of `e2e@anvil.bixku.dev`, also those started on the website, which a bot of that account does not see. It cannot sign in or write.
+- **How long it works:** both, while that turn runs, and at most 3 hours. Each turn gets new ones. Nothing is stored, so there is nothing to revoke or clean up: once the turn ends the answer is 401. Sessions that it opened last as long as all others.
+- **What the session opens:** the two test people, and [reading the MCP](recipes.md#what-a-thread-of-anvil-reads) as the owner of the thread. No AWS credentials. Deleting `anvil/e2e-token` turns the sessions off too.
+- **Where it shows:** nowhere. The worker hides both like a [secret](../apps/worker/README.md#secrets).
 
 | Status | Meaning |
 | --- | --- |

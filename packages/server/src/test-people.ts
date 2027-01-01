@@ -3,3 +3,6 @@ export const e2e = { emails: ["e2e@anvil.bixku.dev", "e2e-2@anvil.bixku.dev"], r
 
 // The variable with which the threads and machines of anvil sign in as them, see docs/e2e.md.
 export const TEST_SESSION = "ANVIL_TEST_SESSION";
+
+// The one with which they read the MCP of anvil as the first test person.
+export const TEST_BOT_TOKEN = "ANVIL_TEST_BOT_TOKEN";

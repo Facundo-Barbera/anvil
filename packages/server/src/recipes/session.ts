@@ -1,5 +1,5 @@
 import "server-only";
-import { e2e, TEST_SESSION } from "../test-people";
+import { e2e, TEST_BOT_TOKEN, TEST_SESSION } from "../test-people";
 import { ORIGIN } from "../mcp/links";
 import { hasWriteGrant } from "../github/write-grants";
 import { databaseError } from "../passing";
@@ -20,8 +20,8 @@ const SIGNS_IN = [
 
 // How it reads what anvil stored.
 const READS_ANVIL = [
-  "The same variable reads the MCP of anvil, as the owner of this thread and only in its project, with the tools list_recipes, status and flow_history. Use it for a check that needs recipes, flows or how long they took. It works while your turn runs. Never print it.",
-  `With curl: printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_SESSION}" | curl --config - -sS ${ORIGIN}/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_recipes","arguments":{}}}'`,
+  `The variable ${TEST_BOT_TOKEN} reads the MCP of anvil as the test account, with the tools status and list_recipes. Use it for the threads and flows of the test account, also those that you start on its pages. ${TEST_SESSION} is a bearer there too, and reads as the owner of this thread and only in its project, with status, list_recipes and flow_history. Both work while your turn runs. Never print them, and do not look for another bot token.`,
+  `With curl: printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_BOT_TOKEN}" | curl --config - -sS ${ORIGIN}/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"status","arguments":{}}}'`,
 ].join("\n");
 
 // What the agent is told next to the session, about its machine.

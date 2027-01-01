@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
-import { TEST_SESSION } from "../test-people";
+import { TEST_BOT_TOKEN, TEST_SESSION } from "../test-people";
 import type { ArtifactStore } from "../artifacts";
 import type { EnvironmentStore } from "../environments";
 import { directAccess } from "../direct";
@@ -43,7 +43,7 @@ import type {
 } from "@anvil/protocol";
 import type { ClaudeSecretAccess, ThreadStorageAccess, TurnSecretAccess } from "./aws";
 import { CLAUDE_ACCOUNTS_URL } from "../mcp/links";
-import { ticketOffice, type Ticket, type TicketKind } from "./tickets";
+import { ticketOffice, type TestTicket, type Ticket, type TicketKind } from "./tickets";
 
 const MINUTE = 60_000;
 const BOOT_WINDOW = 10 * MINUTE;
@@ -318,8 +318,8 @@ export function createRouter({
   // Nothing for every thread but those that work on anvil itself with write access.
   async function testSession(thread: RunningThread): Promise<Pick<TurnGrant, "variables" | "notes">> {
     if (!(await getsSession(thread))) return {};
-    const ticket = tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE));
-    return { variables: { [TEST_SESSION]: ticket }, notes: USES_SESSION };
+    const issue = (kind: TestTicket) => tickets.issue(kind, { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE));
+    return { variables: { [TEST_SESSION]: issue("test-session"), [TEST_BOT_TOKEN]: issue("test-bot") }, notes: USES_SESSION };
   }
 
   async function isWorking({ threadId, stateVersion }: Ticket) {
@@ -328,8 +328,8 @@ export function createRouter({
   }
 
   // Null once the turn of the ticket ended.
-  async function testSessionOf(token: string) {
-    const ticket = tickets.read("test-session", token);
+  async function testTicketOf(kind: TestTicket, token: string) {
+    const ticket = tickets.read(kind, token);
     return ticket && (await isWorking(ticket)) ? ticket : null;
   }
 
@@ -648,7 +648,7 @@ export function createRouter({
     boot,
     next,
     proxy,
-    testSessionOf,
+    testTicketOf,
     storage: threadStorage,
     heartbeat,
     artifact,

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { useAccess } from "./browse-access.mjs";
 import { useFlows } from "./browse-flows.mjs";
+import { chooseSonnet } from "./browse-models.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
 import { useTokens } from "./browse-tokens.mjs";
 import { chosenOf, isChosen, markFailed, sayHowToRepeat } from "./checks.mjs";
@@ -199,6 +200,7 @@ async function begin(prompt) {
   await page.waitForLoadState("load");
   await page.getByRole("button", { name: /^Project:/ }).click();
   await page.getByRole("menuitemradio", { name: "No project" }).click();
+  await chooseSonnet(page);
   const stored = storing(page);
   const ms = await send(page, "Ask for anything", prompt);
   const early = await page.evaluate(() => ({

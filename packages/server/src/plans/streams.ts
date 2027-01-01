@@ -249,6 +249,6 @@ export function flowInWords(spec: Parameters<typeof streamsOf>[0]) {
   });
   const changes = work.some((stream) => stream.changes !== null);
   const joined = changes ? [...(work.length > 1 ? ["all their work put together"] : []), "a review and the checks at the same time"] : [];
-  const words = [...waves, ...joined, "one check of the result"].join(", then ");
+  const words = ["a short try of what the checks need", ...waves, ...joined, "one check of the result"].join(", then ");
   return `${words[0]!.toUpperCase()}${words.slice(1)}.`;
 }

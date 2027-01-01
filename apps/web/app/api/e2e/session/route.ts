@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     if (!connected || !expected) return answer({ code: "not_found" }, 404);
     const presented = bearer(request.headers);
     const isToken = timingSafeEqual(Buffer.from(hashToken(presented)), Buffer.from(expected));
-    if (!isToken && !(await connected.router.testSessionOf(presented))) return answer({ code: "unauthorized" }, 401);
+    if (!isToken && !(await connected.router.testTicketOf("test-session", presented))) return answer({ code: "unauthorized" }, 401);
     const email = e2e.emails[Number(new URL(request.url).searchParams.get("person") ?? 1) - 1];
     if (!email) return answer({ code: "not_found" }, 404);
     await signIn(email);
