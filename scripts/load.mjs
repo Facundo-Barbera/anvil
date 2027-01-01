@@ -2,7 +2,7 @@
 // work, open pages, requests of pages, bots and flows. It starts no machine and costs nothing. Everything it makes is its own and goes at
 // the end. It fails if something did not answer, or was slow. Its log is public, so it prints only numbers.
 import { randomBytes } from "node:crypto";
-import { borrowBot, call, E2E, E2E_ID, e2eToken, ORIGIN, pause, publish, query, signInAs } from "./production.mjs";
+import { call, E2E, E2E_ID, e2eToken, issue, ORIGIN, pause, publish, query, revoke, signInAs } from "./production.mjs";
 
 const number = (name, otherwise) => Number(process.env[name] ?? otherwise);
 const SECONDS = number("DURATION_S", 120);
@@ -11,6 +11,8 @@ const WORKING = number("WORKING", 5);
 const PAGES = number("PAGES", 3);
 const FLOWS = number("FLOWS", 3);
 const TITLE = "Load: a thread without a machine";
+const BOT = "load-check";
+const RECIPE = "load check";
 // What a person calls slow. The incident had seconds and then no answer at all.
 const MOST = { "GET /threads": 2_500, "GET /api/threads": 1_500, "GET a thread": 2_500, "MCP status": 1_500, "An open page asks": 1_000, "A machine waits": 1_000, "A machine works": 1_000, "A machine says its progress": 1_000, "A flow is started, answered or read": 5_000 };
 
@@ -62,30 +64,30 @@ commit;`).join("\n"),
   return made.split("\n").filter((line) => line.startsWith("thr_")).map((line, index) => ({ ...machines[index], id: line.split(" ")[0], version: Number(line.split(" ")[1]) }));
 }
 
-// Only what this check made, with everything that belongs to it.
-const removeAll = (recipe) =>
+// The threads, machines and runs of this check, with everything that belongs to them. Its recipe stays, because versions are for ever.
+const removeAll = () =>
   query(
     `begin;
 create temp table gone on commit drop as
-  select 'recipe_runs' as what, id::text, 1 as turn from public.recipe_runs where owner_id = ${E2E_ID} and recipe = :'recipe'
-  union all select 'threads', id, 2 from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}'
-  union all select 'recipes', id::text, 3 from public.recipes where owner_id = ${E2E_ID} and name = :'recipe';
+  select 'recipe_runs' as what, id::text from public.recipe_runs where owner_id = ${E2E_ID} and recipe like :'recipe' || '%'
+  union all select 'threads', id from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}';
 do $$
 declare
-  parent record;
+  parent text;
   child record;
 begin
-  for parent in select distinct what, turn from gone order by turn loop
+  foreach parent in array array['recipe_runs', 'threads'] loop
     for child in select c.conrelid::regclass as name, a.attname as field from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
-      where c.contype = 'f' and c.confrelid = format('public.%I', parent.what)::regclass loop
-      execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent.what);
+      where c.contype = 'f' and c.confrelid = format('public.%I', parent)::regclass loop
+      execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent);
     end loop;
-    execute format('delete from public.%I where id::text in (select id from gone where what = %L)', parent.what, parent.what);
+    execute format('delete from public.%I where id::text in (select id from gone where what = %L)', parent, parent);
   end loop;
 end $$;
 commit;
-select (select count(*) from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}') + (select count(*) from public.recipe_runs where owner_id = ${E2E_ID} and recipe = :'recipe');`,
-    { e2e: E2E, recipe },
+select (select count(*) from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}') + (select count(*) from public.recipe_runs where owner_id = ${E2E_ID} and recipe like :'recipe' || '%')
+  + (select count(*) from public.machines where id like 'i-%' and thread_id in (select id from public.threads where title = '${TITLE}'));`,
+    { e2e: E2E, recipe: RECIPE },
   );
 
 // The address and the public key of the database, from the code of the sign-in page, as a browser has them.
@@ -116,21 +118,21 @@ const SOURCE = `export default {
 };`;
 
 async function main() {
-  const [cookies, { url, key }, bot] = await Promise.all([signInAs(1, e2eToken()), database(), borrowBot("load")]);
+  issue(BOT);
+  const [cookies, { url, key }] = await Promise.all([signInAs(1, e2eToken()), database()]);
   const cookie = cookies.join("; ");
   const session = tokenOf(cookies);
   const within = () => AbortSignal.timeout(30_000);
   const get = (path) => fetch(`${ORIGIN}${path}`, { headers: { cookie }, redirect: "manual", signal: within() });
   const ask = (name, args, token) =>
     fetch(`${url}/rest/v1/rpc/${name}`, { method: "POST", signal: within(), headers: { apikey: key, "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(args) });
-  const asBot = (name, args) => call(name, args, bot.token);
-  const recipe = `load check ${Date.now()}`;
   const runs = [];
+  const problems = [];
   let machines = [];
   try {
     machines = await makeMachines();
     if (machines.length !== WAITING + WORKING) throw new Error("Not every machine was made");
-    if (FLOWS) await asBot("save_recipe", { recipe, project: "anvil", source: SOURCE });
+    if (FLOWS) await call("get_recipe", { recipe: RECIPE, project: "anvil" }).catch(() => call("save_recipe", { recipe: RECIPE, project: "anvil", source: SOURCE }));
     const shown = machines.at(-1);
     const users = [
       ...machines.filter(({ works }) => !works).map((one, turn) => every(2_000, () => timed("A machine waits", () => ask("worker_beat", { p_key: one.key, p_state_version: one.version, p_vitals: (turn++ % 5) ? null : vitals() })))),
@@ -147,15 +149,15 @@ async function main() {
         await timed("GET /api/threads", () => get("/api/threads"));
         await timed("GET a thread", () => get(`/threads/${shown.id}`));
       })),
-      every(4_000, () => timed("MCP status", () => asBot("status", {}))),
+      every(4_000, () => timed("MCP status", () => call("status", {}))),
       ...Array.from({ length: FLOWS }, () => every(5_000, () => timed("A flow is started, answered or read", async () => {
-        const { recipe_run_id: id } = await asBot("start_recipe", { project: "anvil", recipe, inputs: {}, follow: false });
+        const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe: RECIPE, inputs: {}, follow: false });
         runs.push(id);
         for (const until = Date.now() + 30_000; Date.now() < until; await pause(1_000)) {
-          const [run] = (await asBot("status", { recipe_run_id: id })).recipe_runs;
+          const [run] = (await call("status", { recipe_run_id: id })).recipe_runs;
           if (run.state === "done") return;
           if (run.state === "failed") throw Object.assign(new Error(), { code: "the flow failed" });
-          for (const { wait } of run.waits) await asBot("reply", { recipe_run_id: id, wait, outputs: { choice: "yes" } });
+          for (const { wait } of run.waits) await call("reply", { recipe_run_id: id, wait, outputs: { choice: "yes" } });
         }
         throw Object.assign(new Error(), { code: "the flow did not end in 30 s" });
       }))),
@@ -167,12 +169,11 @@ async function main() {
     console.log(`Ended ${new Date().toISOString()}`);
   } finally {
     over = true;
-    for (const id of runs) await asBot("cancel", { recipe_run_id: id, reason: "The check ended" }).catch(() => {});
-    console.log(`Threads and runs of this check that stay: ${await removeAll(recipe)}`);
-    console.log(`Its bot: ${await bot.remove()}`);
+    for (const id of runs) await call("cancel", { recipe_run_id: id, reason: "The check ended" }).catch(() => {});
+    revoke(BOT);
+    problems.push(...(await removeAll().then((stay) => (stay === "0" ? [] : [`${stay} rows of this check stay`]), (error) => [`Nothing of this check was removed: ${error.message.split("\n")[1]}`])));
   }
   const at = (sorted, part) => Math.round(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))]);
-  const problems = [];
   const lines = Object.entries(took).sort().map(([name, all]) => {
     const sorted = all.toSorted((one, other) => one - other);
     const errors = failed[name] ?? [];
