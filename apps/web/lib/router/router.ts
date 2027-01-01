@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Boot } from "@anvil/protocol";
+import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
@@ -7,6 +8,7 @@ import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@a
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
+import { checksAnvil } from "@/lib/plans/last-check";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "@/lib/servers";
@@ -42,6 +44,8 @@ const MINUTE = 60_000;
 const BOOT_WINDOW = 10 * MINUTE;
 // Every answer renews it, so this is how long anvil can be away before a worker cannot come back.
 const WORKER_TOKEN_LIFE = 12 * 60 * MINUTE;
+// It also ends with its turn.
+const TEST_SESSION_LIFE = 3 * 60 * MINUTE;
 const RATE_LIMIT_PAUSE = 15 * MINUTE;
 
 type RouterOptions = {
@@ -268,6 +272,18 @@ export function createRouter({
     }
   }
 
+  // Null for every thread but the last step of a plan for anvil.
+  async function testSession(thread: RunningThread) {
+    if (!(await checksAnvil(thread))) return null;
+    return { [TEST_SESSION]: tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE)) };
+  }
+
+  async function opensTestSession(token: string) {
+    const ticket = tickets.read("test-session", token);
+    const current = ticket && (await queue.current(ticket.threadId));
+    return current?.state === "running" && current.stateVersion === ticket?.stateVersion;
+  }
+
   const fileLinks = (files: SentMessage["attachments"]) =>
     Promise.all(files.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })));
 
@@ -326,6 +342,7 @@ export function createRouter({
         storage: files,
         claude: await claude.grant(thread.id, thread.claude.secret_arn),
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
+        variables: await testSession(thread),
       };
     } catch {
       await queue.fail(thread.id, thread.stateVersion, {
@@ -566,6 +583,7 @@ export function createRouter({
     boot,
     next,
     proxy,
+    opensTestSession,
     storage: threadStorage,
     heartbeat,
     artifact,

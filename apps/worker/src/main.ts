@@ -325,7 +325,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     const opened = await open(grant);
     session = opened;
     claudeToken = await readClaudeToken(grant.claude);
-    const values = await readSecrets(grant.secrets);
+    const values = { ...(await readSecrets(grant.secrets)), ...grant.variables };
     redact = redactor([claudeToken, grant.workerToken, database.key, ...(grant.repository ? [grant.repository.token] : []), ...Object.values(values)]);
     holdsSecret = finder(Object.values(values));
     // The names that break the machine cannot be stored, so nothing of the environment of a command is lost here.

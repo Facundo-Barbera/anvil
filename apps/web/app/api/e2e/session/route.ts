@@ -17,13 +17,16 @@ async function signIn(email: string) {
   if (project.error) throw new Error(`Registering the project failed: ${project.error.code}`);
 }
 
-// ?person=2 is the second test person, who sees nothing of the first.
+// With the e2e token, or with the ticket that the last step of a plan has while it works. ?person=2 is the second test
+// person, who sees nothing of the first.
 export async function POST(request: Request) {
   try {
-    const expected = await connection()?.e2eTokenHash();
-    if (!expected) return answer({ code: "not_found" }, 404);
-    const presented = hashToken(bearer(request.headers));
-    if (!timingSafeEqual(Buffer.from(presented), Buffer.from(expected))) return answer({ code: "unauthorized" }, 401);
+    const connected = connection();
+    const expected = await connected?.e2eTokenHash();
+    if (!connected || !expected) return answer({ code: "not_found" }, 404);
+    const presented = bearer(request.headers);
+    const isToken = timingSafeEqual(Buffer.from(hashToken(presented)), Buffer.from(expected));
+    if (!isToken && !(await connected.router.opensTestSession(presented))) return answer({ code: "unauthorized" }, 401);
     const email = e2e.emails[Number(new URL(request.url).searchParams.get("person") ?? 1) - 1];
     if (!email) return answer({ code: "not_found" }, 404);
     await signIn(email);

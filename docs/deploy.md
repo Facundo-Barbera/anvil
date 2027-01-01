@@ -59,7 +59,7 @@ It also counts the list of the owner before and after the run, without titles, a
 
 ### The website in a browser
 
-The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 2 machines: one for a thread that takes every message of the check at every size, and one for a flow that is canceled.
+The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 3 machines: one for a thread that takes every message of the check at every size, one for a thread that says what it can reach, and one for a flow that is canceled.
 
 - That thread writes a long answer, takes a follow-up, a message while it works and a stop. The check fails if something covers the conversation, if "Latest message" is on text, if a message does not show at once, if a stopped thread says Failed, or if the sidebar does not say Done with the thread.
 - Four sign-ins at once all have to work.
@@ -71,6 +71,15 @@ The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It 
 - `scripts/browse-flows.mjs` uses [Flows](recipes.md#flows): it turns a recipe off and on, starts runs on the screen, follows them on a page that is never loaded again, answers them, cancels one, and reads the audit log. `one-pr` runs at 1440x900 and is sent back once before it is merged, `visual-evidence` runs at 393x852, `ten-one-two-one` runs with three parts, a plan is approved as a flow and has to link to its run, and one more `one-pr` is made to fail. They work on a scratch branch, and a version that passed is not run again. The screen is looked at every time, with the runs of earlier checks and with two answered questions shown as if they were open. What is sent there is held back. It then deletes the branches it made with `tidy`, which closes their pull requests.
 
 `scripts/browse-tokens.mjs` issues a token over MCP with a bot that administers the project, uses it, looks at it in Settings, revokes it over MCP and sees that it stops working. It does the same with a second one that is revoked in Settings. As the administrator of anvil, it also issues one for a project it does not administer: refused until the other bot has write access there.
+
+`scripts/browse-access.mjs` stores a made-up secret for each of the two test people in Settings, and one thread of the first runs commands whose output is read from the database:
+
+- **The git and gh proxy:** it clones, fetches, lists a run and reads its log. A push (`--dry-run`, which asks GitHub the same first question and can leave nothing behind) and another private repository are refused, and no GitHub token is in its variables or in a file it can read.
+- **The environment:** it has the tools of `.anvil/environment.yml`, and they were installed before its machine was made, so it started from the stored image. If there is no image yet, the check waits for the one that this thread causes and starts a second thread from it.
+- **Secrets:** a command has the right value, and printing it plain, in base64 and as in a URL shows `[redacted]`.
+- **Two people:** neither sees the secret of the other in Settings, the thread does not have the one of `e2e-2`, and `e2e-2` cannot open the thread. `e2e-2` has no Claude account and so no machine: the output says that its commands were not checked.
+
+It deletes both secrets also when it fails, and first those of a check that was stopped before it could.
 
 `scripts/browse-models.mjs` chooses the model of a project in Settings, and sends a thread from the composer without choosing one: it has to take that of its project. It starts no machine.
 
