@@ -76,12 +76,12 @@ const kinds = {
 };
 
 // A slim node, as in a narrow window where two share the width of a phone, gives long words another line.
-const LONG = { name: 24, state: 12 };
+const LONG = { name: 24, state: 12, cost: 12 };
 
 // How many lines of text a node has more than its name, its state and its time.
 function rowsOf(node: Node, slim: boolean) {
   const { kind, model, summary, repeats, name, state, cost } = node;
-  const more = [kind !== undefined, summary, repeats, slim && model, slim && cost, slim && name.length > LONG.name, slim && state.length > LONG.state];
+  const more = [kind !== undefined, summary, repeats, cost, slim && model, slim && cost && cost.length > LONG.cost, slim && name.length > LONG.name, slim && state.length > LONG.state];
   return more.filter(Boolean).length;
 }
 
@@ -365,14 +365,14 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                       <Icon aria-hidden className={cn("mt-0.5 size-4", busy && "motion-safe:animate-spin")} />
                       <span className={cn("text-base", slim ? "line-clamp-2" : "truncate", !quiet && "font-medium")}>{state}</span>
                       {time && (
-                        <span className="col-start-2 truncate text-base text-muted-foreground">
+                        // A node has room for one more line of this, because nobody knows how long it is going to be.
+                        <span className={cn("col-start-2 text-base text-muted-foreground", slim ? "line-clamp-2" : "truncate")}>
                           <span className="sr-only">, </span>
                           {time}
-                          {cost && !slim && ` · ${cost}`}
                         </span>
                       )}
-                      {cost && slim && (
-                        <span className="col-start-2 truncate text-base text-muted-foreground">
+                      {cost && (
+                        <span className="col-start-2 text-base text-muted-foreground">
                           <span className="sr-only">, </span>
                           {cost}
                         </span>
