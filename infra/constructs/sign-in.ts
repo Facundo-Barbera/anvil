@@ -47,7 +47,8 @@ export class SignIn extends Construct {
       signInAliases: { username: true, email: true },
       signInCaseSensitive: false,
       autoVerify: { email: true },
-      standardAttributes: { email: { required: true, mutable: true } },
+      // Everybody has one. If it were required, every client would have to let people change theirs.
+      standardAttributes: { email: { required: false, mutable: true } },
       customAttributes: { [passkeyAttribute]: new StringAttribute({ mutable: true, maxLen: 3 }) },
       // Cognito demands password here. Nobody has one, and no client takes one.
       signInPolicy: { allowedFirstAuthFactors: { password: true, emailOtp: true, passkey: true } },
