@@ -8,10 +8,10 @@ const EVENTS = ["check_suite", "check_run", "workflow_run", "deployment_status",
 // These also say that something started, which nobody waits for.
 const COMPLETED = ["check_suite", "check_run", "workflow_run"];
 
-// Without a secret everyone can call this. All it does then is look again at GitHub, which says itself what happened.
+// Without a secret nothing can prove that GitHub sent it, so every request is rejected.
 function isGitHub(headers: Headers, body: string) {
   const secret = process.env.GITHUB_WEBHOOK_SECRET;
-  if (!secret) return true;
+  if (!secret) return false;
   const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`);
   const given = Buffer.from(headers.get("x-hub-signature-256") ?? "");
   return given.length === expected.length && timingSafeEqual(given, expected);
