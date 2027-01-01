@@ -19,6 +19,9 @@ type Repository = { id: number; full_name: string; private: boolean; archived: b
 
 export type Permissions = Record<string, "read" | "write">;
 
+// The branches whose pull requests anvil opens only to run CI. See stageCommit in helpers.ts of packages/recipes.
+export const isTemporary = (branch: string) => /^anvil-(check|staging)\//.test(branch);
+
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 export function gitHubApp(config: AppConfig) {
@@ -102,6 +105,12 @@ export function gitHubApp(config: AppConfig) {
         throw answered(moved);
       }
       case "delete-branch": {
+        // GitHub can leave a pull request open after its branch is gone. This also finds the one of a branch that was deleted.
+        if (isTemporary(wanted.branch)) {
+          const query = new URLSearchParams({ state: "open", head: `${repository.split("/")[0]}:${wanted.branch}` });
+          const open: { number: number }[] = await request("GET", `${repo}/pulls?${query}`, token);
+          for (const { number } of open) await request("PATCH", `${repo}/pulls/${number}`, token, { state: "closed" });
+        }
         const deleted = await api("DELETE", `${repo}/git/refs/heads/${wanted.branch}`, token);
         if ([204, 404, 422].includes(deleted.status)) return nothing;
         throw answered(deleted);

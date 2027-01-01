@@ -1,5 +1,5 @@
 import { RepositoryError, type ActionRequest, type RepositoryChanged } from "@anvil/protocol";
-import type { GitHubApp, Permissions } from "./app";
+import { isTemporary, type GitHubApp, type Permissions } from "./app";
 import { requireBranchName } from "./publish";
 
 type ChangeRequest = Extract<ActionRequest, { action: "change" }>;
@@ -27,7 +27,8 @@ export async function changeRepository(app: GitHubApp, { caller, repository, toD
   const onlyPull = change.kind === "open-pull-request" || change.kind === "close-pull-request";
   // What it moves may touch .github/workflows, as in publish.
   const permissions: Permissions = onlyPull ? { contents: "read" } : { contents: "write", workflows: "write" };
-  if (onlyPull || change.kind === "merge-pull-request") permissions.pull_requests = "write";
+  const closes = change.kind === "delete-branch" && isTemporary(change.branch);
+  if (onlyPull || closes || change.kind === "merge-pull-request") permissions.pull_requests = "write";
   return app.withToken(caller, repository, permissions, async (token) => {
     if (!onlyPull && (!toDefault || change.kind === "delete-branch")) {
       const branch = change.kind === "merge-pull-request" ? await app.baseOf(repository, change.number, token) : change.branch;

@@ -1,6 +1,7 @@
 import "server-only";
 import { ModelChoiceError, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
+import { discardStaged } from "@/lib/recipes/advance";
 import { activeRecipes, answerWait, call, listedRecordsOf, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
 import { relaunchStep } from "@/lib/recipes/relaunch";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
@@ -191,8 +192,9 @@ export const botRecipes = {
   },
 
   async cancel(bot: BotIdentity, id: string, reason?: string) {
-    await load(bot, id);
+    const run = await load(bot, id);
     await translated(call("cancel_recipe_run", { p_run_id: id, p_reason: reason ?? null }));
+    discardStaged(run);
     return get(bot, id);
   },
 };

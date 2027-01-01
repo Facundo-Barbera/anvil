@@ -11,6 +11,7 @@ import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
 import { botLabel } from "@/lib/tokens/bot-name";
+import { discardStaged } from "./advance";
 import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "./runs";
 import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
@@ -253,7 +254,9 @@ export async function answerRun(owner: Owner, id: string, { wait, choice, note, 
 export async function cancelRun(owner: Owner, id: string) {
   const run = await ownRun(owner, id);
   if (!run) throw new RecipeError("not_found", "There is no such recipe run.");
-  if (run.state !== "canceled") await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
+  if (run.state === "canceled") return;
+  await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
+  discardStaged(run);
 }
 
 // The fields of a recipe come from its inputs. One without a title is not for people and keeps its default, and so does

@@ -683,18 +683,25 @@ export async function alreadyLanded({ step }: Pick<Verbs, "step">, { commits }: 
   return outputs.commit as string | null;
 }
 
-// CI of most projects runs on pull requests, so what has to be checked gets one of its own. Deleting the branch closes it.
+// CI of most projects runs on pull requests, so what has to be checked gets one of its own. The publisher closes it when
+// it deletes the branch.
 async function stageCommit(github: Tools["github"], { commit, base }: { commit: string; base: string }) {
   const branch = `anvil-staging/${short(commit)}`;
   await github.change({ kind: "create-branch", branch, commit });
-  const { pullRequestUrl } = await github.change({
-    kind: "open-pull-request",
-    branch,
-    base,
-    title: `Check ${short(commit)} before it goes to ${base}`,
-    body: "anvil opened this only to run CI, and closes it by itself.",
-  });
-  return { branch, url: pullRequestUrl };
+  try {
+    const { pullRequestUrl } = await github.change({
+      kind: "open-pull-request",
+      branch,
+      base,
+      title: `Check ${short(commit)} before it goes to ${base}`,
+      body: "anvil opened this only to run CI, and closes it by itself.",
+    });
+    return { branch, url: pullRequestUrl };
+  } catch (error) {
+    // The step has no result then, so nothing later knows of the branch.
+    await github.change({ kind: "delete-branch", branch });
+    throw error;
+  }
 }
 
 export async function checkCommit({ step, wait }: Pick<Verbs, "step" | "wait">, { commit, base }: { commit: string; base?: string }) {
