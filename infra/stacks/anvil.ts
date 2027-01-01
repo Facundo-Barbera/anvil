@@ -51,7 +51,7 @@ export class AnvilStack extends Stack {
       claudeToken,
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
-    new Data(this, "Data", { access });
+    new Data(this, "Data", { vpc, access });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       vpc,
