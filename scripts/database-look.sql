@@ -1,13 +1,26 @@
 \pset footer off
-select now();
-select calls, round(total_exec_time) ms, round(mean_exec_time::numeric,1) mean, temp_blks_read tr, temp_blks_written tw, left(regexp_replace(query, '\s+', ' ', 'g'), 700) q from extensions.pg_stat_statements where temp_blks_written > 0 order by temp_blks_written desc limit 12;
-select calls, shared_blks_hit / calls hit_per_call, shared_blks_hit hits, round(total_exec_time) ms, round(stddev_exec_time::numeric) sd, round(min_exec_time::numeric,2) min, round(mean_exec_time::numeric,1) mean, wal_bytes / calls wal, left(substring(query from '"public"\."[a-z_]+"\(?'), 60) about, left(regexp_replace(query, '\s+', ' ', 'g'), 330) q from extensions.pg_stat_statements order by shared_blks_hit desc limit 25;
-select calls, shared_blks_dirtied dirtied, pg_size_pretty(wal_bytes) wal, left(regexp_replace(query, '\s+', ' ', 'g'), 260) q from extensions.pg_stat_statements order by wal_bytes desc limit 12;
-select s.name, s.setting, s.unit from pg_settings s where name in ('shared_buffers','work_mem','maintenance_work_mem','autovacuum_max_workers','autovacuum_work_mem','max_worker_processes','wal_buffers','jit','max_parallel_workers_per_gather','effective_io_concurrency','autovacuum_naptime','track_io_timing','temp_file_limit','hash_mem_multiplier','statement_timeout','log_min_duration_statement','checkpoint_timeout','max_wal_size','shared_preload_libraries','superuser_reserved_connections');
-select rolname, rolconnlimit, rolconfig from pg_roles where rolname in ('authenticator','anon','authenticated','service_role','postgres');
-select extname, extversion from pg_extension;
-select pid, backend_type, usename, left(application_name, 20) app, backend_start from pg_stat_activity order by backend_start;
-select name, pg_size_pretty(allocated_size) from pg_shmem_allocations order by allocated_size desc nulls last limit 6;
-select c.relname, count(*) * 8 / 1024 mb from extensions.pg_buffercache b join pg_class c on b.relfilenode = pg_relation_filenode(c.oid) group by 1 order by 2 desc limit 15;
-select relname, n_tup_ins, n_tup_upd, n_tup_hot_upd, autovacuum_count av, autoanalyze_count aa from pg_stat_user_tables order by n_tup_upd + n_tup_ins desc limit 12;
-select date_trunc('hour', start_time) h, max(round(extract(epoch from end_time - start_time) * 1000)) max_ms, round(avg(extract(epoch from end_time - start_time) * 1000)) avg_ms, count(*) n from cron.job_run_details where start_time > '2026-12-30 20:00+00' group by 1 order by 1;
+select relname, pg_size_pretty(pg_relation_size(relid)) heap, pg_size_pretty(pg_indexes_size(relid)) idx, pg_size_pretty(pg_total_relation_size(relid) - pg_relation_size(relid) - pg_indexes_size(relid)) toast, n_live_tup, n_dead_tup from pg_stat_user_tables where schemaname in ('public', 'private', 'net', 'cron') order by pg_relation_size(relid) desc limit 16;
+select key, round(avg(size)) avg, max(size) max from public.threads t, lateral (select j.key, pg_column_size(j.value) size from jsonb_each(to_jsonb(t)) j) x group by 1 order by 2 desc limit 14;
+select u.email = 'e2e@anvil.bixku.dev' e2e, count(*), count(*) filter (where settled_at is null) unsettled, sum(pg_column_size(t.*)) bytes from public.threads t join auth.users u on u.id = t.owner_id group by 1;
+select state, count(*) from public.machines group by 1;
+\set owner '(select owner_id from public.threads t join auth.users u on u.id = owner_id where u.email not like ''e2e%'' group by 1 order by count(*) desc limit 1)'
+select :owner as owner \gset
+\set QUIET on
+\o /dev/null
+select public.threads_mark(:'owner', false);
+\o
+explain (analyze, buffers, costs off) select public.threads_mark(:'owner', false);
+explain (analyze, buffers, costs off) select public.runs_mark(:'owner', false);
+explain (analyze, buffers, costs off) select public.look(:'owner', true, false, false);
+explain (analyze, buffers, costs off) select private.wake_if_due();
+explain (analyze, buffers, costs off) select private.aws_is_due();
+explain (analyze, buffers, costs off) select private.work_is_due();
+explain (analyze, buffers, costs off) select public.settle_by_rules();
+begin; explain (analyze, buffers, costs off) select public.fail_lost_turns(interval '10 minutes'); rollback;
+explain (analyze, buffers, costs off, verbose off) select pg_catalog.sum(pg_catalog.hash_record_extended(row(t.id, t.state_version, t.updated_at, t.title), 0)) from public.threads t where t.owner_id = :'owner';
+explain (analyze, buffers, costs off) select count(public.place(t)) from public.threads t where t.owner_id = :'owner';
+explain (analyze, buffers, costs off) select count(public.waits_for_room(t)) from public.threads t where t.owner_id = :'owner';
+explain (analyze, buffers, costs off) select count(public.waits_for_claude(t)) from public.threads t where t.owner_id = :'owner';
+create temp table before as select * from extensions.pg_stat_statements;
+select pg_sleep(60);
+select calls, hit, hit / calls per_call, ms, q from (select a.calls - coalesce(b.calls, 0) calls, a.shared_blks_hit - coalesce(b.shared_blks_hit, 0) hit, round((a.total_exec_time - coalesce(b.total_exec_time, 0))::numeric) ms, left(coalesce(substring(a.query from '"public"\."[a-z_]+"\("?'), regexp_replace(a.query, '\s+', ' ', 'g')), 70) q from extensions.pg_stat_statements a left join before b using (userid, dbid, queryid, toplevel) where a.calls > coalesce(b.calls, 0)) s order by hit desc limit 25;
