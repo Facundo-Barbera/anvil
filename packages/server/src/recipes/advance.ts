@@ -27,7 +27,7 @@ import { adminClient } from "../supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "../threads/choice";
 import { deliverDue } from "../webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
-import { declaresSession, isAnvil, SIGNS_IN } from "./session";
+import { declaresSession, isAnvil, READS_ANVIL, SIGNS_IN } from "./session";
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
@@ -39,7 +39,9 @@ const RELEASE_AGAIN_MS = 2_000;
 const promptOf = (run: RecipeRun, project: Project, jobs: Definition["jobs"], key: { job: string; name: string }, prompt: string) =>
   [
     ...(run.relaunches && run.inputs.plan && stepId(key) === "verify/verify" && !prompt.includes(READS_GITHUB) ? [READS_GITHUB] : []),
-    ...(isAnvil(project.repository) && declaresSession(key, jobs, run.inputs) && !prompt.includes(TEST_SESSION) ? [SIGNS_IN] : []),
+    ...(isAnvil(project.repository) && declaresSession(key, jobs, run.inputs) && !prompt.includes(TEST_SESSION)
+      ? [SIGNS_IN, ...(run.inputs.plan && key.job === "verify" ? [READS_ANVIL] : [])]
+      : []),
     prompt,
   ].join("\n\n");
 

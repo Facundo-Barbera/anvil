@@ -76,7 +76,9 @@ function present(run: Shown, records: RecipeRecord[]) {
 const LISTED = `id, recipe, version, state, state_version, outputs, failure, follow, ${CHOICE}`;
 
 function runsOf(bot: BotIdentity, columns = "*") {
-  const runs = adminClient().from("recipe_runs").select(`${columns}, project:projects(name), claude_account:claude_accounts(name)`).eq("bot_id", bot.id).is("hidden", false);
+  const runs = adminClient().from("recipe_runs").select(`${columns}, project:projects(name), claude_account:claude_accounts(name)`)
+    .eq(bot.verifying ? "owner_id" : "bot_id", bot.verifying ? bot.ownerId : bot.id)
+    .is("hidden", false);
   return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
 }
 

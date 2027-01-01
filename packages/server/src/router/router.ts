@@ -326,9 +326,10 @@ export function createRouter({
     return current?.state === "running" && current.stateVersion === stateVersion;
   }
 
-  async function opensTestSession(token: string) {
+  // Null once the turn of the ticket ended.
+  async function testSessionOf(token: string) {
     const ticket = tickets.read("test-session", token);
-    return ticket !== null && isWorking(ticket);
+    return ticket && (await isWorking(ticket)) ? ticket : null;
   }
 
   const fileLinks = (files: SentMessage["attachments"]) =>
@@ -646,7 +647,7 @@ export function createRouter({
     boot,
     next,
     proxy,
-    opensTestSession,
+    testSessionOf,
     storage: threadStorage,
     heartbeat,
     artifact,
