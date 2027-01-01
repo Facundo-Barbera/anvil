@@ -51,6 +51,15 @@ With nothing to do, no machine runs. The database decides when that changes, and
 
 The database may be what is down, so the endpoint is read from the settings of the backend in Parameter Store, sealed as it is in the database. Each release and each change of an endpoint writes it there. What a page asks the database itself, from the browser, is not counted. One alarm and one metric are within what AWS gives for free.
 
+## Sign-in
+
+`constructs/sign-in.ts` makes two user pools of Cognito with the same settings: `anvil`, and `anvil-rehearsal` for the workflow [Sign-in](../docs/e2e.md#the-sign-in-itself). Nobody signs up by themselves. The name of a user is their id in the database, so nothing there has to know Cognito.
+
+- **How a session began:** the pool has one client for each way, `code`, `passkey` and `server`. The signed token names its client and the time of the sign-in, and `apps/web/lib/access.ts` decides with both what the session opens. Each client has a secret, so only the server can use one, and it reads the secrets from the pool with the app role.
+- **Sessions that the server begins:** after the sign-in with GitHub, and for test people. The client `server` needs no answer from the person.
+- **Passkeys** work only at `anvil.bixku.dev`. Another `passkeyRelyingPartyId` makes all of them useless. Cognito looks for one only by the address of its person, so the sign-in asks for it and the browser remembers it.
+- **Emails** come from Cognito itself, `no-reply@verificationemail.com`, which sends at most 50 a day for the whole account. SES needs a verified domain and to be let out of its sandbox in `us-east-1`.
+
 ## Turbo cache
 
 The bucket `anvil-turbo-cache-800407728644` holds what turbo built, for the machines of threads and CI, and deletes it after 14 days. Nothing in it is needed: without it turbo builds again.

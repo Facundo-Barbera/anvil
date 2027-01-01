@@ -57,12 +57,7 @@ export class AnvilStack extends Stack {
     const domain = new URL(props.appUrl).hostname;
     const signIn = new SignIn(this, "SignIn", { name: "anvil", domain, caller: access.appRole });
     // The same once more, for the workflow "Sign-in", so that it signs in without touching anybody.
-    const rehearsal = new SignIn(this, "SignInRehearsal", {
-      name: "anvil-rehearsal",
-      domain,
-      caller: access.createWorkflowRole("SignInCheckRole", "Anvil-github-sign-in", "The workflow Sign-in: signs in to the user pool anvil-rehearsal"),
-      codes: "/anvil/rehearsal-codes",
-    });
+    const rehearsal = new SignIn(this, "SignInRehearsal", { name: "anvil-rehearsal", domain, caller: access.createSignInCheckRole(), codes: "/anvil/rehearsal-codes" });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       vpc,

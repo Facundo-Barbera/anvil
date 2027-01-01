@@ -1,0 +1,56 @@
+name: Sign-in
+
+# Signs in with Cognito in a real browser: with a code from an email, with a passkey, as the e2e account and as a bot. It
+# has a user pool of its own and a database on its own machine, so it touches nothing of production. See docs/e2e.md.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sign-in
+  cancel-in-progress: false
+
+jobs:
+  sign-in:
+    name: Sign in with a code and with a passkey
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.8.0
+      # What does not need the others runs beside them.
+      - name: Install anvil, a browser and a database
+        run: |
+          (echo n | supabase init && supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,mailpit,postgres-meta,supavisor) > "$RUNNER_TEMP/database.log" 2>&1 &
+          database=$!
+          (npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1 && playwright install --with-deps chromium-headless-shell) > "$RUNNER_TEMP/browser.log" 2>&1 &
+          browser=$!
+          npm ci --ignore-scripts --no-audit --no-fund
+          wait "$browser" || { tail -20 "$RUNNER_TEMP/browser.log"; exit 1; }
+          wait "$database" || { grep -v '_KEY\|_SECRET' "$RUNNER_TEMP/database.log" | tail -20; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-sign-in
+          aws-region: us-east-1
+      - name: Build anvil and sign in
+        run: NODE_PATH="$(npm root --global)" bash scripts/sign-in.sh sign-in-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sign-in-evidence
+          path: sign-in-evidence/
+          if-no-files-found: ignore

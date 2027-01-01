@@ -211,6 +211,8 @@ jobs:
           # The pages have them in their code, so the container of the website is built with them.
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          # Empty while Supabase signs people in.
+          NEXT_PUBLIC_COGNITO_POOL: ${{ vars.NEXT_PUBLIC_COGNITO_POOL }}
         run: |
           root="$GITHUB_WORKSPACE"
           if [ -n "$INFRA_FROM" ]; then
@@ -378,6 +380,7 @@ jobs:
         if: needs.plan.outputs.web == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          NEXT_PUBLIC_COGNITO_POOL: ${{ vars.NEXT_PUBLIC_COGNITO_POOL }}
         run: |
           vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
           vercel build --prod

@@ -102,3 +102,9 @@ aws secretsmanager delete-secret --profile focaltec-edu --region us-east-1 \
 ```
 
 To change it, delete it and create it again.
+
+## The sign-in itself
+
+The workflow **Sign-in** (`gh workflow run sign-in.yml`) signs in with Cognito as a person does, in a real browser: with a code from an email, by making a passkey and with that passkey. It also signs in as both test people and calls MCP with the token of a bot. It touches nothing of production: its user pool is `anvil-rehearsal`, its database is on the runner with the migrations of this commit, and it serves its own build of anvil. The browser takes that one for `anvil.bixku.dev`, because a passkey works nowhere else. Screenshots and the log of the website are in the artifact `sign-in-evidence`.
+
+Nobody can read an email there, so that pool gives its codes to `infra/sign-in/codes.ts`, which keeps them in Parameter Store under `/anvil/rehearsal-codes`. The user pool of production has no such function.

@@ -287,6 +287,18 @@ The choice is the one of the message or thread, else of the step of a flow, else
 
 Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
 
+## Moving the sign-in to Cognito
+
+Supabase signs people in until the variable `NEXT_PUBLIC_COGNITO_POOL` exists in the GitHub environment `production`. It is the only switch, and the website is built with it. It changes together with the database, because Cognito knows nobody that Supabase would let read its tables.
+
+1. Run the workflow [Sign-in](e2e.md#the-sign-in-itself), which has to pass for the commit that will be released.
+2. `bash scripts/with-database.sh anvil node scripts/import-people.mjs` makes a user for everybody in `people` who has none yet, with the same id. It sends no email and can run again.
+3. Set the variable to the output `SignInPool` of the stack, and run Release with `force_all`.
+
+Every session ends then. Passkeys cannot be taken along, because Cognito accepts none that it did not make, so each person signs in once with a code by email or with GitHub and creates a passkey. The old one stays in their password manager until they delete it. Tokens of bots and of machines do not change.
+
+To go back, remove the variable and run Release with `force_all`. Supabase still has its sessions and passkeys.
+
 ## Sign-in with GitHub
 
 Anybody can sign in with their own GitHub account, without an invitation, and sees only what is theirs. It is off, and the page of sign-in has no button for it, until the GitHub App has a client secret in AWS:

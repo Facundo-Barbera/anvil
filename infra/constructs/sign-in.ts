@@ -139,5 +139,7 @@ export class SignIn extends Construct {
     const resources = [Stack.of(this).formatArn({ service: "ssm", resource: "parameter", resourceName: `${codes.slice(1)}/*` })];
     keeper.addToRolePolicy(new PolicyStatement({ actions: ["ssm:PutParameter"], resources }));
     caller.grantPrincipal.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter", "ssm:DeleteParameter"], resources }));
+    // The check makes its people and takes them away again.
+    caller.grantPrincipal.addToPrincipalPolicy(new PolicyStatement({ actions: ["cognito-idp:AdminDeleteUser"], resources: [this.pool.userPoolArn] }));
   }
 }

@@ -1,0 +1,289 @@
+// Signs in with Cognito as a person does, in a real browser, without touching production: the user pool anvil-rehearsal,
+// a database of this machine and a copy of anvil that it serves. The workflow Sign-in runs it, and docs/e2e.md says how.
+// Run it with: node scripts/sign-in.mjs [folder for the screenshots]. BROWSER=no leaves out what needs a browser.
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, request as ask } from "node:http";
+import { createServer as createSafeServer } from "node:https";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { buffer } from "node:stream/consumers";
+import { pathToFileURL } from "node:url";
+import { mcpAnswer, newToken, pause, sql } from "./production.mjs";
+
+const FOLDER = process.argv[2] ?? "artifacts/sign-in";
+const ROOT = path.join(import.meta.dirname, "..");
+const POOL = process.env.NEXT_PUBLIC_COGNITO_POOL;
+const ORIGIN = "https://anvil.bixku.dev";
+const [SITE_PORT, MCP_PORT, SAFE_PORT] = [3199, 3201, 3443];
+const SITE = `http://127.0.0.1:${SITE_PORT}`;
+const CODES = "/anvil/rehearsal-codes";
+const TEST_PEOPLE = ["e2e@anvil.bixku.dev", "e2e-2@anvil.bixku.dev"];
+const WIDE = { viewport: { width: 1440, height: 900 }, colorScheme: "light" };
+const PHONE = { viewport: { width: 390, height: 844 }, colorScheme: "dark" };
+
+const checks = [];
+function check(name, passed, found = "") {
+  checks.push(passed);
+  console.log(`${passed ? "Passed" : "FAILED"}: ${name}${found === "" ? "" : ` (${found})`}`);
+}
+
+const aws = (...args) => execFileSync("aws", ["--region", "us-east-1", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const ofPool = (action, name, ...args) => aws("cognito-idp", action, "--user-pool-id", POOL, "--username", name, ...args);
+
+function removeUser(name) {
+  try {
+    ofPool("admin-delete-user", name);
+  } catch (error) {
+    if (!String(error.stderr).includes("UserNotFoundException")) throw error;
+  }
+}
+
+// As the import makes the people that the database knows: with their id as the name.
+function addUser(id, email) {
+  removeUser(email);
+  const attributes = [`Name=email,Value=${email}`, "Name=email_verified,Value=true"];
+  ofPool("admin-create-user", id, "--message-action", "SUPPRESS", "--user-attributes", ...attributes);
+}
+
+function addPerson() {
+  const person = { id: randomUUID(), email: `sign-in-${randomUUID().slice(0, 8)}@anvil.test` };
+  sql(
+    `insert into auth.users (id, email, aud, role) values (:'id', :'email', 'authenticated', 'authenticated');
+     insert into public.people (user_id, email) values (:'id', :'email');`,
+    person,
+  );
+  addUser(person.id, person.email);
+  return person;
+}
+
+async function codeFor(id) {
+  for (let tries = 0; tries < 40; tries += 1) {
+    try {
+      const code = aws("ssm", "get-parameter", "--name", `${CODES}/${id}`, "--with-decryption", "--query", "Parameter.Value", "--output", "text");
+      aws("ssm", "delete-parameter", "--name", `${CODES}/${id}`);
+      return code;
+    } catch {
+      await pause(250);
+    }
+  }
+  throw new Error("No code arrived");
+}
+
+// The tools of bots, as the backend on AWS answers them.
+async function serveMcp(folder) {
+  const { build } = createRequire(path.join(ROOT, "apps/backend/package.json"))("esbuild");
+  const outfile = path.join(folder, "mcp.mjs");
+  await build({
+    entryPoints: [path.join(ROOT, "apps/backend/src/mcp.ts")],
+    outfile,
+    bundle: true,
+    mainFields: ["module", "main"],
+    platform: "node",
+    target: "node22",
+    format: "esm",
+    conditions: ["react-server", "module"],
+    logLevel: "error",
+    banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
+  });
+  const { onMcp } = await import(pathToFileURL(outfile).href);
+  const server = createServer(async (incoming, outgoing) => {
+    const body = ["GET", "HEAD"].includes(incoming.method) ? undefined : await buffer(incoming);
+    const response = await onMcp(new Request(`http://127.0.0.1:${MCP_PORT}${incoming.url}`, { method: incoming.method, headers: incoming.headers, body }));
+    outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));
+  });
+  await new Promise((resolve) => server.listen(MCP_PORT, "127.0.0.1", resolve));
+  return server;
+}
+
+async function serveSite() {
+  const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--port", String(SITE_PORT)], {
+    cwd: path.join(ROOT, "apps/web"),
+    env: { ...process.env, NODE_ENV: "production" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const log = [];
+  for (const stream of [next.stdout, next.stderr]) stream.on("data", (text) => log.push(String(text)));
+  for (let tries = 0; tries < 120 && next.exitCode === null; tries += 1) {
+    if (await fetch(`${SITE}/sign-in`).then(({ ok }) => ok, () => false)) return { next, log };
+    await pause(250);
+  }
+  next.kill();
+  throw new Error(`anvil did not start:\n${log.join("").slice(-2000)}`);
+}
+
+// Passkeys only work at the address of anvil with HTTPS. The browser is told that it is here.
+async function serveSafely(folder) {
+  const [key, cert] = ["key.pem", "cert.pem"].map((name) => path.join(folder, name));
+  const names = ["-subj", "/CN=anvil.bixku.dev", "-addext", "subjectAltName=DNS:anvil.bixku.dev"];
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", key, "-out", cert, ...names], { stdio: "ignore" });
+  const publicKey = execFileSync("sh", ["-c", `openssl x509 -in "${cert}" -pubkey -noout | openssl pkey -pubin -outform der`]);
+  const server = createSafeServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
+    const headers = { ...incoming.headers, "x-forwarded-proto": "https", "x-forwarded-host": incoming.headers.host };
+    const passed = ask(`${SITE}${incoming.url}`, { method: incoming.method, headers }, (answer) => {
+      outgoing.writeHead(answer.statusCode, answer.rawHeaders);
+      answer.pipe(outgoing);
+    });
+    passed.on("error", () => outgoing.destroy());
+    incoming.pipe(passed);
+  });
+  await new Promise((resolve) => server.listen(SAFE_PORT, "127.0.0.1", resolve));
+  return { server, key: createHash("sha256").update(publicKey).digest("base64") };
+}
+
+const cookiesOf = (response) => response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+
+async function checkTestPeople() {
+  const secret = aws("secretsmanager", "get-secret-value", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text");
+  const signIn = (person, token) => fetch(`${SITE}/api/e2e/session?person=${person}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  const [first, second, refused, ...others] = await Promise.all([signIn(1, secret), signIn(2, secret), signIn(1, "wrong"), ...Array.from({ length: 4 }, () => signIn(1, secret))]);
+  check("Both test people get a session with the e2e token", first.ok && second.ok, `${first.status}, ${second.status}`);
+  check("Another token gets none", refused.status === 401, String(refused.status));
+  check("Four more sign-ins at the same moment all work", others.every(({ ok }) => ok), others.map(({ status }) => status).join(", "));
+  const session = cookiesOf(first);
+  const open = (at, cookie) => fetch(`${SITE}${at}`, { headers: { cookie }, redirect: "manual" });
+  const [known, page, unknown] = await Promise.all([open("/api/session", session), open("/passkey", session), open("/passkey", "")]);
+  check("The session of the e2e account opens anvil", known.ok && page.ok && (await page.text()).includes(TEST_PEOPLE[0]), `${known.status}, ${page.status}`);
+  check("Without a session the same page leads to the sign-in", unknown.status === 303 && unknown.headers.get("location")?.endsWith("/sign-in"), String(unknown.status));
+
+  const changed = (claims) =>
+    session.replace(/(__Host-anvil-access=[^.]+\.)([^.]+)/, (_, head, body) => {
+      const token = { ...JSON.parse(Buffer.from(body, "base64url").toString()), ...claims };
+      return head + Buffer.from(JSON.stringify(token)).toString("base64url");
+    });
+  const now = Math.floor(Date.now() / 1000);
+  const [renewed, forged] = await Promise.all([open("/api/session", changed({ exp: now - 60 })), open("/api/session", changed({ username: randomUUID() }))]);
+  check("A session whose token ended is renewed", renewed.ok && /__Host-anvil-access=ey/.test(cookiesOf(renewed)), String(renewed.status));
+  check("A token that somebody changed opens nothing", !forged.ok, String(forged.status));
+
+  const left = await fetch(`${SITE}/api/session`, { method: "DELETE", headers: { cookie: session, origin: ORIGIN } });
+  const replayed = await open("/api/session", changed({ exp: now - 60 }));
+  check("A session that was signed out cannot be renewed", left.ok && !replayed.ok, `${left.status}, ${replayed.status}`);
+}
+
+async function checkBot() {
+  const { token, hash, hint } = newToken();
+  sql(
+    `with bot as (
+       insert into public.clients (owner_id, name, is_test) select id, 'sign-in-check', true from auth.users where email = :'e2e'
+       on conflict (owner_id, name) do update set is_test = true returning id, owner_id
+     )
+     insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
+     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;`,
+    { e2e: TEST_PEOPLE[0], hash, hint },
+  );
+  const call = (as) =>
+    fetch(`${SITE}/api/mcp`, {
+      method: "POST",
+      headers: { ...(as && { Authorization: `Bearer ${as}` }), "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+    });
+  const [known, unknown] = await Promise.all([call(token), call()]);
+  const { result } = mcpAnswer(await known.text());
+  check("A bot token gets an answer from MCP", known.ok && result && !result.isError, String(known.status));
+  check("MCP refuses who has no token", unknown.status === 401, String(unknown.status));
+}
+
+async function checkBrowser(key) {
+  const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP anvil.bixku.dev:443 127.0.0.1:${SAFE_PORT}`, `--ignore-certificate-errors-spki-list=${key}`] });
+  const person = addPerson();
+  try {
+    const context = await browser.newContext(WIDE);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+    page.on("pageerror", (error) => console.log(`The page failed: ${error.message}`));
+    const picture = (name) => page.screenshot({ path: path.join(FOLDER, `${name}.png`) });
+    const sees = (text) => page.getByText(text).first().waitFor().then(() => true, () => false);
+    const arrives = (at) => page.waitForURL(`${ORIGIN}${at}`).then(() => true, () => false);
+    const press = (name) => page.getByRole("button", { name }).click();
+
+    // A passkey of this browser, that says yes by itself.
+    const device = await context.newCDPSession(page);
+    await device.send("WebAuthn.enable");
+    const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
+    await device.send("WebAuthn.addVirtualAuthenticator", { options });
+
+    await page.goto(`${ORIGIN}/threads`);
+    check("Who has no session gets the sign-in", await arrives("/sign-in"));
+    await picture("1-sign-in");
+    const codeForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Email me a code" }) });
+    await codeForm.getByLabel("Email").fill(person.email);
+    await press("Email me a code");
+    const asked = await sees("a code is on its way");
+    await picture("2-code");
+    const code = await codeFor(person.id);
+    await page.getByLabel("Code").fill(code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10)));
+    await press("Continue");
+    check("A wrong code is refused", asked && (await sees("That code did not work")));
+    await page.getByLabel("Code").fill(code);
+    await press("Continue");
+    check("The code from the email signs in", await arrives("/passkey"));
+    await page.goto(`${ORIGIN}/threads`);
+    check("A code alone only opens the page for a passkey", await arrives("/passkey"));
+
+    await press("Create passkey");
+    check("A passkey is made", await sees("Passkey saved"));
+    await picture("3-passkey-saved");
+    await press("Sign in with passkey");
+    check("The new passkey opens anvil", await arrives("/threads"), new URL(page.url()).pathname);
+    await page.getByRole("textbox").first().waitFor();
+    await picture("4-signed-in");
+    const kept = await context.cookies(ORIGIN);
+    check("No page can read the session", kept.filter(({ name }) => name.startsWith("__Host-")).every(({ httpOnly, secure }) => httpOnly && secure) && !(await page.evaluate(() => document.cookie)).includes("__Host-"));
+
+    await page.goto(`${ORIGIN}/passkey`);
+    await picture("5-passkeys");
+    const first = await sees("Added");
+    await page.goto(`${ORIGIN}/settings`);
+    await press("Sign out");
+    check("Signing out leads to the sign-in", first && (await arrives("/sign-in")));
+    await page.goto(`${ORIGIN}/threads`);
+    check("Nothing opens after that", await arrives("/sign-in"));
+    const email = page.locator("input[name=passkey-email]");
+    await page.waitForFunction((wanted) => document.querySelector("input[name=passkey-email]")?.value === wanted, person.email).catch(() => {});
+    check("The sign-in remembers the address", (await email.inputValue()) === person.email);
+    await picture("6-sign-in-again");
+
+    await email.fill("nobody@anvil.test");
+    await press("Sign in with passkey");
+    check("An address that nobody has is refused in the same words as a wrong passkey", await sees("does not recognize that passkey"));
+    await email.fill(person.email);
+    await press("Sign in with passkey");
+    check("The passkey signs in from the sign-in page", await arrives("/threads"), new URL(page.url()).pathname);
+
+    const phone = await (await browser.newContext(PHONE)).newPage();
+    await phone.goto(`${ORIGIN}/sign-in`);
+    await phone.screenshot({ path: path.join(FOLDER, "7-phone.png") });
+    const wide = await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    check("The sign-in fits a phone", !wide);
+  } catch (error) {
+    check("The browser got to the end", false, error.message.split("\n")[0]);
+    for (const page of browser.contexts().flatMap((context) => context.pages())) await page.screenshot({ path: path.join(FOLDER, "failed.png") }).catch(() => {});
+  } finally {
+    await browser.close();
+    removeUser(person.id);
+  }
+}
+
+mkdirSync(FOLDER, { recursive: true });
+const folder = mkdtempSync(path.join(tmpdir(), "anvil-sign-in-"));
+const closing = [() => rmSync(folder, { recursive: true, force: true })];
+try {
+  for (const email of TEST_PEOPLE) addUser(sql("select id from auth.users where email = :'email';", { email }), email);
+  const mcp = await serveMcp(folder);
+  closing.push(() => mcp.close());
+  const { next, log } = await serveSite();
+  closing.push(() => next.kill(), () => writeFileSync(path.join(FOLDER, "log.txt"), log.join("")));
+  const safe = await serveSafely(folder);
+  closing.push(() => safe.server.close());
+  await Promise.all([checkTestPeople(), checkBot(), process.env.BROWSER === "no" || checkBrowser(safe.key)]);
+} finally {
+  for (const close of closing) close();
+  TEST_PEOPLE.forEach(removeUser);
+}
+const failed = checks.filter((passed) => !passed).length;
+console.log(`${checks.length - failed} of ${checks.length} passed`);
+process.exit(failed ? 1 : 0);

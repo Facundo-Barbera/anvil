@@ -85,6 +85,17 @@ export class Access extends Construct {
     );
   }
 
+  // It can only sign in to the user pool of that check, which the stack grants, and as the test people.
+  createSignInCheckRole() {
+    const role = this.createWorkflowRole("SignInCheckRole", "Anvil-github-sign-in", "The workflow Sign-in: signs in to the user pool anvil-rehearsal");
+    role.addToPrincipalPolicy(
+      new PolicyStatement({ actions: ["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], resources: [this.e2eToken()] }),
+    );
+    // It finds the pool by its name.
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["cognito-idp:ListUserPools"], resources: ["*"] }));
+    return role;
+  }
+
   // It can only call the publisher, which the stack grants, read its name from the outputs of the stack,
   // and read two quotas and the instances that use them.
   private createReleaseRole() {
