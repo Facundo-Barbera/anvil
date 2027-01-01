@@ -36,9 +36,19 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on and then 4 hours of its disk. A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 
+### Timings and locks
+
+`scripts/measure.mjs` runs beside the other two jobs, because their machines send the heartbeats that it watches. It signs in as the [e2e user](e2e.md) with the token from AWS. Its tables are in the summary of the run and in the artifact `measure-evidence`, without ids or titles of threads.
+
+- **Timings:** ten calls each of `/threads`, `/api/threads` and the MCP tool `status`, spread over 5 minutes, with p50, max and HTTP status. A call only counts if its answer is one for the e2e user: the threads in it are of that user in the database, and the token of the bot was used. It also shows what the same address says without a session.
+- **MCP:** a session cannot call it, so the job makes a bot `measure-…` of the e2e user whose token lasts an hour, and deletes both at the end. The bot of a job that was killed is deleted by the next one.
+- **Locks:** during those 5 minutes it looks 3 or 4 times a second at who waits for a lock of whom, and compares `pg_stat_statements` and `pg_stat_database` before and after. It changes no lock and no statistics.
+
+It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines, if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
+
 ### Real threads
 
-Both jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The first job (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
+All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
 
 | Thread | What it checks |
 | --- | --- |
@@ -59,7 +69,7 @@ It also counts the list of the owner before and after the run, without titles, a
 
 ### The website in a browser
 
-The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 3 machines: one for a thread that takes every message of the check at every size, one for a thread that says what it can reach, and one for a flow that is canceled.
+The job `browser` signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 3 machines: one for a thread that takes every message of the check at every size, one for a thread that says what it can reach, and one for a flow that is canceled.
 
 - That thread writes a long answer, takes a follow-up, a message while it works and a stop. The check fails if something covers the conversation, if "Latest message" is on text, if a message does not show at once, if a stopped thread says Failed, or if the sidebar does not say Done with the thread.
 - Four sign-ins at once all have to work.
@@ -91,7 +101,7 @@ The tables are in the summary of the run, and a click that took over a second sa
 
 The first release that keeps threads in the browser also measures the website it replaces, right before "4. Web", into the artifact `browser-before`. That step turns itself off after that release and never stops one.
 
-The job reads the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. The job also connects to the database with the same secret as `Release` and the first job, to move those clocks. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
+The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the same secret as `Release`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
 
 ## Bot tokens
 
