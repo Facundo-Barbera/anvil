@@ -3,4 +3,7 @@
 unset "${!OPENCODE_@}" "${!XDG_@}"
 if [ -n "${ANVIL_BEFORE_COMMAND:-}" ]; then . "$ANVIL_BEFORE_COMMAND"; fi
 unset ANVIL_BEFORE_COMMAND
-exec bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent -- /bin/bash "$@"
+# This bash stays until the command ends, and with it ends the command. bwrap looks at the thread that started it, and those of
+# OpenCode come and go: straight under one of them, a command was killed halfway.
+bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent -- /bin/bash "$@"
+exit $?

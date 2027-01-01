@@ -11,7 +11,9 @@ export type Commands = { env: Record<string, string>; clean: (text: string) => s
 // If memory runs out, the kernel ends what the agent runs before the worker.
 export const FIRST_TO_END = ["-n", "500", "--"];
 
-const SANDBOX = [
+// Processes of its own, which all end with it. It sees no others, and so not their environment.
+export const OWN_PROCESSES = [
+  "bwrap",
   "--bind", "/", "/",
   "--dev-bind", "/dev", "/dev",
   "--proc", "/proc",
@@ -26,7 +28,7 @@ export type Isolated = {
 };
 
 export function isolated(user: AgentUser, command: string[], { env, clean }: Commands): Isolated {
-  const child = spawn("choom", [...FIRST_TO_END, "bwrap", ...SANDBOX, ...command], {
+  const child = spawn("choom", [...FIRST_TO_END, ...OWN_PROCESSES, ...command], {
     cwd: user.workspace,
     env: env as NodeJS.ProcessEnv,
     uid: user.uid,

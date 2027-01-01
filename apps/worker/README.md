@@ -94,7 +94,7 @@ OpenCode has no such stream, so for it the worker records what each turn reports
 `src/agent.ts` runs a turn and knows no agent. What one can do is the `AgentRuntime` of `src/runtime.ts`, with two of them:
 
 - **Claude Code** (`src/claude.ts`), through the Agent SDK. It is the default.
-- **OpenCode** (`src/opencode.ts`), which runs as `opencode acp` and speaks the Agent Client Protocol over stdio. Its models are the `configOptions` of the session. A message that arrives while it works goes in with `_session/steering`, and if it does not have that, the prompt is cancelled and asked again with the message. `src/opencode-events.ts` turns what it reports into the same events as those of Claude.
+- **OpenCode** (`src/opencode.ts`), which runs as `opencode acp` and speaks the Agent Client Protocol over stdio. Its models are the `configOptions` of the session. A message that arrives while it works goes in with `_session/steering`, and if it does not have that, the prompt is cancelled and asked again with the message. `src/opencode-events.ts` turns what it reports into the same events as those of Claude. OpenCode has its own process namespace, so whatever its commands leave behind ends with it, and each command has another one (`setup/opencode/bash`), so that it cannot read the key.
 
 OpenCode starts with a home of its own, without a login that somebody left there, and with the key of the account only if there is one. At the end of a turn `src/opencode-database.ts` makes a safe copy of its SQLite database, which goes to S3 with the files of the thread, so the next machine goes on with the same session. A prompt that OpenCode never got, for example because it does not offer the model, is kept in the state of the session and goes in front of the next one.
 

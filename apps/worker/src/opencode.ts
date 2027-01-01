@@ -5,7 +5,7 @@ import { setTimeout as after } from "node:timers/promises";
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, RequestError, type ContentBlock, type McpServer, type NewSessionResponse, type PromptResponse, type SessionConfigOption } from "@agentclientprotocol/sdk";
 import type { AgentModel, FinishReport, TurnMessage } from "@anvil/protocol";
 import type { AgentUser } from "./environment.js";
-import { FIRST_TO_END } from "./isolated.js";
+import { FIRST_TO_END, OWN_PROCESSES } from "./isolated.js";
 import { TOOL_SERVER } from "./managed-settings.js";
 import type { ModelCallLog } from "./model-calls.js";
 import { openCodeEvents } from "./opencode-events.js";
@@ -31,6 +31,7 @@ type OpenCodeOptions = {
 };
 
 const CANCEL_LIMIT = 5_000;
+const EXIT_LIMIT = 1_000;
 const SAID = 2_000;
 // Not part of ACP yet. OpenCode puts the message into the work that is going on.
 const STEER = "_session/steering";
@@ -116,7 +117,7 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     signal.throwIfAborted();
 
     const events = openCodeEvents(observe);
-    const child = spawn("choom", [...FIRST_TO_END, OPENCODE, "acp"], {
+    const child = spawn("choom", [...FIRST_TO_END, ...OWN_PROCESSES, OPENCODE, "acp"], {
       cwd: user.workspace,
       env: openCodeEnvironment({ user, key, desktop, repository, secretsFile, planning }) as NodeJS.ProcessEnv,
       uid: user.uid,
@@ -147,7 +148,14 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>));
     // A request to a process that is gone would wait forever.
     const answered = <Answer>(request: Promise<Answer>): Promise<Answer> =>
-      Promise.race([request, exited.then((why) => Promise.reject<Answer>(new Error(why)))]);
+      Promise.race([
+        request.catch(async (error: unknown) => {
+          // Its pipes close right before it is gone, and only then there is a reason.
+          const why = error instanceof RequestError ? null : await Promise.race([exited, after(EXIT_LIMIT, null)]);
+          throw why ? new Error(why) : error;
+        }),
+        exited.then((why) => Promise.reject<Answer>(new Error(why))),
+      ]);
 
     let { sessionId } = session.state;
     let using: string | null = null;
@@ -328,7 +336,7 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
       taken.removeEventListener("abort", cancel);
       clearTimeout(killer);
       if (child.exitCode === null && child.signalCode === null && child.pid) {
-        child.kill();
+        child.stdin.end();
         const waiting = new AbortController();
         await Promise.race([once(child, "exit"), after(CANCEL_LIMIT, null, { signal: waiting.signal }).catch(() => null)]);
         waiting.abort();

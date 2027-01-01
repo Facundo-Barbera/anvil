@@ -30,6 +30,12 @@ const fieldsOf = (value: unknown): Fields => (value && typeof value === "object"
 const textOf = (content: ToolCallContent[]) =>
   content.flatMap((item) => (item.type === "content" ? [item.content.type === "text" ? item.content.text : `[${item.content.type}]`] : [])).join("\n");
 
+// For OpenCode a command is completed however it ended. Only what it adds to the output tells.
+function endedBadly(rawOutput: unknown) {
+  const { exit, signal } = fieldsOf(fieldsOf(rawOutput).metadata);
+  return Boolean(exit || signal);
+}
+
 // Only the lines between the first and the last one that changed.
 function changeOf({ path, oldText, newText }: Diff): Fields {
   const before = (oldText ?? "").split("\n");
@@ -88,7 +94,7 @@ export function openCodeEvents(observe: (event: AgentEvent) => void) {
     if (!status || status === "pending") return;
     tell(id, call);
     if (status === "in_progress") return;
-    observe({ type: "result", id, output: textOf(content ?? []), failed: status === "failed" });
+    observe({ type: "result", id, output: textOf(content ?? []), failed: status === "failed" || endedBadly(update.rawOutput) });
     if (look(call.name, call.input).name === "Edit" || look(call.name, call.input).name === "Write") return;
     for (const [index, diff] of (content ?? []).filter((item): item is Diff => item.type === "diff").entries()) {
       observe({ type: "tool", id: `${id}#${index}`, name: "Edit", input: changeOf(diff) });
