@@ -1,5 +1,5 @@
 import { RepositoryError } from "@anvil/protocol";
-import { parse } from "yaml";
+import { parseDocument } from "yaml";
 import { z } from "zod";
 import type { GitHub } from "./tools.js";
 
@@ -11,6 +11,7 @@ const workflowRun = z.object({
   id: z.number(),
   name: z.string().nullish(),
   workflow_id: z.number(),
+  check_suite_id: z.number().nullish(),
   event: z.string(),
   status: z.string().nullable(),
   conclusion: z.string().nullable(),
@@ -61,6 +62,11 @@ export async function isBefore(github: GitHub, commit: string, head: string) {
 
 // A run for a pull request says nothing about the branch, even one of a fork whose branch has the same name.
 const ofPullRequest = ({ event }: Run) => event.startsWith("pull_request");
+// Which runs count for a wait about a branch. A commit that lands as it is keeps the runs of its pull request, which ended
+// before the branch had it. Without a branch the wait is about the commit itself, and they count.
+export const countsFor = (branch: string | undefined, main: string) => (run: Run) =>
+  !branch || !ofPullRequest(run) || (branch !== main && run.head_branch === branch);
+export const runsAt = (github: GitHub, sha: string) => runsOf(github, `actions/runs?head_sha=${sha}`);
 const isOver = ({ status }: Run) => status === "completed";
 const saysNothing = ({ conclusion }: Run) => ["skipped", "cancelled"].includes(conclusion ?? "");
 
@@ -86,11 +92,14 @@ type Known = Place & { main: string; runs: Run[]; workflows: Workflow[] };
 
 type Triggers = Record<string, unknown>;
 
-async function triggersOf(github: GitHub, path: string, sha: string): Promise<Triggers | null> {
+// Null if the commit does not have the file.
+async function triggersOf(github: GitHub, path: string, sha: string): Promise<Triggers | "unreadable" | null> {
   const file = await ifThere(github.read(`contents/${path}?ref=${sha}`));
   if (!file) return null;
   const { content } = z.object({ content: z.string() }).parse(file);
-  const { on } = z.object({ on: z.unknown() }).parse(parse(Buffer.from(content, "base64").toString("utf8")));
+  const document = parseDocument(Buffer.from(content, "base64").toString("utf8"));
+  const on: unknown = document.errors.length ? null : (document.toJS() as { on?: unknown } | null)?.on;
+  if (!on) return "unreadable";
   if (typeof on === "object" && on !== null && !Array.isArray(on)) return on as Triggers;
   return Object.fromEntries([on].flat().map((name) => [String(name), null]));
 }
@@ -101,6 +110,22 @@ function startsOnPush(given: unknown, branch: string) {
   if (filter.branches) return [filter.branches].flat().some((name) => name === branch || /[*?+![\]]/.test(name));
   if (filter["branches-ignore"]) return ![filter["branches-ignore"]].flat().includes(branch);
   return !filter.tags && !filter["tags-ignore"];
+}
+
+// Whether GitHub is about to start a run for the push that brought the commit to the branch. It starts all of a push
+// together, so one is enough to know that it did. A filter that might leave the commit out promises nothing.
+export async function isPushStarting(github: GitHub, sha: string, branch: string, runs: Run[]) {
+  if (runs.some((run) => run.event === "push" && run.head_branch === branch)) return false;
+  const { commit } = z.object({ commit: z.object({ message: z.string() }) }).parse(await github.read(`commits/${sha}`));
+  if (/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/i.test(commit.message)) return false;
+  const files = (await workflowsOf(github)).filter(({ state, path }) => state === "active" && path.startsWith(".github/"));
+  const triggers = await Promise.all(files.map(({ path }) => triggersOf(github, path, sha)));
+  return triggers.some((on) => {
+    if (!on || on === "unreadable" || !("push" in on)) return false;
+    const filter = (on.push ?? {}) as Record<string, unknown>;
+    if ("paths" in filter || "paths-ignore" in filter) return false;
+    return "branches" in filter ? [filter.branches].flat().includes(branch) && ![filter.branches].flat().some((name) => String(name).startsWith("!")) : !("branches-ignore" in filter) && startsOnPush(filter, branch);
+  });
 }
 
 const BY_HAND = ["workflow_dispatch", "workflow_call"];
@@ -114,6 +139,7 @@ async function whyNone(github: GitHub, { id, name, path, state }: Workflow, know
   if (!path.startsWith(".github/") || asked.includes(id)) return null;
   const on = await triggersOf(github, path, sha);
   // A pull request runs with the files of its base too.
+  if (on === "unreadable") return null;
   if (!on) return pulled ? null : `${short(sha)} does not have the file ${path}`;
 
   const own = runs.filter((run) => run.workflow_id === id && run.head_branch === branch && !ofPullRequest(run));
@@ -160,7 +186,8 @@ async function placesOf(github: GitHub, sha: string, main: string, branch: strin
     github.read("git/matching-refs/pull/").then((answer) => z.array(reference).parse(answer)),
     headOf(github, branch ?? main),
   ]);
-  const pulled = pulls.some(({ ref, object }) => ref.endsWith("/head") && object.sha === sha);
+  // A run of a pull request does not count for the default branch.
+  const pulled = branch !== main && pulls.some(({ ref, object }) => ref.endsWith("/head") && object.sha === sha);
   const on = branch ?? main;
   const names = new Set([...heads.map(({ name }) => name).filter((name) => !branch || name === branch), ...(newest === sha ? [on] : [])]);
   const places = [...names].map((name): Place => ({ sha, branch: name, pulled }));
@@ -186,7 +213,7 @@ async function whyMissing(github: GitHub, workflows: Workflow[], { what, sha, br
   const none = `No ${what} exists for ${short(sha)}`;
   if (anywhere && !places.some((place) => place.branch === main)) return null;
   if (!places.length) return `${none}, and nothing can start one: it is not on ${branch ?? main}${branch ? "" : ", and it is not the newest commit of any branch or pull request"}.`;
-  const causes = await Promise.all(places.map(async (place) => why({ ...place, main, workflows, runs: await runsOf(github, `actions/runs?head_sha=${place.sha}`) })));
+  const causes = await Promise.all(places.map(async (place) => why({ ...place, main, workflows, runs: await runsAt(github, place.sha) })));
   if (causes.includes(null)) return null;
   const newer = places.find((place) => place.sha !== sha);
   const where = newer ? `, and none that counts for ${short(newer.sha)}, the newest commit of ${newer.branch}, which contains it` : "";

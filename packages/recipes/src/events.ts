@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { committedAt, headOf, isBefore, newerRun, newestRuns, pages, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
+import { committedAt, countsFor, headOf, isBefore, isPushStarting, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -13,6 +13,7 @@ const checkRun = z.object({
   html_url: z.string().nullable(),
   output: z.object({ title: words, summary: words, text: words }).nullish(),
   app: z.object({ slug: words }).nullish(),
+  check_suite: z.object({ id: z.number() }).nullish(),
 });
 const workflowJob = z.object({
   id: z.number(),
@@ -111,12 +112,19 @@ const notYet: Look = { stuck: null };
 const noCommit = (sha: string): Look => ({ stuck: `Commit ${short(sha)} does not exist in this repository.` });
 const noBranch = (branch: string): Look => ({ stuck: `Branch ${branch} does not exist in this repository.` });
 
-// What the checks of a commit say, "open" while one runs, or null if none says anything.
-async function checksOf(github: GitHub, commit: string): Promise<Outputs | "open" | null> {
-  const runs = await pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs");
+// What the checks of a commit say, "open" while one runs, or null if none says anything. With a branch, they are those it
+// got there, without the ones of a pull request it was in before.
+async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string): Promise<Outputs | "open" | null> {
+  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), branch ? runsAt(github, commit) : []]);
+  const counts = countsFor(branch, main);
+  const others = new Set(ofActions.filter((run) => !counts(run)).map((run) => run.check_suite_id));
+  const runs = all.filter(({ check_suite: suite }) => !suite || !others.has(suite.id));
+  if (ofActions.some((run) => run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
   if (runs.some(({ status }) => status !== "completed")) return "open";
   // A check that was skipped says nothing, and others can still be on their way.
   if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
+  // Those of other apps can be there before GitHub starts its own.
+  if (branch && (await isPushStarting(github, commit, branch, ofActions))) return null;
   return verdictOf(github, commit, runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" })));
 }
 
@@ -131,34 +139,39 @@ export const events: Record<string, ReturnType<typeof event>> = {
     const commit = sha ?? (await headOf(github, branch!));
     if (!commit) return noBranch(branch!);
     if (sha && !(await committedAt(github, sha))) return noCommit(sha);
-    let found = await checksOf(github, commit);
+    const main = await github.defaultBranch();
+    let found = await checksOf(github, commit, branch, main);
     if (!found && sha) {
-      // One that landed in a merge has none of its own, so the newest commit of the default branch answers for it.
-      const main = await headOf(github, await github.defaultBranch());
-      if (main && (await isBefore(github, sha, main))) found = await checksOf(github, main);
+      // One that landed in a merge has none of its own, so the newest commit of the branch answers for it.
+      const newest = await headOf(github, branch ?? main);
+      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch ?? main, main);
     }
     if (found === "open") return notYet;
-    return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, sha ? undefined : branch) };
+    return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, branch) };
   }),
 
   // workflow is its name, or the name of its file. A commit without a run of its own takes the one of a newer commit of the
-  // default branch that contains it, and with contained: "true" one of any branch.
+  // default branch that contains it, and with contained: "true" one of any branch. With sha and branch it is about the commit
+  // on that branch, as the engine says for one that landed.
   "github.workflow_run": event(
     z.object({ workflow: text, sha: text.optional(), branch: text.optional(), contained: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch),
     async (github, { workflow: wanted, sha, branch, contained }) => {
       const workflows = await workflowsOf(github);
       const known = workflows.find(({ name, path }) => name === wanted || path.split("/").at(-1) === wanted);
       if (!known) return { stuck: `No workflow named ${wanted} exists in this repository.` };
-      const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch ? { branch } : {}) });
+      const main = await github.defaultBranch();
+      const counts = countsFor(branch, main);
+      // A release can also run for a tag of the commit, which GitHub gives as its branch.
+      const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch && !(sha && contained) ? { branch } : {}) });
       // The newest one comes first. One that was skipped says nothing.
-      const run = (await newestRuns(github, `actions/workflows/${known.id}/runs?${query}`)).find(({ conclusion }) => conclusion !== "skipped");
+      const run = (await newestRuns(github, `actions/workflows/${known.id}/runs?${query}`)).find((each) => each.conclusion !== "skipped" && counts(each));
       const ended = async (of: Run): Promise<Look> => ({ outputs: await ofRun(github, known.name, of) });
       if (run && run.conclusion !== "cancelled") return run.status === "completed" ? ended(run) : notYet;
 
       const since = sha && (await committedAt(github, sha));
       if (sha && !since) return noCommit(sha);
       if (sha && since) {
-        const newer = await newerRun(github, known, { sha, since, branch: contained ? null : (branch ?? (await github.defaultBranch())) });
+        const newer = await newerRun(github, known, { sha, since, branch: contained ? null : (branch ?? main) });
         if (newer.run) return ended(newer.run);
         if (newer.open) return notYet;
       }

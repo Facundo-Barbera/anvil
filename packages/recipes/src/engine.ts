@@ -13,7 +13,7 @@ export type Result = {
   // Of a step that landed a commit: the one it was given, and the one the branch got.
   landed?: Landed;
 };
-type Landed = { commit: string; as: string };
+type Landed = { branch: string; commit: string; as: string };
 
 type Key = { job: string; name: string };
 
@@ -76,15 +76,18 @@ export async function advance(
   const landing = new Map<string, Landed>();
 
   // A merge lands as another commit, which is the one that GitHub checks and releases. What a wait after it names is then
-  // that one, also for a script that goes on with the commit it gave. It is here and not in the helpers, so it also
+  // that one, also for a script that goes on with the commit it gave. The branch says that the wait comes after the landing,
+  // because a commit that landed as it was still has the runs of its pull request. It is here and not in the helpers, so it also
   // works for the recipes that were saved with older ones.
   function asLanded(job: string, options: WaitOptions): WaitOptions {
     if (!("event" in options)) return options;
     // A set also goes through what is added to it meanwhile.
     const before = new Set([job]);
     for (const name of before) for (const need of (Object.hasOwn(definition.jobs, name) && definition.jobs[name]?.needs) || []) before.add(need);
-    const landed = landings.findLast((each) => before.has(each.job) && each.commit === options.match.sha);
-    return landed ? { ...options, match: { ...options.match, sha: landed.as } } : options;
+    const landed = landings.findLast((each) => before.has(each.job) && [each.commit, each.as].includes(options.match.sha ?? ""));
+    // One that names another branch is not about the landing.
+    if (!landed || (options.match.branch && options.match.branch !== landed.branch)) return options;
+    return { ...options, match: { ...options.match, sha: landed.as, branch: landed.branch } };
   }
 
   function resultOf({ job, name }: Key) {
@@ -122,7 +125,7 @@ export async function advance(
           return known === HELD ? null : known;
         },
       });
-      if (landed?.commit) landing.set(id, { commit: change.commit, as: landed.commit });
+      if (landed?.commit) landing.set(id, { branch: change.branch, commit: change.commit, as: landed.commit });
       return landed ?? HELD;
     }
     if (asked.kind === "save") {
