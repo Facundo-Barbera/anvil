@@ -35,7 +35,7 @@ const words = {
     refused: "OpenCode refused its key, so its threads fail. Store a new key.",
     empty: { title: "No OpenCode account yet", description: "OpenCode works without one, with its free models. Add the API key of an account to use the others." },
     removed: "The key itself stays valid at OpenCode until you delete it there.",
-    nothingLeft: "use the free models from their next turn on",
+    nothingLeft: "use the free models from their next turn on, and one that chose a model of this account needs a free one chosen for it",
   },
 } as const;
 

@@ -96,7 +96,9 @@ OpenCode has no such stream, so for it the worker records what each turn reports
 - **Claude Code** (`src/claude.ts`), through the Agent SDK. It is the default.
 - **OpenCode** (`src/opencode.ts`), which runs as `opencode acp` and speaks the Agent Client Protocol over stdio. Its models are the `configOptions` of the session. A message that arrives while it works goes in with `_session/steering`, and if it does not have that, the prompt is cancelled and asked again with the message. `src/opencode-events.ts` turns what it reports into the same events as those of Claude.
 
-OpenCode starts with a home of its own, without a login that somebody left there, and with the key of the account only if there is one. At the end of a turn `src/opencode-database.ts` makes a safe copy of its SQLite database, which goes to S3 with the files of the thread, so the next machine goes on with the same session.
+OpenCode starts with a home of its own, without a login that somebody left there, and with the key of the account only if there is one. At the end of a turn `src/opencode-database.ts` makes a safe copy of its SQLite database, which goes to S3 with the files of the thread, so the next machine goes on with the same session. A prompt that OpenCode never got, for example because it does not offer the model, is kept in the state of the session and goes in front of the next one.
+
+A session keeps asking for the key it had. So each start of OpenCode is told its model before the first prompt, and without a key it is told a free one when nobody chose.
 
 The tools of anvil are a local MCP server named `anvil` (`src/tool-server.ts`): HTTP on `127.0.0.1`, with a token for each turn. Both agents use it.
 

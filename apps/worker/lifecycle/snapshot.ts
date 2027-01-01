@@ -15,6 +15,7 @@ export type Snapshot = {
   conversations?: string;
   read?: string[];
   costUsd?: number;
+  unsent?: string;
 };
 
 export const threadPrefix = (threadId: string) => {

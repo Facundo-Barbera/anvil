@@ -36,6 +36,8 @@ type LocalState = {
   // so far in USD.
   read?: string[];
   costUsd?: number;
+  // What a turn was asked that never reached the conversation, for the next one.
+  unsent?: string;
 };
 
 // Where an agent keeps its conversations, when that is a database in its home. copy says false when there is none.
@@ -122,7 +124,7 @@ export class ThreadWorkspace {
     if (this.#state.incomplete) {
       throw new Error("the session mirror lost entries; keep this disk");
     }
-    const { sessionId, read, costUsd } = this.#state;
+    const { sessionId, read, costUsd, unsent } = this.#state;
     const saved = await readSnapshot(this.#objects, this.#threadId);
     if (saved?.turnId === turnId && !again) return saved;
 
@@ -164,6 +166,7 @@ export class ThreadWorkspace {
         slot,
         checkpoints: uploaded,
         ...(conversations ? { conversations, read, costUsd } : {}),
+        unsent,
       };
       await this.#objects.put(
         snapshotKey(this.#threadId),
@@ -222,6 +225,7 @@ export class ThreadWorkspace {
       sessionId: snapshot.sessionId,
       read: snapshot.read,
       costUsd: snapshot.costUsd,
+      unsent: snapshot.unsent,
     });
     await rm(marker);
   }

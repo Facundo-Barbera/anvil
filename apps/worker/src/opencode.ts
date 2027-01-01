@@ -87,10 +87,30 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
 
   return {
     holds: async (ids) => ids.filter((id) => session.state.read?.includes(id)),
-    work: (turn) => work(turn),
+    work,
   };
 
-  async function work({ prompt, instructions, planning, tools, inbox, checkInbox, taken, signal, observe }: Work): Promise<Worked> {
+  // What was asked is kept until the conversation has it, because the next turn gets only what is new.
+  async function work(turn: Work): Promise<Worked> {
+    const prompt = [session.state.unsent, turn.prompt].filter(Boolean).join("\n\n");
+    let started = false;
+    const start = async () => {
+      started = true;
+      await session.remember({ unsent: undefined });
+    };
+    try {
+      const report = await converse({ ...turn, prompt }, start);
+      // Without a report this turn asks again by itself.
+      if (report && !started && prompt) await session.remember({ unsent: prompt });
+      return { report, started };
+    } catch (error) {
+      if (!started && prompt) await session.remember({ unsent: prompt });
+      throw error;
+    }
+  }
+
+  // Null when the owner took the machine. `start` is called once OpenCode was given the prompt.
+  async function converse({ prompt, instructions, planning, tools, inbox, checkInbox, taken, signal, observe }: Work, start: () => Promise<void>): Promise<FinishReport | null> {
     await installOpenCode(signal);
     await prepareOpenCode(user, instructions);
     signal.throwIfAborted();
@@ -120,7 +140,9 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
         return { outcome: yes ? { outcome: "selected", optionId: yes.optionId } : { outcome: "cancelled" } };
       })
       .onNotification(methods.client.session.update, ({ params }) => {
-        if (params.sessionId === sessionId) events.update(params.update);
+        if (params.sessionId !== sessionId) return;
+        if (/^(agent_|tool_)/.test(params.update.sessionUpdate)) working = true;
+        events.update(params.update);
       })
       .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>));
     // A request to a process that is gone would wait forever.
@@ -129,7 +151,12 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
 
     let { sessionId } = session.state;
     let using: string | null = null;
+    // What this process was told. What a session says that it uses does not count: after another key it can be wrong.
+    let chosen: string | null = null;
+    let free: string | null = null;
     let prompting = false;
+    // OpenCode did something with the prompt, so its conversation has it.
+    let working = false;
     let killer: NodeJS.Timeout | undefined;
     const cancel = () => {
       if (!prompting || !sessionId) return void child.kill("SIGKILL");
@@ -140,6 +167,7 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     function know(options: SessionConfigOption[] | null | undefined) {
       using = modelOption(options)?.currentValue ?? using;
       const models = modelsOf(options);
+      free = models.find(({ id }) => id === using)?.id ?? models[0]?.id ?? null;
       if (!offered && models.length) offers(models);
       offered ||= models.length > 0;
     }
@@ -158,10 +186,10 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     }
 
     async function choose(id: string) {
-      if (id === using) return;
+      if (id === chosen) return;
       try {
         know((await answered(agent.request(methods.agent.session.setConfigOption, { sessionId: sessionId!, configId: "model", value: id }))).configOptions);
-        using = id;
+        using = chosen = id;
       } catch (error) {
         if (error instanceof RequestError && error.code === WRONG_PARAMS) throw new UnknownModel(`OpenCode does not offer the model ${id} ${key ? "on this account" : "without a key"}`);
         throw error;
@@ -226,19 +254,23 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     async function ask(text: string): Promise<FinishReport | null> {
       const messages = inbox.unread();
       for (const { agentModel } of messages) if (agentModel) wanted = agentModel;
-      if (wanted) await choose(wanted);
+      // Without a key everything that is offered is free, but a session that had one goes on asking for it until it is told a model.
+      const next = wanted ?? (key ? null : free);
+      if (next) await choose(next);
       const said = [text, ...messages.map((message) => message.text)].filter(Boolean);
       const blocks = (said.length ? said : ["Continue with the work."]).map((each): ContentBlock => ({ type: "text", text: each }));
       const began = Date.now();
       const over = new AbortController();
       events.begin();
       prompting = true;
+      working = false;
       const running = answered(agent.request(methods.agent.session.prompt, { sessionId: sessionId!, prompt: blocks })).finally(() => {
         prompting = false;
         over.abort();
       });
       running.catch(() => {});
       if (signal.aborted || taken.aborted) cancel();
+      await start();
       await read(messages);
       let gaveWay = false;
       const steering = (async () => {
@@ -260,6 +292,9 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
         return answer.trim() ? { outcome: "done", response: answer } : failed("The agent ended without a response");
       } catch (error) {
         await count(began, null);
+        // OpenCode keeps a prompt before it asks the model, also when that is refused. Not when it ended or did not understand it.
+        const kept = working || (error instanceof RequestError && error.code !== WRONG_PARAMS);
+        if (!kept) await session.remember({ unsent: said.join("\n\n") });
         return failureOf(error);
       } finally {
         clearTimeout(killer);
@@ -269,27 +304,25 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
 
     signal.addEventListener("abort", cancel);
     taken.addEventListener("abort", cancel);
-    let started = false;
     try {
       await openSession();
       observe({ type: "started" });
-      for (let text = prompt; ; text = "") {
+      for (let text = prompt, first = true; ; text = "", first = false) {
         signal.throwIfAborted();
-        if (taken.aborted) return { report: null, started };
-        if (!text && !started && !inbox.unread().length) return { report: NOTHING_LEFT, started };
-        started = true;
+        if (taken.aborted) return null;
+        if (!text && first && !inbox.unread().length) return NOTHING_LEFT;
         const report = await ask(text);
         signal.throwIfAborted();
-        if (taken.aborted && report?.outcome !== "done") return { report: null, started };
-        if (report?.outcome === "failed") return { report, started };
+        if (taken.aborted && report?.outcome !== "done") return null;
+        if (report?.outcome === "failed") return report;
         if (!report) continue;
         if (!taken.aborted) await checkInbox();
-        if (taken.aborted || !inbox.unread().length) return { report, started };
+        if (taken.aborted || !inbox.unread().length) return report;
       }
     } catch (error) {
       signal.throwIfAborted();
-      if (taken.aborted) return { report: null, started };
-      return { report: failureOf(error), started };
+      if (taken.aborted) return null;
+      return failureOf(error);
     } finally {
       signal.removeEventListener("abort", cancel);
       taken.removeEventListener("abort", cancel);
