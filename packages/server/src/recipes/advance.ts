@@ -27,7 +27,7 @@ import { adminClient } from "../supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "../threads/choice";
 import { deliverDue } from "../webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
-import { declaresSession, isAnvil, SIGNS_IN } from "./session";
+import { declaresSession, isAnvil, READS_ANVIL, SIGNS_IN } from "./session";
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
@@ -39,7 +39,9 @@ const RELEASE_AGAIN_MS = 2_000;
 const promptOf = (run: RecipeRun, project: Project, jobs: Definition["jobs"], key: { job: string; name: string }, prompt: string) =>
   [
     ...(run.relaunches && run.inputs.plan && stepId(key) === "verify/verify" && !prompt.includes(READS_GITHUB) ? [READS_GITHUB] : []),
-    ...(isAnvil(project.repository) && declaresSession(key, jobs, run.inputs) && !prompt.includes(TEST_SESSION) ? [SIGNS_IN] : []),
+    ...(isAnvil(project.repository) && declaresSession(key, jobs, run.inputs) && !prompt.includes(TEST_SESSION)
+      ? [SIGNS_IN, ...(run.inputs.plan && key.job === "verify" ? [READS_ANVIL] : [])]
+      : []),
     prompt,
   ].join("\n\n");
 
@@ -142,8 +144,9 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   const bot = run.client_id ?? savedBy;
   if (!bot) return refused("anvil/mcp works as a bot, and a person saved this recipe and started this run");
   // The tools also start runs, which come back to this file.
-  const { tools } = await import("../mcp/tools");
-  const tool = tools.find(({ name }) => name === wanted.tool);
+  const { toolsFor } = await import("../mcp/tools");
+  const identity = { id: bot, ownerId: run.owner_id, tokenId: "", projectIds: [run.project_id] };
+  const tool = toolsFor(identity).find(({ name }) => name === wanted.tool);
   if (!tool) return refused(`There is no tool named ${wanted.tool}`);
   if (WITH_SECRETS.includes(tool.name)) return refused(`${tool.name} is about a secret, which a run would store. A bot calls it by itself`);
   // Otherwise a bot could save a recipe and wait for one with more rights to start it.
@@ -160,7 +163,7 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
   try {
     const context = {
-      bot: { id: bot, ownerId: run.owner_id, tokenId: "", projectIds: [run.project_id] },
+      bot: identity,
       threads: botThreads(),
       // Every pass goes on with what is new when it ends. See advanceRecipes.
       wake() {},

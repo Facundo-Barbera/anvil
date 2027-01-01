@@ -17,6 +17,23 @@ export const SIGNS_IN = [
   "That address with ?person=2 signs in the second test account, which has to see nothing of the first. Data that a check needs and that is not there can be made in these accounts. Delete the secrets and stop the threads and flows that you make in them.",
 ].join("\n");
 
+// How the last check of a plan reads what anvil stored.
+export const READS_ANVIL = [
+  "The same variable reads the MCP of anvil, as the owner of this flow and only in its project, with the tools list_recipes, status and flow_history. Use it for a check that needs recipes, flows or how long they took. It works while your turn runs. Never print it.",
+  `With curl: printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_SESSION}" | curl --config - -sS ${ORIGIN}/api/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_recipes","arguments":{}}}'`,
+].join("\n");
+
+// The run whose last check the thread is doing, if it is one of a plan.
+export async function verifiedRun(threadId: string) {
+  const { data, error } = await adminClient()
+    .from("recipe_records")
+    .select("run:recipe_runs!inner(owner_id, project_id, inputs)")
+    .match({ thread_id: threadId, job: "verify", state: "pending" })
+    .maybeSingle<{ run: { owner_id: string; project_id: string; inputs: Outputs } }>();
+  if (error) throw databaseError("Loading the step of the thread", error);
+  return data?.run.inputs.plan ? data.run : null;
+}
+
 // Whether a step is of a job that declares a session. The last check of a plan had one before a job could declare it, and
 // runs of those versions are still open.
 export const declaresSession = ({ job, name }: { job: string; name: string }, jobs: Definition["jobs"], inputs: Outputs) =>
