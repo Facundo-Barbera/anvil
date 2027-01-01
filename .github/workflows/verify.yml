@@ -60,19 +60,13 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Sign in to AWS, only to read the e2e token
+      - name: Sign in to AWS, for the e2e token and the database
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
       - name: Sign in to anvil, time it and watch the locks
-        env:
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
-        run: node scripts/measure.mjs measure-evidence
+        run: bash scripts/with-database.sh anvil node scripts/measure.mjs measure-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -107,19 +101,13 @@ jobs:
           npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
           playwright install --with-deps chromium-headless-shell
           command -v psql || sudo apt-get install --yes --no-install-recommends postgresql-client
-      - name: Sign in to AWS, only to read the e2e token
+      - name: Sign in to AWS, for the e2e token and the database
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
       - name: Start threads and a dev server, and compare what the page, the database and MCP say
-        env:
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
-        run: NODE_PATH="$(npm root --global)" node scripts/browse-setup.mjs setup-evidence
+        run: NODE_PATH="$(npm root --global)" bash scripts/with-database.sh anvil node scripts/browse-setup.mjs setup-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -154,21 +142,16 @@ jobs:
           npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
           playwright install --with-deps chromium-headless-shell
           command -v psql || sudo apt-get install --yes --no-install-recommends postgresql-client
-      - name: Sign in to AWS, only to read the e2e token
+      - name: Sign in to AWS, for the e2e token and the database
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
       - name: Create threads, read them, open settings and measure
         # The database is for moving the clock of a test thread. The token only reads the public pull requests.
         env:
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
           GITHUB_TOKEN: ${{ github.token }}
-        run: NODE_PATH="$(npm root --global)" node scripts/browse.mjs browser-evidence
+        run: NODE_PATH="$(npm root --global)" bash scripts/with-database.sh anvil node scripts/browse.mjs browser-evidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -189,6 +172,7 @@ jobs:
     environment: production
     permissions:
       contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,13 +181,11 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - run: node scripts/verify.mjs
-        env:
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
+          aws-region: us-east-1
+      - run: bash scripts/with-database.sh anvil node scripts/verify.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

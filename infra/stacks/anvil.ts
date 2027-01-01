@@ -72,7 +72,7 @@ export class AnvilStack extends Stack {
       ANVIL_AWS_MACHINES_NAME: machines.handler.functionName,
       ANVIL_AWS_GITHUB_ACTION_NAME: gitHub.action.functionName,
     };
-    const backend = new Backend(this, "Backend", { role: access.appRole, callers: [access.appRole, access.releaseRole], environment });
+    const backend = new Backend(this, "Backend", { role: access.appRole, callers: [access.appRole, access.releaseRole], environment: { ...environment, DATABASE_FUNCTION: databaseAccess.production.functionName } });
     // The same backend and machines on a copy of the data, where a real thread can run without touching anybody. It costs nothing until
     // somebody calls it. See infra/README.md.
     const rehearsalMachines = new Machines(this, "RehearsalMachines", { ...fleet, flows: rehearsalFlows, stage: "rehearsal" });
@@ -89,7 +89,7 @@ export class AnvilStack extends Stack {
       vpc,
       role: access.appRole,
       backend: backend.url,
-      environment,
+      environment: { ...environment, ...databaseAccess.direct },
     });
     database.connections.allowDefaultPortFrom(web.service);
     this.addBudget(props.alertEmail);

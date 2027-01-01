@@ -19,7 +19,10 @@ interface DatabaseAccessProps {
 // hour, and the backend needs GitHub. So the backend stays outside and asks a function that is inside. It runs what it is given,
 // so it can do nothing else: connect as one user and write its log.
 export class DatabaseAccess extends Construct {
+  readonly production: Lambda;
   readonly rehearsal: Lambda;
+  // For who is in the network of RDS and asks it directly.
+  readonly direct: Record<string, string>;
 
   constructor(scope: Construct, id: string, { vpc, database, caller }: DatabaseAccessProps) {
     super(scope, id);
@@ -31,6 +34,8 @@ export class DatabaseAccess extends Construct {
     });
     database.grantConnect(role, user);
 
+    const place = (name: string) => ({ DATABASE_HOST: database.dbInstanceEndpointAddress, DATABASE_NAME: name, DATABASE_USER: user });
+    this.direct = place("anvil");
     const create = (id: string, functionName: string, name: string) =>
       new Lambda(this, id, {
         functionName,
@@ -45,10 +50,11 @@ export class DatabaseAccess extends Construct {
         vpc,
         vpcSubnets: { subnetType: SubnetType.PRIVATE_ISOLATED },
         securityGroups: [securityGroup],
-        environment: { DATABASE_HOST: database.dbInstanceEndpointAddress, DATABASE_NAME: name, DATABASE_USER: user },
+        environment: place(name),
         logGroup: new LogGroup(this, `${id}Logs`, { retention: RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),
       });
-    create("Function", "anvil-database", "anvil").grantInvoke(caller);
+    this.production = create("Function", "anvil-database", "anvil");
+    this.production.grantInvoke(caller);
     // The same for a copy of the data, where a change is tried. Only the rehearsal of the backend asks it.
     this.rehearsal = create("Rehearsal", "anvil-database-rehearsal", "rehearsal");
     this.rehearsal.grantInvoke(caller);

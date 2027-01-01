@@ -96,6 +96,10 @@ export class Data extends Construct {
     );
     tools.grantRun(role);
     logs.grantRead(role);
+    // What the scripts that work with the database also read and store: the e2e token and the tokens of bots.
+    const secrets = (name: string) => stack.formatArn({ service: "secretsmanager", resource: `secret:${name}` });
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [secrets("anvil/e2e-token*")] }));
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"], resources: [secrets("anvil/bots/*")] }));
     // For scripts/with-database.sh.
     secret.grantRead(role);
     const tasks = stack.formatArn({ service: "ecs", resource: "task", resourceName: `${cluster.clusterName}/*` });

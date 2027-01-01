@@ -31,16 +31,11 @@ jobs:
           persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
           allowed-account-ids: "800407728644"
-      - run: node scripts/issue-bot-token.mjs "$BOT_NAME" "$SECRET_ID" ${WRITE_REPO:+--write "$WRITE_REPO"}
+      - run: bash scripts/with-database.sh anvil node scripts/issue-bot-token.mjs "$BOT_NAME" "$SECRET_ID" ${WRITE_REPO:+--write "$WRITE_REPO"}
         env:
           BOT_NAME: ${{ inputs.botName }}
           SECRET_ID: ${{ inputs.secretId }}
           WRITE_REPO: ${{ inputs.writeRepo }}
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require

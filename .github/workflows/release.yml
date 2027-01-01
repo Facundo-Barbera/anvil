@@ -110,16 +110,13 @@ jobs:
     steps:
       - name: Check that every setting exists
         env:
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD != '' }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF != '' }}
-          SUPABASE_POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST != '' }}
           AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL != '' }}
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY != '' }}
           alertEmail: ${{ secrets.alertEmail != '' || vars.alertEmail != '' }}
         run: |
           missing=0
-          for name in SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF SUPABASE_POOLER_HOST AWS_DEPLOY_ROLE_ARN alertEmail \
+          for name in AWS_DEPLOY_ROLE_ARN alertEmail \
             NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
             if [ "${!name}" != true ]; then
               echo "::error::$name is not set in the production environment"
@@ -139,17 +136,24 @@ jobs:
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Sign in to AWS, only for the database
+        id: database
+        if: needs.plan.outputs.migrations == 'true'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
+          aws-region: us-east-1
+          output-credentials: true
+          output-env-credentials: false
       - name: 1. Migrations
         if: needs.plan.outputs.migrations == 'true'
         env:
-          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          PGDATABASE: postgres
-          PGSSLMODE: require
+          AWS_ACCESS_KEY_ID: ${{ steps.database.outputs.aws-access-key-id }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.database.outputs.aws-secret-access-key }}
+          AWS_SESSION_TOKEN: ${{ steps.database.outputs.aws-session-token }}
         run: |
           command -v psql > /dev/null || { sudo apt-get update -qq; sudo apt-get install --yes --no-install-recommends postgresql-client; }
-          bash scripts/migrate.sh
+          bash scripts/with-database.sh anvil bash scripts/migrate.sh
 
       - name: Build the worker
         if: needs.plan.outputs.worker == 'true'
