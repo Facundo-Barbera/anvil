@@ -1,25 +1,22 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { askDatabase, backendName, flowsName, type BackendRequest, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
+import { askDatabase, flowsName, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
 
 const lambda = new LambdaClient();
 
-const call = (FunctionName: string, request: BackendRequest | FlowsRequest, InvocationType: "Event" | "RequestResponse") =>
-  lambda.send(new InvokeCommand({ FunctionName, InvocationType, Payload: JSON.stringify(request) }), {
+const call = (request: FlowsRequest, InvocationType: "Event" | "RequestResponse") =>
+  lambda.send(new InvokeCommand({ FunctionName: flowsName, InvocationType, Payload: JSON.stringify(request) }), {
     abortSignal: AbortSignal.timeout(55_000),
   });
 
-// AWS takes away an instance that nobody called for some minutes, and the next caller waits a second for another one.
-export const keepWarm = () => call(backendName, { warm: true }, "Event");
-
 export async function tellBackend(tick: Tick): Promise<unknown> {
-  const { FunctionError, Payload } = await call(flowsName, { tick }, "RequestResponse");
+  const { FunctionError, Payload } = await call({ tick }, "RequestResponse");
   const reply = Payload?.transformToString();
   if (FunctionError || !reply) throw new Error(`anvil did not take the ${tick.kind}: ${FunctionError ?? "no answer"}`);
   return JSON.parse(reply);
 }
 
 // The flows go on, the threads that wait get a machine, and the webhooks that are due go out. Nobody waits for it.
-export const wakeFlows = () => call(flowsName, { wake: { kind: "recipes" } }, "Event");
+export const wakeFlows = () => call({ wake: { kind: "recipes" } }, "Event");
 
 type Review = Extract<Tick, { kind: "review" }>;
 

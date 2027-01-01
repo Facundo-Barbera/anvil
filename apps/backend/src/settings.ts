@@ -24,11 +24,7 @@ async function askWebsite() {
 const isComplete = async () => (await takeSettings()) && connection() !== null;
 
 export async function settle() {
-  if (Date.now() - takenAt >= KEPT_MS) await takeThem();
-}
-
-// Also before they are old, so that whoever comes in the next minute does not wait for them.
-export async function takeThem() {
+  if (Date.now() - takenAt < KEPT_MS) return;
   if (!(await isComplete())) {
     await askWebsite();
     if (!(await isComplete())) throw new Error("The website stored too few settings");
@@ -40,5 +36,6 @@ export async function takeThem() {
 export async function onRelease({ variables, worker }: ReleaseSettings) {
   if ((await readSettings())?.variables !== variables) await askWebsite();
   await changeSettings({ ...worker, variables });
-  await takeThem();
+  takenAt = 0;
+  await settle();
 }

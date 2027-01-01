@@ -23,7 +23,6 @@ export type Wake =
 // published.
 export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEASE_URL: string; ANVIL_WORKER_RELEASE_SHA256: string } };
 
-// Whoever may call backend directly. Everybody else comes over its address, and every route there asks who it is. The
-// machines function calls it every minute with warm, so that AWS keeps an instance ready.
-export type BackendRequest = { release: ReleaseSettings } | { warm: true };
+// What a release asks backend directly. Everybody else comes over its address, and every route there asks who it is.
+export type BackendRequest = { release: ReleaseSettings };
 export type FlowsRequest = { wake: Wake } | { tick: Tick };

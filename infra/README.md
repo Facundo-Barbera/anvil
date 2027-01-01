@@ -26,11 +26,11 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 | Lambda | What it does | Who calls it |
 | --- | --- | --- |
-| `anvil-backend` (`index.ts`) | Answers: MCP, what workers and dev servers ask, the GitHub proxy and the webhook of GitHub | Everybody over its own address, where each route asks who it is. Directly, only `machines` and the release (`BackendRequest` in `packages/protocol`) |
+| `anvil-backend` (`index.ts`) | Answers: MCP, what workers and dev servers ask, the GitHub proxy and the webhook of GitHub | Everybody over its own address, where each route asks who it is. Directly, only the release (`BackendRequest` in `packages/protocol`) |
 | `anvil-flows` (`flows.ts`) | Goes on by itself: the flows, the threads that wait for a machine, the webhooks of bots, and the ticks of `machines` | `anvil-backend`, `machines` and the website, directly (`FlowsRequest`). It has no address |
 
 - **Why two:** an instance takes one call at a time. What goes on by itself can take seconds or minutes, and whoever asked something in that time found no instance and waited over a second for a new one.
-- **Kept warm:** AWS takes an instance away after about 5 to 7 minutes without a call. So `machines` calls `anvil-backend` every minute with `warm`, which reads its settings again and ends. It costs about $0.02 a month. Calls that arrive together can still start new instances, and so does every release.
+- **Cold starts:** nothing keeps them warm on purpose. AWS takes an instance away after about 5 to 7 minutes without a call, and calls that arrive together or after a release start new ones, which takes over a second.
 - **Addresses:** those on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
 - **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. For a flow, a thread or a webhook it only sends a `wake` to `anvil-flows`, which AWS takes without an answer. A call that fails is not repeated: the next minute does it.
 - **Large answers:** AWS ends an answer at 200 MB and sends all but its first 6 MB slowly. What the GitHub proxy reads over 5 MB therefore goes to `passing/`, and the relay of the worker reads it there with a signed link.

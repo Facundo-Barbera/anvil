@@ -15,7 +15,7 @@ import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, typ
 import { asksToSave, decide } from "./policy";
 import { noRoomFor } from "./room";
 import { tendServers } from "./servers";
-import { askWatch, keepWarm, tellBackend, wakeFlows } from "./backend";
+import { askWatch, tellBackend, wakeFlows } from "./backend";
 
 const s3 = new S3Client();
 
@@ -161,7 +161,7 @@ export async function clean() {
     return null;
   };
 
-  const [machines, ended] = await Promise.all([list(), listEnded().catch(report("ended machines")), keepWarm().catch(report("backend"))]);
+  const [machines, ended] = await Promise.all([list(), listEnded().catch(report("ended machines"))]);
   const reviewed = await readFacts(machines, ended ?? [], now).catch(report("review"));
   const facts = reviewed?.facts;
 

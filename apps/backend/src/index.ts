@@ -5,7 +5,7 @@ import { finishLater, hostOnAws } from "@anvil/server/later";
 import { onGitHub } from "./github-webhook";
 import { requestOf, send, streamifyResponse, type HttpEvent } from "./http";
 import { onMcp } from "./mcp";
-import { onRelease, settle, takeThem } from "./settings";
+import { onRelease, settle } from "./settings";
 import { onProxy, onServer, onWorker } from "./worker";
 
 hostOnAws();
@@ -41,8 +41,7 @@ async function answered(event: HttpEvent) {
 }
 
 async function onCall(request: BackendRequest) {
-  if ("release" in request) await onRelease(request.release);
-  else await takeThem();
+  await onRelease(request.release);
   return { ok: true };
 }
 
