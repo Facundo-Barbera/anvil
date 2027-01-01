@@ -165,8 +165,9 @@ export const events: Record<string, ReturnType<typeof event>> = {
     const checks = runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" }));
     if (state === "open" || (pull && known)) return verdictOf(github, commit, checks.filter(passes));
     if (runs.some(({ status }) => status !== "completed")) return null;
-    // A check that was skipped says nothing, and others can still be on their way.
-    if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
+    // A check that was skipped says nothing, and others can still be on their way. While GitHub holds a pull request back,
+    // one that it requires can be missing here, such as a job that needs another one.
+    if (runs.every(passes) && (pull || !runs.some(({ conclusion }) => conclusion === "success"))) return null;
     return verdictOf(github, commit, checks);
   }),
 
