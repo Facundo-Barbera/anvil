@@ -17,7 +17,7 @@ const ENDED = [...FINAL, "skipped"];
 const WORDS = { queued: "Queued", running: "Running", waiting: "Waiting for GitHub", done: "Done", failed: "Failed", canceled: "Canceled" };
 
 // What writes the flow of a plan is part of its title, so that another version of it runs again.
-const WRITER = createHash("sha256").update(["flow", "streams"].map((name) => readFileSync(`apps/web/lib/plans/${name}.ts`, "utf8")).join("")).digest("hex").slice(0, 8);
+const WRITER = createHash("sha256").update(["flow", "streams"].map((name) => readFileSync(`packages/server/src/plans/${name}.ts`, "utf8")).join("")).digest("hex").slice(0, 8);
 const PLAN = `Describe two packages, flow ${WRITER}`;
 const describing = (name) => ({
   title: `Describe ${name}`,

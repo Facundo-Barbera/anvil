@@ -8,9 +8,6 @@ import { perform } from "@/lib/threads/requests";
 import { wantedModel } from "@anvil/server/threads/wanted-model";
 import { withTimes } from "@anvil/server/timing";
 
-// A start also moves the run on, and that can take as long as GitHub does.
-export const maxDuration = 300;
-
 export const GET = () => withTimes(async () => {
     const owner = await requireAccess("passkey");
     const mark = await runsMark(owner);

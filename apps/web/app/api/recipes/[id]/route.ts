@@ -6,8 +6,6 @@ import { requireAccess } from "@/lib/session";
 import { perform } from "@/lib/threads/requests";
 import { withTimes } from "@anvil/server/timing";
 
-export const maxDuration = 300;
-
 type Context = RouteContext<"/api/recipes/[id]">;
 
 export const GET = (_: Request, { params }: Context) =>
