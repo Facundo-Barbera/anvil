@@ -1,6 +1,6 @@
 import type { Direct } from "./direct.js";
 import type { Environment } from "./environment.js";
-import type { Effort, Model } from "./models.js";
+import type { Effort, ModelToRun } from "./models.js";
 
 // The address of the GitHub proxy of anvil, and the ticket of the worker as its token. An earlier website sends the address
 // at GitHub and a token that reads there.
@@ -26,14 +26,16 @@ export type Attachment = { id: string; name: string; type: string; size: number 
 
 export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
 
-// A message for the agent. offered says that a worker had it before, so the conversation may already hold it. The model
-// is the one to go on with from here, or null to keep the one there is.
+// What a worker says of itself each time it asks for work: it runs whatever model id it gets. One that does not say it has
+// a list of its own, and may run another model in the place of one it does not know. So it gets no turn and no choice.
+export type Able = { anyModel: true };
+
+// A message for the agent. offered says that a worker had it before, so the conversation may already hold it. "run" is
+// the model to go on with from here, or null to keep the one there is.
 export type TurnMessage = {
   id: string;
   text: string;
-  model: Model | null;
-  effort?: Effort | null;
-  fast?: boolean | null;
+  run: ModelToRun | null;
   attachments: AttachedFile[];
   offered: boolean;
   // Somebody wants it back, if the agent did not read it yet.
@@ -74,9 +76,7 @@ export type TurnGrant = Grant & {
   artifacts: string[];
   attachments: AttachedFile[];
   messages: TurnMessage[];
-  model: Model;
-  effort?: Effort;
-  fast?: boolean;
+  run: ModelToRun;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   // Whose thread it is, for the folder of the turbo cache. An earlier website does not say.
@@ -135,8 +135,9 @@ export type LostJournal = { turn: number; endedAt: string | null; lines: string 
 
 export type WorkerEnd = "out_of_memory" | "crashed" | "killed";
 
-// "saving" is true when the machine was on only to save. Then a message says why it could not.
-export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number; saving?: boolean };
+// "saving" is true when the machine was on only to save. Then a message says why it could not. "again" gives back a turn
+// that did not begin, for the worker that the machine starts with next.
+export type Leaving = { message?: string; lost?: boolean; workerEnd?: WorkerEnd; turn?: number; saving?: boolean; again?: boolean };
 
 type MachineState = { crash?: "worker" | "machine" | null; desktop: boolean; controlled: boolean };
 

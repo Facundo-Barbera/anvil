@@ -62,6 +62,8 @@ const managedSettings = {
   disableRemoteControl: true,
   disableAgentView: true,
   disableWorkflows: true,
+  // The model of a thread is the one that was chosen. When it cannot answer, the turn fails.
+  switchModelsOnFlag: false,
   // Longer output goes to a file, and the agent gets its start and the path.
   bashOutputMaxChars: 16_000,
   ...blank(HELPER_SETTINGS),
@@ -73,6 +75,9 @@ const managedSettings = {
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1",
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_NO_MODEL_FALLBACK: "1",
+    CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
+    CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP: "1",
     DISABLE_UPDATES: "1",
     BASH_DEFAULT_TIMEOUT_MS: "600000",
     BASH_MAX_TIMEOUT_MS: "3600000",

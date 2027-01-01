@@ -104,7 +104,7 @@ A bot that administers a project can issue a token for it over MCP, with `issue_
 | Part | How |
 | --- | --- |
 | Web | In Vercel, promote the previous deployment. It keeps the values it was built with. |
-| Worker | Run `Release` with `worker_version`, such as `worker-v20261229-1`. |
+| Worker | Run `Release` with `worker_version`, such as `worker-v20261229-1`. Not one from before workers [took any model](../apps/worker/README.md#the-model): web starts no turn with it, and every thread fails after three starts. |
 | AWS | Run `Release` with `infra_from`, such as `release-20261229-1`. |
 | Database | Write a new migration. |
 
@@ -225,6 +225,8 @@ anvil hides the values in what it shows and keeps, and does not deliver a commit
 ## Models
 
 `packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
+
+A worker gets the id and has no list of its own, so a new model only needs a release of web. What was chosen runs or the turn fails: see [the worker](../apps/worker/README.md#the-model).
 
 The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
 

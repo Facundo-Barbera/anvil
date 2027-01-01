@@ -44,9 +44,26 @@ export function chooseModel(base: ModelChoice, { model = base.model, effort, fas
 
 export type StoredChoice = { model?: string | null; effort?: string | null; fast?: boolean | null };
 
-// A choice as a table or a message has it. Null when it names no model.
+// A choice as a table or a message has it. Null when it names no model. One that anvil does not know is never taken for
+// another.
 export function readChoice({ model, effort, fast }: StoredChoice): ModelChoice | null {
+  if (!model) return null;
   const known = modelNames.find((name) => name === model);
-  if (!known) return null;
-  return { model: known, effort: efforts.find((level) => level === effort) ?? defaultChoice.effort, fast: fast === true };
+  if (!known) throw new ModelChoiceError(`anvil does not know the model "${model}", so nothing runs with it. Choose one of ${modelNames.join(", ")}.`);
+  const level = efforts.find((name) => name === (effort ?? defaultChoice.effort));
+  if (!level) throw new ModelChoiceError(`anvil does not know the effort "${effort}". Choose one of ${efforts.join(", ")}.`);
+  return { model: known, effort: level, fast: fast === true };
+}
+
+// What a worker gets: the id that the provider gives the model. The worker has no list of models, so it can run one that
+// is newer than itself.
+export type ModelToRun = { modelId: string; effort: Effort; fast: boolean };
+
+export const toRun = ({ model, effort, fast }: ModelChoice): ModelToRun => ({ modelId: models[model].id, effort, fast });
+
+// Null when something is missing or not understood. Nobody may put another model in its place.
+export function readModelToRun(value: unknown): ModelToRun | null {
+  const { modelId, effort, fast } = (value ?? {}) as Partial<Record<keyof ModelToRun, unknown>>;
+  const level = efforts.find((name) => name === effort);
+  return typeof modelId === "string" && modelId && level && typeof fast === "boolean" ? { modelId, effort: level, fast } : null;
 }

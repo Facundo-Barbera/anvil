@@ -276,8 +276,8 @@ async function advanceRecipes(repository?: string) {
     try {
       await pass(run, connected.repositories);
     } catch (error) {
-      if (error instanceof RecipeError) {
-        await save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
+      if (error instanceof RecipeError || error instanceof ModelChoiceError) {
+        await save(run, "failed", { p_failure: error.message, p_failed_step: error instanceof RecipeError ? error.step : undefined });
         continue;
       }
       // The lease stays, so the run is taken again when it ends.

@@ -1,4 +1,4 @@
-import { models, readChoice, type StoredChoice } from "@anvil/protocol";
+import { modelNames, models, type StoredChoice } from "@anvil/protocol";
 import type { Action, Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
@@ -370,8 +370,10 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     };
     const after = ({ kind, options }: JoinedRecord) => (kind === "thread" ? "agent" : "ask" in options ? "decision" : "automation");
     const kind = record ? after(record) : before();
-    const choice = record?.thread ? choiceOf(record.thread) : readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
-    return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
+    // An input of somebody's own recipe can be called model and mean something else.
+    const wanted = text(part(own).model) ?? text(inputs.model) ?? run?.model;
+    const model = record?.thread ? choiceOf(record.thread).model : modelNames.find((name) => name === wanted);
+    return { kind, model: kind === "agent" && model ? models[model].name : null };
   };
 
   // A step of code is stored when it ends, so how long it took is not known.

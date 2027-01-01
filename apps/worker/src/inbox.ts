@@ -68,6 +68,7 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
       }
     },
     withdrew: () => withdrawn.size > 0,
+    wasRead: (id: string) => known.has(id) && !unread.has(id) && !withdrawn.has(id),
 
     offer(messages: TurnMessage[]) {
       const fresh = messages.filter(({ id }) => !known.has(id));

@@ -1,10 +1,10 @@
 import "server-only";
-import type { Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
+import type { Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, StoredChoice, Vitals } from "@anvil/protocol";
 import { adminClient } from "@/lib/supabase/admin";
 import { readPlan } from "@/lib/plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "@/lib/workflow/declaration";
 import { turnSteps } from "@/lib/workflow/turn";
-import { CHOICE, choiceOf } from "./choice";
+import { storedChoice } from "./choice";
 import { attachmentsOf, pendingEntries, versionOfLastTurn, type Entry } from "./prompt";
 import type { SentMessage, Thread, ThreadAccess } from "./types";
 
@@ -28,7 +28,7 @@ export type RunningThread = QueuedThread & {
   recipeRunId: string | null;
   turnId: string;
   steps: GrantedStep[];
-  choice: ModelChoice;
+  choice: StoredChoice;
   attachments: Attachment[];
   messages: SentMessage[];
   claude: ClaudeOfTurn;
@@ -144,16 +144,15 @@ export function threadQueue(changed: () => void) {
     async current(threadId: string) {
       const { data, error } = await admin
         .from("threads")
-        .select(`state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step, ${CHOICE}`)
+        .select("state, state_version, ask_first, latest_plan_version, approved_plan_version, workflow, workflow_step")
         .eq("id", threadId)
-        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & StoredChoice & Approvable>();
+        .maybeSingle<Pick<Thread, "state" | "state_version" | "workflow_step"> & Approvable>();
       if (error) throw new Error(`Loading the thread failed: ${error.code}`);
       if (!data) return null;
       const step = data.workflow?.steps[data.workflow_step];
       return {
         state: data.state,
         stateVersion: data.state_version,
-        choice: choiceOf(data),
         needsApproval: needsApproval(data) || (step !== undefined && "approval" in step),
       };
     },
@@ -202,6 +201,7 @@ export function threadQueue(changed: () => void) {
       const lastTurn = versionOfLastTurn(history);
       const inDoubt = sent.filter(({ delivered_version: version }) => version !== null && version > lastTurn);
       await beat(thread.id, thread.state_version, steps[0]?.index);
+      const waiting = await exchangeMessages(thread.id, thread.state_version);
       return {
         ...queued(thread),
         workflow: thread.workflow ?? DEFAULT_WORKFLOW,
@@ -210,12 +210,16 @@ export function threadQueue(changed: () => void) {
         recipeRunId: thread.recipe_run_id,
         turnId: String(thread.state_version),
         steps,
-        choice: choiceOf(thread),
+        // Read after the messages, so that it counts all of them.
+        choice: await storedChoice(admin, "threads", thread.id),
         attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments, removed_at }) => (removed_at ? [] : attachments))],
         claude,
-        messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],
+        messages: [...inDoubt, ...waiting],
       };
     },
+
+    // For the worker that the machine starts with next. False when a worker already began with the turn.
+    handBack: (threadId: string, stateVersion: number) => changing("hand_back_turn", { p_thread_id: threadId, p_state_version: stateVersion }),
 
     async startSave(threadId: string, stateVersion: number, codeHash: string) {
       const turnId = await call<string | null>("start_save", {

@@ -9,14 +9,14 @@ const earlier: ModelChoice = { model: "sonnet", effort: "medium", fast: false };
 // What the next turn of a thread uses.
 export const choiceOf = (thread: StoredChoice) => readChoice(thread) ?? earlier;
 
-async function stored(client: SupabaseClient, table: "projects" | "threads", id: string) {
+export async function storedChoice(client: SupabaseClient, table: "projects" | "threads", id: string) {
   const { data, error } = await client.from(table).select(CHOICE).eq("id", id).maybeSingle<StoredChoice>();
   if (error) throw new Error(`Loading the choice of a model failed: ${error.code}`);
   return data ?? {};
 }
 
-export const choiceOfThread = async (client: SupabaseClient, id: string) => choiceOf(await stored(client, "threads", id));
-export const choiceOfProject = async (client: SupabaseClient, id?: string) => (id && readChoice(await stored(client, "projects", id))) || defaultChoice;
+export const choiceOfThread = async (client: SupabaseClient, id: string) => choiceOf(await storedChoice(client, "threads", id));
+export const choiceOfProject = async (client: SupabaseClient, id?: string) => (id && readChoice(await storedChoice(client, "projects", id))) || defaultChoice;
 
 // What new threads and runs of the project use. False when the owner has no such project.
 export async function chooseForProject(client: SupabaseClient, ownerId: string, id: string, choice: ModelChoice) {

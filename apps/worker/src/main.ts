@@ -28,7 +28,7 @@ import { land, removeSecrets } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { planTool } from "./plan.js";
-import { defaultChoice, readChoice, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
+import { readModelToRun, type FinishReport, type HeartbeatReply, type ModelCalls, type ModelToRun, type Setup, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
 import { progress } from "./progress.js";
 import { finder, redactor } from "./redact.js";
@@ -65,6 +65,14 @@ const clean = (text: string) => redact.clean(text);
 for (const method of ["log", "error"] as const) {
   const write = console[method].bind(console);
   console[method] = (...said) => write(clean(format(...said)));
+}
+
+// "again" when the worker that the machine starts with next can still do the turn. The first turn of a worker is not for
+// another one: it just started, so the next would be the same.
+class NoModel extends Error {
+  constructor(readonly again: boolean) {
+    super("anvil did not say which model to run in a way that this worker understands, so the turn did not start. No other model took its place.");
+  }
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : "Unknown error");
@@ -176,6 +184,7 @@ type OfTurn = Pick<TurnGrant, "repository" | "ownerId">;
 type Turn = {
   user: AgentUser;
   grant: TurnGrant;
+  run: ModelToRun;
   anvil: Anvil;
   database: Database;
   link: ReturnType<typeof connect>;
@@ -195,7 +204,7 @@ function cleaned(report: FinishReport): FinishReport {
   }
 }
 
-async function runTurn({ user, grant, anvil, database, link, processes, github, open }: Turn) {
+async function runTurn({ user, grant, run, anvil, database, link, processes, github, open }: Turn) {
   const turn = Number(grant.turnId);
   await turnStarted(turn);
   const abort = new AbortController();
@@ -212,7 +221,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   let holdsSecret: ReturnType<typeof finder> = null;
   let secrets: { names: string[]; file: string | null } = { names: [], file: null };
   const measured = modelCalls();
-  const chosen = { now: readChoice(grant) ?? defaultChoice };
+  const chosen = { now: run };
   const shown = progress(
     async (update) => {
       if (!(await database.progress(turn, update))) await anvil.progress(link.token(), update);
@@ -335,7 +344,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     const offered = grant.messages.filter((message) => message.offered);
     if (offered.length) box.recall(await opened.conversation(), offered);
     // The choice of the turn already counts the messages that came before it.
-    await box.offer(grant.messages.map((message) => ({ ...message, model: null })));
+    await box.offer(grant.messages.map((message) => ({ ...message, run: null })));
     await box.withdraw(wantedBack(grant.messages));
     taking = true;
     await prepareEnvironment();
@@ -497,8 +506,10 @@ async function work(user: AgentUser, anvil: Anvil, code: string, holdToken: (tok
   }
   let grant: TurnGrant | null = first;
   while (grant) {
+    const run = readModelToRun(grant.run);
+    if (!run) throw new NoModel(grant !== first);
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
-    const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open });
+    const finished = await runTurn({ user, grant, run, anvil, database, link, processes, github, open });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
     grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
   }
@@ -510,6 +521,7 @@ const anvil = anvilClient(url);
 let token = () => code;
 let problem: string | undefined;
 let refused = false;
+let again = false;
 try {
   await work(user, anvil, code, (current) => {
     token = current;
@@ -517,12 +529,13 @@ try {
 } catch (error) {
   problem = clean(describe(error));
   refused = error instanceof Refused;
+  again = error instanceof NoModel && error.again;
   console.error(problem);
 }
 // The boot code works once. If it was refused while a turn was open, the machine started again by itself.
 const interrupted = refused ? await interruptedTurn() : null;
 const leaving = interrupted
   ? { message: "The machine started again by itself during the work.", lost: true, turn: interrupted.turn }
-  : { message: problem, saving };
+  : { message: problem, saving, again };
 await anvil.leave(token(), leaving).catch((error) => console.error(describe(error)));
 process.exit(problem ? 1 : 0);

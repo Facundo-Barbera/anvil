@@ -10,7 +10,7 @@ Run `npm run check` at the root of the repository. The messages it exchanges wit
 
 1. The user data of the machine holds a boot code that expires in 10 minutes. It gives the same turn again until the worker sent its first heartbeat, in case the answer was lost, and nothing after that. The worker reads it from `/run/anvil/boot.json` and deletes the file.
 2. Credentials that outrank the Claude token are removed, the managed settings are written, and both are checked. If a check fails, the worker leaves and never asks for the token.
-3. The boot code is exchanged at `/api/worker/boot` for the steps, a token for this thread, and 15-minute STS credentials that can read one secret.
+3. The boot code is exchanged at `/api/worker/boot`, where the worker also says that it [runs any model](#the-model), for the steps, a token for this thread, and 15-minute STS credentials that can read one secret.
 4. The Claude token is read once, kept in memory, and given to the official binary as `CLAUDE_CODE_OAUTH_TOKEN`.
 
 The worker runs as root and Claude Code as `anvil-agent`, which cannot reach the instance metadata. Git on the machine commits as `anvil <anvil@mail.bixku.dev>`, and Claude Code adds no attribution to commits or pull requests.
@@ -130,9 +130,30 @@ In every case the turn is queued again with the code `machine_lost`, at most twi
 
 The same file sets how the agent works: 10 minutes for a Bash command and up to 60 if it asks, and at most 16,000 characters of its output in the conversation. Longer output goes to a file.
 
-The model, its effort and fast mode are not in it, because each thread has its own. The grant of a turn names them, a message can change them in the middle of one, and `src/agent.ts` gives them to Claude Code. A worker says `choices` when it asks for work. One that does not is from before them: anvil leaves it only the turns it can do, Opus or Sonnet in medium.
-
 Project settings are also not loaded at all. Keep it that way when repositories arrive.
+
+## The model
+
+Each thread has its own model, effort and fast mode. **The model that was chosen runs, or the turn fails and says why. Nothing puts another in its place.**
+
+Web sends the id that the provider gives the model, such as `claude-mythos-5-2`, in `run`: in the grant of a turn, and in a message that changes the model in the middle of one. `src/agent.ts` passes it to the Claude Agent SDK as it is. The worker has no list of models, so a new one only has to be added to `packages/protocol/src/models.ts` and reaches the workers that already run.
+
+| What happens | Result |
+| --- | --- |
+| Claude refuses the model, or is overloaded | The turn fails and names the model |
+| Claude Code would go on with another model | The managed settings turn that off: `CLAUDE_CODE_NO_MODEL_FALLBACK`, `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK`, `CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP` and `switchModelsOnFlag`. No `fallbackModel` is set |
+| It does so anyway | The turn is stopped and fails with both names. The worker compares what Claude Code says it applied, the model of every answer of the agent, and its notice of a fallback. The helpers of the agent can have other models |
+| A message changes the model and that does not work | The turn fails. The message stays unread, and the next turn starts with its model |
+| The grant has no `run`, or one that the worker does not understand | The worker gives the turn back (`again` in `leave`) and its machine starts again with the current worker. If that one does not understand it either, the turn fails |
+| A message has one that the worker does not understand | The turn fails |
+
+`applyFlagSettings` takes any name without an error, so that it did not fail proves nothing. A call that began before the agent read the message can still have the earlier model.
+
+A worker says `anyModel` when it boots, asks for a turn and sends a heartbeat. One that does not is from before this, has a list of its own, and ran Opus for a model that was not in it. Web gives it no turn, whatever the model:
+
+- **When it asks for the next turn** it is told to leave. Its work is saved, and its machine starts again with the current worker, the same disk and the same conversation. A turn that it was given and did not hear of is given back first (`hand_back_turn`).
+- **When it boots** it is refused, and the turn is tried again after a minute. After three starts the thread fails and says why.
+- **While it works** it gets messages up to the first that chooses a model. That one and those after it wait for the next turn, which another worker does.
 
 ## Dev servers on Fargate
 

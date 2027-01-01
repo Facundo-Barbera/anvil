@@ -4,7 +4,7 @@ import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
-import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
+import { ModelChoiceError, readChoice, RepositoryError, toRun } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
@@ -14,6 +14,7 @@ import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker
 import type { DevServers } from "@/lib/servers";
 import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
+import { choiceOf } from "@/lib/threads/choice";
 import { saveParts } from "@/lib/threads/parts";
 import { withFiles } from "@/lib/threads/prompt";
 import type { QueuedThread, RunningThread, ThreadQueue } from "@/lib/threads/queue";
@@ -75,9 +76,10 @@ type Delivered = {
 
 const after = (ms: number) => new Date(Date.now() + ms);
 
-// A worker from before the choice knows opus and sonnet, in medium.
-const knowsChoices = (value: unknown) => isRecord(value) && value.choices === true;
-const isEarlier = ({ model, effort }: Pick<ModelChoice, "model" | "effort">) => (model === "opus" || model === "sonnet") && effort === defaultChoice.effort;
+// Any other worker is from before this and has a list of models of its own. For one that it does not know it ran Opus, so
+// it gets no more turns: its machine starts again with the current worker, which has the same disk and conversation.
+const takesAnyModel = (value: unknown) => isRecord(value) && value.anyModel === true;
+const OUTDATED = "The machine started with a worker that cannot be told which model to run, so the turn did not start";
 
 const unauthorized = () => answer({ code: "unauthorized" }, 401);
 
@@ -287,15 +289,14 @@ export function createRouter({
   const fileLinks = (files: SentMessage["attachments"]) =>
     Promise.all(files.map(async (item) => ({ id: item.id, name: item.name, url: await artifacts.attachmentUrl(item) })));
 
-  const messagesFor = (sent: SentMessage[], anyChoice = true): Promise<TurnMessage[]> =>
+  const messagesFor = (sent: SentMessage[]): Promise<TurnMessage[]> =>
     Promise.all(
       sent.map(async ({ id, message, attachments, offered_at, delivered_at, removing_at, ...stored }) => {
         const choice = readChoice(stored);
-        const told = choice && (anyChoice || isEarlier(choice)) ? choice : { model: null };
         return {
           id,
           text: withFiles(message, attachments),
-          ...told,
+          run: choice && toRun(choice),
           attachments: await fileLinks(attachments),
           offered: offered_at !== null,
           removing: removing_at !== null && delivered_at === null,
@@ -334,7 +335,7 @@ export function createRouter({
         artifacts: paths,
         attachments: await fileLinks(thread.attachments),
         messages: await messagesFor(thread.messages),
-        ...thread.choice,
+        run: toRun(choiceOf(thread.choice)),
         plan: thread.steps.some((step) => "approval" in step) ? { schema: plans.schema() } : null,
         repository,
         ownerId: thread.ownerId,
@@ -344,10 +345,10 @@ export function createRouter({
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
         variables: await testSession(thread),
       };
-    } catch {
+    } catch (error) {
       await queue.fail(thread.id, thread.stateVersion, {
         code: "boot_failed",
-        message: "The machine could not get access to the Claude token, the secrets or the attached files",
+        message: error instanceof ModelChoiceError ? error.message : "The machine could not get access to the Claude token, the secrets or the attached files",
       });
       return null;
     }
@@ -373,6 +374,13 @@ export function createRouter({
   async function boot(request: Request) {
     const ticket = ticketFrom(request, "boot");
     if (!ticket) return bootToSave(request);
+    if (!takesAnyModel(await readBody(request))) {
+      const { threadId, stateVersion } = ticket;
+      // Given back if it got the turn from an earlier website and did not hear the answer. Each start counts, so a release
+      // with such a worker ends in a failure that says why.
+      if (!(await queue.handBack(threadId, stateVersion + 1))) await queue.postpone(threadId, stateVersion, after(MINUTE), OUTDATED);
+      return answer({ code: "worker_outdated" }, 409);
+    }
     const thread = await queue.start(ticket.threadId, ticket.stateVersion, "boot");
     if (!thread) return unauthorized();
     const grant = await grantTurn(thread);
@@ -390,14 +398,13 @@ export function createRouter({
     // A turn that started while the worker did not hear the answer is still for it.
     const missed = where.state === "running" && where.stateVersion > ticket.stateVersion;
     const from = missed ? where.stateVersion - 1 : where.state === "queued" ? where.stateVersion : null;
-    // It leaves such a turn to the worker that the machine starts with next.
-    const beyond = from !== null && !missed && !knowsChoices(value) && !isEarlier((await queue.current(ticket.threadId))?.choice ?? defaultChoice);
-    const thread = from === null || beyond ? null : await queue.start(ticket.threadId, from, "waiting");
-    // An earlier worker cannot ask the database and would ask here again at once. Its work is saved, so it leaves.
-    const waits = isRecord(value) && value.direct === true;
+    // Its work is saved, so an outdated worker leaves, and the turn is for the one that the machine starts with next.
+    const able = takesAnyModel(value);
+    if (missed && !able) await queue.handBack(ticket.threadId, where.stateVersion);
+    const thread = from === null || !able ? null : await queue.start(ticket.threadId, from, "waiting");
     const reply: NextReply = {
       turn: thread ? await grantTurn(thread) : null,
-      leave: where.state === "canceled" || beyond || (!waits && !thread),
+      leave: where.state === "canceled" || !able,
       desktop,
       controlled,
       workerToken: workerToken(ticket),
@@ -431,12 +438,20 @@ export function createRouter({
       queue.exchange(ticket.threadId, ticket.stateVersion, { step, vitals, delivered, removed }),
       told && saveModelCalls(ticket.threadId, ticket.stateVersion, told),
     ]);
+    // An outdated worker cannot change to any model. A message that chose one, and those after it, wait for the next turn,
+    // which another worker does.
+    const choosing = takesAnyModel(value) ? -1 : messages.findIndex(({ model }) => model !== null);
+    const given = await messagesFor(choosing < 0 ? messages : messages.slice(0, choosing)).catch(async (error) => {
+      if (!(error instanceof ModelChoiceError)) throw error;
+      await queue.fail(ticket.threadId, ticket.stateVersion, { code: "agent_error", message: error.message });
+      return null;
+    });
     const reply: HeartbeatReply = {
-      continue: working,
+      continue: working && given !== null,
       desktop,
       controlled,
       crash,
-      messages: await messagesFor(messages, knowsChoices(value)),
+      messages: given ?? [],
       workerToken: workerToken(ticket),
     };
     return answer(reply);
@@ -465,6 +480,7 @@ export function createRouter({
     const value = await readBody(request);
     const said = isRecord(value) && typeof value.message === "string" ? value.message.slice(0, 1000) : null;
     const { threadId, stateVersion } = ticket;
+    if (isRecord(value) && value.again === true) await queue.handBack(threadId, stateVersion);
     if (isRecord(value) && value.saving === true) await queue.recordSave(threadId, said);
     const lost = isRecord(value) && value.lost === true;
     // A machine that started again by itself only has the boot code of its first turn, and names the turn it lost.

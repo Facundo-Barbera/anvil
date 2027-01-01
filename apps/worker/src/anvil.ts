@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { askDatabase } from "@anvil/protocol";
 import type {
+  Able,
   BootGrant,
   Direct,
   FinishReply,
@@ -19,6 +20,8 @@ import type {
   Vitals,
   WaitingBeat,
 } from "@anvil/protocol";
+
+const ABLE: Able = { anyModel: true };
 
 const TIMEOUT = 20_000;
 // anvil also asks GitHub and AWS before it answers these.
@@ -76,13 +79,13 @@ export function anvilClient(address: string) {
       writeFileSync(TOKEN_FILE, JSON.stringify({ address, token }), { mode: 0o600 });
     },
     async boot(code: string) {
-      return surely(async () => (await (await post(endpoint("boot"), code, {}, TURN_TIMEOUT)).json()) as BootGrant);
+      return surely(async () => (await (await post(endpoint("boot"), code, ABLE, TURN_TIMEOUT)).json()) as BootGrant);
     },
     async heartbeat(workerToken: string, step: number, delivered: string[], removed: string[], modelCalls: ModelCalls, vitals: Vitals | null) {
-      return (await (await post(endpoint("heartbeat"), workerToken, { choices: true, step, delivered, removed, modelCalls, vitals })).json()) as HeartbeatReply;
+      return (await (await post(endpoint("heartbeat"), workerToken, { ...ABLE, step, delivered, removed, modelCalls, vitals })).json()) as HeartbeatReply;
     },
     async next(workerToken: string, vitals: Vitals | null) {
-      return (await (await post(endpoint("next"), workerToken, { direct: true, choices: true, vitals }, TURN_TIMEOUT)).json()) as NextReply;
+      return (await (await post(endpoint("next"), workerToken, { ...ABLE, vitals }, TURN_TIMEOUT)).json()) as NextReply;
     },
     async storage(workerToken: string) {
       const reply = await surely(async () => (await (await post(endpoint("storage"), workerToken)).json()) as StorageReply);
