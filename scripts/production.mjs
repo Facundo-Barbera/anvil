@@ -51,7 +51,8 @@ export const revoke = (bot = BOT) =>
     { bot, e2e: E2E },
   );
 
-// A bot has one token without a name at a time, so checks that run side by side each have a bot of their own.
+// A bot has one token without a name at a time, so checks that run side by side each have a bot of their own. It lasts as
+// long as the longest job, because checks that share a thread wait for each other.
 export function issue(bot = BOT) {
   sql(
     `insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e'
@@ -61,7 +62,7 @@ export function issue(bot = BOT) {
   revoke(bot);
   sql(
     `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
-     select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients
+     select id, owner_id, :'hash', :'hint', now() + interval '2 hours' from public.clients
      where name = :'bot' and owner_id = ${E2E_ID};`,
     { bot, e2e: E2E, hash, hint },
   );

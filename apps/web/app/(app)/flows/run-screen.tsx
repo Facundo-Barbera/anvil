@@ -23,6 +23,7 @@ import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
+import { RunCost } from "./run-cost";
 import { Stale } from "../stale";
 import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
@@ -134,7 +135,7 @@ function Everything({ view }: { view: RunView }) {
                 quiet: state === "pending" || state === "skipped",
                 strong: state === "failed" || state === "stuck" || state === "yours",
                 time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
-                cost: cost ? usd(cost) : null,
+                cost: cost?.machine_usd ? usd(cost.machine_usd) : null,
               };
             })}
           />
@@ -147,10 +148,10 @@ function Everything({ view }: { view: RunView }) {
             { label: "Project", value: view.projectName },
             { label: "Started by", value: view.by },
             { label: open ? "Going for" : "Took", value: <Elapsed from={view.createdAt} to={open ? null : view.updatedAt} /> },
-            { label: "Cost", value: `${usd(view.cost)} estimated` },
           ]}
         />
       </section>
+      {view.cost && <RunCost cost={view.cost} />}
     </Beside>
   );
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { isRecord } from "../http";
 import { adminClient } from "../supabase/admin";
 import { shortTitle } from "../threads/title";
+import { costsOf, type Spent } from "./costs";
 import { joinedRecords, type RecipeRun } from "./runs";
 import { graphOf } from "./steps";
 import { declaredBy } from "./stored";
@@ -24,6 +25,9 @@ function inMinutes(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+const rounded = (value: number) => Math.round(value * 10_000) / 10_000;
+const inNumbers = <T extends Spent>(cost: T) => ({ ...cost, model_usd: rounded(cost.model_usd), machine_hours: rounded(cost.machine_hours), machine_usd: rounded(cost.machine_usd) });
+
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 const about = ({ id, recipe, version, asked, state, created_at }: RecipeRun) => ({ id, recipe, version, title: shortTitle(asked ?? recipe), state, started_at: created_at });
@@ -32,6 +36,7 @@ const about = ({ id, recipe, version, asked, state, created_at }: RecipeRun) => 
 async function timesOf(run: RecipeRun, declares: Awaited<ReturnType<typeof declaredBy>>) {
   const recipe = declares(run);
   const { steps } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records: await joinedRecords([run.id]) });
+  const cost = await costsOf(run.id, steps);
   const turns = steps
     .map(({ base, round, state, threadId, startedAt, endedAt, verdict }) => ({
       step: base, round, state, threadId, startedAt, endedAt,
@@ -58,6 +63,8 @@ async function timesOf(run: RecipeRun, declares: Awaited<ReturnType<typeof decla
     rounds: Math.max(0, ...turns.map(({ round }) => round)),
     total: inMinutes(sum(spans.map(({ ms }) => ms))),
     gaps: inMinutes(sum(spans.filter(({ steps }) => !steps.length).map(({ ms }) => ms))),
+    cost: inNumbers(cost.total),
+    cost_by_round: cost.rounds.map(inNumbers),
     most_at_once: Math.max(0, ...spans.map(({ steps }) => steps.length)),
     // All the rounds of a step together, under the name of its first one.
     steps: [...Map.groupBy(steps, ({ base }) => base)].flatMap(([base, [first]]) => {
