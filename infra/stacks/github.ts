@@ -3,7 +3,7 @@ import { Duration, RemovalPolicy, Size, Stack } from "aws-cdk-lib";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
 import { Architecture, DockerImageCode, DockerImageFunction } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
-import { PolicyStatement, type IGrantable } from "aws-cdk-lib/aws-iam";
+import { ArnPrincipal, PolicyStatement, type IGrantable } from "aws-cdk-lib/aws-iam";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
 import { gitHubUserSecret } from "@anvil/protocol";
@@ -21,6 +21,16 @@ export class GitHubAction extends Construct {
       description: "GitHub App credentials: JSON with appId, privateKey and, for the sign-in with GitHub, clientSecret",
       removalPolicy: RemovalPolicy.RETAIN,
     });
+
+    // The workflow "GitHub client secret" adds clientSecret with the deploy role of infra/bootstrap.
+    const deployRole = Stack.of(this).formatArn({ service: "iam", region: "", resource: "role", resourceName: "anvil-github-deploy" });
+    this.appSecret.addToResourcePolicy(
+      new PolicyStatement({
+        actions: ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"],
+        principals: [new ArnPrincipal(deployRole)],
+        resources: ["*"],
+      }),
+    );
 
     this.action = new DockerImageFunction(this, "Action", {
       description: "The only holder of GitHub write access",
