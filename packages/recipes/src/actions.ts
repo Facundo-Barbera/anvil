@@ -123,12 +123,18 @@ function startsOnPush(given: unknown, branch: string) {
   return !filter.tags && !filter["tags-ignore"];
 }
 
+// The words in the message of a commit for which GitHub starts nothing for its push or its pull request, or null. They do
+// not stop what starts in another way, which includes pull_request_target.
+async function skipsRuns(github: GitHub, sha: string) {
+  const { commit } = z.object({ commit: z.object({ message: z.string() }) }).parse(await github.read(`commits/${sha}`));
+  return /\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true$/im.exec(commit.message)?.[0] ?? null;
+}
+
 // Whether GitHub is about to start a run for the push that brought the commit to the branch. It starts all of a push
 // together, so one is enough to know that it did. A filter that might leave the commit out promises nothing.
 export async function isPushStarting(github: GitHub, sha: string, branch: string, runs: Run[]) {
   if (runs.some((run) => run.event === "push" && run.head_branch === branch)) return false;
-  const { commit } = z.object({ commit: z.object({ message: z.string() }) }).parse(await github.read(`commits/${sha}`));
-  if (/\[(skip ci|ci skip|no ci|skip actions|actions skip)\]/i.test(commit.message)) return false;
+  if (await skipsRuns(github, sha)) return false;
   const files = (await workflowsOf(github)).filter(({ state, path }) => state === "active" && path.startsWith(".github/"));
   const triggers = await Promise.all(files.map(({ path }) => triggersOf(github, path, sha)));
   return triggers.some((on) => {
@@ -160,6 +166,10 @@ async function whyNone(github: GitHub, { id, name, path, state }: Workflow, know
   // The others only run for the default branch, and can start at any time.
   if (branch === main && Object.keys(on).some((trigger) => !KNOWN.includes(trigger))) return null;
 
+  const byPush = branch !== null && "push" in on && startsOnPush(on.push, branch);
+  const byPull = pulled && "pull_request" in on;
+  const words = byPush || byPull ? await skipsRuns(github, sha) : null;
+
   if (branch === main && "workflow_run" in on) {
     const { workflows: named = [] } = (on.workflow_run ?? {}) as { workflows?: string | string[] };
     const first = workflows.filter((other) => [named].flat().includes(other.name));
@@ -169,21 +179,24 @@ async function whyNone(github: GitHub, { id, name, path, state }: Workflow, know
       if (!past || before.some((run) => !isOver(run) || run.updated_at > ended.created_at)) return null;
       return `${past}. It starts after ${before.map((run) => `${run.name}, which ended with ${run.conclusion}`).join(", and ")}`;
     }
+    // Its own push can start it as well.
+    if (byPush && !words) return null;
     const causes = await Promise.all(first.map((other) => whyNone(github, other, known, [...asked, id])));
     if (!first.length || causes.includes(null)) return null;
     return `${name} starts after ${first.map((other) => other.name).join(" or ")}, and ${causes.join(", and ")}`;
   }
   if (past) return past;
 
-  const onPull = "pull_request" in on || "pull_request_target" in on;
-  if (pulled && onPull) return null;
-  if (branch && "push" in on && startsOnPush(on.push, branch)) {
+  if (pulled && "pull_request_target" in on) return null;
+  if (words) return `${short(sha)} says ${words}, so GitHub starts no ${name} for it`;
+  if (byPull) return null;
+  if (byPush) {
     // GitHub starts all runs of a push together, so when another one already ended this one was left out.
     const others = runs.filter((run) => run.workflow_id !== id && run.event === "push" && run.head_branch === branch && isOver(run));
     return others.length ? `GitHub started ${[...new Set(others.map((run) => run.name))].join(", ")} for the push of ${short(sha)}, and not ${name}` : null;
   }
   const ways = [
-    ...(onPull ? ["for pull requests"] : []),
+    ...("pull_request" in on || "pull_request_target" in on ? ["for pull requests"] : []),
     ...("push" in on ? ["for pushes to other branches or tags"] : []),
     ...(BY_HAND.some((trigger) => trigger in on) ? ["when somebody starts it"] : []),
   ];
