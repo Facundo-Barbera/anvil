@@ -101,6 +101,7 @@ export type RepositoryChange =
   | { kind: "forward-branch"; branch: string; commit: string }
   | { kind: "delete-branch"; branch: string }
   | { kind: "open-pull-request"; branch: string; base: string; title: string; body: string }
+  | { kind: "close-pull-request"; number: number }
   | { kind: "merge-pull-request"; number: number; commit: string };
 
 // refused says why GitHub could not do it now: a conflict, or a branch that moved.

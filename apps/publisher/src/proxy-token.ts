@@ -17,7 +17,7 @@ export async function proxyToken(
     ...onlyOf(installation, repository),
     permissions: { metadata: "read", ...(accepted ? { [permission]: "read" } : {}) },
   });
-  const name = `${permission[0]!.toUpperCase()}${permission.slice(1)}`;
+  const name = `${permission[0]!.toUpperCase()}${permission.slice(1).replace("_", " ")}`;
   return {
     token,
     missing: accepted ? null : `The GitHub App has no ${name}: read on this account yet. It is accepted at ${installation.html_url}`,

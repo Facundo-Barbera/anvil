@@ -110,6 +110,10 @@ export function gitHubApp(config: AppConfig) {
         const { branch: head, base, title, body } = wanted;
         return { ...nothing, pullRequestUrl: await openPullRequest(repository, token, { head, base, title, body, draft: false }) };
       }
+      case "close-pull-request": {
+        const closed = await request("PATCH", `${repo}/pulls/${wanted.number}`, token, { state: "closed" });
+        return { ...nothing, pullRequestUrl: closed.html_url, refused: closed.merged ? "It was already merged" : null };
+      }
       case "merge-pull-request": {
         const path = `${repo}/pulls/${wanted.number}`;
         const merged = await api("PUT", `${path}/merge`, token, { sha: wanted.commit });

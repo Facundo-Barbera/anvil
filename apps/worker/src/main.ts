@@ -37,7 +37,7 @@ import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
 import { runSteps } from "./steps.js";
 import { applyTemplate } from "./template.js";
-import type { WorkerTool } from "./tools.js";
+import { historyTool, type WorkerTool } from "./tools.js";
 import { shareTurboCache } from "./turbo.js";
 import { readVitals } from "./vitals.js";
 
@@ -357,6 +357,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
         outputsTool((given) => redact.cleanAll(given), (given) => {
           outputs = { ...outputs, ...given };
         }),
+        historyTool((wanted) => anvil.history(link.token(), wanted)),
         ...tools,
       ],
     });

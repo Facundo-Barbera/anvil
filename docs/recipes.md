@@ -213,7 +213,7 @@ A recipe that is saved without a permission it needs is refused, with the name o
 | Permission | What needs it |
 | --- | --- |
 | `contents:write` | `anvil/land`, `anvil/merge`, `pushMain`, `discard`, `enqueue`, `checkCommit`, `mergeQueue`, `mergePr`, and the changes `create-branch`, `merge-into-branch`, `forward-branch`, `delete-branch` and `merge-pull-request` |
-| `pull_requests:write` | `openPr`, `mergePr`, `checkCommit`, `mergeQueue`, and the changes `open-pull-request` and `merge-pull-request` |
+| `pull_requests:write` | `openPr`, `mergePr`, `checkCommit`, `mergeQueue`, and the changes `open-pull-request`, `close-pull-request` and `merge-pull-request` |
 
 A change whose kind the script puts together while it runs is only checked when it happens. This is in `packages/recipes/src/script.ts` and `recipe.ts`.
 

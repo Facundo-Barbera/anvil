@@ -297,7 +297,7 @@ Helpers to import from "anvil". All but the first two are steps or waits with na
 - `discard({ step }, { branches, name })`: deletes branches. Give a `name` to use it twice.
 - `enqueue({ step }, { commit, target })` and `mergeQueue({ step, wait }, { target, max })`: a queue of commits that land together.
 
-`github` in a step: `read("compare/main...<commit>")` reads any path of the repository in the API of GitHub. `change` takes `{ kind, ... }`: `create-branch`, `merge-into-branch` and `forward-branch` with `branch` and `commit`, `delete-branch` with `branch`, `open-pull-request` with `branch`, `base`, `title` and `body`, `merge-pull-request` with `number` and `commit`. `refused` in its answer says why GitHub did not do it. A step can run twice if the server stops in the middle, so make it safe to repeat.
+`github` in a step: `read("compare/main...<commit>")` reads any path of the repository in the API of GitHub. `change` takes `{ kind, ... }`: `create-branch`, `merge-into-branch` and `forward-branch` with `branch` and `commit`, `delete-branch` with `branch`, `open-pull-request` with `branch`, `base`, `title` and `body`, `close-pull-request` with `number`, `merge-pull-request` with `number` and `commit`. `refused` in its answer says why GitHub did not do it. A step can run twice if the server stops in the middle, so make it safe to repeat.
 
 Mistakes that cost a run:
 

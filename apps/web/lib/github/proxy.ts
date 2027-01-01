@@ -13,6 +13,8 @@ const ANSWERED = ["content-type", "content-disposition", "etag", "last-modified"
 const READABLE: [ProxyPermission, RegExp][] = [
   ["checks", /^\/(check-runs\/\d+(\/annotations)?|check-suites\/\d+(\/check-runs)?|commits\/.+\/check-(runs|suites))$/],
   ["actions", /^\/actions\/(runs|jobs|workflows|artifacts)(\/.+)?$/],
+  // The conversation of a pull request is under the issue with its number.
+  ["pull_requests", /^\/(pulls(\/\d+(\/(files|commits|comments|reviews(\/\d+(\/comments)?)?|requested_reviewers))?)?|pulls\/comments(\/\d+)?|issues\/\d+\/comments|commits\/[^/]+\/pulls)$/],
   ["contents", /^\/(contents(\/.+)?|commits(\/.+(?<!\/(pulls|comments|status|statuses)))?|branches(\/.+(?<!\/protection))?|tags|compare\/.+|(tar|zip)ball(\/.+)?|git\/(commits|trees|blobs|tags|ref|refs|matching-refs)(\/.+)?)$/],
 ];
 
@@ -188,7 +190,7 @@ export async function askGitHub(request: Request, load: () => Promise<Reader>, m
   if (request.method === "GET" && /^\/api\/?$/.test(path)) return answer({});
   const operation = await operationOf(request, path, search, repository);
   if (!operation) {
-    return refusal(path, `A machine only reads the code, the Actions and the checks of ${repository} on GitHub. It cannot push: anvil delivers the commits.`);
+    return refusal(path, `A machine only reads the code, the pull requests, the Actions and the checks of ${repository} on GitHub, and pull requests only with gh api. It cannot push: anvil delivers the commits.`);
   }
 
   const { token, missing } = await mint(person, repository, operation.permission);

@@ -104,6 +104,10 @@ export function anvilClient(address: string) {
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
     },
+    // As the agent reads it. anvil decides which flows this thread can see.
+    async history(workerToken: string, wanted: unknown) {
+      return (await post(endpoint("history"), workerToken, wanted)).text();
+    },
     // Only the first one is kept, and nobody else can send it.
     async journal(workerToken: string, journal: LostJournal) {
       await surely(() => post(endpoint("journal"), workerToken, journal));

@@ -9,6 +9,7 @@ import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import { passingReason } from "@/lib/passing";
+import { flowHistory, readWanted } from "@/lib/recipes/history";
 import type { TurnPlans } from "@/lib/plans/turns";
 import { getsSession } from "@/lib/recipes/session";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
@@ -320,10 +321,14 @@ export function createRouter({
     return { [TEST_SESSION]: tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE)) };
   }
 
+  async function isWorking({ threadId, stateVersion }: Ticket) {
+    const current = await queue.current(threadId);
+    return current?.state === "running" && current.stateVersion === stateVersion;
+  }
+
   async function opensTestSession(token: string) {
     const ticket = tickets.read("test-session", token);
-    const current = ticket && (await queue.current(ticket.threadId));
-    return current?.state === "running" && current.stateVersion === ticket?.stateVersion;
+    return ticket !== null && isWorking(ticket);
   }
 
   const fileLinks = (files: SentMessage["attachments"]) =>
@@ -544,6 +549,13 @@ export function createRouter({
     return answer({ errors: plans.check(ticket.threadId, value) });
   }
 
+  async function history(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket || !(await isWorking(ticket))) return unauthorized();
+    const wanted = readWanted(await readBody(request));
+    return wanted ? answer(await flowHistory(ticket.threadId, wanted)) : answer({ code: "invalid_input" }, 400);
+  }
+
   async function progress(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -643,5 +655,6 @@ export function createRouter({
     finish,
     leave,
     journal,
+    history,
   };
 }
