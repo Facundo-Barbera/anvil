@@ -4,7 +4,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync } from "node:fs";
 
-const ORIGIN = process.env.SITE ?? "https://anvil.bixku.dev";
+export const ORIGIN = process.env.SITE ?? "https://anvil.bixku.dev";
 export const BOT = "release-check";
 export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
@@ -66,20 +66,38 @@ export function issue() {
   );
 }
 
-export async function call(name, args, as = token) {
-  const response = await fetch(`${ORIGIN}/api/mcp`, {
+// The e2e token, from AWS Secrets Manager. It is only ever sent to anvil, see docs/e2e.md.
+export const e2eToken = () =>
+  execFileSync(
+    "aws",
+    ["secretsmanager", "get-secret-value", "--region", "us-east-1", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"],
+    { encoding: "utf8" },
+  ).trim();
+
+// The cookies of a new session, each as name=value.
+export async function signInAs(person, secret) {
+  const response = await fetch(`${ORIGIN}/api/e2e/session?person=${person}`, { method: "POST", headers: { Authorization: `Bearer ${secret}` } });
+  if (!response.ok) throw new Error(`Signing in as test person ${person} answered ${response.status}`);
+  return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]);
+}
+
+export const askMcp = (name, args, as) =>
+  fetch(`${ORIGIN}/api/mcp`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${as}`,
+      ...(as && { Authorization: `Bearer ${as}` }),
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": "2025-06-18",
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
-  const text = await response.text();
-  const data = text.startsWith("{") ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "{}");
-  const { result, error } = JSON.parse(data);
+
+export const mcpAnswer = (text) => JSON.parse(text.startsWith("{") ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "{}"));
+
+export async function call(name, args, as = token) {
+  const response = await askMcp(name, args, as);
+  const { result, error } = mcpAnswer(await response.text());
   if (!result || result.isError) {
     const { code, message = error?.message } = result?.structuredContent ?? {};
     throw Object.assign(new Error(`${name} failed (HTTP ${response.status}): ${message}`), { code, status: response.status });
