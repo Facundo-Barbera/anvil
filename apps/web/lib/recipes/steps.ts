@@ -11,7 +11,7 @@ export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck"
 type PullRequest = { url: string; number: number };
 
 // What the review of a round said about it, and the same in a few words as short. Nothing is known until its gate decided.
-type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null };
+type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null; lacksAccess: boolean };
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
@@ -97,10 +97,10 @@ const idOf = ({ job, name }: RecipeRecord) => `${job}/${name}`;
 // The engine keeps what a review decided in a step of its own, which is not one to show.
 const GATE = /^_gate(-\d+)?$/;
 const isGate = ({ name }: RecipeRecord) => GATE.test(name);
-// What it asks when a round found the same as an earlier one. See judge in helpers.ts of packages/recipes.
-const STALL = /^stall-round-(\d+)$/;
+// What it asks when a round found the same as an earlier one, or could not check something without access. See judge in helpers.ts of packages/recipes.
+const ASKED = /^(?:stall|access)-round-(\d+)$/;
 
-const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false };
+const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false, lacksAccess: false };
 const firstLine = (value: string | null) => value?.split("\n").find((line) => line.trim())?.trim() ?? null;
 
 // A check as the summary of an event about checks has it, one in each line. See events.ts of packages/recipes.
@@ -125,17 +125,18 @@ function verdictsOf(records: RecipeRecord[], job: string) {
   return new Map(
     records.flatMap((record): [number, Verdict][] => {
       if (record.job !== job || !isGate(record) || !record.result) return [];
-      const { round, passed, findings, stalled, escalated, ...said } = record.result.outputs._loop as GateResult;
+      const { round, passed, findings, missing_access: missing, stalled, escalated, ...said } = record.result.outputs._loop as GateResult;
       const feedback = said.feedback ?? text(findings.map((finding) => `- ${finding}`).join("\n"));
       const summary = said.summary ?? firstLine(feedback);
-      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated }]];
+      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated, lacksAccess: Boolean(missing?.length) }]];
     }),
   );
 }
 
 // Several reviews can send the same job back.
 function joined(reviews: Map<number, Verdict>[]) {
-  const all = Map.groupBy(reviews.flatMap((review) => [...review]), ([round]) => round);
+  // One that only lacked access sent nothing back.
+  const all = Map.groupBy(reviews.flatMap((review) => [...review].filter(([, { lacksAccess }]) => !lacksAccess)), ([round]) => round);
   const words = (values: (string | null)[], between: string) => values.filter(Boolean).join(between) || null;
   return new Map(
     [...all].map(([round, entries]): [number, Verdict] => {
@@ -147,6 +148,7 @@ function joined(reviews: Map<number, Verdict>[]) {
         passed: verdicts.every(({ passed }) => passed),
         stalled: verdicts.some(({ stalled }) => stalled),
         escalated: verdicts.some(({ escalated }) => escalated),
+        lacksAccess: false,
       }];
     }),
   );
@@ -173,7 +175,7 @@ export function asRecorded<T extends Pick<Definition, "jobs" | "steps">>(recipe:
     const [job = "", name = ""] = id.split("/");
     const { uses, run } = recipe.jobs[job] ?? {};
     const action = uses ?? (run !== undefined && run !== "function" ? "anvil/command" : null);
-    if (!action || name.replace(ROUND, "") === RECORDED[action] || STALL.test(name)) return id;
+    if (!action || name.replace(ROUND, "") === RECORDED[action] || ASKED.test(name)) return id;
     return `${job}/${RECORDED[action]}`;
   };
   const taken = new Set(recipe.steps.flatMap(({ names }) => Object.keys(names)));
@@ -339,7 +341,7 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     const verdicts = loopOf(review)?.verdicts;
     if (!verdicts?.size || latest(verdicts)!.passed) return true;
     const last = Math.max(...verdicts.keys());
-    return records.some(({ job, name, result }) => job === review && Number(STALL.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
+    return records.some(({ job, name, result }) => job === review && Number(ASKED.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
   };
   const verdictsFor = (job: string) => loopOf(job)?.verdicts ?? joined(loops.filter(({ goto }) => goto === job).map(({ verdicts }) => verdicts));
 
@@ -382,9 +384,9 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
 
   function roundsOf(own: JoinedRecord[]) {
     const { job } = own[0]!;
-    // What a review asks when it stalls is no round of it.
-    const isStall = loopOf(job) && STALL.test(own[0]!.name);
-    if (isStall || !loops.some(({ jobs }) => jobs.has(job))) return {};
+    // What a review asks is no round of it.
+    const isQuestion = loopOf(job) && ASKED.test(own[0]!.name);
+    if (isQuestion || !loops.some(({ jobs }) => jobs.has(job))) return {};
     const verdicts = verdictsFor(job);
     const rounds = own.map((record): StepRound => {
       const [id, round] = [idOf(record), roundOf(idOf(record))];

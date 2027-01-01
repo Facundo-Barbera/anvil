@@ -700,6 +700,23 @@ async function useOnAPhone(phone, long, mine) {
   await page.context().close();
 }
 
+// Each address on its own, as from a bookmark: it answers, stays where it is, and shows its own heading and no error.
+async function openSignedIn() {
+  const pages = { "/threads": null, "/settings/write": "Projects and write access", "/settings/secrets": "Secrets", "/settings/servers": "Dev servers" };
+  for (const [address, heading] of Object.entries(pages)) {
+    const page = await open(WIDE, address);
+    const shown = heading ? page.getByRole("heading", { level: 1, name: heading }) : page.getByRole("main").getByRole("textbox").first();
+    const isShown = await shown.waitFor().then(() => true, () => false);
+    const status = await page.evaluate(() => performance.getEntriesByType("navigation")[0].responseStatus);
+    const failed = await page.getByText("could not be loaded").count();
+    await page.screenshot({ path: path.join(FOLDER, `signed-in${address.replaceAll("/", "-")}.png`) });
+    const { pathname } = new URL(page.url());
+    const found = `HTTP ${status} at ${pathname}, ${isShown ? (heading ?? "the composer") : "without its content"}`;
+    check(`${address} opens signed in as ${E2E}`, status === 200 && isShown && !failed && pathname === address, found);
+    await page.context().close();
+  }
+}
+
 // Sends a new thread and looks once per frame for its address, and for a composer that takes a letter.
 const sendAndGoOn = (page) =>
   page.evaluate(async () => {
@@ -1026,6 +1043,7 @@ try {
   await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
   await attempt("What a thread can reach", () => useAccess({ site: SITE, open, check, wide: WIDE, nonce, sessionOf }));
   await attempt("Signing in", openSignIn);
+  await attempt("Signed-in pages", openSignedIn);
   await attempt("New threads", beginOnAPhone);
   await attempt("Before a thread exists", useBeforeItExists);
   const places = { open, launch: (options) => chromium.launch(options), check, site: SITE, headers, folder: FOLDER, nonce, atOnce: AT_ONCE_MS, works: long && path.basename(long.path) };

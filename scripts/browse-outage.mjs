@@ -70,6 +70,7 @@ const answers = {
   "/rest/v1/rpc/environment_hours": { builds: 0, hours: 0 },
   "/rest/v1/rpc/dev_server_hours": { starts: 0, hours: 0, cpu_hours: 0, builds: 0, build_hours: 0 },
   "/rest/v1/rpc/machines_of_month": { machines: [], page: 0, total: { ...costs, machines: 0 }, askers: [], uses: [], claude: [], models: [], files: { bytes: 0, usd: 0 }, notices: [], since: null },
+  "/rest/v1/dev_server_switch": [{ is_on: true }],
   "/rest/v1/projects": [{ id: PROJECT, name: "example", repository: "example/example", deliver_to_default: false, model: null, effort: null, fast: null }],
   "/rest/v1/people": [{ github_login: null, notice_email: null, settle_after_days: 7 }],
   "/rest/v1/machines": [{ id: MACHINE, thread_id: THREAD, state: "running", thread: { title: "Example" } }],
@@ -153,6 +154,8 @@ const PAGES = {
   desktop: { at: `/machines/${MACHINE}/desktop`, shows: "h1:has-text('Desktop: Example')", own: /rest\/v1\/machines$/ },
   settings: { at: "/settings", shows: "h1:has-text('General')", own: /rest\/v1\/people$/ },
   "write-access": { at: "/settings/write", shows: "h1:has-text('Projects and write access')", own: /repository_write_grants/ },
+  secrets: { at: "/settings/secrets", shows: "h1:has-text('Secrets')", own: /rest\/v1\/secrets$/ },
+  servers: { at: "/settings/servers", shows: "h1:has-text('Dev servers')", own: /rpc\/dev_servers_of/ },
   flows: { at: "/flows", shows: "h2:has-text('No runs yet')", data: /rpc\/runs_mark|recipe_runs/ },
   flow: { at: `/flows/run_${"0".repeat(32)}`, shows: "h2:has-text('There is no flow here')", data: /recipe_runs/ },
   thread: { at: `/threads/${THREAD}`, shows: "h2:has-text('There is no thread here')", data: /rest\/v1\/threads$/ },
@@ -218,6 +221,7 @@ async function opens({ person, context }, title, { at, shows, alone }, how, of) 
     if (!inLayout && !alone && page.viewportSize().width === WIDE.viewport.width) check(`${title}: the sidebar stays`, await sidebar(page).isVisible());
     await shoot(page, title);
     if (shown) await comesBack(title, page, person, shows);
+    await shoot(page, `${title}, back`);
   }
   recovers(person);
   await page.close();
