@@ -401,14 +401,15 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       await main(page).getByRole("button", { name: "Approve, run as a flow" }).click();
       const preview = main(page).getByRole("region", { name: "The flow that will run" });
       await preview.getByText(RUNS.plan.recipe).waitFor();
-      check("The flow of a plan shows the model of each step before it starts", (await preview.getByRole("button", { name: /^Model of / }).count()) === 5);
+      check("The flow of a plan shows the model of each step before it starts", (await preview.getByRole("button", { name: /^Model of / }).count()) === 6);
       await main(page).getByRole("button", { name: "Approve and start the flow" }).click();
       await page.waitForURL(/\/flows\/run_/, { timeout: 60_000 });
       const id = new URL(page.url()).pathname.split("/").at(-1);
       runs.add(id);
       const run = ended(await follow(page, "plan", id), "done");
       const from = (step) => run.lines.filter((line) => line.to === step).map((line) => line.from).sort().join();
-      check("The flow of a plan has its steps in the order of the plan", from("stream-1/work") === "" && from("stream-2/work") === "" && from("stream-3/work") === "stream-1/work,stream-2/work", JSON.stringify(run.lines));
+      check("The flow of a plan tries what its checks need before any step works", from("ready/try") === "" && from("stream-1/work") === "ready/try" && from("stream-2/work") === "ready/try", JSON.stringify(run.lines));
+      check("The flow of a plan has its steps in the order of the plan", from("stream-3/work") === "stream-1/work,stream-2/work", JSON.stringify(run.lines));
       check("The flow of a plan was reviewed before its pull request", from("propose/open-pr").includes("review/review"), from("propose/open-pr"));
       check("The steps of a plan were put together without an agent", run.steps.some(({ id, threadId }) => id === "integrate/combine" && !threadId) && !run.steps.some(({ id, threadId }) => id === "integrate/merge" && threadId));
       check("The flow of a plan opened its pull request", run.steps.some(({ pullRequest }) => pullRequest));
