@@ -102,6 +102,14 @@ const EXPLANATIONS: [RegExp, string | ((...found: string[]) => string)][] = [
 const explained = (failure: string) =>
   EXPLANATIONS.reduce((words, [error, plain]) => words.replace(error, plain as string), plainFailure(failure));
 
+// What the database and the library that asks it say when there was no answer in time, or no connection.
+const NO_ANSWER = /failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|$)/;
+
+function heldUpOf({ advance_error: error, advance_failed_at: at }: Row) {
+  if (!error || !at) return null;
+  return { reason: NO_ANSWER.test(error) ? "the database did not answer" : plainFailure(error), at };
+}
+
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
 
 function present(run: Row, declares: Declared, records: JoinedRecord[], files: FilesToView) {
@@ -127,6 +135,8 @@ function present(run: Row, declares: Declared, records: JoinedRecord[], files: F
       step: failedStep && titleOf(recipe, failedStep, 1),
       reason: explained(run.failure),
     },
+    // Why it stands still although nobody has to do anything.
+    heldUp: isOpen(run) ? heldUpOf(run) : null,
     asks: asksOf(run, records, files),
     // Threads of the run that wait for a decision about their plan. They are answered where plans are.
     plans: now.flatMap(({ thread, thread_id }) => (thread?.waiting_for === "approval" && thread_id ? [thread_id] : [])),

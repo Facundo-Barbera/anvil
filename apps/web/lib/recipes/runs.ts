@@ -38,6 +38,9 @@ export type RecipeRun = StoredChoice & {
   outputs: Record<string, Outputs>;
   failure: string | null;
   failed_step: string | null;
+  // Why the last try to go on did not end, and when. It is no failure of the run, which is tried again.
+  advance_error: string | null;
+  advance_failed_at: string | null;
   // How often one of its steps was started again after it failed.
   relaunches: number;
   created_at: string;

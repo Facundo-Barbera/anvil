@@ -260,28 +260,37 @@ async function lookForEvents(repositories: RepositoryAccess | null, repository?:
           p_result: { outputs, artifacts: [], answered_by: options.event },
         });
       } catch (error) {
-        console.error("An event could not be read", run.id, error instanceof Error ? error.message : "unknown");
+        console.error("An event could not be read", run.id, reasonOf(error));
       }
     }),
   );
 }
 
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : "unknown");
+
 async function advanceRecipes(repository?: string) {
   const connected = connection();
   if (!connected) return;
-  await lookForEvents(connected.repositories, repository);
+  // What is waited for is looked for again the next time, and the runs that can go on do not depend on it.
+  await lookForEvents(connected.repositories, repository).catch((error) => console.error("The events could not be looked for", reasonOf(error)));
+  // Each run that could not go on is due again at once, but for whoever asks next.
+  const released: string[] = [];
   for (;;) {
-    const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: new Date(Date.now() + LEASE_MS).toISOString() });
+    const until = new Date(Date.now() + LEASE_MS).toISOString();
+    const [run] = await call<RecipeRun[]>("take_recipe_run", { p_until: until, p_except: released });
     if (!run) break;
     try {
-      await pass(run, connected.repositories);
+      await pass(run, connected.repositories).catch((error) => {
+        if (!(error instanceof RecipeError)) throw error;
+        return save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
+      });
     } catch (error) {
-      if (error instanceof RecipeError) {
-        await save(run, "failed", { p_failure: error.message, p_failed_step: error.step });
-        continue;
-      }
-      // The lease stays, so the run is taken again when it ends.
-      console.error("A recipe run could not go on", run.id, error instanceof Error ? error.message : "unknown");
+      console.error("A recipe run could not go on", run.id, reasonOf(error));
+      released.push(run.id);
+      // If this fails too, the run is taken again when its lease ends.
+      await call("release_recipe_run", { p_run_id: run.id, p_until: until, p_error: reasonOf(error) }).catch((failed) =>
+        console.error("A recipe run keeps its lease", run.id, reasonOf(failed)),
+      );
     }
   }
   await connected.router.dispatch();
@@ -290,5 +299,5 @@ async function advanceRecipes(repository?: string) {
 
 // Goes on with every run that can. repository is the one that something happened in, if that is known.
 export function recipesChanged(repository?: string) {
-  after(() => advanceRecipes(repository).catch((error) => console.error("Recipes failed", error instanceof Error ? error.message : "unknown")));
+  after(() => advanceRecipes(repository).catch((error) => console.error("Recipes failed", reasonOf(error))));
 }
