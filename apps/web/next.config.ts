@@ -28,8 +28,6 @@ const nextConfig: NextConfig = {
       ...(missing
         ? [{ source: "/:page((?!api/|_next/|sign-in$|.*\\.(?:ico|svg|png|webmanifest|js)$).*)", missing, destination: "/sign-in", statusCode: 303 as const }]
         : []),
-      // Pages from before they asked the database themselves load again when an answer comes from elsewhere.
-      { source: "/api/look", destination: "/manifest.webmanifest", permanent: false },
       { source: "/threads/new", destination: "/threads", permanent: false },
       { source: "/delegations", destination: "/settings/write", permanent: true },
       { source: "/settings/environments", destination: "/settings/write", permanent: true },

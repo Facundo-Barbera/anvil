@@ -5,7 +5,7 @@ import { cookieJar } from "@/lib/cookie-jar";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 
-// Renews the session of an open page when it is about to end, or says that it ended. Pages ask the database for the rest.
+// Says whether a session is still good, and renews one that is about to end.
 export async function GET() {
   await requireAccess("passkey");
   return answer({ ok: true });

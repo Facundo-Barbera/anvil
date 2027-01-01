@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { shortTitle } from "@anvil/server/threads/title";
 import { useGoing } from "./going";
-import { askAsMe } from "./look";
+import { LOST_READ_MS, read } from "./ask";
 
 const KEY = "anvil.news";
 const PAUSE_MS = 30_000;
@@ -93,7 +93,8 @@ async function ask(opened: boolean) {
   const before = told();
   if (!registration?.active || !before || !isOn() || Math.abs(Date.now() - before.asked) < PAUSE_MS - EARLY_MS) return;
   const after = opened && Date.now() - before.asked > AWAY_MS ? undefined : before.after;
-  const answer = await askAsMe<{ at: string; news: News[] }>("news_as_me", { p_after: after });
+  const found = await read<{ at: string; news: News[] }>(`/api/news${after ? `?after=${encodeURIComponent(after)}` : ""}`, AbortSignal.timeout(LOST_READ_MS));
+  const answer = found?.data;
   // It can be turned off, or the person can sign out, while this waits.
   if (!answer || !isOn()) return;
   const fresh = answer.news.filter(({ key }) => !before.keys.includes(key));

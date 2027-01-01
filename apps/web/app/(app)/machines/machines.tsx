@@ -5,9 +5,8 @@ import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { machineReport } from "@/lib/machines/report";
 import type { ActionResult } from "../action-dialog";
-import { askAsMe } from "../look";
+import { LOST_READ_MS, read } from "../ask";
 import { About } from "./about";
 import { ByAccount } from "./by-account";
 import { ByModel } from "./by-model";
@@ -30,7 +29,8 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
 
   const refresh = useCallback(async () => {
     const turn = ++asked.current;
-    const next = await machineReport(askAsMe, view);
+    const query = new URLSearchParams(Object.entries(view).map(([name, value]) => [name, String(value)]));
+    const next = (await read<Snapshot>(`/api/machines/report?${query}`, AbortSignal.timeout(LOST_READ_MS)))?.data;
     // Somebody changed the table meanwhile, and the answer to that is on its way.
     if (turn !== asked.current) return;
     setStale(!next);

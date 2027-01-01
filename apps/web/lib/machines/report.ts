@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { row } from "@anvil/server/database/client";
+import { sql } from "@anvil/server/database/sql";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, type Vitals } from "@anvil/protocol";
 import { environmentCost, modelPrices, serverCost, type ServerHours } from "@anvil/server/machines/cost";
 import type { Loss } from "./losses";
@@ -117,27 +119,24 @@ const prices = {
 
 const startOf = (month: string, later = 0) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + later, 1));
 
-export type MonthArgs = { p_from: string; p_to: string; p_prices: unknown; p_view: unknown };
-export type MonthAnswer = Report & { environments: { builds: number; hours: number }; servers: ServerHours };
-type Ask = (name: "machines_as_me", args: MonthArgs) => Promise<MonthAnswer | null>;
+type Answer = Report & { environments: { builds: number; hours: number }; servers: ServerHours };
 
-// The machines of a month, one page of them, and what the month cost. All of it is one question to the database, with the
-// session of who asks: the website does it for the page, and then the page by itself. Null when there is no answer.
-export async function machineReport(ask: Ask, asked: z.output<typeof machineView>) {
+// The machines of a month, one page of them, and what the month cost. All of it is one question to the database.
+export async function machineReport(ownerId: string, asked: z.output<typeof machineView>) {
   const at = Date.now();
   const month = asked.month ?? new Date(at).toISOString().slice(0, 7);
-  const [from, to] = [startOf(month), startOf(month, 1)];
+  const [first, last] = [startOf(month), startOf(month, 1)];
+  const [from, to] = [first.toISOString(), last.toISOString()];
   const { state, order, by, account, search, sort, page, size } = asked;
-  const answer = await ask("machines_as_me", {
-    p_from: from.toISOString(),
-    p_to: to.toISOString(),
-    p_prices: prices,
-    p_view: { by, account, search, sort, page, size, states: states[state], down: order === "down" },
-  });
-  if (!answer) return null;
-  const elapsed = Math.min(1, (at - from.getTime()) / (to.getTime() - from.getTime()));
+  const view = { by, account, search, sort, page, size, states: states[state], down: order === "down" };
+  const { answer } = (await row<{ answer: Answer }>("Loading the machines", sql`
+    select machines_of_month(p_owner => ${ownerId}, p_from => ${from}, p_to => ${to}, p_prices => ${JSON.stringify(prices)}, p_view => ${JSON.stringify(view)})
+      || jsonb_build_object(
+        'environments', (select to_jsonb(e) from environment_hours(${ownerId}, ${from}, ${to}) e),
+        'servers', (select to_jsonb(s) from dev_server_hours(${ownerId}, ${from}, ${to}) s)) as answer`))!;
+  const elapsed = Math.min(1, (at - first.getTime()) / (last.getTime() - first.getTime()));
   const environments = { ...answer.environments, usd: environmentCost(answer.environments.hours) };
   return { ...answer, environments, servers: { ...answer.servers, usd: serverCost(answer.servers) }, month, at, elapsed };
 }
 
-export type Snapshot = NonNullable<Awaited<ReturnType<typeof machineReport>>>;
+export type Snapshot = Awaited<ReturnType<typeof machineReport>>;
