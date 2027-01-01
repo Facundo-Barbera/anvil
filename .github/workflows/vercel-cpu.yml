@@ -22,6 +22,7 @@ jobs:
     environment: production
     permissions:
       contents: read
+      id-token: write
     env:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       TEAM: ${{ vars.VERCEL_ORG_ID }}
@@ -50,6 +51,14 @@ jobs:
           ask vercel.request.count --group-by route --group-by clientUserAgent
           ask vercel.function_invocation.count --group-by route --group-by clientUserAgent
           vercel billing usage --scope "$TEAM" --token "$VERCEL_TOKEN" 2>&1 | grep -E "Active CPU|Last 30" || true
+      - if: inputs.thread
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          aws-region: us-east-1
+      - name: Somebody with a session
+        if: inputs.thread
+        run: node scripts/cutover-session.mjs
       - name: One real thread
         if: inputs.thread
         env:
