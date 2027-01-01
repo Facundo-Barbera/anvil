@@ -10,7 +10,8 @@
       ],
       "env": [
         "NEXT_PUBLIC_*",
-        "ANVIL_AWS_BACKEND_URL"
+        "ANVIL_AWS_BACKEND_URL",
+        "VERCEL"
       ]
     }
   }

@@ -10,11 +10,13 @@ export type AwsAccess = { region: string; credentials: ReturnType<typeof awsCred
 
 const REGION = "us-east-1";
 
-// What AWS gives the backend, which already runs with the role that the website takes.
+// Both already run with the role that the website takes on Vercel. A function finds it in its environment, and a container asks
+// for it again before it ends.
 async function ownCredentials() {
   const { AWS_ACCESS_KEY_ID: accessKeyId, AWS_SECRET_ACCESS_KEY: secretAccessKey, AWS_SESSION_TOKEN: sessionToken } = process.env;
-  if (!accessKeyId || !secretAccessKey) throw new Error("There is no access to AWS");
-  return { accessKeyId, secretAccessKey, sessionToken };
+  if (accessKeyId && secretAccessKey) return { accessKeyId, secretAccessKey, sessionToken };
+  const { fromHttp } = await import("@aws-sdk/credential-provider-http");
+  return fromHttp()();
 }
 
 let access: AwsAccess | undefined;

@@ -9,13 +9,18 @@ function sessionCookies() {
   return [name, `${name}.0`].map((key) => ({ type: "cookie" as const, key }));
 }
 
+const root = path.join(import.meta.dirname, "../..");
+
 const nextConfig: NextConfig = {
+  // What the container on AWS runs. Vercel makes its own.
+  output: process.env.VERCEL ? undefined : "standalone",
+  outputFileTracingRoot: root,
   poweredByHeader: false,
   transpilePackages: ["@anvil/server", "@anvil/ui"],
   // The engine of the recipes loads a .wasm file next to it, so it stays as it is and that file is copied along.
   serverExternalPackages: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"],
   experimental: { serverActions: { bodySizeLimit: "4.5mb" }, staleTimes: { dynamic: 300 } },
-  turbopack: { root: path.join(import.meta.dirname, "../..") },
+  turbopack: { root },
   async redirects() {
     const missing = sessionCookies();
     return [

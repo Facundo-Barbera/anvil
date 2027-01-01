@@ -34,7 +34,8 @@
       "ignoreDependencies": [
         "esbuild",
         "publisher",
-        "backend"
+        "backend",
+        "web"
       ]
     },
     "packages/recipes": {

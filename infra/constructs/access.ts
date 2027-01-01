@@ -144,7 +144,7 @@ export class Access extends Construct {
       clientIds: [`https://vercel.com/${vercelTeam}`],
     });
     const role = new Role(this, "AppRole", {
-      description: "anvil on Vercel, production only, and its backend on AWS",
+      description: "anvil on Vercel, production only, and its website and backend on AWS",
       maxSessionDuration: Duration.hours(1),
       assumedBy: new CompositePrincipal(
         new WebIdentityPrincipal(provider.oidcProviderArn, {
@@ -154,6 +154,7 @@ export class Access extends Construct {
           },
         }),
         new ServicePrincipal("lambda.amazonaws.com"),
+        new ServicePrincipal("ecs-tasks.amazonaws.com"),
       ),
     });
     role.addToPrincipalPolicy(

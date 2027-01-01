@@ -9,6 +9,9 @@ import {
 } from "aws-cdk-lib/aws-ec2";
 import { Construct } from "constructs";
 
+// The addresses that CloudFront asks an origin from, a list that AWS keeps in us-east-1.
+export const CLOUDFRONT = "pl-3b927c52";
+
 export class Network extends Construct {
   readonly vpc: Vpc;
   readonly workerSecurityGroup: SecurityGroup;

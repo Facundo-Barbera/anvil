@@ -11,6 +11,7 @@ import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
 import { TurboCache } from "../constructs/turbo-cache";
+import { Web } from "../constructs/web";
 import { GitHubAction } from "./github";
 
 interface AnvilStackProps extends StackProps {
@@ -63,19 +64,17 @@ export class AnvilStack extends Stack {
     machines.handler.grantInvoke(access.appRole);
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
     gitHub.action.grantInvoke(access.releaseRole);
-    const backend = new Backend(this, "Backend", {
-      role: access.appRole,
-      callers: [access.appRole, access.releaseRole],
-      environment: {
-        ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: access.claudeTokenRole.roleArn,
-        ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: claudeToken.ref,
-        ANVIL_AWS_SECRETS_ROLE_ARN: access.secretsRole.roleArn,
-        ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: access.threadStorageRole.roleArn,
-        ANVIL_AWS_FILES_BUCKET: bucket.bucketName,
-        ANVIL_AWS_MACHINES_NAME: machines.handler.functionName,
-        ANVIL_AWS_GITHUB_ACTION_NAME: gitHub.action.functionName,
-      },
-    });
+    const environment = {
+      ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: access.claudeTokenRole.roleArn,
+      ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: claudeToken.ref,
+      ANVIL_AWS_SECRETS_ROLE_ARN: access.secretsRole.roleArn,
+      ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: access.threadStorageRole.roleArn,
+      ANVIL_AWS_FILES_BUCKET: bucket.bucketName,
+      ANVIL_AWS_MACHINES_NAME: machines.handler.functionName,
+      ANVIL_AWS_GITHUB_ACTION_NAME: gitHub.action.functionName,
+    };
+    const backend = new Backend(this, "Backend", { role: access.appRole, callers: [access.appRole, access.releaseRole], environment });
+    const web = new Web(this, "Web", { vpc, role: access.appRole, backend: backend.url, environment });
     this.addBudget(props.alertEmail);
     // Tells what belongs to anvil from the rest of the account.
     Tags.of(this).add(machineTags.managed, "true");
@@ -91,6 +90,7 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "MachinesSubnet", { value: vpc.publicSubnets[0]!.subnetId });
     new CfnOutput(this, "MachinesSecurityGroup", { value: workerSecurityGroup.securityGroupId });
     new CfnOutput(this, "BackendUrl", { value: backend.url.url });
+    new CfnOutput(this, "WebUrl", { value: `https://${web.distribution.distributionDomainName}` });
     new CfnOutput(this, "GitHubActionName", { value: gitHub.action.functionName });
     new CfnOutput(this, "GitHubAppSecret", { value: gitHub.appSecret.secretArn });
   }

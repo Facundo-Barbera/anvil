@@ -8,9 +8,7 @@ import type { IFunction } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 import { machineTags, serverPages, serverPort } from "@anvil/protocol";
-
-// The addresses that CloudFront asks an origin from, a list that AWS keeps in us-east-1.
-const CLOUDFRONT = "pl-3b927c52";
+import { CLOUDFRONT } from "./network";
 
 interface DevServersProps {
   readonly appUrl: string;

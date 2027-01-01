@@ -122,11 +122,14 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID != '' }}
           vercelTeam: ${{ vars.vercelTeam != '' }}
           vercelProject: ${{ vars.vercelProject != '' }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL != '' }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY != '' }}
           alertEmail: ${{ secrets.alertEmail != '' || vars.alertEmail != '' }}
         run: |
           missing=0
           for name in SUPABASE_DB_PASSWORD VERCEL_TOKEN SUPABASE_PROJECT_REF SUPABASE_POOLER_HOST \
-            AWS_DEPLOY_ROLE_ARN VERCEL_ORG_ID VERCEL_PROJECT_ID vercelTeam vercelProject alertEmail; do
+            AWS_DEPLOY_ROLE_ARN VERCEL_ORG_ID VERCEL_PROJECT_ID vercelTeam vercelProject alertEmail \
+            NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
             if [ "${!name}" != true ]; then
               echo "::error::$name is not set in the production environment"
               missing=1
@@ -212,6 +215,9 @@ jobs:
           VERCEL_TEAM: ${{ vars.vercelTeam }}
           VERCEL_PROJECT: ${{ vars.vercelProject }}
           ALERT_EMAIL: ${{ secrets.alertEmail || vars.alertEmail }}
+          # The pages have them in their code, so the container of the website is built with them.
+          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           root="$GITHUB_WORKSPACE"
           if [ -n "$INFRA_FROM" ]; then
