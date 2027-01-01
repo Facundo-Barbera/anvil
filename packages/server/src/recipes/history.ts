@@ -33,14 +33,10 @@ async function timesOf(run: RecipeRun, declares: Awaited<ReturnType<typeof decla
   const recipe = declares(run);
   const { steps } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records: await joinedRecords([run.id]) });
   const turns = steps
-    .flatMap(({ rounds, ...step }) => {
-      const isReview = Boolean(recipe?.jobs[step.id.split("/")[0]!]?.on_fail);
-      return (rounds ?? [{ ...step, round: 1, passed: null, feedback: null, summary: null }]).map(({ round, state, threadId, startedAt, endedAt, passed, feedback, summary }) => ({
-        step: step.id, round, state, threadId, startedAt, endedAt,
-        // The job that a review sends back has the same words, which are said once.
-        ...(isReview && passed !== null ? { passed, said: feedback ?? summary } : {}),
-      }));
-    })
+    .map(({ base, round, state, threadId, startedAt, endedAt, verdict }) => ({
+      step: base, round, state, threadId, startedAt, endedAt,
+      ...(verdict ? { passed: verdict.passed, said: verdict.feedback ?? verdict.summary } : {}),
+    }))
     .filter(({ startedAt, endedAt }) => startedAt ?? endedAt)
     .toSorted((a, b) => Date.parse((a.startedAt ?? a.endedAt)!) - Date.parse((b.startedAt ?? b.endedAt)!));
 
@@ -63,11 +59,12 @@ async function timesOf(run: RecipeRun, declares: Awaited<ReturnType<typeof decla
     total: inMinutes(sum(spans.map(({ ms }) => ms))),
     gaps: inMinutes(sum(spans.filter(({ steps }) => !steps.length).map(({ ms }) => ms))),
     most_at_once: Math.max(0, ...spans.map(({ steps }) => steps.length)),
-    steps: steps.flatMap(({ id, label }) => {
-      const own = ended.filter(({ step }) => step === id);
+    // All the rounds of a step together, under the name of its first one.
+    steps: [...Map.groupBy(steps, ({ base }) => base)].flatMap(([base, [first]]) => {
+      const own = ended.filter(({ step }) => step === base);
       if (!own.length) return [];
-      const alone = spans.filter((span) => span.steps.length && span.steps.every((step) => step === id));
-      return [{ step: id, label, times: own.length, took: inMinutes(sum(own.map(tookOf))), alone: inMinutes(sum(alone.map(({ ms }) => ms))) }];
+      const alone = spans.filter((span) => span.steps.length && span.steps.every((step) => step === base));
+      return [{ step: base, label: first!.label, times: own.length, took: inMinutes(sum(own.map(tookOf))), alone: inMinutes(sum(alone.map(({ ms }) => ms))) }];
     }),
     turns: turns.map(({ threadId, startedAt, endedAt, ...turn }) => ({
       ...turn,
