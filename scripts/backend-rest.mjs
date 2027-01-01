@@ -1,15 +1,10 @@
-// What the database did by itself lately: the looks of pg_cron, and what is due now. Only numbers.
+// What is due in the database now. Only numbers.
 import { publish, sql } from "./production.mjs";
 
-const MINUTES = Number(process.env.MINUTES ?? 30);
-const since = `clock_timestamp() - make_interval(mins => ${MINUTES})`;
 publish(
-  `The last ${MINUTES} minutes in the database`,
+  "What the database has to do",
   sql(`
     select 'now ' || to_char(clock_timestamp() at time zone 'UTC', 'HH24:MI:SS');
-    select 'looks of ' || j.jobname || ': ' || count(*) || ', not succeeded ' || count(*) filter (where d.status <> 'succeeded')
-      || ', longest ' || round(max(extract(epoch from d.end_time - d.start_time) * 1000)) || ' ms'
-      from cron.job j left join cron.job_run_details d on d.jobid = j.jobid and d.start_time > ${since} and d.status <> 'running' group by j.jobname order by 1;
     select 'due now: aws ' || private.aws_is_due() || ', work ' || private.work_is_due();
     select 'working: threads ' || (select count(*) from public.threads where state in ('queued', 'running')) || ', machines on '
       || (select count(*) from public.machines where state in ('starting', 'running', 'stopping')) || ', machines off ' || (select count(*) from public.machines where state = 'stopped')

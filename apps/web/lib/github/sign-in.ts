@@ -39,7 +39,7 @@ async function findOrMake({ id, login }: GitHubUser) {
     email = known.data.user.email;
   } else {
     ({ userId } = await signInLink(email));
-    const made = await admin.from("people").upsert({ user_id: userId, github_id: id, github_login: login }, { onConflict: "user_id", ignoreDuplicates: true });
+    const made = await admin.from("people").upsert({ user_id: userId, github_id: id, github_login: login, email }, { onConflict: "user_id", ignoreDuplicates: true });
     if (made.error) throw new Error(`Storing the person failed: ${made.error.code}`);
   }
   return { userId, email };

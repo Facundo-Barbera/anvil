@@ -1,7 +1,6 @@
-name: Auth copy
+name: Database copy
 
-# Copies what Supabase knows about sign-in to AWS, before the database moves there. Its log is public, so it prints only
-# names and sizes. It goes away once the database has moved.
+# Copies the database of Supabase to AWS. It goes away once the database has moved.
 on:
   workflow_dispatch:
 
@@ -11,7 +10,7 @@ jobs:
   copy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: production
     permissions:
       contents: read
@@ -24,10 +23,8 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
-      - run: bash scripts/auth-copy.sh
+      - run: bash scripts/copy-database.sh
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          REF: ${{ vars.SUPABASE_PROJECT_REF }}
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
           PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}

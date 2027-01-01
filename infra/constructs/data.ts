@@ -1,7 +1,9 @@
-import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
-import { InstanceClass, InstanceSize, InstanceType, SubnetType, type IVpc } from "aws-cdk-lib/aws-ec2";
+import { CfnOutput, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
+import { InstanceClass, InstanceSize, InstanceType, SecurityGroup, SubnetType, type IVpc } from "aws-cdk-lib/aws-ec2";
+import { Cluster, ContainerImage, CpuArchitecture, FargateTaskDefinition, LogDrivers, Secret } from "aws-cdk-lib/aws-ecs";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { CaCertificate, Credentials, DatabaseInstance, DatabaseInstanceEngine, ParameterGroup, PostgresEngineVersion, StorageType } from "aws-cdk-lib/aws-rds";
+import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 import type { Access } from "./access";
@@ -32,9 +34,7 @@ export class Data extends Construct {
         engine,
         description: "anvil",
         parameters: {
-          // pg_cron settles the threads each minute, in the one database that there is.
-          shared_preload_libraries: "pg_stat_statements,pg_cron",
-          "cron.database_name": "postgres",
+          shared_preload_libraries: "pg_stat_statements",
           "rds.force_ssl": "1",
         },
       }),
@@ -61,13 +61,48 @@ export class Data extends Construct {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    const role = access.createWorkflowRole("DataRole", "Anvil-github-data", "Workflows of anvil that copy the database and the settings of sign-in");
+    const role = access.createWorkflowRole("DataRole", "Anvil-github-data", "Workflows of anvil that work with its database");
     backups.grantReadWrite(role);
-    role.addToPrincipalPolicy(
+
+    // Runs a script next to the database, which nothing outside reaches, and ends. Without a script it stays for 2 hours, and a
+    // tunnel of Session Manager goes through it. It costs nothing until somebody starts it.
+    const cluster = new Cluster(this, "Cluster", { vpc });
+    const logs = new LogGroup(this, "Logs", { retention: RetentionDays.ONE_MONTH, removalPolicy: RemovalPolicy.DESTROY });
+    const tools = new FargateTaskDefinition(this, "Tools", {
+      cpu: 1024,
+      memoryLimitMiB: 2048,
+      runtimePlatform: { cpuArchitecture: CpuArchitecture.ARM64 },
+    });
+    const secret = this.database.secret!;
+    tools.addContainer("tools", {
+      image: ContainerImage.fromRegistry("public.ecr.aws/amazonlinux/amazonlinux:2023"),
+      command: ["bash", "-c", 'dnf install -y -q postgresql17 awscli-2 diffutils > /dev/null && if [ -z "$SCRIPT" ]; then exec sleep 7200; fi && aws s3 cp --only-show-errors "$SCRIPT" /tmp/script.sh && bash /tmp/script.sh'],
+      environment: { PGHOST: this.database.dbInstanceEndpointAddress, PGUSER: "postgres" },
+      secrets: { PGPASSWORD: Secret.fromSecretsManager(secret, "password") },
+      logging: LogDrivers.awsLogs({ logGroup: logs, streamPrefix: "tools" }),
+    });
+    const taskSecurityGroup = new SecurityGroup(this, "ToolsSecurityGroup", { vpc, description: "Scripts that run next to the database of anvil" });
+    this.database.connections.allowDefaultPortFrom(taskSecurityGroup);
+    backups.grantReadWrite(tools.taskRole);
+    tools.addToTaskRolePolicy(
       new PolicyStatement({
-        actions: ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue", "secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
-        resources: [stack.formatArn({ service: "secretsmanager", resource: "secret:anvil/auth/*" })],
+        actions: ["ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"],
+        resources: ["*"],
       }),
     );
+    tools.grantRun(role);
+    logs.grantRead(role);
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ecs:DescribeTasks"], resources: ["*"], conditions: { ArnEquals: { "ecs:cluster": cluster.clusterArn } } }));
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["cloudformation:DescribeStacks"],
+        resources: [stack.formatArn({ service: "cloudformation", resource: "stack", resourceName: `${stack.stackName}/*` })],
+      }),
+    );
+    const output = (name: string, value: string) => new CfnOutput(stack, name, { value });
+    output("DataCluster", cluster.clusterName);
+    output("DataTask", tools.taskDefinitionArn);
+    output("DataTaskSecurityGroup", taskSecurityGroup.securityGroupId);
+    output("DataLogs", logs.logGroupName);
   }
 }

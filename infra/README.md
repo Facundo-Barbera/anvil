@@ -38,12 +38,7 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 ## At rest
 
-With nothing to do, no machine runs. The database decides when that changes, and AWS asks it each minute. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Two things happen each minute:
-
-| What | What it does |
-| --- | --- |
-| The schedule of `anvil-flows` (EventBridge Scheduler) | Asks the database if something is due (`is_anything_due`, from `private.aws_is_due` and `private.work_is_due`). Only then it starts the cleanup of `machines` and, with it, the flows |
-| `anvil-settle` (`pg_cron`, inside the database) | Settles threads (`settle_by_rules`), which needs nothing of AWS |
+With nothing to do, no machine runs. The database decides when that changes, and AWS asks it each minute. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Each minute EventBridge Scheduler calls `anvil-flows`, which asks the database `is_anything_due`. That settles threads (`settle_by_rules`), and says whether something is due (`private.aws_is_due` and `private.work_is_due`). Only then it starts the cleanup of `machines` and, with it, the flows.
 
 - **Nothing stays asleep:** there is nothing to turn on or off. The row that makes work is what wakes anvil, whoever wrote it, and while it is due the call is made again every minute. AWS can have a machine whose row was never written, so `claim_thread` leaves a mark before it is asked for, and anvil looks for 5 more minutes after that and after the last machine is gone (`worked_at`). What is launched also wakes the flows at once, without waiting for the minute.
 - **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off because its work could not be saved, until a release brings another worker.
