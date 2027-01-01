@@ -2,6 +2,7 @@ import "server-only";
 import { ModelChoiceError, readChoice, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
 import { activeRecipes, answerWait, call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
+import { relaunchStep } from "@/lib/recipes/relaunch";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
@@ -175,6 +176,11 @@ export const botRecipes = {
   async answer(bot: BotIdentity, id: string, wait: string, outputs: Outputs, shown?: string) {
     await load(bot, id);
     await translated(answerWait({ runId: id, wait, outputs, shown, clientId: bot.id }), id);
+    return get(bot, id);
+  },
+
+  async relaunch(bot: BotIdentity, id: string, step?: string) {
+    await translated(relaunchStep(await load(bot, id), step));
     return get(bot, id);
   },
 

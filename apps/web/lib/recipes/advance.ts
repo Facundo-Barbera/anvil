@@ -17,6 +17,7 @@ import { signed } from "@/lib/github/signature";
 import { ToolError } from "@/lib/mcp/errors";
 import { ORIGIN, runUrl } from "@/lib/mcp/links";
 import { botThreads } from "@/lib/mcp/threads";
+import { READS_GITHUB } from "@/lib/plans/flow";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
@@ -25,6 +26,10 @@ import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun
 import { startRun, versionOf } from "./stored";
 
 const LEASE_MS = 5 * 60_000;
+
+// A run keeps its version, so after a relaunch the check of an older plan is told here how it reads GitHub.
+const promptOf = (run: RecipeRun, step: string, prompt: string) =>
+  run.relaunches && run.inputs.plan && step === "verify/verify" && !prompt.includes(READS_GITHUB) ? `${READS_GITHUB}\n\n${prompt}` : prompt;
 
 type Project = StoredChoice & { id: string; repository: string | null; deliver_to_default: boolean };
 
@@ -113,8 +118,8 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
   if (isOfAnother && !tool.annotations.readOnlyHint && !(await call<boolean>("recipe_may_write", { p_run_id: run.id }))) {
     return refused(`${tool.name} changes something, and another bot saved this recipe. Both need write access to the project`);
   }
-  // The same call again, after the server stopped in the middle of it, does nothing twice.
-  const once = "idempotency_key" in tool.input.shape && wanted.arguments.idempotency_key === undefined && (tool.name !== "approve" || wanted.arguments.as_flow) ? { idempotency_key: `${run.id}:${id}` } : {};
+  // The same call again, after the server stopped in the middle of it, does nothing twice. A relaunch is another call.
+  const once = "idempotency_key" in tool.input.shape && wanted.arguments.idempotency_key === undefined && (tool.name !== "approve" || wanted.arguments.as_flow) ? { idempotency_key: [run.id, id, ...(run.relaunches ? [run.relaunches] : [])].join(":") } : {};
   const input = tool.input.safeParse({ ...wanted.arguments, ...once });
   if (!input.success) return refused(`${tool.name} was not given what it needs: ${input.error.issues.map(({ path, message }) => [path.join("."), message].filter(Boolean).join(": ")).join("; ")}`);
   try {
@@ -155,7 +160,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
       });
       return started(key, {
         p_kind: "thread",
-        p_prompt: options.prompt,
+        p_prompt: promptOf(run, stepId(key), options.prompt),
         p_title: options.title ?? titled(key.name),
         p_access: access,
         ...choiceArgs(choice),

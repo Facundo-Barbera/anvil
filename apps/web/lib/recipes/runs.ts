@@ -38,6 +38,8 @@ export type RecipeRun = StoredChoice & {
   outputs: Record<string, Outputs>;
   failure: string | null;
   failed_step: string | null;
+  // How often one of its steps was started again after it failed.
+  relaunches: number;
   created_at: string;
   updated_at: string;
 };
