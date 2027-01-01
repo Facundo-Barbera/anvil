@@ -92,6 +92,7 @@ export type StepModels = Record<string, WantedModel>;
 function modelsOf(work: Stream[]): StepModels {
   const small: WantedModel = { model: "sonnet" };
   return {
+    "ready/try": small,
     ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, isSmall({ simple, changes }) ? small : {}])),
     ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {}, "review/review": {} } : {}),
     "verify/verify": small,
@@ -107,6 +108,64 @@ export function changeModels(source: string, from: StepModels, to: StepModels) {
   return parts.length === 2 ? parts.join(modelsCode(to)) : null;
 }
 
+// Before any step works: whether the checks at the end can be done at all. It makes what is missing, and only asks for what it
+// cannot make. It is no gate, because there is no work yet that could go back.
+function trying(spec: PlanSpec, work: Stream[], { toDefaultBranch, ofAnvil }: FlowOfPlan, commands: string[] | null, detailed: boolean) {
+  const reviewed = changing(work).length > 0;
+  const where = toDefaultBranch ? "where it runs in production" : reviewed ? "from the commit of the work" : "as it is";
+  return `    ready: {
+${ofAnvil ? '      session: "test",\n' : ""}      async run({ input, thread, wait }) {
+        const answer = ${quoted(
+          [
+            "Call set_outputs with these, also if you did before:",
+            '- "missing": a list with what a check cannot do without and you could not make, empty if there is nothing. Each is a text with the number of the check, what is missing, what you tried, and what a person has to do about it.',
+            '- "ready": a text for whoever does the checks: what you tried that works and how, and what you made, with its address or id. Never a secret.',
+          ].join("\n"),
+        )};
+        let tried = await thread("try", {
+          title: ${quoted(`Try what the checks need: ${spec.title}`)},
+          ...input.models["ready/try"],
+          access: "read",
+          prompt: [
+            "You do the first step of a flow, before any step of an approved plan works. Try whether the checks at its end can be done, so that what they lack is known now and not after the work. Change nothing in the repository, do none of the work and do not judge the plan.",
+            ${quoted(`${reviewed ? "A review reads the work and tries it on a machine with the repository. Then a last check uses" : "A last check uses"} the product ${where}, as a person does. Each has a new machine, so nothing stays of yours.${ofAnvil && reviewed ? " Only the last check can sign in as you can." : ""}`)},
+            "For each check, find what it needs: a session or an account, test data, access to a service, tools and commands. Then try each of these in the way the check will use it: sign in, open the page, read the data, see that the command is there and starts. This is a short step, so run no whole build, test suite or check.",
+            "Make what is missing yourself if you can, such as test data in a test account, and leave it where the checks find it. Never touch what belongs to real people.",
+            "What a step of the plan makes, or what a release brings, cannot be there yet. It is not missing, and neither is what only makes a check easier.",
+            CHECKS,
+${detailed ? "            DETAILS,\n" : ""}            ${quoted(`# What each step changes\n\n${bullets(work.map(({ number, title, changes }) => `Step ${number}, ${title}: ${changes ?? "nothing, it only looks"}`))}`)},
+${commands ? "            `The flow also runs these commands on the work, with its commit and branch filled in. Only look whether the scripts and tools in them are there:\\n${listed(COMMANDS)}`,\n" : ""}            ${quoted(READS_GITHUB)},
+            answer,
+            PLAN,
+          ].join("\\n\\n"),
+        });
+        for (let turn = 1; ; turn++) {
+          const { ready, missing: said = "The step ended without saying what is missing." } = tried.outputs;
+          const missing = [said ?? []].flat().map((item) => (typeof item === "string" ? item : JSON.stringify(item))).filter(Boolean);
+          now.ready = [ready].flat().filter(Boolean).map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join("\\n");
+          if (!missing.length) break;
+          const lacks = \`The checks of this plan need something that is not there:\\n\\n\${listed(missing)}\`;
+          const { outputs: reply } = await wait(\`missing-\${turn}\`, {
+            ask: \`\${lacks}\\n\\nNo step works yet. try-again tries it once more, once it is there. start-anyway starts the work, and the checks are told what is missing. A note goes along with both, so never write a secret in it.\`,
+            choices: ["try-again", "start-anyway", "abort"],
+          });
+          if (reply.choice === "abort") throw new Error(\`\${lacks}\\n\\nNo step worked.\`);
+          const note = reply.note ? \`\\n\\nWhat was answered: \${reply.note}\` : "";
+          if (reply.choice === "start-anyway") {
+            now.ready += \`\\n\\nThis was missing, and the work started anyway:\\n\${listed(missing)}\${note}\`;
+            break;
+          }
+          tried = await thread(\`try-\${turn + 1}\`, {
+            continue: tried.thread_id,
+            access: "read",
+            prompt: [\`Try again only what was missing:\\n\${listed(missing)}\${note}\`, \`In "ready", repeat what you said before that still holds.\`, answer].join("\\n\\n"),
+          });
+        }
+        return { outputs: { ready: now.ready, commits: [] } };
+      },
+    },`;
+}
+
 function streamCode(spec: PlanSpec, stream: Stream) {
   const { number, title, needs, changes, owner_decides: decision } = stream;
   const options = [
@@ -116,7 +175,8 @@ function streamCode(spec: PlanSpec, stream: Stream) {
     ...(decision ? [`decision: ${quoted({ ask: decision.question, choices: decision.choices, for: "owner" })}`] : []),
   ];
   return `    ${quoted(jobOf(number))}: {
-${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (context) => work(context, { ${options.join(", ")}, task: TASKS[${number}] }),
+      needs: ${quoted(needs.length ? needs.map(jobOf) : ["ready"])},
+      run: (context) => work(context, { ${options.join(", ")}, task: TASKS[${number}] }),
     },`;
 }
 
@@ -231,6 +291,7 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
               "Answer every criterion now and name everything you find at once, because the next round only looks at what is open and at what changed.",
               "The checks of the project run next to you, so do not repeat them. What needs a release or production is checked after it landed, so it is no finding and nothing that you could not verify. That the default branch moved is no finding either.",
               CHECKS,
+              ...prepared(),
               ${quoted(`# What always has to hold\n\nLook at this too. What breaks it only blocks as one of these: ${DAMAGE.join(", ")}.\n\n${bullets(ALWAYS)}`)},
               ANSWER,
               PLAN,
@@ -393,7 +454,9 @@ ${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "parts" },
               landed,
               ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
               CHECKS,
-${detailed ? "              DETAILS,\n" : ""}              ${quoted(READS_GITHUB)},
+${detailed ? "              DETAILS,\n" : ""}              ...prepared(),
+              "If everything passes, delete what was only made for the checks.",
+              ${quoted(READS_GITHUB)},
               "Something is only a defect if it happens again when you repeat it, and while the product itself is healthy.",
               ANSWER,
               PLAN,
@@ -416,6 +479,8 @@ function stepsCode(work: Stream[], plan: FlowOfPlan) {
   });
   const changes = work.some((stream) => stream.changes !== null);
   return [
+    entry({ "ready/try": "Try what the checks need" }),
+    entry({ "ready/missing": "Ask for what the checks need" }, true),
     ...waves,
     ...(changes
       ? [
@@ -503,13 +568,14 @@ ${commands ? `\n// The checks of the project, on a machine without an agent.\nco
 const PARTS = ${quoted(Object.fromEntries(changing(work).map(({ number, title }) => [number, title])))};
 
 // What is together so far: the commit, the branch that has it, the one it is merged on, where that started, and the commit
-// that was reviewed last, and the last round in which the steps worked. The script runs again from its first line every time, so this is always the same at the same place.
-const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [] };
+// that was reviewed last, the last round in which the steps worked, and what the checks can use. The script runs again from its first line every time, so this is always the same at the same place.
+const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [], ready: "" };
 
 // The work of the jobs before this one. One that made no commit passes on what it got.
 const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }) => commits))];
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
 const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
+const prepared = () => (now.ready ? [\`# What was tried for the checks before the work started\\n\\n\${now.ready}\`] : []);
 const worded = ({ id, blocks, evidence, ...rest }) => \`- \${[id, blocks, evidence ?? JSON.stringify(rest)].filter(Boolean).join(": ")}\`;
 ${toDefaultBranch ? landingCode(plan) : ""}
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
@@ -616,6 +682,7 @@ export default {
 ${stepsCode(work, { ...plan, commands })}
   ],
   jobs: {
+${trying(spec, work, plan, commands, details.length > 0)}
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
 ${fixing(joined(work))}
 ${integration(spec.title, toDefaultBranch)}
