@@ -1,0 +1,7 @@
+- `packages/config`: the TypeScript and ESLint settings that the apps, the packages and infra use.
+- `packages/git`: how the worker and the publisher run Git: the identity they commit as and the environment Git gets.
+- `packages/protocol`: the messages and names that two parts of anvil must agree on.
+- `packages/recipes`: the neutral engine that runs recipes and their scripts; the recipes themselves are not kept here.
+- `packages/server`: the server code for the web app and the backend, such as GitHub, MCP, machines, recipes and plans.
+- `packages/turbo-cache`: the shared cache of turbo, used by the worker and by CI.
+- `packages/ui`: the interface components, styles and brand files.
