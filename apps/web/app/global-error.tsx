@@ -2,10 +2,11 @@
 
 import "@anvil/ui/styles.css";
 import { useSyncExternalStore } from "react";
+import { THEME } from "@/lib/theme";
 import ErrorPage from "./error";
 
 const never = () => () => {};
-const chosenTheme = () => /(?:^|; )theme=(dark|light)(?:;|$)/.exec(document.cookie)?.[1];
+const chosenTheme = () => THEME.exec(document.cookie)?.[1];
 
 // When not even the root layout works, so trying again loads everything from the start. What fails before any page is
 // drawn gets pages/500.tsx.

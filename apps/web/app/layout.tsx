@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import tokens from "@anvil/ui/brand/tokens.json";
 import "@anvil/ui/styles.css";
+import { THEME } from "@/lib/theme";
 
 export const metadata: Metadata = {
   title: "anvil",
@@ -20,13 +21,13 @@ export const viewport: Viewport = {
 };
 
 // Before the first picture, so that it has the right colors. The server does not look, so that a page can be a file.
-const THEME = `document.documentElement.dataset.theme=/(?:^|; )theme=(dark|light)(?:;|$)/.exec(document.cookie)?.[1]??"";if(!document.documentElement.dataset.theme)delete document.documentElement.dataset.theme`;
+const SCRIPT = `{const theme=${THEME}.exec(document.cookie)?.[1];if(theme)document.documentElement.dataset.theme=theme}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME }} />
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT }} />
       </head>
       <body>{children}</body>
     </html>
