@@ -37,7 +37,7 @@ Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from G
 
 The thread that checks the result of a plan for `Facundo-Barbera/anvil` needs neither AWS nor the token. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. Its prompt says how (`READS_GITHUB` in `apps/web/lib/plans/flow.ts`).
 
-- **Who gets it:** only the step `verify/verify` of a run that waits for it, made from an approved plan of the same person (`apps/web/lib/plans/last-check.ts`).
+- **Who gets it:** only a thread of the job `verify` of a run that waits for it, in any round, made from an approved plan of the same person (`apps/web/lib/plans/last-check.ts`).
 - **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
 - **What it opens:** only the two test people, and nothing else of anvil. Deleting `anvil/e2e-token` turns it off too.
 - **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).

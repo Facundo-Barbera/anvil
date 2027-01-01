@@ -2,7 +2,7 @@
 
 A recipe is a script that runs threads, code and waits in order. It is data, not code of anvil: it is stored in the database with its versions, and a person or a bot creates, edits, runs and deletes it without a release. anvil runs it and stores what each part returns. It never decides what a result means: everything with an opinion, such as pull requests, queues and reviews, is in the recipes and the helpers they import. The one exception is `passed` of a job that declares itself a [review gate](#review-gates). A single thread needs no recipe.
 
-Six recipes were code until they were stored. A migration put them there once, as general ones. They are like any other now, so what they do is whatever their last version says, and no release brings one back:
+Five recipes were code until they were stored. A migration put them there once, as general ones. They are like any other now, so what they do is whatever their last version says, and no release brings one back:
 
 | Recipe | What it does |
 | --- | --- |
@@ -10,7 +10,6 @@ Six recipes were code until they were stored. A migration put them there once, a
 | `blind-build` | Two threads build the same thing, one picks, two review it blind, and the result joins a queue |
 | `land` | Empties that queue: merges up to `max` commits together, waits for CI and moves the target to what passed. It starts by itself after `blind-build` |
 | `visual-evidence` | Photographs a web app before and after a commit, marks what differs, and opens the pull request, after your approval if you want it |
-| `ten-one-two-one` | One thread for each part, all at once. One merges, two test, one integrates |
 | `tidy` | Deletes branches that anvil made and nobody needs |
 
 ## Flows
@@ -43,11 +42,25 @@ A run belongs to a person (`recipe_runs.owner_id`), like every thread. `client_i
 
 An approved plan can run as a flow, whoever wrote it, from its page in Plans or with the decision itself, by its owner or by the bot that launched its thread or made it with `create_plan` (`approve` with `as_flow`). A run that the bot starts belongs to it, so it writes only with the write access of that bot, and it asks that bot. When the owner approves, the run is the owner's, with their rights, and over MCP and webhooks it also belongs to the bot of the plan's thread (`bot_id`): it sees the run and its step threads, hears how each one ends, replies to them and answers the waits for a bot. The thread of the plan is then done, because the flow does the work.
 
-- `apps/web/lib/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, one that puts their commits together, and one that checks the result. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
+- `apps/web/lib/plans/flow.ts` writes the script of a recipe from the plan: a job for each step, those that put the work together, review, check and land it, and one that checks the result. It is the one way to build several parts at once. It is stored in the project of the plan as `plan-<title>`. From there on it is a recipe like every other one, to read, edit and start again. The engine knows nothing about plans.
 - What each step waits for is its `after`. A plan without it uses the arrows of its dependency graph, if every step is one of its parts, and otherwise the steps go one after the other (`streams.ts`). Steps that do not wait for each other run at the same time. A step at the end that changes nothing is part of the last check.
 - Each step gets its part of the plan, the sections of `details` that name it or no step, the note of the approval, and the `AGENTS.md` or `CLAUDE.md` of the repository. Steps run on the model chosen for the work with the approval, else on the one that wrote the plan, and on Sonnet if they are `simple` or change nothing. The last check runs on Sonnet.
 - The input `models` of the recipe has the model, effort and fast mode of each step that has a thread, as `job/name`. The script gives them to its threads. "Approve, run as a flow" first shows the flow, from the same `prepareFlow` that stores and starts it (`run.ts`): its graph, the model of each step, and the name and version of the recipe. A model that is changed there is written into the `models` of the version that is stored.
-- The commits are merged on top of the newest default branch, checked by CI, and pushed there if the project allows it. Otherwise a pull request is opened. If CI fails, another round starts from the newest one. If the branch moved meanwhile, the landing [brings both together](#when-the-branch-moved), without another round.
+- **Together:** `integrate` merges the commits on top of the newest default branch, on a branch `anvil-work/<commit>-parts` that all rounds share. Code does it. Only commits that conflict get a thread, which puts them on top of the rest.
+- **Before it lands:** one thread reviews all of it, and the checks run at the same time. They are the commands that [check a moved branch](#when-the-branch-moved), on a machine without an agent, or CI for a pull request. A project that names no such commands only has the review here.
+- **Landing:** it is pushed to the default branch if the project allows it, and then CI and the release are waited for. Otherwise a pull request is opened, and another round adds to the same one. If the branch moved meanwhile, the landing [brings both together](#when-the-branch-moved), without another round.
+- **What comes back:** the review, the checks, CI and the last check are gates that go back to the job `parts`. It gives each finding to the thread that made that step, and those threads fix theirs at the same time, on top of everything that is together. The owner is the step that the finding names in `part`, else the one that changed the file it is about, else the last one. A thread can decline a finding with a reason, which the reviewer reads.
+- **Another round:** the reviewer and the last check go on in their own threads, and look only at what is open and what changed.
+- The threads that check answer with the same outputs:
+
+| Output | What it is |
+| --- | --- |
+| `verdict` | `pass`, `defect` or `could_not_verify` |
+| `findings` | Each with `id`, `criterion`, `part` (the number of the step), `blocks` and `evidence`. One with `blocks` false sends nothing back, and stays as `later` in the outputs of the job |
+| `not_checked` | What could not be checked, and what is missing for it |
+
+- `could_not_verify` sends nothing back. The wait `missing-<turn>` asks whoever started the run: `check-again` goes on in the same thread with only that, `send-back` needs a note and goes to the step it names, such as "step 2", and `accept-anyway` goes on.
+- The work branches are deleted once the last check passed, because a round can need them until then.
 - Only a step with `owner_decides` asks the owner something.
 - The input `plan` of the recipe has the thread and version of the plan, and is how its page finds the runs. A recipe that was already made from that version is started as it is, so an edit stays. A newer version of the plan is a newer version of the recipe.
 
@@ -243,7 +256,7 @@ A gate can be closed only because its thread has no access to something, such as
 - The threads of a job with `on_fail` are told to set `missing_access` next to `passed: false`, a list of what access is missing and for what, if all else is right. A job can also return it itself. If another thread of the job found something to fix, the work goes back as always.
 - The wait `access-round-<round>` then asks whoever started the run, or the owner with `for: "owner"` in `on_fail`, and names what is missing. `check-again` runs only the gate again and what comes after it, `accept-anyway` opens the gate, and `abort` fails the run with the same words.
 - `_loop` has the list in `missing_access`. Such a round never counts as stalled.
-- The last check of a flow made from a plan has no gate. It fails the run with what access is missing, and `relaunch_step` of `verify/verify` runs only that check again.
+- The threads of a flow made from a plan say it with [`could_not_verify`](#flows-of-plans) instead.
 
 Versions that were saved before this have older helpers, so save them again to get it.
 

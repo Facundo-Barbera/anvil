@@ -14,7 +14,7 @@ export async function checksAnvil({ id, ownerId, recipeRunId }: Pick<RunningThre
   const { data: step, error } = await admin
     .from("recipe_records")
     .select("run:recipe_runs!inner(inputs, project:projects(repository))")
-    .match({ run_id: recipeRunId, job: "verify", name: "verify", thread_id: id, state: "pending" })
+    .match({ run_id: recipeRunId, job: "verify", thread_id: id, state: "pending" })
     .maybeSingle<Found>();
   if (error) throw databaseError("Loading the step of the thread", error);
   const planned = step?.run.inputs.plan?.thread_id;
