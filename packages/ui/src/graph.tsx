@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, MessageSquareText, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, Repeat, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
@@ -18,14 +18,14 @@ type Node = {
   // What came out of it, in one line.
   summary?: string | null;
   busy?: boolean;
-  // Not there yet, or never going to be.
+  // Not there yet, or never going to be. Left out where the graph is not about what ran.
   quiet?: boolean;
   strong?: boolean;
   state: string;
   time?: ReactNode;
-  // In a loop: which time it runs, and what the last review said, in a few words.
-  round?: number;
-  feedback?: string | null;
+  cost?: string | null;
+  // It can run more than once.
+  repeats?: boolean;
 };
 
 type GraphProps = { label: string; nodes: Node[]; lines: Line[]; chosen?: string; onChoose: (id: string) => void };
@@ -81,8 +81,8 @@ const LONG = { name: 24, state: 12 };
 
 // How many lines of text a node has more than its name, its state and its time.
 function rowsOf(node: Node, slim: boolean) {
-  const { kind, model, summary, feedback, name, state } = node;
-  const more = [kind !== undefined, summary, feedback, isLater(node), slim && model, slim && name.length > LONG.name, slim && state.length > LONG.state];
+  const { kind, model, summary, repeats, name, state, cost } = node;
+  const more = [kind !== undefined, summary, repeats, slim && model, slim && cost, slim && name.length > LONG.name, slim && state.length > LONG.state];
   return more.filter(Boolean).length;
 }
 
@@ -98,8 +98,6 @@ function relatedTo(id: string, lines: Line[]) {
   const after = reach((at) => flow.flatMap(({ from, to }) => (from === at ? to : [])));
   return new Set([...before, ...after]);
 }
-
-const isLater = ({ round = 1 }: Node) => round > 1;
 
 function afterWords(id: string, nodes: Node[], lines: Line[]) {
   const before = lines.flatMap(({ from, to, kind }) => (to === id && kind !== "loop" ? (nodes.find((node) => node.id === from)?.name ?? []) : []));
@@ -123,11 +121,14 @@ function settled(view: View, graph: Size, room: Size, boxes: Map<string, Box>): 
 }
 
 // The first nodes at their full size: in the middle of the height, or from the top when they are higher than the window.
-function opening(boxes: Map<string, Box>, narrow: boolean, room: Size): View {
+// With `middle` that node is in the middle instead, between what came before it and what comes next.
+function opening(boxes: Map<string, Box>, narrow: boolean, room: Size, middle?: string): View {
   if (narrow) return { x: 0, y: 0, scale: 1 };
   const left = Math.min(...[...boxes.values()].map(({ x }) => x));
   const first = [...boxes.values()].filter(({ x }) => x === left);
   const [top, bottom] = [Math.min(...first.map(({ y }) => y)), Math.max(...first.map(({ y, height }) => y + height))];
+  const box = boxes.get(middle ?? "");
+  if (box) return { x: room.width / 2 - box.x - box.width / 2, y: room.height / 2 - box.y - box.height / 2, scale: 1 };
   return { x: 0, y: Math.max(EDGE - top, (room.height - top - bottom) / 2), scale: 1 };
 }
 
@@ -172,9 +173,10 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
   const settle = (view: View) => settled(view, graph, size, boxes);
-  // Until somebody moves it, it shows everything, or where it begins if everything would be too small to read.
+  // Until somebody moves it, it shows everything, or the chosen node if everything would be too small to read,
+  // which in a long run is where it is now. Without one it is where the graph begins.
   const whole = wholeOf(graph, size);
-  const view = settle(moved ?? (whole < READABLE ? opening(boxes, narrow, size) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (whole < READABLE ? opening(boxes, narrow, size, chosen) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
@@ -274,7 +276,9 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
 
   // Without a chosen node nothing stands out and nothing steps back.
   const related = chosen !== undefined && boxes.has(chosen) ? relatedTo(chosen, lines) : null;
-  const isLit = ({ from, to }: Pick<Line, "from" | "to">) => related !== null && related.has(from) && related.has(to);
+  // What did not run yet stays in the background, as a preview, and its own look is faint enough.
+  const ahead = new Set(nodes.flatMap(({ id, quiet }) => (quiet ? id : [])));
+  const isLit = ({ from, to }: Pick<Line, "from" | "to">) => related !== null && related.has(from) && related.has(to) && !ahead.has(to);
   const [lit, others] = [edges.filter((edge) => edge.lines.some(isLit)), edges.filter((edge) => !edge.lines.some(isLit))];
   const reached = new Set(lit.flatMap((edge) => edge.lines.filter(isLit).map(({ to }) => to)));
   const faded = related && FADED;
@@ -337,12 +341,12 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
             {/* Its steps are placed by hand, so without a size of its own the list would be an empty box for a screen reader. */}
             <ul ref={list} aria-label={label} className="size-full">
               {nodes.map((node) => {
-                const { id, name, kind, model, summary, icon: Icon, busy, quiet, strong, state, time, round, feedback } = node;
+                const { id, name, kind, model, summary, icon: Icon, busy, quiet, strong, state, time, cost, repeats } = node;
                 const { icon: KindIcon, word } = kinds[kind ?? "unknown"];
                 const isChosen = id === chosen;
                 const box = boxes.get(id)!;
                 return (
-                  <li key={id} className={cn("absolute", related && !related.has(id) && cn(faded, "focus-within:opacity-100 hover:opacity-100"))} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
+                  <li key={id} className={cn("absolute", related && !related.has(id) && quiet === undefined && cn(faded, "focus-within:opacity-100 hover:opacity-100"))} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
                     <button
                       type="button"
                       data-node={id}
@@ -387,6 +391,13 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         <span className="col-start-2 truncate text-base text-muted-foreground">
                           <span className="sr-only">, </span>
                           {time}
+                          {cost && !slim && ` · ${cost}`}
+                        </span>
+                      )}
+                      {cost && slim && (
+                        <span className="col-start-2 truncate text-base text-muted-foreground">
+                          <span className="sr-only">, </span>
+                          {cost}
                         </span>
                       )}
                       {summary && (
@@ -395,18 +406,11 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                           {summary}
                         </span>
                       )}
-                      {isLater(node) && (
-                        <span className="col-start-2 flex items-center gap-1.5 text-base font-medium">
+                      {repeats && (
+                        <span className="col-span-2 flex items-center gap-1.5 text-sm/5">
                           <span className="sr-only">, </span>
-                          <RotateCw aria-hidden className="size-3.5 shrink-0" />
-                          Round {round}
-                        </span>
-                      )}
-                      {feedback && (
-                        <span title={feedback} className="col-span-2 flex items-center gap-2 text-sm/5 text-muted-foreground">
-                          <span className="sr-only">, feedback: </span>
-                          <MessageSquareText aria-hidden className="size-4 shrink-0" />
-                          <span className="truncate">{feedback}</span>
+                          <Repeat aria-hidden className="size-3.5 shrink-0" />
+                          Can repeat
                         </span>
                       )}
                       <span className="sr-only">{afterWords(id, nodes, lines)}</span>

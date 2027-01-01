@@ -1,5 +1,5 @@
-import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, type LucideIcon } from "lucide-react";
-import { forYou, type StepState } from "@/lib/recipes/steps";
+import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, Undo2, type LucideIcon } from "lucide-react";
+import { forYou, type Step, type StepState } from "@/lib/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 
 // Each state has a shape and words of its own. Colors are not for everyone.
@@ -18,12 +18,16 @@ const looks: Record<StepState, Look> = {
   skipped: { icon: CircleSlash, word: "Skipped" },
 };
 
-// Whoever it waits for is named, unless it is the person who reads.
-export const stepLook = (state: StepState, waitsFor?: string | null): Look =>
-  state === "bot" && waitsFor ? { ...looks.bot, word: `Waiting for ${waitsFor}` } : looks[state];
+// Whoever it waits for is named, unless it is the person who reads. What a gate said wins over how its step ended, because
+// one that sends the work back is done as well.
+export function stepLook({ state, waitsFor, verdict }: Pick<Step, "state" | "waitsFor" | "verdict">): Look {
+  if (state === "bot" && waitsFor) return { ...looks.bot, word: `Waiting for ${waitsFor}` };
+  if (state === "done" && verdict) return verdict.passed ? { ...looks.done, word: "Passed" } : { icon: Undo2, word: "Did not pass" };
+  return looks[state];
+}
 
 export function runLook({ state, asks, plans }: Pick<RunSummary, "state" | "asks" | "plans">): Look {
   if (asks.some(forYou) || plans.length) return looks.yours;
-  if (asks.length) return stepLook("bot", asks[0].waitsFor);
+  if (asks.length) return stepLook({ state: "bot", waitsFor: asks[0].waitsFor });
   return state === "queued" ? { ...looks.starting, word: "Queued" } : looks[state];
 }

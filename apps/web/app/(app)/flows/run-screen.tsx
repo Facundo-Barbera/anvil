@@ -33,8 +33,9 @@ const COST_MS = 60_000;
 // Where the details stand next to the graph, as beside.tsx has it.
 const besideFits = () => matchMedia("(width >= 80rem)").matches;
 
-// A step that was still to come gets the number of its round when it starts, and stays chosen.
-const stepIn = (steps: Step[], id: string) => steps.find((step) => step.id === id) ?? steps.findLast((step) => step.id.replace(/-\d+$/, "") === id);
+// A step that was still to come can get the number of another round before it starts, and stays chosen.
+const plain = (id: string) => id.replace(/-\d+$/, "");
+const stepIn = (steps: Step[], id: string) => steps.find((step) => step.id === id) ?? steps.findLast((step) => plain(step.id) === plain(id));
 
 type Answered = { choice: string; error?: string };
 
@@ -122,16 +123,17 @@ function Everything({ view }: { view: RunView }) {
               setSheet(besideFits());
               if (!besideFits()) show("details");
             }}
-            nodes={steps.map(({ id, label, kind, model, summary, state, waitsFor, startedAt, endedAt, round, feedbackSummary }) => {
-              const { icon, word, busy } = stepLook(state, waitsFor);
+            nodes={steps.map((step) => {
+              const { id, label, kind, model, summary, state, startedAt, endedAt, cost, repeats } = step;
+              const { icon, word, busy } = stepLook(step);
               return {
-                id, kind, model, summary, icon, busy, round,
-                feedback: feedbackSummary === summary ? null : feedbackSummary,
+                id, kind, model, summary, icon, busy, repeats,
                 name: label,
                 state: word,
                 quiet: state === "pending" || state === "skipped",
                 strong: state === "failed" || state === "yours",
                 time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
+                cost: cost ? usd(cost) : null,
               };
             })}
           />

@@ -195,14 +195,11 @@ export async function getRun(owner: Owner, id: string) {
   // What starts later uses the choice of the run, or else that of the project, as advance.ts has it.
   const choice = isOpen(run) ? (readChoice(run) ?? readChoice(run.project) ?? defaultChoice) : null;
   const { steps, lines } = graphOf({ run: { ...run, ...choice }, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
-  // A thread that several steps continue costs once.
-  const counted = new Set<string>();
-  for (const step of steps) {
-    for (const thread of [step.threadId, ...(step.rounds ?? []).map(({ threadId }) => threadId)]) {
-      if (!thread || counted.has(thread)) continue;
-      counted.add(thread);
-      step.cost = (step.cost ?? 0) + costOf(thread);
-    }
+  // Rounds go on in the same thread, which has one cost. Each step has the part of it for the time that it worked.
+  for (const [thread, own] of Map.groupBy(steps.filter(({ threadId }) => threadId), ({ threadId }) => threadId!)) {
+    const worked = own.map(({ startedAt, endedAt }) => Math.max(1, (endedAt ? Date.parse(endedAt) : Date.now()) - Date.parse(startedAt!)));
+    const all = worked.reduce((total, ms) => total + ms, 0);
+    for (const [index, step] of own.entries()) step.cost = (costOf(thread) * worked[index]!) / all;
   }
   // One from before anvil stored the scripts has no code to show.
   const stored = run.recipe_id !== null;
@@ -266,18 +263,21 @@ function fieldsOf(inputs: Definition["inputs"]) {
   });
 }
 
-const offeredOf = ({ id, name, project_id, latest_version, latest: { definition } }: StoredRecipe) => ({
-  id, name,
-  version: latest_version,
-  title: definition.title,
-  description: definition.description,
-  // Null for one that every project can use.
-  projectId: project_id,
-  // The recipe it starts after by itself, where it is on.
-  after: definition.on?.recipe ?? null,
-  fields: fieldsOf(definition.inputs),
-  ...graphOf({ recipe: { ...definition, version: latest_version } }),
-});
+function offeredOf({ id, name, project_id, latest_version, latest: { definition } }: StoredRecipe) {
+  const { steps, lines } = graphOf({ recipe: { ...definition, version: latest_version } });
+  return {
+    id, name,
+    version: latest_version,
+    title: definition.title,
+    description: definition.description,
+    // Null for one that every project can use.
+    projectId: project_id,
+    // The recipe it starts after by itself, where it is on.
+    after: definition.on?.recipe ?? null,
+    fields: fieldsOf(definition.inputs),
+    steps, lines,
+  };
+}
 
 export type Offered = ReturnType<typeof offeredOf>;
 export type InputField = Offered["fields"][number];
