@@ -99,6 +99,26 @@ export async function recordsOf(runIds: string[]) {
   return data;
 }
 
+// For a list: what its steps were asked and what they gave back can be as long as a plan, so it has only the questions that
+// wait for an answer.
+export async function listedRecordsOf(runIds: string[]) {
+  const records = () => adminClient().from("recipe_records");
+  const [all, asked] = await Promise.all([
+    records()
+      .select("run_id, job, name, kind, state, thread_id, error, created_at, settled_at, answered_by:result->>answered_by")
+      .in("run_id", runIds)
+      .order("created_at")
+      .returns<(Omit<RecipeRecord, "options" | "result"> & { answered_by: string | null })[]>(),
+    records().select("run_id, job, name, options").in("run_id", runIds).eq("kind", "wait").eq("state", "pending")
+      .returns<Pick<RecipeRecord, "run_id" | "job" | "name" | "options">[]>(),
+  ]);
+  const error = all.error ?? asked.error;
+  if (error) throw new Error(`Listing the records of runs failed: ${error.code}`);
+  const keyOf = (record: Pick<RecipeRecord, "run_id" | "job" | "name">) => `${record.run_id} ${stepId(record)}`;
+  const optionsOf = new Map(asked.data!.map((record) => [keyOf(record), record.options]));
+  return all.data!.map(({ answered_by, ...record }) => ({ ...record, options: optionsOf.get(keyOf(record)) ?? {}, result: answered_by ? { answered_by } : null }) as RecipeRecord);
+}
+
 export const stepId = ({ job, name }: Pick<RecipeRecord, "job" | "name">) => `${job}/${name}`;
 
 type Answer = { runId: string; wait: string; outputs: Outputs; shown?: string; clientId: string | null };
