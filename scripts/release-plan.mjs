@@ -30,11 +30,13 @@ function changedParts() {
   if (!last || FORCE_ALL === "true") return { migrations: true, worker: true, infra: true, web: true };
   const packages = changedPackages();
   const [worker, infra] = [packages.has("worker"), packages.has("infra")];
+  const changed = (path) => Boolean(run("git", "diff", "--name-only", last, "HEAD", "--", path));
   return {
-    migrations: Boolean(run("git", "diff", "--name-only", last, "HEAD", "--", "supabase/migrations")),
+    migrations: changed("supabase/migrations"),
     worker,
     infra,
-    web: worker || infra || packages.has("web"),
+    // The workflow has values of variables, which the website gets with a deploy.
+    web: worker || infra || packages.has("web") || changed(".github/workflows/release.yml"),
   };
 }
 

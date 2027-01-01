@@ -108,6 +108,8 @@ jobs:
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
       VERCEL_TELEMETRY_DISABLED: "1"
+      # Where anvil may send webhooks: Grok Bot routines, and anvil itself for the endpoints of Verify.
+      WEBHOOK_HOSTS: api2.cursor.sh,anvil.bixku.dev
     steps:
       - name: Check that every setting exists
         env:
@@ -141,11 +143,14 @@ jobs:
           stored="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
             --fail --silent --show-error \
             "https://api.vercel.com/v10/projects/$VERCEL_PROJECT_ID/env?teamId=$VERCEL_ORG_ID" |
-            jq '[.envs[] | select(.target | index("production")) | {key, updatedAt}]')"
+            jq '[.envs[] | select(.target | index("production")) | {key, updatedAt, type, target}]')"
           names="$(jq -r '.[].key' <<< "$stored")"
-          # When each one that a release does not set changed, which tells the backend whether it needs them again.
-          echo "version=$(jq -c 'map(select(.key | test("^ANVIL_(AWS|WORKER_RELEASE)_") | not)) | sort_by(.key)' <<< "$stored" |
-            sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          # When each one that a release does not set changed, and the hosts that it sets, which tells the backend whether it
+          # needs them again.
+          echo "version=$(jq -c 'map(select(.key | test("^ANVIL_(AWS_|WORKER_RELEASE_|WEBHOOK_HOSTS$)") | not) | {key, updatedAt})
+            | sort_by(.key) + [env.WEBHOOK_HOSTS]' <<< "$stored" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          # Vercel does not turn a Sensitive variable into a plain one, so this one stays as it is stored.
+          echo "webhook_hosts=$(jq -c 'map(select(.key == "ANVIL_WEBHOOK_HOSTS") | {type, target: ([.target] | flatten)})[0] // {}' <<< "$stored")" >> "$GITHUB_OUTPUT"
           required=(
             "NEXT_PUBLIC_SUPABASE_URL"
             "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY"
@@ -295,6 +300,7 @@ jobs:
           STACK: ${{ steps.aws.outputs.stack }}
           RELEASE_URL: ${{ steps.worker.outputs.url }}
           RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
+          STORED_WEBHOOK_HOSTS: ${{ steps.variables.outputs.webhook_hosts }}
         run: |
           jq -n '
             (env.STACK | fromjson) as $stack
@@ -315,6 +321,8 @@ jobs:
             | to_entries
             | map(if (.value // "") == "" then error("\(.key) has no value") else . end)
             | map({key, value, type: "plain", target: ["production"]})
+            | . + [{key: "ANVIL_WEBHOOK_HOSTS", value: env.WEBHOOK_HOSTS, type: "plain", target: ["production"]}
+                + (env.STORED_WEBHOOK_HOSTS | fromjson)]
           ' > "$RUNNER_TEMP/variables.json"
           status="$(printf 'header = "Authorization: Bearer %s"\n' "$VERCEL_TOKEN" | curl --config - \
             --silent --show-error --request POST \

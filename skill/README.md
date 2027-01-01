@@ -6,7 +6,7 @@
 
 ## Waking the bot with events
 
-1. The host of the endpoint must be in `ANVIL_WEBHOOK_HOSTS`, or that must be `*` for any public host, and `ANVIL_WEBHOOK_SEALING_KEY` must be set, both in Vercel. A change there needs `Release` with `force_all`.
+1. The host of the endpoint must be in `WEBHOOK_HOSTS` of `.github/workflows/release.yml`, or that must be `*` for any public host. A change there on `main` is released by itself. `ANVIL_WEBHOOK_SEALING_KEY` must be set in Vercel, and a change there needs `Release` with `force_all`.
 2. Create a routine that starts from a webhook in the bot's app and copy its URL and key. Any https endpoint that accepts a JSON `POST` works too.
 3. Ask the bot to call `register_webhook` with `url` and, if the endpoint needs a key, `auth_header`: `{"url": "https://<host>/<path>", "auth_header": "Bearer <key>"}`. anvil stores the key encrypted and never shows it again. The result has a `signing_secret`: have the bot save it directly to a secret store, not in the chat or a log. `rotate_webhook_secret` replaces it. A bot that runs in several places registers one endpoint for each, with a `name`, and each gets every event.
 4. Check it on `https://anvil.bixku.dev/settings/tokens`, in "Webhooks" on the bot's card. It shows each address and the events that were not delivered to it, and "Remove" turns that one off.
