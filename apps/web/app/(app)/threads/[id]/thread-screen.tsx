@@ -22,6 +22,7 @@ import { FileGroup } from "../../file-group";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
 import { useLooking } from "../../news";
+import { Stale } from "../../stale";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { until } from "../place";
@@ -192,7 +193,7 @@ function filesOf({ messages, sent, files }: ThreadView) {
 }
 
 export function ThreadScreen({ id }: { id: string }) {
-  const { threads, views, refused, load, act, see } = useThreads();
+  const { threads, views, stale, refused, load, act, see } = useThreads();
   const { go, layer, show, hide } = useGoing();
   const [, setNew] = useDraft("new");
   const phone = usePhone();
@@ -338,6 +339,10 @@ export function ThreadScreen({ id }: { id: string }) {
             )}
             <Notices thread={view.thread} accounts={view.accounts} />
           </Conversation>
+        ) : stale[id] ? (
+          <div className="mx-auto w-full max-w-184 p-4">
+            <Stale empty onRetry={() => void load(id, true)} />
+          </div>
         ) : (
           <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />
         )}
