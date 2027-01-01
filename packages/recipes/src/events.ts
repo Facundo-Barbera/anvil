@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { committedAt, countsFor, headOf, isBefore, isPushStarting, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
+import { branchOf, committedAt, countsFor, headOf, isBefore, isPushStarting, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -135,16 +135,17 @@ const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, mat
 });
 
 export const events: Record<string, ReturnType<typeof event>> = {
-  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch }) => {
-    const commit = sha ?? (await headOf(github, branch!));
-    if (!commit) return noBranch(branch!);
+  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named }) => {
+    const commit = sha ?? (await headOf(github, named!));
+    if (!commit) return noBranch(named!);
     if (sha && !(await committedAt(github, sha))) return noCommit(sha);
     const main = await github.defaultBranch();
+    const branch = await branchOf(github, { sha, branch: named }, main);
     let found = await checksOf(github, commit, branch, main);
-    if (!found && sha) {
+    if (!found && sha && branch) {
       // One that landed in a merge has none of its own, so the newest commit of the branch answers for it.
-      const newest = await headOf(github, branch ?? main);
-      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch ?? main, main);
+      const newest = await headOf(github, branch);
+      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch, main);
     }
     if (found === "open") return notYet;
     return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, branch) };
@@ -152,14 +153,15 @@ export const events: Record<string, ReturnType<typeof event>> = {
 
   // workflow is its name, or the name of its file. A commit without a run of its own takes the one of a newer commit of the
   // default branch that contains it, and with contained: "true" one of any branch. With sha and branch it is about the commit
-  // on that branch, as the engine says for one that landed.
+  // on that branch, and so it is with only the sha of a commit that the default branch has.
   "github.workflow_run": event(
     z.object({ workflow: text, sha: text.optional(), branch: text.optional(), contained: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch),
-    async (github, { workflow: wanted, sha, branch, contained }) => {
+    async (github, { workflow: wanted, sha, branch: named, contained }) => {
       const workflows = await workflowsOf(github);
       const known = workflows.find(({ name, path }) => name === wanted || path.split("/").at(-1) === wanted);
       if (!known) return { stuck: `No workflow named ${wanted} exists in this repository.` };
       const main = await github.defaultBranch();
+      const branch = await branchOf(github, { sha, branch: named }, main);
       const counts = countsFor(branch, main);
       // A release can also run for a tag of the commit, which GitHub gives as its branch.
       const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch && !(sha && contained) ? { branch } : {}) });

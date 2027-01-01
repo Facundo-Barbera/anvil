@@ -55,15 +55,26 @@ export async function committedAt(github: GitHub, commit: string) {
   return found ? z.object({ commit: z.object({ committer: z.object({ date: z.string() }) }) }).parse(found).commit.committer.date : null;
 }
 
-export async function isBefore(github: GitHub, commit: string, head: string) {
-  const compared = await ifThere(github.read(`compare/${encodeURIComponent(commit)}...${head}?per_page=1`));
-  return compared !== null && z.object({ status: z.string() }).parse(compared).status === "ahead";
+// How far the head is from the commit: "ahead" when it contains it, "identical", or another word when it does not.
+async function compared(github: GitHub, commit: string, head: string) {
+  const found = await ifThere(github.read(`compare/${encodeURIComponent(commit)}...${head}?per_page=1`));
+  return found ? z.object({ status: z.string() }).parse(found).status : null;
+}
+
+export const isBefore = async (github: GitHub, commit: string, head: string) => (await compared(github, commit, head)) === "ahead";
+
+// What a wait is about. One that only names a commit is about the default branch as soon as that has it, and until then
+// about the commit itself.
+export async function branchOf(github: GitHub, { sha, branch }: { sha?: string; branch?: string }, main: string) {
+  if (branch || !sha) return branch;
+  const head = await headOf(github, main);
+  return head && ["ahead", "identical"].includes((await compared(github, sha, head)) ?? "") ? main : undefined;
 }
 
 // A run for a pull request says nothing about the branch, even one of a fork whose branch has the same name.
 const ofPullRequest = ({ event }: Run) => event.startsWith("pull_request");
 // Which runs count for a wait about a branch. A commit that lands as it is keeps the runs of its pull request, which ended
-// before the branch had it. Without a branch the wait is about the commit itself, and they count.
+// before the branch had it. Without a branch the wait is about a commit that did not land, and they count.
 export const countsFor = (branch: string | undefined, main: string) => (run: Run) =>
   !branch || !ofPullRequest(run) || (branch !== main && run.head_branch === branch);
 export const runsAt = (github: GitHub, sha: string) => runsOf(github, `actions/runs?head_sha=${sha}`);

@@ -10,8 +10,8 @@ export type Result = {
   response?: string;
   thread_id?: string;
   answered_by?: string;
-  // Of a step that landed a commit: the one it was given, and the one the branch got.
-  landed?: Landed;
+  // Of a step that landed commits: each one it was given, and the one the branch got.
+  landed?: Landed[];
 };
 type Landed = { branch: string; commit: string; as: string };
 
@@ -72,8 +72,8 @@ export async function advance(
   const used = new Set<string>();
   const stepping = new Set<string>();
   // What landed, by the job that did it, in the order it happened. A step is here when it is stored.
-  const landings = records.flatMap(({ job, result }) => (result?.landed ? [{ job, ...result.landed }] : []));
-  const landing = new Map<string, Landed>();
+  const landings = records.flatMap(({ job, result }) => (result?.landed ?? []).map((landed) => ({ job, ...landed })));
+  const landing = new Map<string, Landed[]>();
 
   // A merge lands as another commit, which is the one that GitHub checks and releases. What a wait after it names is then
   // that one, also for a script that goes on with the commit it gave. The branch says that the wait comes after the landing,
@@ -114,8 +114,11 @@ export async function advance(
       if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
       const change = checked(verbs.change, asked.argument, `github.change in ${id}`);
       const lands = job?.uses === "anvil/land" || job?.uses === "anvil/merge" || (change.kind === "forward-branch" && asked.name === "push-main");
-      if (!lands || (change.kind !== "forward-branch" && change.kind !== "merge-into-branch")) return github.change(change);
-      const landed = await land(github, change, {
+      if (change.kind !== "forward-branch" && change.kind !== "merge-into-branch") return github.change(change);
+      // Whatever a step is called, it lands what it puts on the default branch. That is asked first, so that nothing can fail
+      // after the branch moved.
+      const isLanding = lands || change.branch === (await github.defaultBranch());
+      const landed = !lands ? await github.change(change) : await land(github, change, {
         step: asked.name,
         exists: (name) => stored.has(`${asked.job}/${name}`),
         async run(name, options) {
@@ -125,7 +128,7 @@ export async function advance(
           return known === HELD ? null : known;
         },
       });
-      if (landed?.commit) landing.set(id, { branch: change.branch, commit: change.commit, as: landed.commit });
+      if (isLanding && landed?.commit) landing.set(id, [...(landing.get(id) ?? []), { branch: change.branch, commit: change.commit, as: landed.commit }]);
       return landed ?? HELD;
     }
     if (asked.kind === "save") {
@@ -133,7 +136,7 @@ export async function advance(
       const landed = landing.get(id);
       const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [], ...(landed && { landed }) };
       await keep(host.saveStep(key, result));
-      if (landed) landings.push({ job: asked.job, ...landed });
+      landings.push(...(landed ?? []).map((each) => ({ job: asked.job, ...each })));
       return result;
     }
     const known = resultOf(key);
