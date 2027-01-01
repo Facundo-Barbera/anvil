@@ -16,15 +16,6 @@ async function until(read, wanted) {
   }
 }
 
-// For what does not test the default. `inside` has the picker, and the menu opens over the page and stays open.
-export async function chooseSonnet(page, inside = page) {
-  await inside.getByRole("button", { name: /^Model: / }).click();
-  await page.getByRole("menuitemradio", { name: /^Sonnet/ }).click();
-  await page.keyboard.press("Escape");
-  await page.getByRole("menu").waitFor({ state: "detached" });
-  await inside.getByRole("button", { name: /^Model: Sonnet/ }).waitFor();
-}
-
 export async function useModels({ open, check, shoot, wide, nonce }) {
   const name = await ask(`select p.name from public.projects p where ${PROJECT};`);
   await forget();

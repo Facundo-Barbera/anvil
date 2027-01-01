@@ -5,7 +5,6 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { chooseSonnet } from "./browse-models.mjs";
 import { make, proposing } from "./browse-places.mjs";
 import { E2E, query, REPOSITORY } from "./production.mjs";
 
@@ -217,7 +216,6 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const card = main(page).getByRole("region", { name: title, exact: true });
     await card.getByRole("button", { name: `Set up and start: ${title}`, exact: true }).click();
     await fill(card);
-    await chooseSonnet(page, card);
     const ms = await press(card.getByRole("button", { name: "Start", exact: true }), { address: "^/flows/run_", text: "Steps" });
     const id = new URL(page.url()).pathname.split("/").at(-1);
     runs.add(id);

@@ -37,7 +37,7 @@ const ungrant = () =>
   where revoked_at is null and client_id in (select id from public.clients where owner_id = ${E2E_ID} and name = :'bot');`);
 
 async function thread(title, prompt, branch) {
-  const { thread_id: id } = await call("create_thread", { project: "anvil", title, prompt, model: "sonnet", access: "write", delivery: branch ? { branch } : {} });
+  const { thread_id: id } = await call("create_thread", { project: "anvil", title, prompt, access: "write", delivery: branch ? { branch } : {} });
   console.log(`${title}: ${id}`);
   for (const started = Date.now(); Date.now() - started < PATIENCE_MS; await pause(LOOK_MS)) {
     if (!FINAL.includes(stateOf(id))) continue;
@@ -88,7 +88,7 @@ async function follow(id, answer) {
 }
 
 async function start(recipe, inputs, answer = (wait) => { throw new Error(`Unexpected question: ${wait.ask}`); }) {
-  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs, model: "sonnet", follow: false });
+  const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs, follow: false });
   runs.push(id);
   return follow(id, answer);
 }
