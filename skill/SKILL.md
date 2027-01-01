@@ -316,7 +316,7 @@ The run is yours, so you answer what it asks. Each of its `waits`, in the event 
 - "bot": it is yours. Review and answer it yourself. Do not ask the owner.
 - "owner": the recipe asks for the owner's decision. Do not answer it: `reply` returns `owner_decides` with a `review_url`. Tell the owner once what it asks, with the link `https://anvil.bixku.dev/flows/<recipe_run_id>`. The run goes on by itself after the answer.
 
-A wait named `access-round-<n>` means that a check lacked access and found nothing to fix. Give it what it names and answer `check-again`, which runs only that check again. If you cannot, tell the owner what is missing.
+A wait named `missing-round-<n>` means that a check could not verify something and trying again did not help. Give it what it names and answer `check-again`, which runs only that check again. If it is a defect after all, answer `send-back` with a note, which in a flow made from a plan can name the step, such as "step 2". If you cannot, tell the owner what is missing.
 
 To review a wait that is yours:
 

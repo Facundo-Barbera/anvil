@@ -214,18 +214,8 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
         const before = now.reviewed;
         now.reviewed = commit;
         const others = history.filter((said) => said.round === round - 1 && said.job !== "review" && !said.passed).map(({ job, feedback }) => \`\${job}: \${feedback}\`);
-        const prompt = previousThreadId && now.worked !== round
-          ? [SAME, "Name again every finding that is still open, also those that do not block.", ANSWER]
-          : previousThreadId
+        const prompt = !previousThreadId
           ? [
-              \`What came back was worked on. The result is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed since your last look: git diff \${before} \${commit}.\`,
-              ...(others.length ? [\`This came back from others, and was worked on too:\\n\${others.join("\\n\\n")}\`] : []),
-              ...(needs.parts.answers.length ? [\`What the steps said:\\n\\n\${needs.parts.answers.join("\\n\\n---\\n\\n")}\`] : []),
-              "Look only at your findings that are open and at what changed. A finding that was declined with a good reason is closed. Something else in the older code only blocks if it is serious.",
-              "Name again every finding that is still open, also those that do not block.",
-              ANSWER,
-            ]
-          : [
               "You review the work of all the steps of a plan together, before it goes anywhere, as one step of a flow. Change nothing in the repository.",
               \`It is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed: git diff \${now.base} \${commit}.\`,
               "Answer every criterion now and name everything you find at once, because the next round only looks at what is open and at what changed.",
@@ -234,7 +224,17 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
               ${quoted(`# What always has to hold\n\n${bullets(ALWAYS)}`)},
               ANSWER,
               PLAN,
-            ];
+            ]
+          : now.worked !== round
+            ? [SAME, "Name again every finding that is still open, also those that do not block.", ANSWER]
+            : [
+                \`What came back was worked on. The result is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed since your last look: git diff \${before} \${commit}.\`,
+                ...(others.length ? [\`This came back from others, and was worked on too:\\n\${others.join("\\n\\n")}\`] : []),
+                ...(needs.parts.answers.length ? [\`What the steps said:\\n\\n\${needs.parts.answers.join("\\n\\n---\\n\\n")}\`] : []),
+                "Look only at your findings that are open and at what changed. A finding that was declined with a good reason is closed. Something else in the older code only blocks if it is serious.",
+                "Name again every finding that is still open, also those that do not block.",
+                ANSWER,
+              ];
         return judged("review", thread, { title: ${quoted(`Review: ${title}`)}, ...input.models["review/review"] }, previousThreadId, prompt);
       },
     },${
@@ -349,7 +349,7 @@ export const READS_GITHUB =
   "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.";
 
 // Whether the product does what the plan says needs judgment. What GitHub says about it is known by now. Only a defect goes
-// back to the integration: what could not be checked is checked again here.
+// back to the steps: what could not be checked is checked again here.
 function verification(title: string, toDefaultBranch: boolean, releases: Release[], ofAnvil: boolean) {
   const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
   const landed = releases.length
