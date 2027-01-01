@@ -61,6 +61,8 @@ What it could not look at, such as Fargate while its switch is off, is a warning
 
 All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, keeps each while its check runs, and then lets it go:
 
+What does not test a model names Sonnet, also in the browser checks and in the recipes that `verify` starts. Only the thread for which nobody chose a model and one step of the flow in Models use Opus. To give a check its old model back, name it in the call that starts its thread.
+
 | Thread | What it checks |
 | --- | --- |
 | Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the stop of an idle machine, a follow-up from its disk, settle and unsettle, the end of the machine of a settled thread, and a follow-up that gets the saved work on another one |
@@ -71,8 +73,8 @@ All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe
 | Full check | `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
 | No room, then messages | `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS. The thread waits through four tries, says why, and starts by itself. One message arrives while it is queued and one while it runs, and both are done in that same turn. Meanwhile it cannot be settled |
 | Late message | The turn ends before the message is read, and it starts the next one |
-| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the e2e user, with Sonnet in low for the work, and then does it without asking again |
-| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Mythos is not tried, because it needs a verified account. Fast mode on Fable is not tried, because it is paid with usage credits |
+| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the e2e user, with low effort for the work, and then does it without asking again |
+| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, which runs again only when `models.ts`, the worker or its SDK changed since it passed, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Mythos is not tried, because it needs a verified account. Fast mode on Fable is not tried, because it is paid with usage credits |
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 
