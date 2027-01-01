@@ -72,7 +72,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 | `step(name, code)` | Runs code once. Code is a function, or commands on a machine of their own | `outputs`, `artifacts` |
 | `wait(name, options)` | Sleeps until someone answers `ask`, or an `event` happens | `outputs`, `answered_by` |
 
-- `thread` takes `model` ("opus", "sonnet" or "fable"), `effort` ("low" to "max") and `fast`, only for fable. What a step names wins. The rest comes from the choice the run was started with, else from the project, else Opus in medium. A thread that goes on with `continue` keeps its own.
+- `thread` takes `model` ("opus", "sonnet", "fable" or "mythos"), `effort` ("low" to "max") and `fast`, only for fable and mythos. What a step names wins. The rest comes from the choice the run was started with, else from the project, else Opus in medium. A thread that goes on with `continue` keeps its own.
 - Every result is stored before the script goes on. To continue, anvil runs the script again from its first line, and each verb that already has a result returns it. So code outside a step must not read or write anything, and names must not repeat within a job.
 - Whoever started the run answers its `ask`: the bot, or the person if a person did. With `for: "owner"` it is for the owner, and `reply` refuses the answer of a bot with `owner_decides`. Use it only for a decision that is the owner's by design. `waits` in `status` and in the webhook have `for`, "owner" or "bot".
 - If the server stops in the middle of a step, the step runs again. Its code must be safe to repeat, as every GitHub change is.

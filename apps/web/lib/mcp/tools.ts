@@ -43,9 +43,9 @@ const modelName = z.enum(modelNames);
 const effortLevel = z.enum(efforts);
 // The same three for whatever starts work. What is left out stays as it is, or comes from the flow, the project or anvil.
 const wantedModel = {
-  model: modelName.optional().describe("opus (Opus 5.6) for most work, sonnet (Sonnet 5.6) for simple tasks, fable (Fable 5.2) only when the owner asked for it, never by your own choice. Leave it out to use what the thread, flow or project has; anvil's own default is opus in medium"),
+  model: modelName.optional().describe("opus (Opus 5.6) for most work, sonnet (Sonnet 5.6) for simple tasks, fable (Fable 5.2) or mythos (Mythos 5.2, for Claude accounts that Anthropic verified) only when the owner asked for it, never by your own choice. Leave it out to use what the thread, flow or project has; anvil's own default is opus in medium"),
   effort: effortLevel.optional().describe("How much it thinks. medium by default for each model"),
-  fast: z.boolean().optional().describe("Fast mode, only for fable, and only when the owner asked for it. It is paid with usage credits, also when the plan has usage left"),
+  fast: z.boolean().optional().describe("Fast mode, only for fable and mythos, and only when the owner asked for it. It is paid with usage credits, also when the plan has usage left"),
 };
 const modelChoice = z.object({ model: modelName, effort: effortLevel, fast: z.boolean() });
 
@@ -189,7 +189,7 @@ export default {
 };
 
 The three verbs, each with a name (a-z, 0-9, -) used once in its job. In a loop, add the round to the name.
-- thread(name, { prompt, access: "none" | "read" | "write", model, effort, fast, title, continue }) runs an agent. model is "opus", "sonnet" for simple tasks, or "fable" only when the owner asked for it. effort is "low", "medium", "high", "xhigh" or "max". Leave them out to use what the run was started with; what a step names wins. It returns outputs (what it passed to set_outputs, plus delivery), response, thread_id and artifacts. continue is the thread_id of an earlier one.
+- thread(name, { prompt, access: "none" | "read" | "write", model, effort, fast, title, continue }) runs an agent. model is "opus", "sonnet" for simple tasks, or "fable" or "mythos" only when the owner asked for it. effort is "low", "medium", "high", "xhigh" or "max". Leave them out to use what the run was started with; what a step names wins. It returns outputs (what it passed to set_outputs, plus delivery), response, thread_id and artifacts. continue is the thread_id of an earlier one.
 - step(name, async ({ github, now, random }) => ({ outputs })) runs code once. step(name, { runsOn: "ec2-small", commands: ["npm test"], setup: ["docker"], artifacts: ["report/"] }) runs commands on a machine, without an agent.
 - wait(name, { ask, choices, note_for, show, for: "owner" }) asks whoever started the run, or only the owner. It returns outputs.choice and outputs.note. wait(name, { event, match }) waits for GitHub: "github.checks" with { sha } or { branch }, "github.workflow_run" with { workflow, sha } or { workflow, branch }, or "github.deployment" with { sha } or { environment }. It returns outputs.passed, conclusion ("success" or "failure"), summary, feedback (which checks failed and why, with their logs), findings and checks.
 Each run of a job returns { outputs: { ... } }. An error it throws fails the run.

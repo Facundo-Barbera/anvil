@@ -11,6 +11,8 @@ const facts = {
   opus: { id: "claude-opus-5-6", name: "Opus 5.6", provider: "Anthropic", use: "most work", price: price(4, 20, 0.2), fast: null },
   sonnet: { id: "claude-sonnet-5-6", name: "Sonnet 5.6", provider: "Anthropic", use: "simple tasks", price: price(2, 10, 0.1), fast: null },
   fable: { id: "claude-fable-5-2", name: "Fable 5.2", provider: "Anthropic", use: "only if you choose it", price: price(8, 40, 0.2), fast: price(16, 80, 0.4) },
+  // The same model as Fable, for the accounts that Anthropic verified.
+  mythos: { id: "claude-mythos-5-2", name: "Mythos 5.2", provider: "Anthropic", use: "only if you choose it", price: price(8, 40, 0.2), fast: price(16, 80, 0.4) },
 } satisfies Record<string, ModelFacts>;
 
 export type Model = keyof typeof facts;
@@ -34,7 +36,7 @@ export function chooseModel(base: ModelChoice, { model = base.model, effort, fas
   const { name, fast: hasFast } = models[model];
   if (fast && !hasFast) {
     const others = modelNames.filter((other) => models[other].fast);
-    throw new ModelChoiceError(`${name} has no fast mode. Only ${others.map((other) => models[other].name).join(" and ")} has it (${others.join(", ")}).`);
+    throw new ModelChoiceError(`${name} has no fast mode. Only ${others.map((other) => models[other].name).join(" and ")} have it (${others.join(", ")}).`);
   }
   const kept = model === base.model ? base : { effort: defaultChoice.effort, fast: false };
   return { model, effort: effort ?? kept.effort, fast: fast ?? kept.fast };
