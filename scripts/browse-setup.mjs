@@ -1,11 +1,10 @@
 // Watches machines being set up in production, as the e2e user: two new threads, one that is canceled meanwhile, and a dev
 // server on Fargate. What the page says is compared with the steps in the database and with the MCP tool status. It fails
 // if they differ, and says what it could not look at. Its log has no token, no cookie and no id of a thread.
-import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { borrowBot, call, E2E, E2E_ID, e2eToken, FINAL, ORIGIN, pause, query, REPOSITORY, signInAs } from "./production.mjs";
+import { call, E2E, E2E_ID, e2eToken, FINAL, issue, ORIGIN, pause, query, REPOSITORY, revoke, signInAs } from "./production.mjs";
 
 // Playwright is a tool of the runner, found through NODE_PATH, and not a dependency of anvil.
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
@@ -30,6 +29,8 @@ const QUIET_MS = Number(process.env.QUIET_S ?? 75) * 1000;
 const ESTIMATED = "Estimated from earlier starts";
 const PROMPT = "Reply only with the word ready. Use no tools.";
 const ON = ["building", "starting", "running"];
+// It starts the threads, because status shows a bot only its own.
+const BOT = "setup-check";
 
 const checks = [];
 const problems = [];
@@ -54,7 +55,7 @@ const headers = { Cookie: cookies.map(({ name, value }) => `${name}=${value}`).j
 
 async function post(address, body) {
   const response = await fetch(`${ORIGIN}${address}`, { method: "POST", headers, body: JSON.stringify(body) });
-  if (!response.ok) throw new Error(`anvil answered ${response.status} to ${body.action ?? "a new thread"}`);
+  if (!response.ok) throw new Error(`anvil answered ${response.status} to ${body.action}`);
 }
 
 const PROJECT = `(select id from public.projects where owner_id = ${E2E_ID} and repository = :'repository' limit 1)`;
@@ -80,6 +81,20 @@ const open = async (browser, address) => {
   await page.goto(`${ORIGIN}${address}`, { waitUntil: "commit" });
   return page;
 };
+
+// A button is there before React took over the page, and a click until then does nothing.
+async function press(page, button) {
+  await button.waitFor({ timeout: 30_000 });
+  await page.waitForFunction(
+    () => {
+      const root = Object.keys(document).find((key) => key.startsWith("__reactContainer$"));
+      return root !== undefined && !document[root].stateNode.current.memoizedState.isDehydrated;
+    },
+    null,
+    { timeout: 30_000 },
+  );
+  await button.click({ timeout: 30_000 });
+}
 
 // What a person reads in the steps, also while they are closed.
 const shownOn = (page) =>
@@ -174,8 +189,8 @@ async function compare(page, name, stored) {
   return again;
 }
 
-async function compareWithMcp(name, id, shown, bot) {
-  const { setup } = (await call("status", { thread_id: id }, bot.token)).threads[0];
+async function compareWithMcp(name, id, shown) {
+  const { setup } = (await call("status", { thread_id: id })).threads[0];
   evidence.starts[name].mcp = setup;
   const told = setup?.steps.map(({ name: label, state }) => `${label}: ${state}`).join(", ");
   const read = shown.steps.map(({ label, state }) => `${label}: ${state === "Not reached" ? "pending" : state.toLowerCase()}`).join(", ");
@@ -195,19 +210,14 @@ async function endOf(name, stored) {
 }
 
 const inOrder = ({ steps }) => steps.every(({ beganAt, endedAt }) => !endedAt || Date.parse(endedAt) >= Date.parse(beganAt));
-const threads = [];
 const stateOf = (id) => query("select state from public.threads where id = :'id';", { id });
 
 async function startThread(browser) {
-  const id = `thr_${randomUUID().replaceAll("-", "")}`;
-  const projectId = await query(`select ${PROJECT};`, about);
-  if (!projectId) throw new Error(`The e2e user has no project for ${REPOSITORY}`);
-  threads.push(id);
-  await post("/api/threads", { id, message: PROMPT, projectId, model: "sonnet", attachments: [] });
+  const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT, model: "sonnet" });
   return { id, page: await open(browser, `/threads/${id}`), stored: () => storedOf("s.thread_id = :'id'", { id }) };
 }
 
-async function watchThread(browser, bot, name, needsEstimate) {
+async function watchThread(browser, name, needsEstimate) {
   const { id, page, stored } = await startThread(browser);
   const guesses = [];
   const seen = await follow(page, name, {
@@ -215,7 +225,7 @@ async function watchThread(browser, bot, name, needsEstimate) {
     within: THREAD_MS,
     isOver: async () => FINAL.includes(await stateOf(id)),
     async onChange({ goesOn }) {
-      const { setup } = goesOn ? (await call("status", { thread_id: id }, bot.token)).threads[0] : {};
+      const { setup } = goesOn ? (await call("status", { thread_id: id })).threads[0] : {};
       guesses.push(...(setup?.steps.filter(({ estimated }) => estimated) ?? []).map(({ name: label, state, usual_ms: ms }) => ({ label, state, ms })));
     },
   });
@@ -230,7 +240,7 @@ async function watchThread(browser, bot, name, needsEstimate) {
     check(`${name}: MCP marks it as estimated, and never for a step that is over`, guesses.length > 0 && guesses.every(({ state, ms }) => state === "running" && ms !== null));
   }
   const shown = await compare(page, name, stored);
-  if (shown) await compareWithMcp(name, id, shown, bot);
+  if (shown) await compareWithMcp(name, id, shown);
   await page.context().close();
 }
 
@@ -244,7 +254,7 @@ async function quiet(stored) {
 }
 
 // A failure that touches nobody else: this thread is canceled as soon as its machine starts.
-async function watchCancel(browser, bot) {
+async function watchCancel(browser) {
   const name = "canceled";
   const { id, page, stored } = await startThread(browser);
   let asked = false;
@@ -269,7 +279,7 @@ async function watchCancel(browser, bot) {
   const failed = shown?.steps.filter(({ state }) => state === "Failed") ?? [];
   check(`${name}: the page names the step that failed and why`, failed.length > 0 && failed.every(({ says }) => says.length > 0) && failed.some(({ label }) => shown.title.includes(label)), `${shown?.title}. ${failed.map(({ label, says }) => `${label}: ${says.join(" ")}`).join("; ")}`);
   if (shown) {
-    const setup = await compareWithMcp(name, id, shown, bot);
+    const setup = await compareWithMcp(name, id, shown);
     check(`${name}: MCP says why too`, setup?.steps.some(({ state, failure }) => state === "failed" && failure));
   }
   await page.context().close();
@@ -312,7 +322,7 @@ async function watchServer(browser) {
   const page = await open(browser, SETTINGS);
   const start = page.getByRole("button", { name: /^Start: / });
   if (!(await start.first().waitFor({ timeout: 30_000 }).then(() => true, () => false))) return void unseen.push("Fargate: Settings offers no dev server to start");
-  await start.first().click();
+  await press(page, start.first());
   const confirm = page.getByRole("dialog").getByRole("button", { name: "Start", exact: true });
   await confirm.waitFor({ timeout: 30_000 });
   asked = { page, before, from: Date.now() };
@@ -339,6 +349,11 @@ async function watchServer(browser) {
 
 // Threads are never deleted. Canceling ends the work, and anvil destroys the machine of an ended thread by itself.
 async function cleanUp() {
+  // Asked of the database, so that one whose answer was lost, or that a killed check left, is among them.
+  const threads = (await query(
+    `select id from public.threads where settled_at is null and client_id = (select id from public.clients where name = :'bot' and owner_id = ${E2E_ID});`,
+    { bot: BOT, e2e: E2E },
+  )).split("\n").filter(Boolean);
   for (const id of threads) {
     const state = await stateOf(id);
     if (state && !FINAL.includes(state)) await attempt("Canceling a thread", () => post(`/api/threads/${id}`, { action: "cancel" }));
@@ -365,7 +380,7 @@ async function stopServer(browser) {
     if (Date.now() - from > OFF_MS) throw new Error("The dev server is still on");
     const page = await open(browser, SETTINGS);
     const stop = page.getByRole("button", { name: /^Stop: / }).first();
-    await stop.click({ timeout: 30_000 }).catch(() => {});
+    await press(page, stop).catch(() => {});
     // The page says so once AWS did it.
     await stop.waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await page.context().close();
@@ -374,20 +389,19 @@ async function stopServer(browser) {
 }
 
 const browser = await chromium.launch();
-let bot;
 try {
-  bot = await borrowBot("setup");
-  await attempt("The first thread", () => watchThread(browser, bot, "first", false));
+  issue(BOT);
+  await attempt("The first thread", () => watchThread(browser, "first", false));
   // The first one is its history.
-  await attempt("The second thread", () => watchThread(browser, bot, "second", true));
-  await attempt("The canceled thread", () => watchCancel(browser, bot));
+  await attempt("The second thread", () => watchThread(browser, "second", true));
+  await attempt("The canceled thread", () => watchCancel(browser));
   await attempt("The dev server", () => watchServer(browser));
 } catch (error) {
   problems.push(reason(error));
 } finally {
   await attempt("Stopping the dev server", () => stopServer(browser));
   await attempt("Cleaning up", cleanUp);
-  if (bot) await attempt("Removing the temporary bot", bot.remove);
+  await attempt("Revoking the token of the bot", async () => revoke(BOT));
   await browser.close();
 }
 

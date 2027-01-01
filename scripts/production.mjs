@@ -44,25 +44,26 @@ const { token, hash, hint } = newToken();
 console.log(`::add-mask::${token}`);
 
 // The owner can have a bot with the same name, so the one of the e2e user is asked for by its owner.
-export const revoke = () =>
+export const revoke = (bot = BOT) =>
   sql(
     `update public.client_tokens set revoked_at = clock_timestamp()
      where revoked_at is null and client_id in (select id from public.clients where name = :'bot' and owner_id = ${E2E_ID});`,
-    { bot: BOT, e2e: E2E },
+    { bot, e2e: E2E },
   );
 
-export function issue() {
+// A bot has one token without a name at a time, so checks that run side by side each have a bot of their own.
+export function issue(bot = BOT) {
   sql(
     `insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e'
      on conflict (owner_id, name) do update set is_test = true;`,
-    { bot: BOT, e2e: E2E },
+    { bot, e2e: E2E },
   );
-  revoke();
+  revoke(bot);
   sql(
     `insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from public.clients
      where name = :'bot' and owner_id = ${E2E_ID};`,
-    { bot: BOT, e2e: E2E, hash, hint },
+    { bot, e2e: E2E, hash, hint },
   );
 }
 

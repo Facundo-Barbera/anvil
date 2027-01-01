@@ -51,7 +51,7 @@ It fails if it cannot sign in, if a call was not answered as the e2e user, if th
 
 The job `setup` runs `scripts/browse-setup.mjs` as the e2e user. It starts three threads with Sonnet, one after the other, and looks at the page of each from the first second: the second one has the first as its history, and the third is canceled as soon as its machine starts, which is a failure that touches nobody else. Then it starts the dev server of the project on Fargate, if the admin has that switched on.
 
-- **What it compares:** the steps on the page, those in `setup_steps`, and those in the MCP tool `status`, which it asks as a bot `setup-…` that it deletes at the end. At the end of a start they have to be the same, also after a reload.
+- **What it compares:** the steps on the page, those in `setup_steps`, and those in the MCP tool `status`, which it asks as the bot `setup-check`. That bot starts the threads, because `status` shows a bot only its own, and its token lasts for that run only. At the end of a start they have to be the same, also after a reload.
 - **What it needs to see:** steps that change while the page is open, a median that says it is an estimate, and for the canceled thread the step that failed and why.
 - **What it keeps:** the artifact `setup-evidence` has each change with its time in `setup.json`, and pictures at 1440 and 393 in light and dark, at the first estimate, while the machine works and at the end. The pictures show threads of the e2e user.
 
