@@ -22,7 +22,7 @@ import { READS_GITHUB } from "@/lib/plans/flow";
 import { passingReason } from "@/lib/passing";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
-import { agentArgs, CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
+import { agentArgs, changedChoiceOf, CHOICE, choiceArgs } from "@/lib/threads/choice";
 import { deliverDue } from "@/lib/webhooks/deliver";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { startRun, versionOf } from "./stored";
@@ -175,7 +175,7 @@ function hostFor(run: RecipeRun, project: Project, repositories: RepositoryAcces
   // What the step names wins. A thread that goes on keeps what it has where the step names nothing.
   async function choiceFor(wanted: WantedModel, continued?: string) {
     if (!continued) return chooseModel(ofRun, wanted);
-    return wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), continued), wanted) : null;
+    return changedChoiceOf(adminClient(), continued, wanted);
   }
   return {
     github: (permissions) => gitHubOfScript(gitHubFor(run, project, repositories, permissions)),

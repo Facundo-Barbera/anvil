@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { shell, toFile, writeAs } from "../lifecycle/index.js";
 import { commandEnvironment, type AgentUser } from "./environment.js";
+import type { KeyRelay } from "./opencode-relay.js";
 
 export const OPENCODE = "/opt/opencode/opencode";
 const INSTALL = fileURLToPath(new URL("../../scripts/opencode.sh", import.meta.url));
@@ -53,22 +54,23 @@ export async function prepareOpenCode(user: AgentUser, instructions: string) {
   await writeAs(asAgent(user), instructionsOf(user), instructions);
 }
 
-type Start = { user: AgentUser; key: string | null; desktop: boolean; repository: string | null; secretsFile: string | null; planning: boolean };
+// The relay has the key of the account. Without one there is none.
+type Start = { user: AgentUser; relay: KeyRelay | null; desktop: boolean; repository: string | null; secretsFile: string | null; planning: boolean };
 
-const deny = (action: string, resource = "*") => ({ action, resource, effect: "deny" });
+const deny = (action: string) => ({ action, resource: "*", effect: "deny" });
 
-export function openCodeEnvironment({ user, key, desktop, repository, secretsFile, planning }: Start): Record<string, string> {
+export function openCodeEnvironment({ user, relay, desktop, repository, secretsFile, planning }: Start): Record<string, string> {
   const home = homeOf(user);
   const settings = {
     permissions: [
       { action: "*", resource: "*", effect: "allow" },
-      // The key is in the environment of the process.
-      deny("external_directory", "/proc/*"),
-      deny("*", "/proc/*"),
       // Nobody answers a question. OpenCode ends a turn before its helpers do, and hides the tools of anvil behind execute.
       deny("question"),
       deny("subagent"),
       deny("execute"),
+      // Their models are at other addresses than those of the relay, which would not pass the key on.
+      deny("generate_*"),
+      deny("classify"),
       // What these start ends with the machine, and nobody sees it.
       deny("automation_*"),
       deny("opencode_session_*"),
@@ -79,6 +81,7 @@ export function openCodeEnvironment({ user, key, desktop, repository, secretsFil
     share: "disabled",
     shell: SHELL,
     instructions: [instructionsOf(user)],
+    ...(relay ? { providers: { opencode: { settings: { baseURL: relay.url } } } } : {}),
   };
   return {
     ...commandEnvironment(user, desktop, repository),
@@ -88,7 +91,7 @@ export function openCodeEnvironment({ user, key, desktop, repository, secretsFil
     XDG_CACHE_HOME: path.join(home, "cache"),
     OPENCODE_CONFIG_CONTENT: JSON.stringify(settings),
     OPENCODE_DISABLE_PROJECT_CONFIG: "1",
-    ...(key ? { OPENCODE_API_KEY: key } : {}),
+    ...(relay ? { OPENCODE_API_KEY: relay.token } : {}),
     ...(secretsFile ? { ANVIL_BEFORE_COMMAND: secretsFile } : {}),
   };
 }

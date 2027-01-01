@@ -12,7 +12,7 @@ import { graphOf } from "@/lib/recipes/steps";
 import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "@/lib/recipes/stored";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
-import { choiceOf } from "@/lib/threads/choice";
+import { changedChoice, choiceOf } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
 import { changeModels, flowName, flowSource, type StepModels } from "./flow";
 import { readPlan } from "./store";
@@ -109,7 +109,7 @@ export async function prepareFlow(
   if (!project?.repository) throw new RecipeError("invalid_input", "The project of this plan has no repository, so a flow has nowhere to work.");
 
   // Without another choice it works with the one of the thread, which is what was chosen when the plan was approved.
-  const choice = chooseModel(choiceOf(thread), asked);
+  const choice = changedChoice(thread, asked) ?? choiceOf(thread);
   // The flow works with the account of the project, which can be another one than that of the thread.
   const noCredits = accountOf(await listClaudeAccounts(owner.id), project.name)?.no_usage_credits === true;
   if (noCredits) choice.fast = false;

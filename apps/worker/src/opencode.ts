@@ -10,6 +10,7 @@ import { TOOL_SERVER } from "./managed-settings.js";
 import type { ModelCallLog } from "./model-calls.js";
 import { openCodeEvents } from "./opencode-events.js";
 import { installOpenCode, OPENCODE, openCodeEnvironment, prepareOpenCode } from "./opencode-home.js";
+import { serveKey } from "./opencode-relay.js";
 import { NOTHING_LEFT, type AgentRuntime, type Work, type Worked } from "./runtime.js";
 import type { ThreadSession } from "./session.js";
 
@@ -116,10 +117,11 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
     await prepareOpenCode(user, instructions);
     signal.throwIfAborted();
 
+    const relay = key ? await serveKey(key) : null;
     const events = openCodeEvents(observe);
     const child = spawn("choom", [...FIRST_TO_END, ...OWN_PROCESSES, OPENCODE, "acp"], {
       cwd: user.workspace,
-      env: openCodeEnvironment({ user, key, desktop, repository, secretsFile, planning }) as NodeJS.ProcessEnv,
+      env: openCodeEnvironment({ user, relay, desktop, repository, secretsFile, planning }) as NodeJS.ProcessEnv,
       uid: user.uid,
       gid: user.gid,
       stdio: ["pipe", "pipe", "pipe"],
@@ -342,6 +344,7 @@ export function openCodeRuntime({ user, key, model, desktop, repository, secrets
         waiting.abort();
         child.kill("SIGKILL");
       }
+      relay?.close();
     }
   }
 }

@@ -1,6 +1,6 @@
-import { agentNames, chooseModel, ModelChoiceError } from "@anvil/protocol";
+import { chooseModel, ModelChoiceError } from "@anvil/protocol";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
-import { agentArgs, CHOICE, changedChoice, choiceArgs, choiceOf, choiceOfProject, wantsModel } from "./choice";
+import { agentArgs, CHOICE, changedChoice, choiceArgs, choiceOfProject } from "./choice";
 import type {
   Actor,
   Caller,
@@ -117,16 +117,13 @@ export function createThreadCore(client: SupabaseClient) {
 
     async send(threadId: string, input: NewMessage, sender: Caller): Promise<SentMessage> {
       const thread = await getFree(threadId, sender);
-      const isClaude = thread.agent === "claude";
-      if (isClaude ? input.agent_model : wantsModel(input)) {
-        throw new ModelChoiceError(`This thread works with ${agentNames[thread.agent]}, and it keeps its agent. Name its model with ${isClaude ? "model" : "agent_model"}.`);
-      }
+      if (thread.agent === "claude" && input.agent_model) throw new ModelChoiceError("This thread works with Claude, and it keeps its agent. Name its model with model.");
       const { data, error } = await client.rpc("send_message", {
         p_thread_id: threadId,
         p_message: input.message,
         p_actor_kind: sender.kind,
         p_actor_id: sender.kind === "bot" ? sender.id : null,
-        ...choiceArgs(isClaude ? changedChoice(choiceOf(thread), input) : null),
+        ...choiceArgs(changedChoice(thread, input)),
         p_agent_model: input.agent_model ?? null,
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,

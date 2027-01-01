@@ -1,9 +1,9 @@
 import "server-only";
-import { chooseModel, type WantedModel } from "@anvil/protocol";
+import type { WantedModel } from "@anvil/protocol";
 import { WHOLE_PLAN, type PlanComment } from "@/lib/plans/outline";
 import { readPlan } from "@/lib/plans/store";
 import { adminClient } from "@/lib/supabase/admin";
-import { choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
+import { changedChoiceOf, choiceArgs } from "@/lib/threads/choice";
 import { ThreadError } from "@/lib/threads/core";
 import { threadCore } from "@/lib/threads/server";
 import type { ThreadState } from "@/lib/threads/types";
@@ -72,7 +72,7 @@ export async function decidePlan(input: Decision): Promise<DecisionResult> {
 
   const bot = input.actor.kind === "bot" ? input.actor.bot : null;
   const wanted = input.decision === "approved" ? (input.wanted ?? {}) : {};
-  const choice = wantsModel(wanted) ? chooseModel(await choiceOfThread(adminClient(), input.threadId), wanted) : null;
+  const choice = await changedChoiceOf(adminClient(), input.threadId, wanted);
   const { data, error } = await adminClient().rpc("decide_plan", {
     p_client_id: bot?.id ?? null,
     p_client_name: bot?.name ?? null,
