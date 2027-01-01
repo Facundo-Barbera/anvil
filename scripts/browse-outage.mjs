@@ -1,11 +1,12 @@
 // What a person sees when the database fails after their session was checked. It builds anvil and serves it on this machine
-// with a stand-in for Supabase that can fail, so it touches nothing of production and anvil has no switch for failures.
+// with stand-ins for the sign-in service and the database that can fail, so it touches nothing of production and anvil has no switch for failures.
 // Run it with: node scripts/browse-outage.mjs [folder for the screenshots]. See docs/e2e.md.
 import { execFileSync, spawn } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createServer as listen } from "node:net";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { text as readText } from "node:stream/consumers";
@@ -16,8 +17,9 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "p
 const FOLDER = process.argv[2] ?? "artifacts/outage";
 const ROOT = path.join(import.meta.dirname, "..");
 const WEB = path.join(ROOT, "apps/web");
-const DATABASE_PORT = 54399;
-const DATABASE = `http://127.0.0.1:${DATABASE_PORT}`;
+const SIGN_IN_PORT = 54399;
+const SIGN_IN = `http://127.0.0.1:${SIGN_IN_PORT}`;
+const DATABASE_PORT = 54398;
 const SITE_PORT = 3199;
 const SITE = `http://localhost:${SITE_PORT}`;
 const COOKIE = "sb-127-auth-token";
@@ -41,7 +43,7 @@ function check(name, passed, found = "") {
 }
 const isSeen = (locator, timeout = 20_000) => locator.first().waitFor({ timeout }).then(() => true, () => false);
 
-// The stand-in: the sign-in service, and as much of the database as the pages ask for.
+// The stand-ins: the sign-in service, and as much of the database as the pages ask for.
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const coded = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -49,7 +51,7 @@ const coded = (value) => Buffer.from(JSON.stringify(value)).toString("base64url"
 function session(person, lasts = 3600) {
   const now = Math.floor(Date.now() / 1000);
   const email = `${person}@anvil.test`;
-  const claims = { iss: `${DATABASE}/auth/v1`, sub: person, aud: "authenticated", role: "authenticated", email, iat: now, exp: now + lasts, session_id: randomUUID(), amr: [{ method: "otp", timestamp: now }] };
+  const claims = { iss: `${SIGN_IN}/auth/v1`, sub: person, aud: "authenticated", role: "authenticated", email, iat: now, exp: now + lasts, session_id: randomUUID(), amr: [{ method: "otp", timestamp: now }] };
   const body = `${coded({ alg: "ES256", typ: "JWT", kid: "stand-in" })}.${coded(claims)}`;
   const signature = sign("sha256", Buffer.from(body), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
   return { access_token: `${body}.${signature}`, token_type: "bearer", expires_in: lasts, expires_at: now + lasts, refresh_token: randomUUID(), user: { id: person, email, aud: "authenticated", created_at: new Date().toISOString() } };
@@ -61,58 +63,108 @@ const answers = {
   "/auth/v1/health": {},
   "/auth/v1/otp": {},
   "/auth/v1/.well-known/jwks.json": { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stand-in", alg: "ES256", use: "sig", key_ops: ["verify"] }] },
-  "/rest/v1/rpc/claim_sign_in_attempt": true,
-  "/rest/v1/rpc/me": [{ is_test: true }],
-  "/rest/v1/rpc/threads_mark": "1",
-  "/rest/v1/rpc/runs_mark": "1",
-  "/rest/v1/rpc/new_machine_seconds": 60,
-  "/rest/v1/rpc/list_plans": { plans: [], page: 0, total: 0, every: 0, archived: 0, since: null, states: {}, projects: [], authors: [] },
-  "/rest/v1/rpc/environment_hours": { builds: 0, hours: 0 },
-  "/rest/v1/rpc/dev_server_hours": { starts: 0, hours: 0, cpu_hours: 0, builds: 0, build_hours: 0 },
-  "/rest/v1/rpc/machines_of_month": { machines: [], page: 0, total: { ...costs, machines: 0 }, askers: [], uses: [], claude: [], models: [], files: { bytes: 0, usd: 0 }, notices: [], since: null },
-  "/rest/v1/dev_server_switch": [{ is_on: true }],
-  "/rest/v1/projects": [{ id: PROJECT, name: "example", repository: "example/example", deliver_to_default: false, model: null, effort: null, fast: null }],
-  "/rest/v1/people": [{ github_login: null, notice_email: null, settle_after_days: 7 }],
-  "/rest/v1/machines": [{ id: MACHINE, thread_id: THREAD, state: "running", thread: { title: "Example" } }],
 };
+// The rows for the first of these that is in the words of a question, and none for any other.
+const value = (answer) => [{ answer }];
+const month = { machines: [], page: 0, total: { ...costs, machines: 0 }, askers: [], uses: [], claude: [], models: [], files: { bytes: 0, usd: 0 }, notices: [], since: null, environments: { builds: 0, hours: 0 }, servers: { starts: 0, hours: 0, cpu_hours: 0, builds: 0, build_hours: 0 } };
+const rowsOf = [
+  [/claim_sign_in_attempt/, value(true)],
+  [/select is_test, github_login, email from people/, [{ is_test: true, github_login: null, email: "somebody@anvil.test" }]],
+  [/threads_mark|runs_mark/, value("1")],
+  [/new_machine_seconds/, value(60)],
+  [/list_plans/, value({ plans: [], page: 0, total: 0, every: 0, archived: 0, since: null, states: {}, projects: [], authors: [] })],
+  [/machines_of_month/, value(month)],
+  [/public\.look\(/, value({})],
+  [/public\.\w+\(/, value([])],
+  [/from dev_server_switch/, [{ is_on: true }]],
+  [/select notice_email from people/, [{ notice_email: null }]],
+  [/select is_admin from people/, [{ is_admin: false }]],
+  [/from machines m join threads/, [{ thread_id: THREAD, thread: { title: "Example" } }]],
+  [/^\s*select id, name, repository, deliver_to_default, model, effort, fast from projects/, [{ id: PROJECT, name: "example", repository: "example/example", deliver_to_default: false, model: null, effort: null, fast: null }]],
+];
 
 // Everything that is asked once it is known whose session it is.
-const AFTER_SESSION = /^(?!\/auth\/|\/rest\/v1\/rpc\/me$)/;
+const AFTER_SESSION = /^(?!\s*select is_test, github_login, email from people)/;
 // How the database fails for a person, and which questions do. Each person has their own, so the checks run side by side.
 const outages = new Map();
 const PERSON = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-9999-[0-9a-f]{12}/;
 const newPerson = () => randomUUID().replace(/-[0-9a-f]{4}-(?=[0-9a-f]{12}$)/, "-9999-");
 
-// A question names the person, or comes with their token.
-function personOf({ url, headers }) {
-  const [, claims = ""] = (headers.authorization ?? "").split(".");
-  return (PERSON.exec(decodeURIComponent(url)) ?? PERSON.exec(Buffer.from(claims, "base64url").toString()))?.[0];
-}
-
-const database = createServer(async (request, response) => {
+const signIn = createServer(async (request, response) => {
   const body = await readText(request).catch(() => "");
-  const { pathname } = new URL(request.url, DATABASE);
+  const { pathname } = new URL(request.url, SIGN_IN);
   const send = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  const outage = outages.get(personOf(request));
-  if (outage?.of.test(pathname)) {
-    outage.failed += 1;
-    if (outage.how === "breaks") return request.socket.destroy();
-    if (outage.how === "hangs") return undefined;
-    // The answer begins well and its rest is lost.
-    if (outage.how === "cuts") {
-      response.writeHead(200, { "Content-Type": "application/json", "Content-Length": 1000 });
-      return response.write(`[{"name":"${INTERNAL}`, () => request.socket.destroy());
-    }
-    // What stands before the database answers in its place.
-    if (outage.how === "garbles") return response.writeHead(200, { "Content-Type": "text/html" }).end(`<h1>${INTERNAL}</h1>`);
-    return send(503, { code: "57P03", message: INTERNAL, details: INTERNAL, hint: null });
-  }
   if (pathname === "/auth/v1/verify") return send(200, session(PERSON.exec(body)[0]));
   // A session that ended cannot be renewed here.
   if (pathname === "/auth/v1/token") return send(400, { code: "refresh_token_not_found", message: "Invalid Refresh Token" });
-  const value = answers[pathname] ?? [];
-  const single = request.headers.accept?.includes("vnd.pgrst.object");
-  return send(200, single && Array.isArray(value) ? (value[0] ?? null) : value);
+  return send(200, answers[pathname] ?? {});
+});
+
+// As much of the protocol of Postgres as one question at a time needs: a letter, the length, and the rest.
+const text = (value) => Buffer.concat([Buffer.from(String(value)), Buffer.from([0])]);
+const number = (value, bytes) => {
+  const buffer = Buffer.alloc(bytes);
+  buffer.writeIntBE(value, 0, bytes);
+  return buffer;
+};
+const message = (letter, ...parts) => {
+  const body = Buffer.concat(parts);
+  return Buffer.concat([Buffer.from(letter), number(body.length + 4, 4), body]);
+};
+const IDLE = message("Z", Buffer.from("I"));
+// The numbers that Postgres has for the types.
+const typeOf = (value) => (typeof value === "boolean" ? 16 : typeof value === "number" ? 23 : typeof value === "string" ? 25 : 114);
+const written = (value) => (typeof value === "string" ? value : typeof value === "boolean" ? (value ? "t" : "f") : JSON.stringify(value));
+
+function table(rows) {
+  const names = Object.keys(rows[0] ?? { answer: null });
+  const columns = names.map((name) => Buffer.concat([text(name), number(0, 4), number(0, 2), number(rows[0] ? typeOf(rows[0][name]) : 25, 4), number(-1, 2), number(-1, 4), number(0, 2)]));
+  const cells = (row) => names.map((name) => (row[name] === null ? number(-1, 4) : Buffer.concat([number(Buffer.byteLength(written(row[name])), 4), Buffer.from(written(row[name]))])));
+  return [message("T", number(names.length, 2), ...columns), ...rows.map((row) => message("D", number(names.length, 2), ...cells(row))), message("C", text(`SELECT ${rows.length}`))];
+}
+
+// A question names the person among its values.
+const database = listen((socket) => {
+  let waiting = Buffer.alloc(0);
+  let isNew = true;
+  let asked = "";
+  let values = "";
+  socket.on("error", () => {});
+  socket.on("data", (data) => {
+    waiting = Buffer.concat([waiting, data]);
+    for (;;) {
+      const start = isNew ? 0 : 1;
+      if (waiting.length < start + 4) return;
+      const end = start + waiting.readInt32BE(start);
+      if (waiting.length < end) return;
+      const [letter, body] = [isNew ? "" : String.fromCharCode(waiting[0]), waiting.subarray(start + 4, end)];
+      waiting = waiting.subarray(end);
+      if (isNew) socket.write(Buffer.concat([message("R", number(0, 4)), IDLE]));
+      isNew = false;
+      if (letter === "P") asked = body.toString().split("\0")[1];
+      if (letter === "B") values = body.toString();
+      if (letter === "S") reply([message("1"), message("2")]);
+      // One without values comes in one piece.
+      if (letter === "Q") [asked, values] = [body.toString(), ""];
+      if (letter === "Q") reply([]);
+      if (letter === "X") socket.end();
+    }
+  });
+  function reply(begun) {
+    const outage = outages.get(PERSON.exec(values)?.[0]);
+    if (outage?.of.test(asked)) {
+      outage.failed += 1;
+      if (outage.how === "breaks") return socket.destroy();
+      if (outage.how === "hangs") return undefined;
+      // The answer begins well and its rest is lost.
+      if (outage.how === "cuts") return socket.write(Buffer.concat([...begun, ...table([{ answer: INTERNAL }]).slice(0, 1)]), () => socket.destroy());
+      // What stands before the database answers in its place.
+      if (outage.how === "garbles") return socket.end(`<h1>${INTERNAL}</h1>`);
+      return socket.write(Buffer.concat([message("E", Buffer.from("SFATAL\0C57P03\0"), text(`M${INTERNAL}`), text(`D${INTERNAL}`), Buffer.from([0])), IDLE]));
+    }
+    const rows = rowsOf.find(([words]) => words.test(asked))?.[1] ?? [];
+    return socket.write(Buffer.concat([...begun, ...table(rows), IDLE]));
+  }
 });
 
 // Nothing of this machine reaches the copy, so that it cannot know the real database or any other service.
@@ -122,9 +174,12 @@ const environment = {
   TMPDIR: process.env.TMPDIR ?? "/tmp",
   NEXT_TELEMETRY_DISABLED: "1",
   TURBO_TELEMETRY_DISABLED: "1",
-  NEXT_PUBLIC_SUPABASE_URL: DATABASE,
+  // The container on AWS gets settings from there before it answers, and this one has them all here.
+  VERCEL: "1",
+  NEXT_PUBLIC_SUPABASE_URL: SIGN_IN,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "stand-in",
   SUPABASE_SECRET_KEY: "stand-in-secret",
+  DATABASE_URL: `postgresql://anvil:stand-in-secret@127.0.0.1:${DATABASE_PORT}/anvil`,
 };
 
 async function serve() {
@@ -149,18 +204,18 @@ const PAGES = {
   threads: { at: "/threads", shows: "textarea", own: /claude_accounts_of/ },
   plans: { at: "/plans", shows: "h1:has-text('Plans')", own: /list_plans/ },
   "new-plan": { at: "/plans/new", shows: "h1:has-text('New plan')" },
-  plan: { at: `/plans/${THREAD}`, shows: "h2:has-text('Page not found')", own: /plan_versions|\/plans$|decisions/ },
+  plan: { at: `/plans/${THREAD}`, shows: "h2:has-text('Page not found')", own: /from threads t\s+left join clients/ },
   machines: { at: "/machines", shows: "h1:has-text('Machines')", own: /machines_of_month/ },
-  desktop: { at: `/machines/${MACHINE}/desktop`, shows: "h1:has-text('Desktop: Example')", own: /rest\/v1\/machines$/ },
-  settings: { at: "/settings", shows: "h1:has-text('General')", own: /rest\/v1\/people$/ },
-  "write-access": { at: "/settings/write", shows: "h1:has-text('Projects and write access')", own: /repository_write_grants/ },
-  secrets: { at: "/settings/secrets", shows: "h1:has-text('Secrets')", own: /rest\/v1\/secrets$/ },
-  servers: { at: "/settings/servers", shows: "h1:has-text('Dev servers')", own: /rpc\/dev_servers_of/ },
-  flows: { at: "/flows", shows: "h2:has-text('No runs yet')", data: /rpc\/runs_mark|recipe_runs/ },
-  flow: { at: `/flows/run_${"0".repeat(32)}`, shows: "h2:has-text('There is no flow here')", data: /recipe_runs/ },
-  thread: { at: `/threads/${THREAD}`, shows: "h2:has-text('There is no thread here')", data: /rest\/v1\/threads$/ },
+  desktop: { at: `/machines/${MACHINE}/desktop`, shows: "h1:has-text('Desktop: Example')", own: /from machines m join threads/ },
+  settings: { at: "/settings", shows: "h1:has-text('General')", own: /select notice_email from people/ },
+  "write-access": { at: "/settings/write", shows: "h1:has-text('Projects and write access')", own: /from repository_write_grants/ },
+  secrets: { at: "/settings/secrets", shows: "h1:has-text('Secrets')", own: /from secrets s/ },
+  servers: { at: "/settings/servers", shows: "h1:has-text('Dev servers')", own: /dev_servers_of/ },
+  flows: { at: "/flows", shows: "h2:has-text('No runs yet')", data: /runs_mark|from recipe_runs r/ },
+  flow: { at: `/flows/run_${"0".repeat(32)}`, shows: "h2:has-text('There is no flow here')", data: /from recipe_runs r/ },
+  thread: { at: `/threads/${THREAD}`, shows: "h2:has-text('There is no thread here')", data: /view_mark\(t\)/ },
   // It has a layout of its own, which asks the database nothing.
-  passkeys: { at: "/passkey", shows: "h1:has-text('Your passkeys')", own: /rest\/v1\/people$/, alone: true },
+  passkeys: { at: "/passkey", shows: "h1:has-text('Your passkeys')", alone: true },
 };
 
 const errorPage = (page) => page.getByRole("alert").filter({ hasText: TITLE });
@@ -335,6 +390,7 @@ async function leadsToSignIn(browser, title, cookies) {
 
 mkdirSync(FOLDER, { recursive: true });
 execFileSync("npx", ["turbo", "run", "build", "--filter=web", "--output-logs=errors-only"], { cwd: ROOT, env: environment, stdio: ["ignore", "inherit", "inherit"] });
+signIn.listen(SIGN_IN_PORT, "127.0.0.1");
 database.listen(DATABASE_PORT, "127.0.0.1");
 await once(database, "listening");
 const { next, log } = await serve();
@@ -388,8 +444,10 @@ try {
 } finally {
   await browser.close();
   next.kill();
+  signIn.close();
+  signIn.closeAllConnections();
+  // Its connections ended with anvil.
   database.close();
-  database.closeAllConnections();
 }
 if (checks.includes(false)) console.log(`The end of the log of anvil:\n${log.join("").slice(-3000)}`);
 console.log(`${checks.filter(Boolean).length} of ${checks.length} passed. Screenshots in ${FOLDER}`);

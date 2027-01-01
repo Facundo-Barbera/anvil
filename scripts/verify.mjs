@@ -457,7 +457,7 @@ async function marks() {
     `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test),
        string_agg(id::text, ', ') filter (where is_test <> of_test)
      from (select t.id, t.is_test, u.email in ${TEST_PEOPLE} and t.rehearsed_recipient is null as of_test
-       from public.threads t join auth.users u on u.id = t.owner_id) as made;`,
+       from public.threads t join public.people u on u.user_id = t.owner_id) as made;`,
   ).split("|");
   publish("Threads marked as tests", `Marked: ${marked}. Tests without the mark: ${missed}. Marked, but made by someone else: ${mistaken}`);
   expect(missed === "0" && mistaken === "0", `The marks of the tests are wrong: ${wrong}`);
@@ -466,7 +466,7 @@ async function marks() {
     `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test),
        string_agg(id::text, ', ') filter (where is_test <> of_test)
      from (select r.id, r.is_test, u.email in ${TEST_PEOPLE} as of_test
-       from public.recipe_runs r join auth.users u on u.id = r.owner_id) as made;`,
+       from public.recipe_runs r join public.people u on u.user_id = r.owner_id) as made;`,
   ).split("|");
   publish("Recipe runs marked as tests", `Marked: ${tests}. Tests without the mark: ${unmarked}. Marked, but made by someone else: ${taken}`);
   expect(unmarked === "0" && taken === "0", `The marks of the recipe runs are wrong: ${wrongRuns}`);
@@ -478,7 +478,7 @@ const ownersList = () =>
     sql(
       `with listed as (
          select t.*, public.place(t) as place, public.unread(t) as unread from public.threads t
-         join auth.users u on u.id = t.owner_id where u.email not in ${TEST_PEOPLE} and public.place(t) in ('current', 'snoozed', 'settled')
+         join public.people u on u.user_id = t.owner_id where u.email not in ${TEST_PEOPLE} and public.place(t) in ('current', 'snoozed', 'settled')
        )
        select json_build_object('at', clock_timestamp(), 'all', count(*), 'current', count(*) filter (where place = 'current'),
          'snoozed', count(*) filter (where place = 'snoozed'), 'settled', count(*) filter (where place = 'settled'),
@@ -516,7 +516,7 @@ async function listAsBefore(before) {
      select coalesce((select pair from split where kind = 'thread'), '0 0'), coalesce((select pair from split where kind = 'plan'), '0 0'),
        coalesce((select pair from split where kind = 'run'), '0 0'), coalesce((select pair from split where kind = 'recipe'), '0 0'),
        (select count(*) from made where mine and listed and owner_id <> ${E2E_ID}),
-       (select count(*) from made join auth.users u on u.id = made.owner_id where not mine and listed and u.email not in ${TEST_PEOPLE});`,
+       (select count(*) from made join public.people u on u.user_id = made.owner_id where not mine and listed and u.email not in ${TEST_PEOPLE});`,
     { bot: BOT, e2e: E2E, at: before.at },
   ).split("|");
   const [ofE2e, ofOthers] = [0, 1].map((side) => [threads, plans, runs, recipes].map((pair) => Number(pair.split(" ")[side])));
@@ -538,7 +538,7 @@ async function listAsBefore(before) {
 function cleanup() {
   const [before, loose, settled, rehearsals, runs, kept] = sql(
     `with cleaned as (select min(settled_at) as at from public.threads where settled_because = 'cleanup'),
-       old as (select t.*, public.place(t) as place from public.threads t join auth.users u on u.id = t.owner_id, cleaned
+       old as (select t.*, public.place(t) as place from public.threads t join public.people u on u.user_id = t.owner_id, cleaned
          where u.email <> :'e2e' and t.created_at < cleaned.at)
      select count(*), count(*) filter (where project_id is null), count(*) filter (where place = 'settled'),
        count(*) filter (where place = 'rehearsal'), count(*) filter (where place = 'run'), count(*) filter (where place in ('current', 'snoozed')) from old;`,

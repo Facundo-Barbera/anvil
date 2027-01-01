@@ -17,26 +17,26 @@ const end = () =>
   ask(
     `update public.client_tokens set revoked_at = clock_timestamp()
      where revoked_at is null and client_id in (
-       select c.id from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name in (:'admin', :'bot'));
+       select c.id from public.clients c join public.people u on u.user_id = c.owner_id where u.email = :'e2e' and c.name in (:'admin', :'bot'));
      update public.repository_write_grants set revoked_at = clock_timestamp(), revoked_by = :'admin'
      where revoked_at is null and client_id in (
-       select c.id from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name in (:'admin', :'bot'));`,
+       select c.id from public.clients c join public.people u on u.user_id = c.owner_id where u.email = :'e2e' and c.name in (:'admin', :'bot'));`,
   );
 
 async function begin() {
   const { token, hash, hint } = newToken();
   await end();
   await ask(
-    `insert into public.clients (owner_id, name, is_test) select id, :'admin', true from auth.users where email = :'e2e'
+    `insert into public.clients (owner_id, name, is_test) select user_id, :'admin', true from public.people where email = :'e2e'
      on conflict (owner_id, name) do nothing;
      insert into public.projects (owner_id, name, repository)
-     select u.id, 'anvil', :'repository' from auth.users u
-     where u.email = :'e2e' and not exists (select 1 from public.projects where owner_id = u.id and repository = :'repository');
-     insert into public.projects (owner_id, name) select id, :'other' from auth.users where email = :'e2e'
+     select u.user_id, 'anvil', :'repository' from public.people u
+     where u.email = :'e2e' and not exists (select 1 from public.projects where owner_id = u.user_id and repository = :'repository');
+     insert into public.projects (owner_id, name) select user_id, :'other' from public.people where email = :'e2e'
      on conflict (owner_id, name) do nothing;
      insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select c.id, c.owner_id, :'hash', :'hint', now() + interval '1 hour'
-     from public.clients c join auth.users u on u.id = c.owner_id where u.email = :'e2e' and c.name = :'admin';`,
+     from public.clients c join public.people u on u.user_id = c.owner_id where u.email = :'e2e' and c.name = :'admin';`,
     { hash, hint },
   );
   return token;
@@ -46,7 +46,7 @@ const allowWrites = (client, project) =>
   ask(
     `insert into public.repository_write_grants (owner_id, project_id, client_id, granted_by, expires_at)
      select c.owner_id, p.id, c.id, :'admin', now() + interval '1 hour'
-     from public.clients c join auth.users u on u.id = c.owner_id
+     from public.clients c join public.people u on u.user_id = c.owner_id
      join public.projects p on p.owner_id = c.owner_id and :'project' in (p.name, p.repository)
      where u.email = :'e2e' and c.name = :'client';`,
     { client, project },

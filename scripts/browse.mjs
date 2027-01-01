@@ -1015,7 +1015,7 @@ async function photograph(first) {
 // was stopped before it came here.
 async function cancelWaiting() {
   const waiting = (await query(
-    "select id from public.threads where state = 'queued' and prompt like 'Browser check %' and owner_id = (select id from auth.users where email = :'e2e');",
+    "select id from public.threads where state = 'queued' and prompt like 'Browser check %' and owner_id = (select user_id from public.people where email = :'e2e');",
     { e2e: E2E },
   )).split("\n").filter(Boolean);
   for (const id of waiting) {
@@ -1028,14 +1028,14 @@ async function cancelWaiting() {
 async function cleanUp() {
   await cancelWaiting();
   await query(
-    "update public.threads set keeps_machine = false where keeps_machine and prompt like :'words' || '%' and owner_id = (select id from auth.users where email = :'e2e');",
+    "update public.threads set keeps_machine = false where keeps_machine and prompt like :'words' || '%' and owner_id = (select user_id from public.people where email = :'e2e');",
     { e2e: E2E, words: `Browser check ${nonce}` },
   );
   const started = Date.now();
   for (;;) {
     // Waiting asks the database, which costs the website nothing.
     const on = (await query(
-      `select t.id from public.machines m join public.threads t on t.id = m.thread_id join auth.users u on u.id = t.owner_id
+      `select t.id from public.machines m join public.threads t on t.id = m.thread_id join public.people u on u.user_id = t.owner_id
        where u.email = :'e2e' and m.state in ('starting', 'running')
          and (t.prompt like :'words' || '%' or t.id = any(string_to_array(:'flows', ',')));`,
       { e2e: E2E, words: `Browser check ${nonce}`, flows: [...flowThreads].join() },

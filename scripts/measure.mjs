@@ -82,7 +82,7 @@ function waysOf(cookie, bot) {
         const { result } = mcpAnswer(text);
         if (!result || result.isError || !Array.isArray(result.structuredContent?.threads)) return false;
         const user = await query(
-          `select u.email from public.client_tokens t join public.clients c on c.id = t.client_id join auth.users u on u.id = t.owner_id
+          `select u.email from public.client_tokens t join public.clients c on c.id = t.client_id join public.people u on u.user_id = t.owner_id
            where c.name = :'bot' and t.last_used_at is not null;`,
           { bot: bot.name },
         );

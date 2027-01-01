@@ -48,19 +48,17 @@ if (process.env.GITHUB_ACTIONS) console.log(`::add-mask::${token}`);
 sql("select 1;");
 store(token);
 
-// The same functions the Bots page calls, with the claims of an owner who just used their passkey.
+// The same functions the Bots page calls, as the admin and with a passkey that was used just now.
 sql(
   `begin;
-select u.id as owner, u.email from public.people p join auth.users u on u.id = p.user_id where p.is_admin \\gset
-select set_config('request.jwt.claims', json_build_object('sub', :'owner', 'email', :'email',
-  'amr', json_build_array(json_build_object('method', 'passkey', 'timestamp', extract(epoch from clock_timestamp()))))::text, true);
+select user_id as owner from public.people where is_admin \\gset
 insert into public.clients (owner_id, name) values (:'owner', :'bot') on conflict (owner_id, name) do nothing;
 select id as client from public.clients where owner_id = :'owner' and name = :'bot' \\gset
-select public.issue_client_token(:'client', :'hash', :'hint');
+select public.issue_client_token(p_owner => :'owner', p_client => :'client', p_hash => :'hash', p_hint => :'hint', p_passkey_at => clock_timestamp());
 ${
   values.write
     ? `select id as project from public.projects where owner_id = :'owner' and repository = :'repository' \\gset
-select public.grant_repository_write(:'project', :'client') where public.active_write_grant(:'project', :'client') is null;`
+select public.grant_repository_write(p_owner => :'owner', p_project => :'project', p_client => :'client', p_expires_at => null, p_passkey_at => clock_timestamp()) where public.active_write_grant(:'project', :'client') is null;`
     : ""
 }
 commit;`,

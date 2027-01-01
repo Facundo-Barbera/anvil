@@ -5,8 +5,9 @@ import { randomBytes } from "node:crypto";
 import { call, E2E, E2E_ID, e2eToken, issue, ORIGIN, pause, publish, query, revoke, signInAs } from "./production.mjs";
 
 // It took the database down twice on 2027-01-01, for everybody. So it only goes where nobody works.
-if (new URL(ORIGIN).hostname === "anvil.bixku.dev" || process.env.PGHOST?.endsWith(".supabase.com")) {
-  throw new Error("This check never runs against production. Give it SITE and PGHOST of another place");
+const { BACKEND, PGHOST } = process.env;
+if (new URL(ORIGIN).hostname === "anvil.bixku.dev" || !BACKEND || !PGHOST || PGHOST.endsWith(".supabase.com")) {
+  throw new Error("This check never runs against production. Give it SITE, BACKEND and PGHOST of another place");
 }
 
 const number = (name, otherwise) => Number(process.env[name] ?? otherwise);
@@ -106,23 +107,6 @@ select (select count(*) from public.threads where owner_id = ${E2E_ID} and title
     { e2e: E2E, recipe: RECIPE },
   );
 
-// The address and the public key of the database, from the code of the sign-in page, as a browser has them.
-async function database() {
-  const page = await (await fetch(`${ORIGIN}/sign-in`)).text();
-  for (const [, source] of page.matchAll(/src="([^"]+\.js[^"]*)"/g)) {
-    const code = await (await fetch(new URL(source, ORIGIN))).text();
-    const url = /https:\/\/[a-z]{20}\.supabase\.co/.exec(code)?.[0];
-    const key = /sb_publishable_[\w-]+/.exec(code)?.[0] ?? /eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+/.exec(code)?.[0];
-    if (url && key) return { url, key };
-  }
-  throw new Error("The code of the website does not say where the database is");
-}
-
-const tokenOf = (cookies) => {
-  const value = cookies.filter((cookie) => /^sb-.+-auth-token(\.\d+)?=/.test(cookie)).sort().map((cookie) => cookie.slice(cookie.indexOf("=") + 1)).join("");
-  return JSON.parse(Buffer.from(value.replace(/^base64-/, ""), "base64url").toString()).access_token;
-};
-
 const SOURCE = `export default {
   title: "Load check of anvil",
   description: "Waits for an answer, and does nothing else.",
@@ -135,13 +119,13 @@ const SOURCE = `export default {
 
 async function main() {
   issue(BOT);
-  const [cookies, { url, key }] = await Promise.all([signInAs(1, e2eToken()), database()]);
+  const cookies = await signInAs(1, e2eToken());
   const cookie = cookies.join("; ");
-  const session = tokenOf(cookies);
   const within = () => AbortSignal.timeout(30_000);
   const get = (path) => fetch(`${ORIGIN}${path}`, { headers: { cookie }, redirect: "manual", signal: within() });
-  const ask = (name, args, token) =>
-    fetch(`${url}/rest/v1/rpc/${name}`, { method: "POST", signal: within(), headers: { apikey: key, "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(args) });
+  // What the machines ask, at the address of the backend itself.
+  const ask = (name, args) =>
+    fetch(new URL(`/api/direct/${name}`, BACKEND), { method: "POST", signal: within(), headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
   const runs = [];
   const problems = [];
   let machines = [];
@@ -159,7 +143,7 @@ async function main() {
           every(2_000, () => timed("A machine says its progress", () => ask("worker_progress", { p_key: one.key, p_state_version: one.version, p_from: said++, p_parts: [{ type: "text", text: "One more line of the answer. ".repeat(20) }] }))),
         ];
       }),
-      ...Array.from({ length: PAGES }, () => every(5_000, () => timed("An open page asks", () => ask("look_as_me", { p_marks: true, p_thread_id: shown.id, p_turn: shown.version }, session)))),
+      ...Array.from({ length: PAGES }, () => every(5_000, () => timed("An open page asks", () => get(`/api/look?marks=true&thread=${shown.id}&turn=${shown.version}`)))),
       ...Array.from({ length: PAGES }, () => every(8_000, async () => {
         await timed("GET /threads", () => get("/threads"));
         await timed("GET /api/threads", () => get("/api/threads"));

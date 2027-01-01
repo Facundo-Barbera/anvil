@@ -379,7 +379,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     },
     // The plan is written in the database, so no machine starts for it. Everything after that is real.
     async plan(page) {
-      const direct = await query("select p.deliver_to_default from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
+      const direct = await query("select p.deliver_to_default from public.projects p join public.people u on u.user_id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
       if (direct !== "f") throw new Error("The project of the e2e user delivers to main, and this check must not");
       const thread = await make(PLAN, proposing({
         title: PLAN,

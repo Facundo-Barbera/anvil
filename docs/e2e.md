@@ -57,7 +57,7 @@ Only the owner of the database can do it, in the SQL editor of Supabase. The pub
 
 ```sql
 update public.projects set rehearses_access_loss = true, access_checked_at = null
-where repository = 'Facundo-Barbera/anvil' and owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev');
+where repository = 'Facundo-Barbera/anvil' and owner_id = (select user_id from public.people where email = 'e2e@anvil.bixku.dev');
 ```
 
 Within about a minute its running turns stop and the project disappears for the test user. The same with `false` brings it back.

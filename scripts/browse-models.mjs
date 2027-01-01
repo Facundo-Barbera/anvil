@@ -3,7 +3,7 @@
 import { E2E, pause, query, REPOSITORY } from "./production.mjs";
 
 const ask = (text, variables) => query(text, { e2e: E2E, repository: REPOSITORY, ...variables });
-const PROJECT = "p.repository = :'repository' and p.owner_id = (select id from auth.users where email = :'e2e')";
+const PROJECT = "p.repository = :'repository' and p.owner_id = (select user_id from public.people where email = :'e2e')";
 
 const forget = () => ask(`update public.projects p set model = null, effort = null, fast = null where ${PROJECT};`);
 const chosen = () => ask(`select concat_ws(' ', p.model, p.effort, p.fast) from public.projects p where ${PROJECT};`);

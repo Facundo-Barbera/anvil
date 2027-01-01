@@ -17,7 +17,7 @@ publish("Who hears", sql(`
     group by is_admin, bot, delta, is_test order by 1;
 `));
 
-const threads = json(`select json_agg(x) from (select t.id, t.is_test or e.email in ${TEST_PEOPLE} as test, t.state from public.threads t join auth.users e on e.id = t.owner_id
+const threads = json(`select json_agg(x) from (select t.id, t.is_test or e.email in ${TEST_PEOPLE} as test, t.state from public.threads t join public.people e on e.user_id = t.owner_id
   where t.created_at > now() - interval '7 days' and t.state <> 'queued' order by t.created_at desc limit 400) x;`, { e2e: E2E });
 if (!threads.some(({ id }) => id === KNOWN)) threads.push({ id: KNOWN, test: false });
 

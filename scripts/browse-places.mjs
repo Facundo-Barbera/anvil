@@ -49,8 +49,8 @@ const makeWith = (attachments, title, ...then) =>
   query(
     `begin;
 select id from public.create_thread(p_prompt => :'title', p_profile => 'code', p_attachments => :'attachments',
-  p_owner_id => (select id from auth.users where email = :'e2e'),
-  p_project_id => (select p.id from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository')) \\gset
+  p_owner_id => (select user_id from public.people where email = :'e2e'),
+  p_project_id => (select p.id from public.projects p join public.people u on u.user_id = p.owner_id where u.email = :'e2e' and p.repository = :'repository')) \\gset
 select state from public.transition_thread(:'id', 'start', 'system') \\gset began_
 ${then.join("\n")}
 select :'id';
@@ -322,7 +322,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
   }
 
   async function inSettings(view, viewport) {
-    const saved = () => query("select coalesce(public.settle_after_days(id)::text, 'never') from auth.users where email = :'e2e';", { e2e: E2E });
+    const saved = () => query("select coalesce(public.settle_after_days(user_id)::text, 'never') from public.people where email = :'e2e';", { e2e: E2E });
     const size = `${viewport.width}x${viewport.height}`;
     const page = await view(viewport, "/settings", viewport.width < 1000 ? phone : {});
     const days = page.getByRole("button", { name: /^Settle without activity:/ });

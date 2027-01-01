@@ -9,7 +9,7 @@ export const BOT = "release-check";
 export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
 // The id of that user, in SQL that is given the variable e2e.
-export const E2E_ID = "(select id from auth.users where email = :'e2e')";
+export const E2E_ID = "(select user_id from public.people where email = :'e2e')";
 // Every test person, as a list in SQL. The second one is for looking by hand that nobody sees what is of somebody else,
 // and what it starts is marked as a test too. See docs/e2e.md.
 export const TEST_PEOPLE = `('${E2E}', 'e2e-2@anvil.bixku.dev')`;
@@ -55,7 +55,7 @@ export const revoke = (bot = BOT) =>
 // long as the longest job, because checks that share a thread wait for each other.
 export function issue(bot = BOT) {
   sql(
-    `insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e'
+    `insert into public.clients (owner_id, name, is_test) select user_id, :'bot', true from public.people where email = :'e2e'
      on conflict (owner_id, name) do update set is_test = true;`,
     { bot, e2e: E2E },
   );

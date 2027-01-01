@@ -46,8 +46,8 @@ Then answer only with: done.`;
 const start = (prompt) =>
   query(
     `select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet', p_access => 'read', p_repository => :'repository',
-       p_owner_id => (select id from auth.users where email = :'e2e'),
-       p_project_id => (select p.id from public.projects p join auth.users u on u.id = p.owner_id
+       p_owner_id => (select user_id from public.people where email = :'e2e'),
+       p_project_id => (select p.id from public.projects p join public.people u on u.user_id = p.owner_id
          where u.email = :'e2e' and p.repository = :'repository' order by p.created_at limit 1));`,
     { prompt, e2e: E2E, repository: REPOSITORY },
   );
@@ -129,7 +129,7 @@ async function store(page, name, value) {
 
 const leftOf = () =>
   query(
-    `select count(*) from public.secrets s join auth.users u on u.id = s.owner_id
+    `select count(*) from public.secrets s join public.people u on u.user_id = s.owner_id
      where u.email in (:'e2e', :'second') and starts_with(s.name, :'prefix');`,
     { e2e: E2E, second: E2E_2, prefix: SECRETS },
   );
@@ -200,7 +200,7 @@ export async function useAccess({ site, open, check, wide, nonce, sessionOf }) {
 
     check("A thread of e2e does not have the secret of e2e-2", said("of-another") === "", said("of-another"));
     check("An ordinary thread has no session of the test people", said("session") === "", said("session"));
-    const accounts = await query("select count(*) from public.claude_accounts c join auth.users u on u.id = c.owner_id where u.email = :'second';", { second: E2E_2 });
+    const accounts = await query("select count(*) from public.claude_accounts c join public.people u on u.user_id = c.owner_id where u.email = :'second';", { second: E2E_2 });
     check(
       "e2e-2 cannot open the thread of e2e that has its secret",
       views[1].status === 404,
