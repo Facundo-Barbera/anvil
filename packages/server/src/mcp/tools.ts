@@ -709,7 +709,7 @@ export const tools = [
   tool({
     name: "flow_history",
     description:
-      "Read how long the flows of this project took, in minutes:seconds. Without runs it lists the newest ones, 20 at a time. With runs it gives for each one its total, its gaps and every step and round.",
+      "Read how long the flows of this project took, in minutes:seconds, and what they cost. Without runs it lists the newest ones, 20 at a time. With runs it gives for each one its total, its gaps and every step and round. cost has what the run used and cost_by_round the same for each round, which add up to it: calls, tokens, model_usd at the prices of the API, machine_hours and machine_usd at list price. input_tokens has cached_tokens and cache_write_tokens in it, and less_exact counts calls that cost more than it says. A step outside of a loop counts in round 1, and round null is what ran before a step was started again.",
     input: z.strictObject({
       runs: z.array(z.string()).default([]).describe("Ids of flows, such as run_..."),
       before: z.iso.datetime({ offset: true }).optional().describe("For older ones in the list: the started_at of the last one you got"),

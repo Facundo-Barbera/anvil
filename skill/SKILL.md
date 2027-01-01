@@ -319,6 +319,8 @@ The run is yours, so you answer what it asks. Each of its `waits`, in the event 
 
 A wait named `missing-round-<n>` means that a check could not verify something and trying again did not help. Give it what it names and answer `check-again`, which runs only that check again. If it is a defect after all, answer `send-back` with a note, which in a flow made from a plan can name the step, such as "step 2". If you cannot, tell the owner what is missing.
 
+A wait named `missing-<n>` in a flow made from a plan comes before any step works: a check of the plan needs something that is not there. Provide it and answer `try-again`, with a note that says where it is and never a secret. `start-anyway` starts the work without it. If you cannot provide it, tell the owner what is missing.
+
 To review a wait that is yours:
 
 1. Read `waits` in `status`, not only in the event: it may have an answer already.

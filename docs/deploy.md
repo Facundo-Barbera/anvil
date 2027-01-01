@@ -35,6 +35,24 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 `Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main`, once production has that commit: the job `release` (`scripts/wait-release.sh`) waits for the release that deployed it, and fails if CI or that release did not pass. It blocks nothing, and only one runs at a time.
 
+By hand it takes the names of the checks to run, separated by spaces, and starts only their machines. Without names it runs all, as the daily run does, and a name that no check has fails at once. A job that fails says at its end, and in the summary, the command for each check that failed:
+
+```
+gh workflow run verify.yml -f checks="late-message"
+```
+
+| Job | Names (`scripts/checks.mjs`) |
+| --- | --- |
+| `measure` | `measure` |
+| `setup` | `setup` |
+| `browser` | `conversation` (the thread with the machine, places and the phones), `pages` (without a machine), `access`, `flows` |
+| `verify`, thread of the bot | `hot-follow-up`, `kept-file`, `full-check`, `settling` |
+| `verify`, without an agent | `no-room`, `killed-worker`, `full-memory`, `machine-off` |
+| `verify`, with an agent | `plan-first`, `sonnet`, `dev-server`, `messages`, `refused-account`, `late-message`, `kept-conversation` |
+| `verify`, the rest | `composer`, `models`, `recipes`, `earlier-saves`, `marks` |
+
+Checks of one thread share its machine, and each works without the others. The list of the owner is compared in every run of `verify`.
+
 It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on. The machine of a test goes as soon as its turn ends and its work is saved, unless the check keeps it to write again (`KEEP_MACHINE` in `scripts/production.mjs`). A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 
 ### Timings and locks
@@ -45,7 +63,7 @@ It costs machines and computing time of the website, so what can share a thread 
 - **MCP:** a session cannot call it, so the job makes a bot `measure-…` of the e2e user whose token lasts an hour, and deletes both at the end. The bot of a job that was killed is deleted by the next one.
 - **Locks:** during those 5 minutes it looks 3 or 4 times a second at who waits for a lock of whom, and compares `pg_stat_statements` and `pg_stat_database` before and after. It changes no lock and no statistics.
 
-It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines, if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
+It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines (alone, as `measure`, it starts no machine, so without a heartbeat within 2 minutes it only warns that it did not look at the locks), if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
 
 ### The setup of machines
 
@@ -59,20 +77,19 @@ What it could not look at, such as Fargate while its switch is off, is a warning
 
 ### Real threads
 
-All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, keeps each while its check runs, and then lets it go:
+All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 8 machines, keeps each while its checks run, and then lets it go. Fable adds one when it runs, and so does each thread of a recipe with a new version.
+
+What does not test a model names Sonnet, also in the browser checks and in the recipes that `verify` starts. Only the thread for which nobody chose a model, one step of the flow in Models and the work of the plan that is approved use Opus. To give a check its old model back, name it in the call that starts its thread.
+
+Checks that need no machine of their own share a thread and take turns. One that fails does not keep the next ones from running, unless the thread never comes to an end: then it is canceled, and the rest fails at once. What can be seen without an agent runs as commands, with the steps of a workflow that the check writes in the database, and a file that the thread keeps says what they printed.
 
 | Thread | What it checks |
 | --- | --- |
-| Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the end of an idle machine, a follow-up that gets the saved work on another one, settle and unsettle, the end of the machine of a settled thread, and a follow-up after that |
+| Of the bot | How long a new machine took, a hot follow-up, 8 GB of memory, `/tmp` on the disk, a report kept as an artifact, the full check, the end of an idle machine, a follow-up that gets the saved work on another one, settle and unsettle, the end of the machine of a settled thread, and a follow-up after that. The full check is `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
 | Like the composer | The live conversation, and that a "work not saved" notice selects the owner. It is the one thread of the e2e user without the mark of a test, which the check takes off. Only its address is replaced, with `threads.rehearsed_recipient`, by one of Resend that reaches nobody |
-| Memory and dev server | A command that runs out of memory leaves the worker working. Then a dev server is opened in Chromium in a later command, is still there in a follow-up, and is started again on another machine after the idle one was deleted. The screenshot is in the artifact `recipe-evidence`. Then it gets a Claude account with a made-up token: the thread names the account that Claude refused, and goes on with the default one |
-| Killed worker | `machines.crash_requested = 'worker'`. The thread says why, recovers the same disk and conversation, and does not get a message again that the lost turn had read |
-| Machine turned off | `'machine'`. Its status has the last figures, the state and reason in EC2, and the log of the earlier start. Then it is deleted without starting again, which shows that its work was saved, and its notice is emailed to nobody |
-| Full check | `npm run check` in the background without the turbo cache. It fails if the check does not pass, or if the agent waits with `sleep`, meets `EBUSY` or installs dependencies again. Its summary has the pace of the turn |
-| No room, then messages | `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS. The thread waits through four tries, says why, and starts by itself. One message arrives while it is queued and one while it runs, and both are done in that same turn. Meanwhile it cannot be settled |
-| Late message | The turn ends before the message is read, and it starts the next one |
-| Plan first | Created with `plan_first`, it hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the e2e user, with Sonnet in low for the work, and then does it without asking again |
-| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, one with Sonnet, a short one with Fable, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Mythos is not tried, because it needs a verified account. Fast mode on Fable is not tried, because it is paid with usage credits |
+| Without an agent | In this order: **no room**, where `threads.rehearsed_aws_error` makes `machines` fail with that error of AWS, and the thread waits through four tries, says why, and starts by itself. **Killed worker**, with `machines.crash_requested = 'worker'`: the thread says why and recovers the same disk. **Full memory**: the kernel kills a command, and the worker goes on with the next step and the next turn. **Machine turned off**, with `'machine'`: its status has the last figures, the state and reason in EC2, and the log of the earlier start. Then it is deleted without starting again, which shows that its work was saved, and its notice is emailed to nobody |
+| With an agent | In this order: **plan first**, created with `plan_first`, which hands in a plan with a Mermaid diagram and changes nothing. It is approved in the name of the e2e user, with Opus in low for the work, which is another model than it planned with, and then does it without asking again. **Sonnet**, which the thread asked for. **Dev server**, opened in Chromium in a later command and still there in a follow-up. The screenshot is in the artifact `recipe-evidence`. **Messages**, one while the thread is queued because its idle machine was deleted and one while it runs, both done in that same turn. Meanwhile it cannot be settled. **The dev server again**, on another machine, because it ended with the idle one. **Refused account**: a Claude account with a made-up token, which the thread names, and then it goes on with the default one. **Late message**: the turn ends before it is read, and it starts the next one. **Conversation**: the agent goes on after a command that ran out of memory, and after a killed worker it still knows what was said and does not get a message again that it had read |
+| Models | `scripts/verify-models.mjs`: a thread for which nobody chose, whose next message asks for more effort, a short one with Fable, which runs again only when `models.ts`, the worker or its SDK changed since it passed, and a flow where one step names its model and the other takes that of the run. The model and effort of every call are read from `model_calls`. Fast mode on Opus is refused. Mythos is not tried, because it needs a verified account. Fast mode on Fable is not tried, because it is paid with usage credits |
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 

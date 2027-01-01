@@ -79,7 +79,7 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     stored: true,
     steps: recipe.steps,
     lines: recipe.lines,
-    cost: 0,
+    cost: null,
     mark: null,
   };
 }

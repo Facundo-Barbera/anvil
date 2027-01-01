@@ -4,6 +4,7 @@ import type { Line } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import { choiceOf } from "../threads/choice";
 import type { ThreadState } from "../threads/types";
+import type { Spent } from "./costs";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
 export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
@@ -43,7 +44,7 @@ export type Step = {
   pullRequest: PullRequest | null;
   checks: { name: string; conclusion: string | null; url: string | null }[];
   answer: { choice: string; note: string | null; by: string } | null;
-  cost: number | null;
+  cost: Spent | null;
   // Only for the step that a gate judged, in the round it did.
   verdict?: Verdict;
   // What an earlier round said, for the step that it sent the work back to.

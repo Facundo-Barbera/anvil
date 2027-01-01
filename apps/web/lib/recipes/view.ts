@@ -5,7 +5,6 @@ import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
-import { threadCosts } from "@/lib/machines/thread-costs";
 import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@anvil/server/supabase/admin";
@@ -14,6 +13,7 @@ import { botLabel } from "@anvil/server/tokens/bot-name";
 import { wake } from "@anvil/server/later";
 import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "@anvil/server/recipes/runs";
 import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "@anvil/server/recipes/steps";
+import { costsOf } from "@anvil/server/recipes/costs";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "@anvil/server/recipes/stored";
 
 type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
@@ -191,11 +191,7 @@ export async function getRun(owner: Owner, id: string) {
   if (!run) return null;
   const [records, bots, declared] = await Promise.all([joinedRecords([id]), directory.bots(), declaredBy([run])]);
   const recipe = declared(run);
-  const threadIds = [...new Set(records.flatMap(({ thread_id }) => thread_id ?? []))];
-  const [costOf, files] = await Promise.all([
-    threadCosts(threadIds),
-    filesToView(records.some(({ result, options }) => result?.artifacts.length || ("ask" in options && options.show?.length))),
-  ]);
+  const files = await filesToView(records.some(({ result, options }) => result?.artifacts.length || ("ask" in options && options.show?.length)));
   const nameOf = (by: string) => {
     if (by === "owner") return "you";
     const bot = bots.find(({ id }) => by === `bot ${id}`);
@@ -204,15 +200,11 @@ export async function getRun(owner: Owner, id: string) {
   // What starts later uses the choice of the run, or else that of the project, as advance.ts has it.
   const choice = isOpen(run) ? (readChoice(run) ?? readChoice(run.project) ?? defaultChoice) : null;
   const { steps, lines } = graphOf({ run: { ...run, ...choice }, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
-  // Rounds go on in the same thread, which has one cost. Each step has the part of it for the time that it worked.
-  for (const [thread, own] of Map.groupBy(steps.filter(({ threadId }) => threadId), ({ threadId }) => threadId!)) {
-    const worked = own.map(({ startedAt, endedAt }) => Math.max(1, (endedAt ? Date.parse(endedAt) : Date.now()) - Date.parse(startedAt!)));
-    const all = worked.reduce((total, ms) => total + ms, 0);
-    for (const [index, step] of own.entries()) step.cost = (costOf(thread) * worked[index]!) / all;
-  }
+  const { total, rounds, ofStep } = await costsOf(run.id, steps);
+  for (const step of steps) step.cost = ofStep(step);
   // One from before anvil stored the scripts has no code to show.
   const stored = run.recipe_id !== null;
-  return { ...present(run, recipe, records, files), mark: run.mark ?? null, stored, steps, lines, cost: threadIds.reduce((total, thread) => total + costOf(thread), 0) };
+  return { ...present(run, recipe, records, files), mark: run.mark ?? null, stored, steps, lines, cost: rounds.length ? { total, rounds } : null };
 }
 
 export type RunView = NonNullable<Awaited<ReturnType<typeof getRun>>>;

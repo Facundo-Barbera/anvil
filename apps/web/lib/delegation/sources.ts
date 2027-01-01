@@ -3,7 +3,7 @@ import type { StoredChoice, StoredSetup } from "@anvil/protocol";
 import { cache } from "react";
 import { ARTIFACT_COLUMNS, type StoredArtifact } from "@anvil/server/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
-import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/cost";
+import { COST_COLUMNS, totalCost, type CostRow } from "@anvil/server/machines/cost";
 import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { listParts, PAGE, type Row as PartRow } from "@anvil/server/threads/parts";

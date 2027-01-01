@@ -6,8 +6,15 @@ on:
   schedule:
     - cron: "0 9 * * *"
   workflow_dispatch:
+    inputs:
+      checks:
+        description: Names of the checks to run, separated by spaces, as in docs/deploy.md. Without names it runs all
+        type: string
 
 permissions: {}
+
+env:
+  CHECKS: ${{ inputs.checks }}
 
 jobs:
   # The others say something about this commit only once production has it.
@@ -19,11 +26,18 @@ jobs:
     permissions:
       actions: read
       contents: read
+    outputs:
+      jobs: ${{ steps.choose.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Choose the jobs, and refuse a name that no check has
+        id: choose
+        run: |
+          jobs="$(node -e 'import("./scripts/checks.mjs").then(({ jobs }) => console.log(jobs.join(" ")))')"
+          echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT"
       - run: bash scripts/wait-release.sh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,7 +46,7 @@ jobs:
   measure:
     name: Measure signed in and watch the database
     needs: release
-    if: github.ref == 'refs/heads/main'
+    if: contains(needs.release.outputs.jobs, 'measure')
     runs-on: ubuntu-24.04
     environment: production
     permissions:
@@ -70,7 +84,7 @@ jobs:
   setup:
     name: Watch machines being set up
     needs: release
-    if: github.ref == 'refs/heads/main'
+    if: contains(needs.release.outputs.jobs, 'setup')
     concurrency:
       group: verify-setup
       cancel-in-progress: false
@@ -116,7 +130,7 @@ jobs:
   browser:
     name: Use the website in a browser
     needs: release
-    if: github.ref == 'refs/heads/main'
+    if: contains(needs.release.outputs.jobs, 'browser')
     concurrency:
       group: verify-browser
       cancel-in-progress: false
@@ -165,7 +179,7 @@ jobs:
   verify:
     name: Run real threads in production
     needs: release
-    if: github.ref == 'refs/heads/main'
+    if: contains(needs.release.outputs.jobs, 'verify')
     concurrency:
       group: verify
       cancel-in-progress: false

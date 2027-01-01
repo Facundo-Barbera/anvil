@@ -36,7 +36,10 @@ const part = (title: string, text: string) => (text ? [`# ${title}\n\n${text}`] 
 const jobOf = (number: number) => `stream-${number}`;
 const changing = (work: Stream[]) => work.filter(({ changes }) => changes !== null);
 
-// What holds for every change, next to what the plan says of each step.
+// What blocks a review without a check of the plan that names it.
+const DAMAGE = ["regression", "lost data", "security"];
+
+// What a review looks at in every change, next to what the plan says of each step. It only blocks as one of DAMAGE.
 const ALWAYS = [
   "What was asked for works, and what worked before still does",
   "What fails says why",
@@ -49,8 +52,8 @@ const ALWAYS = [
 const ANSWER = [
   "Call set_outputs with these, also if you did before, and then write what you did and what you saw:",
   '- "verdict": "pass"; "defect" if a finding blocks; or "could_not_verify" if nothing blocks but you could not check something you have to, such as for a missing session, account or data. First try to make what is missing yourself.',
-  '- "findings": a list with everything you found, empty if there is nothing. Each has "id", a short name that stays the same in later rounds; "criterion", what it breaks; "part", the number of the step that made it; "blocks"; and "evidence", with the file and line or what you did and saw.',
-  '- "blocks" is true only for a criterion that is not met, something that worked and no longer does, lost data or a security problem. Everything else is false and is kept for later.',
+  '- "findings": a list with everything you found, empty if there is nothing. Each has "id", a short name that stays the same in later rounds; "part", the number of the step that made it; "blocks"; and "evidence", with the file and line or what you did and saw.',
+  `- "blocks" names why the work cannot stay as it is: "check 2" if what check 2 of the plan asks for is not met, with its number, or one of ${DAMAGE.map(quoted).join(", ")}. A regression is something that worked before this work and no longer does. Everything else, also what always has to hold, has false and is kept for later.`,
   '- "missing": a list of what you could not check, each with why and what is missing for it.',
 ].join("\n");
 
@@ -87,6 +90,7 @@ export type StepModels = Record<string, WantedModel>;
 function modelsOf(work: Stream[]): StepModels {
   const small: WantedModel = { model: "sonnet" };
   return {
+    "ready/try": small,
     ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, isSmall({ simple, changes }) ? small : {}])),
     ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {}, "review/review": {} } : {}),
     "verify/verify": small,
@@ -102,6 +106,64 @@ export function changeModels(source: string, from: StepModels, to: StepModels) {
   return parts.length === 2 ? parts.join(modelsCode(to)) : null;
 }
 
+// Before any step works: whether the checks at the end can be done at all. It makes what is missing, and only asks for what it
+// cannot make. It is no gate, because there is no work yet that could go back.
+function trying(spec: PlanSpec, work: Stream[], { toDefaultBranch }: FlowOfPlan, commands: string[] | null, detailed: boolean) {
+  const reviewed = changing(work).length > 0;
+  const where = toDefaultBranch ? "where it runs in production" : reviewed ? "from the commit of the work" : "as it is";
+  return `    ready: {
+      async run({ input, thread, wait }) {
+        const answer = ${quoted(
+          [
+            "Call set_outputs with these, also if you did before:",
+            '- "missing": a list with what a check cannot do without and you could not make, empty if there is nothing. Each is a text with the number of the check, what is missing, what you tried, and what a person has to do about it.',
+            '- "ready": a text for whoever does the checks: what you tried that works and how, and what you made, with its address or id. Never a secret.',
+          ].join("\n"),
+        )};
+        let tried = await thread("try", {
+          title: ${quoted(`Try what the checks need: ${spec.title}`)},
+          ...input.models["ready/try"],
+          access: "read",
+          prompt: [
+            "You do the first step of a flow, before any step of an approved plan works. Try whether the checks at its end can be done, so that what they lack is known now and not after the work. Change nothing in the repository, do none of the work and do not judge the plan.",
+            ${quoted(`${reviewed ? "A review reads the work and tries it on a machine with the repository. Then a last check uses" : "A last check uses"} the product ${where}, as a person does. Each has a new machine, so nothing stays of yours.`)},
+            "For each check, find what it needs: a session or an account, test data, access to a service, tools and commands. Then try each of these in the way the check will use it: sign in, open the page, read the data, see that the command is there and starts. This is a short step, so run no whole build, test suite or check.",
+            "Make what is missing yourself if you can, such as test data in a test account, and leave it where the checks find it. Never touch what belongs to real people.",
+            "What a step of the plan makes, or what a release brings, cannot be there yet. It is not missing, and neither is what only makes a check easier.",
+            CHECKS,
+${detailed ? "            DETAILS,\n" : ""}            ${quoted(`# What each step changes\n\n${bullets(work.map(({ number, title, changes }) => `Step ${number}, ${title}: ${changes ?? "nothing, it only looks"}`))}`)},
+${commands ? "            `The flow also runs these commands on the work, with its commit and branch filled in. Only look whether the scripts and tools in them are there:\\n${listed(COMMANDS)}`,\n" : ""}            ${quoted(READS_GITHUB)},
+            answer,
+            PLAN,
+          ].join("\\n\\n"),
+        });
+        for (let turn = 1; ; turn++) {
+          const { ready, missing: said = "The step ended without saying what is missing." } = tried.outputs;
+          const missing = [said ?? []].flat().map((item) => (typeof item === "string" ? item : JSON.stringify(item))).filter(Boolean);
+          now.ready = [ready].flat().filter(Boolean).map((item) => (typeof item === "string" ? item : JSON.stringify(item))).join("\\n");
+          if (!missing.length) break;
+          const lacks = \`The checks of this plan need something that is not there:\\n\\n\${listed(missing)}\`;
+          const { outputs: reply } = await wait(\`missing-\${turn}\`, {
+            ask: \`\${lacks}\\n\\nNo step works yet. try-again tries it once more, once it is there. start-anyway starts the work, and the checks are told what is missing. A note goes along with both, so never write a secret in it.\`,
+            choices: ["try-again", "start-anyway", "abort"],
+          });
+          if (reply.choice === "abort") throw new Error(\`\${lacks}\\n\\nNo step worked.\`);
+          const note = reply.note ? \`\\n\\nWhat was answered: \${reply.note}\` : "";
+          if (reply.choice === "start-anyway") {
+            now.ready += \`\\n\\nThis was missing, and the work started anyway:\\n\${listed(missing)}\${note}\`;
+            break;
+          }
+          tried = await thread(\`try-\${turn + 1}\`, {
+            continue: tried.thread_id,
+            access: "read",
+            prompt: [\`Try again only what was missing:\\n\${listed(missing)}\${note}\`, \`In "ready", repeat what you said before that still holds.\`, answer].join("\\n\\n"),
+          });
+        }
+        return { outputs: { ready: now.ready, commits: [] } };
+      },
+    },`;
+}
+
 function streamCode(spec: PlanSpec, stream: Stream) {
   const { number, title, needs, changes, owner_decides: decision } = stream;
   const options = [
@@ -111,7 +173,8 @@ function streamCode(spec: PlanSpec, stream: Stream) {
     ...(decision ? [`decision: ${quoted({ ask: decision.question, choices: decision.choices, for: "owner" })}`] : []),
   ];
   return `    ${quoted(jobOf(number))}: {
-${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (context) => work(context, { ${options.join(", ")}, task: TASKS[${number}] }),
+      needs: ${quoted(needs.length ? needs.map(jobOf) : ["ready"])},
+      run: (context) => work(context, { ${options.join(", ")}, task: TASKS[${number}] }),
     },`;
 }
 
@@ -226,7 +289,8 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
               "Answer every criterion now and name everything you find at once, because the next round only looks at what is open and at what changed.",
               "The checks of the project run next to you, so do not repeat them. What needs a release or production is checked after it landed, so it is no finding and nothing that you could not verify. That the default branch moved is no finding either.",
               CHECKS,
-              ${quoted(`# What always has to hold\n\n${bullets(ALWAYS)}`)},
+              ...prepared(),
+              ${quoted(`# What always has to hold\n\nLook at this too. What breaks it only blocks as one of these: ${DAMAGE.join(", ")}.\n\n${bullets(ALWAYS)}`)},
               ANSWER,
               PLAN,
             ]
@@ -236,7 +300,7 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
                 \`What came back was worked on. The result is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed since your last look: git diff \${before} \${commit}.\`,
                 ...(others.length ? [\`This came back from others, and was worked on too:\\n\${others.join("\\n\\n")}\`] : []),
                 ...(needs.parts.answers.length ? [\`What the steps said:\\n\\n\${needs.parts.answers.join("\\n\\n---\\n\\n")}\`] : []),
-                "Look only at your findings that are open and at what changed. A finding that was declined with a good reason is closed. Something else in the older code only blocks if it is serious.",
+                "Look only at your findings that are open and at what changed. A finding that was declined with a good reason is closed. Something else in the older code only counts if it blocks.",
                 "Name again every finding that is still open, also those that do not block.",
                 ANSWER,
               ];
@@ -388,7 +452,9 @@ function verification(title: string, toDefaultBranch: boolean, releases: Release
               landed,
               ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
               CHECKS,
-${detailed ? "              DETAILS,\n" : ""}              ${quoted(READS_GITHUB)},
+${detailed ? "              DETAILS,\n" : ""}              ...prepared(),
+              "If everything passes, delete what was only made for the checks.",
+              ${quoted(READS_GITHUB)},
               "Something is only a defect if it happens again when you repeat it, and while the product itself is healthy.",
               ANSWER,
               PLAN,
@@ -411,6 +477,8 @@ function stepsCode(work: Stream[], plan: FlowOfPlan) {
   });
   const changes = work.some((stream) => stream.changes !== null);
   return [
+    entry({ "ready/try": "Try what the checks need" }),
+    entry({ "ready/missing": "Ask for what the checks need" }, true),
     ...waves,
     ...(changes
       ? [
@@ -467,7 +535,7 @@ export function flowSource(plan: FlowOfPlan) {
   // A plan without changes has nothing that checks can be about, and CI checks what goes to a pull request.
   const commands = toDefaultBranch && changing(work).length ? plan.commands : null;
   const checked = [
-    `# What has to work\n\n${bullets([...work.map(({ number, title, check }) => `Step ${number}, ${title}: ${check}`), ...checks.map(({ title, check }) => `${title}: ${check}`)])}`,
+    `# What has to work\n\nEach check has the number of its step.\n\n${bullets([...work, ...checks].map(({ number, title, check }) => `Check ${number}, ${title}: ${check}`))}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
   const details = checks.length ? detailsFor(spec, checks) : [];
@@ -489,6 +557,8 @@ const CHECKS = ${written(checked)};
 ${details.length ? `\n// What the plan says in full of the steps that are part of the last check.\nconst DETAILS = ${written(details.join("\n\n"))};\n` : ""}
 // How every thread that checks something answers.
 const ANSWER = ${written(ANSWER)};
+// What a finding can name to send the work back: a check of the plan, or real damage.
+const REASONS = ${quoted([...[...work, ...checks].map(({ number }) => `check ${number}`), ...DAMAGE])};
 // What one is told that goes on only because it could not check something. The engine adds what that was.
 const SAME = "Nothing changed since your last look.";
 ${commands ? `\n// The checks of the project, on a machine without an agent.\nconst COMMANDS = ${JSON.stringify(commands, null, 2)};\n` : ""}
@@ -496,14 +566,15 @@ ${commands ? `\n// The checks of the project, on a machine without an agent.\nco
 const PARTS = ${quoted(Object.fromEntries(changing(work).map(({ number, title }) => [number, title])))};
 
 // What is together so far: the commit, the branch that has it, the one it is merged on, where that started, and the commit
-// that was reviewed last, and the last round in which the steps worked. The script runs again from its first line every time, so this is always the same at the same place.
-const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [] };
+// that was reviewed last, the last round in which the steps worked, and what the checks can use. The script runs again from its first line every time, so this is always the same at the same place.
+const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [], ready: "" };
 
 // The work of the jobs before this one. One that made no commit passes on what it got.
 const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }) => commits))];
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
 const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
-const worded = ({ id, criterion, evidence, ...rest }) => \`- \${[id, criterion, evidence ?? JSON.stringify(rest)].filter(Boolean).join(": ")}\`;
+const prepared = () => (now.ready ? [\`# What was tried for the checks before the work started\\n\\n\${now.ready}\`] : []);
+const worded = ({ id, blocks, evidence, ...rest }) => \`- \${[id, blocks, evidence ?? JSON.stringify(rest)].filter(Boolean).join(": ")}\`;
 ${toDefaultBranch ? landingCode(plan) : ""}
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
 async function work({ needs, thread, wait }, { title, access, uses, task, decision }) {
@@ -572,19 +643,25 @@ async function ownedBy(findings, needs, step) {
   return owned;
 }
 
-// What a thread that checks something says, as a gate. Only what blocks sends the work back. What it could not verify keeps
-// the work where it is, and the engine lets it check that again.
+// What a thread that checks something says, as a gate. Only a finding that names one of REASONS sends the work back. One that
+// blocks without a reason, and what could not be verified, keep the work where it is, and the engine lets it check that again.
 async function judged(name, thread, options, previous, prompt) {
   const { outputs, response } = await thread(name, { ...(previous ? { continue: previous } : options), access: "read", prompt: prompt.join("\\n\\n") });
-  const all = [outputs.findings ?? []].flat().map((finding) => (typeof finding === "string" ? { evidence: finding } : finding));
-  const found = all.length || outputs.verdict !== "defect" ? all : [{ evidence: response }];
-  const findings = found.filter(({ blocks }) => blocks !== false);
-  const kept = { later: found.filter(({ blocks }) => blocks === false), missing: [outputs.missing ?? []].flat() };
+  const found = [outputs.findings ?? []].flat().map((finding) => {
+    const { blocks, ...rest } = typeof finding === "string" ? { evidence: finding } : finding;
+    const said = String(blocks).toLowerCase();
+    return { ...rest, blocks: blocks === false ? false : (REASONS.find((reason) => reason === said || reason === \`check \${said}\`) ?? null) };
+  });
+  const findings = found.filter(({ blocks }) => blocks);
+  const kept = { later: found.filter(({ blocks }) => !blocks), missing: [outputs.missing ?? []].flat() };
   if (findings.length) {
-    return { outputs: { ...kept, verdict: "defect", passed: false, findings, feedback: findings.map(worded).join("\\n"), summary: \`\${findings.length} to fix: \${findings.map(({ criterion, evidence }) => criterion ?? evidence).join("; ")}\` } };
+    return { outputs: { ...kept, verdict: "defect", passed: false, findings, feedback: findings.map(worded).join("\\n"), summary: \`\${findings.length} to fix: \${findings.map(({ id, blocks, evidence }) => \`\${blocks}: \${id ?? evidence}\`).join("; ")}\` } };
   }
-  if (outputs.verdict === "pass" || outputs.verdict === "defect") return { outputs: { ...kept, verdict: "pass", passed: true } };
-  return { outputs: { ...kept, ...(outputs.verdict === "could_not_verify" ? {} : { missing: ["The check ended without a verdict."] }), verdict: "could_not_verify", passed: false, feedback: response } };
+  const unnamed = found.filter(({ blocks }) => blocks === null).map(({ id, evidence }) => \`Why \${id ?? evidence} blocks: one of \${REASONS.join(", ")}, or false.\`);
+  if (!found.length && outputs.verdict === "defect") unnamed.push("What the defect is: no finding says it.");
+  if (!unnamed.length && (outputs.verdict === "pass" || outputs.verdict === "defect")) return { outputs: { ...kept, verdict: "pass", passed: true } };
+  const silent = ["pass", "defect", "could_not_verify"].includes(outputs.verdict) ? [] : ["The check ended without a verdict."];
+  return { outputs: { ...kept, missing: [...kept.missing, ...unnamed, ...silent], verdict: "could_not_verify", passed: false, feedback: response } };
 }
 
 export default {
@@ -603,6 +680,7 @@ export default {
 ${stepsCode(work, { ...plan, commands })}
   ],
   jobs: {
+${trying(spec, work, plan, commands, details.length > 0)}
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
 ${fixing(joined(work))}
 ${integration(spec.title, toDefaultBranch)}

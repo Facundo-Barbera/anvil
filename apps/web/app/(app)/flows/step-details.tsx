@@ -14,7 +14,7 @@ import { Elapsed } from "../elapsed";
 import { FileGroup } from "../file-group";
 import { AppLink } from "../going";
 import { useRuns } from "../run-store";
-import { usd } from "../threads/format";
+import { modelUsd, usd } from "../threads/format";
 import { When } from "../threads/when";
 import { inOrder, withWords } from "./files";
 import { stepLook } from "./looks";
@@ -85,7 +85,8 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
     { label: "Type", value: <span className="flex items-baseline gap-1.5"><KindIcon aria-hidden className="size-4 shrink-0 self-center" />{type}</span> },
     ...(step.model ? [{ label: "Model", value: step.model }] : []),
     ...(startedAt ? [{ label: "Started", value: <When at={startedAt} /> }, { label: endedAt ? "Took" : "Going for", value: <Elapsed from={startedAt} to={endedAt} /> }] : []),
-    ...(cost ? [{ label: "Cost", value: `${usd(cost)} estimated` }] : []),
+    ...(cost?.calls ? [{ label: "Model use", value: `${modelUsd(cost.model_usd, cost.less_exact)} at API prices, estimated` }] : []),
+    ...(cost?.machine_usd ? [{ label: "Machines", value: `${usd(cost.machine_usd)} estimated` }] : []),
     ...(answer ? [{ label: "Answer", value: `“${answer.choice}”, given by ${answer.by}` }] : []),
     // The answer, the failure and why it is stuck are already said in full.
     ...(step.summary && !answer && state !== "stuck" && !(state === "failed" && failure) ? [{ label: "Result", value: step.summary }] : []),
