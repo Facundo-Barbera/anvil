@@ -3,6 +3,12 @@ name: Database copy
 # Copies the database of Supabase to AWS. It goes away once the database has moved.
 on:
   workflow_dispatch:
+    inputs:
+      supabase:
+        description: "What to do with Supabase: leave it as it is, close it for writing before the copy, or only open it again"
+        type: choice
+        options: [leave, close, open]
+        default: leave
 
 permissions: {}
 
@@ -23,7 +29,17 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
-      - run: bash scripts/copy-database.sh
+      - if: inputs.supabase != 'leave'
+        run: bash scripts/close-supabase.sh "$DO"
+        env:
+          DO: ${{ inputs.supabase }}
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+      - if: inputs.supabase != 'open'
+        run: bash scripts/copy-database.sh
         env:
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
           PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
