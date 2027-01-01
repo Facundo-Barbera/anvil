@@ -8,13 +8,14 @@ import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { connection } from "@/lib/router/server";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { RecipeError } from "@/lib/recipes/runs";
+import { isAnvil } from "@/lib/recipes/session";
 import { graphOf } from "@/lib/recipes/steps";
 import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "@/lib/recipes/stored";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
-import { changeModels, flowName, flowSource, type StepModels } from "./flow";
+import { changeModels, flowName, flowSource, type Release, type StepModels } from "./flow";
 import { readPlan } from "./store";
 import { readApproval, readPlannedThread } from "./threads";
 
@@ -41,9 +42,9 @@ const trigger = z.object({
   workflows: z.union([z.string().transform((name) => [name]), z.array(z.string())]).optional(),
 });
 
-// The names of the jobs that release the default branch after every push to it. A flow waits for them, so a release that
-// may not start, such as one for tags or for some paths, is not one of them.
-async function releasesOf(ownerId: string, repository: string) {
+// The workflows that release the default branch after every push to it, with the names of their jobs. A flow waits for
+// them, so a release that may not start, such as one for tags or for some paths, is not one of them.
+async function releasesOf(ownerId: string, repository: string): Promise<Release[]> {
   const repositories = connection()?.repositories;
   if (!repositories) return [];
   const folder = async (path: string) => (await repositories.read(ownerId, repository, `/contents${path}`)) as { name: string; path: string }[];
@@ -74,10 +75,10 @@ async function releasesOf(ownerId: string, repository: string) {
   }
   return workflows
     .filter((workflow) => /\b(release|deploy)/i.test(`${workflow.name} ${workflow.path}`) && followsPush(workflow))
-    .flatMap(({ jobs }) => {
+    .flatMap(({ name: workflow, jobs }) => {
       // What GitHub fills in later is not known here, only the words before it.
       const names = Object.entries(jobs).map(([id, { name = id }]) => name.replace(/(^|\s+)\$\{\{.*$/s, ""));
-      return names.every((name) => name && !name.includes("${{")) ? names : [];
+      return names.every((name) => name && !name.includes("${{")) ? [{ workflow, jobs: names }] : [];
     });
 }
 
@@ -129,6 +130,7 @@ export async function prepareFlow(
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,
         releases: toDefaultBranch ? await releasesOf(owner.id, project.repository) : [],
+        ofAnvil: isAnvil(project.repository),
       });
   const definition = stored?.latest.definition ?? (await describe(written));
   const models = modelsIn(definition);

@@ -9,8 +9,8 @@ import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
 import { passingReason } from "@/lib/passing";
-import { checksAnvil } from "@/lib/plans/last-check";
 import type { TurnPlans } from "@/lib/plans/turns";
+import { getsSession } from "@/lib/recipes/session";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "@/lib/servers";
 import { beginSetup } from "@/lib/setups";
@@ -314,9 +314,9 @@ export function createRouter({
     }
   }
 
-  // Null for every thread but the last step of a plan for anvil.
+  // Null for every thread but those of a job that declares a session.
   async function testSession(thread: RunningThread) {
-    if (!(await checksAnvil(thread))) return null;
+    if (!(await getsSession(thread))) return null;
     return { [TEST_SESSION]: tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE)) };
   }
 

@@ -10,9 +10,28 @@ on:
 permissions: {}
 
 jobs:
+  # The others say something about this commit only once production has it.
+  release:
+    name: Wait for the release of this commit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/wait-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   # Runs beside the others, whose machines send the heartbeats that it watches.
   measure:
     name: Measure signed in and watch the database
+    needs: release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: production
@@ -50,6 +69,7 @@ jobs:
   # A job of its own, so that it says something about the setup also when another check fails before it.
   setup:
     name: Watch machines being set up
+    needs: release
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify-setup
@@ -95,6 +115,7 @@ jobs:
 
   browser:
     name: Use the website in a browser
+    needs: release
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify-browser
@@ -143,6 +164,7 @@ jobs:
 
   verify:
     name: Run real threads in production
+    needs: release
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify

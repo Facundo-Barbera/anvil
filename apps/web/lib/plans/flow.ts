@@ -1,6 +1,4 @@
 import type { WantedModel } from "@anvil/protocol";
-import { TEST_SESSION } from "@/lib/access";
-import { ORIGIN } from "@/lib/mcp/links";
 import type { PlanSpec } from "./spec";
 import { isSmall, namesStep, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
@@ -13,9 +11,13 @@ type FlowOfPlan = {
   // The file with the rules of the repository, if it has one.
   rules: string | null;
   toDefaultBranch: boolean;
-  // The jobs that release the default branch by themselves, as GitHub names them. Empty without a release that is known.
-  releases: string[];
+  // The workflows that release the default branch by themselves, and their jobs, as GitHub names them. Empty without a
+  // release that is known.
+  releases: Release[];
+  // Whether the repository is the one of anvil, whose test people the last check can use.
+  ofAnvil: boolean;
 };
+export type Release = { workflow: string; jobs: string[] };
 
 const quoted = (value: unknown) => JSON.stringify(value);
 
@@ -129,7 +131,7 @@ const integration = (names: string[], title: string, toDefaultBranch: boolean) =
 
 // From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
 // branch. If the branch moved, pushMain checks both together first.
-const landing = (releases: string[]) => `    land: {
+const landing = (releases: Release[]) => `    land: {
       needs: ["integrate"],
       permissions: { github: ["contents:write"] },
       run: ({ needs, step }) => (needs.integrate.commit ? pushMain({ step }, { commit: needs.integrate.commit }) : { outputs: { commit: null } }),
@@ -165,35 +167,14 @@ const landing = (releases: string[]) => `    land: {
     ? `
     release: {
       needs: ["land", "ci"],
-      async run({ needs, step, wait }) {
-        const { branch } = needs.land;
-        let { commit } = needs.ci;
+      async run({ needs, wait }) {
+        const { commit } = needs.ci;
         if (!commit) return { outputs: { commit } };
-        // It starts after CI, and maybe for a newer commit, so each turn looks at every head of the branch seen so far.
-        const heads = [commit];
-        for (let turn = 1; ; turn++) {
-          await wait(\`wait-\${turn}\`, { event: "github.checks", match: { sha: commit } });
-          const { outputs } = await step(\`look-\${turn}\`, async ({ github }) => {
-            const head = await headOf(github, branch);
-            const found = [];
-            for (const sha of new Set([head, ...heads])) {
-              const { check_runs: runs } = await github.read(\`commits/\${sha}/check-runs?per_page=100\`);
-              found.push({ commit: sha, checks: runs.filter(({ name }) => isRelease(name)).map(({ name, status, conclusion, html_url: url }) => ({ name, status, conclusion, url })) });
-            }
-            return { outputs: { head, found } };
-          });
-          const { head, found } = outputs;
-          const isOver = ({ checks }) => checks.every(({ status }) => status === "completed") && RELEASE.every((job) => checks.some(({ name }) => isJob(job, name)));
-          const has = ({ checks }, ...conclusions) => checks.some(({ conclusion }) => conclusions.includes(conclusion));
-          // A job that was skipped can mean that it left the work to the release of a newer commit.
-          const released = found.find((one) => isOver(one) && has(one, "success") && one.checks.every(({ conclusion }) => PASSED.includes(conclusion)) && (one.commit === head || !has(one, "skipped")));
-          if (released) return { outputs: released };
-          const failed = found.find((one) => isOver(one) && one.checks.some(({ conclusion }) => ![...PASSED, "cancelled"].includes(conclusion)));
-          const open = found.find(({ checks }) => checks.some(({ status }) => status !== "completed"));
-          if (failed && !open) throw new Error(\`The release did not pass for \${failed.commit}:\\n\${failed.checks.map(({ name, conclusion, url }) => \`\${name}: \${conclusion} \${url ?? ""}\`).join("\\n")}\`);
-          if (!heads.includes(head)) heads.push(head);
-          commit = open?.commit ?? head;
-        }
+        // The release of a newer commit counts too, and one that left the work to a newer one does not.
+        const ended = await Promise.all(RELEASES.map((workflow, index) => wait(\`wait-\${index + 1}\`, { event: "github.workflow_run", match: { workflow, sha: commit, contained: "true" } })));
+        const failed = ended.filter(({ outputs }) => !outputs.passed);
+        if (failed.length) throw new Error(\`The release did not pass for \${commit}:\\n\${failed.map(({ outputs }) => outputs.feedback ?? outputs.summary).join("\\n\\n")}\`);
+        return { outputs: { commit } };
       },
     },`
     : ""
@@ -240,24 +221,20 @@ const proposal = (title: string) => `    ci: {
       },
     },`;
 
-// How the last check reads GitHub, and signs in when it checks anvil itself. A relaunch also says it to one that was
-// written before this was part of it.
-export const READS_GITHUB = [
-  "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.",
-  `If the variable ${TEST_SESSION} is set, it opens signed-in sessions of the test account of anvil while you work. Do every check that needs somebody signed in with it, and do not look for an AWS profile or the e2e token. It is hidden like a secret: never print it or the cookies, and never pass it as an argument of a command. Without the variable, this project has no such account.`,
-  `In the code of browse, sign in first: await context.request.post("${ORIGIN}/api/e2e/session", { headers: { Authorization: "Bearer " + process.env.${TEST_SESSION} } }); then page.goto opens any page signed in. Each call of browse is a new browser, so each one signs in.`,
-  `With curl: umask 077; printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_SESSION}" | curl --config - -sS -o /dev/null -w '%{http_code}\\n' -c "$TMPDIR/session.cookies" -X POST ${ORIGIN}/api/e2e/session. It prints 200, and curl -b "$TMPDIR/session.cookies" is then signed in. Delete that file at the end.`,
-  "That address with ?person=2 signs in the second test account, which has to see nothing of the first. Delete the secrets and stop the threads and flows that you make in these accounts.",
-].join("\n");
+// How the last check reads GitHub. A relaunch also says it to one that was written before this was part of it.
+export const READS_GITHUB =
+  "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.";
 
-// Whether the product does what the plan says needs judgment. What GitHub says about it is known by now.
-function verification(title: string, toDefaultBranch: boolean, releases: string[]) {
+// Whether the product does what the plan says needs judgment. What GitHub says about it is known by now. Only a defect goes
+// back to the integration: what could not be checked is checked again here.
+function verification(title: string, toDefaultBranch: boolean, releases: Release[], ofAnvil: boolean) {
   const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
   const landed = releases.length
     ? "`Commit ${commit} is on the default branch. Its CI passed and its release ended.`"
     : "`Commit ${commit} is on the default branch, and its CI passed. If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
   return `    verify: {
       needs: ${quoted(toDefaultBranch ? ["land", last] : [last])},
+${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "integrate" },
       async run({ input, needs, thread }) {
         const { commit, url } = needs.${toDefaultBranch ? "land" : last};
         const { outputs, response } = await thread("verify", {
@@ -270,21 +247,20 @@ function verification(title: string, toDefaultBranch: boolean, releases: string[
             ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
             CHECKS,
             ${quoted(READS_GITHUB)},
-            'Call set_outputs with "verdict", "pass" or "fail", and with "not_checked", a list of what you could not check and why. If the verdict is "fail" only because you have no access that a check needs, also set "missing_access", a list of texts that say which access is missing and for what. Then write what you did and what you saw.',
+            "In your answer, write what you did and what you saw.",
             PLAN,
           ].join("\\n\\n"),
         });
-        const missing = [outputs.missing_access ?? []].flat();
-        if (outputs.verdict !== "pass" && missing.length) {
-          throw new Error(\`The check could not finish, because it has no access to this:\\n\${missing.map((access) => \`- \${access}\`).join("\\n")}\\n\\nNothing has to be fixed. Once it has the access, relaunch verify/verify, which runs only this check again. What it said:\\n\${response}\`);
-        }
-        if (outputs.verdict !== "pass") throw new Error(\`The check did not pass: \${response}\`);
-        return { outputs: { commit, url: url ?? null, not_checked: outputs.not_checked ?? [] } };
+        const feedback = outputs.feedback ?? response;
+        // Without a commit there is nothing to send back.
+        if (!commit && outputs.verdict === "defect") throw new Error(\`The check did not pass: \${feedback}\`);
+        const said = ["pass", "defect", "could_not_verify"].includes(outputs.verdict);
+        return { outputs: { ...outputs, ...(said ? {} : { verdict: "could_not_verify", missing: ["The check ended without a verdict."] }), feedback: outputs.verdict === "pass" ? null : feedback, commit, url: url ?? null } };
       },
     },`;
 }
 
-function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[]) {
+function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: Release[]) {
   const entry = (names: Record<string, string>, sometimes = false) => `    { names: ${quoted(names)}${sometimes ? ", sometimes: true" : ""} },`;
   const waves = wavesOf(work).flatMap((wave) => {
     const decided = wave.filter(({ owner_decides }) => owner_decides);
@@ -306,7 +282,7 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[])
                 entry({ "ci/checks": "Wait for CI" }),
                 entry({ "ci/newer": "Look for a newer commit" }, true),
                 entry({ "ci/checks-newer": "Wait for CI of a newer commit" }, true),
-                ...(releases.length ? [entry({ "release/wait": "Wait for the release" }), entry({ "release/look": "Read how the release ended" })] : []),
+                ...(releases.length ? [entry({ "release/wait": "Wait for the release" })] : []),
               ]
             : [
                 entry({ "ci/stage-commit": "Send it to the checks" }),
@@ -322,10 +298,11 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: string[])
 }
 
 // What the jobs after the integration read on GitHub.
-const landingCode = (releases: string[]) => `
+const landingCode = (releases: Release[]) => `
 const PASSED = ["success", "neutral", "skipped"];
 // The jobs of the release. One of a matrix has its values after its name.
-const RELEASE = ${quoted(releases)};
+const RELEASE = ${quoted(releases.flatMap(({ jobs }) => jobs))};
+const RELEASES = ${quoted(releases.map(({ workflow }) => workflow))};
 const isJob = (job, name) => \`\${name} \`.startsWith(\`\${job} \`);
 const isRelease = (name) => RELEASE.some((job) => isJob(job, name));
 const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
@@ -334,7 +311,7 @@ const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${b
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
 // and whoever wants another flow edits it. The input plan says which plan it came from.
 export function flowSource(plan: FlowOfPlan) {
-  const { spec, threadId, version, toDefaultBranch, releases } = plan;
+  const { spec, threadId, version, toDefaultBranch, releases, ofAnvil } = plan;
   const { work, checks } = splitChecks(streamsOf(spec));
   const checked = [
     `# What has to work\n\n${bullets([...work, ...checks].map(({ title, check }) => `${title}: ${check}`))}`,
@@ -407,7 +384,7 @@ ${stepsCode(work, toDefaultBranch, releases)}
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
 ${integration(joined(work), spec.title, toDefaultBranch)}
 ${toDefaultBranch ? landing(releases) : proposal(spec.title)}
-${verification(spec.title, toDefaultBranch, releases)}
+${verification(spec.title, toDefaultBranch, releases, ofAnvil)}
   },
 };
 `;
