@@ -3,9 +3,9 @@
 import { Button } from "@anvil/ui/button";
 import { Choice } from "@anvil/ui/choice";
 import { Input } from "@anvil/ui/field";
-import { SidebarButton, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
+import { SidebarButton, SidebarFact, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
 import { UndoBar } from "@anvil/ui/undo";
-import { AlarmClock, Archive, ChevronDown, ChevronUp, ListFilter, Pin, Plus, Workflow, type LucideIcon } from "lucide-react";
+import { AlarmClock, Archive, Check, ChevronDown, ChevronUp, ListFilter, LoaderCircle, OctagonX, Pin, Plus, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { AppLink, useGoing } from "./going";
@@ -23,6 +23,7 @@ const FEW = 8;
 const NEW = 30;
 
 const works = ({ state }: ThreadSummary) => state === "queued" || state === "running";
+const failed = ({ state, stopped, notPushed }: ThreadSummary) => (state === "failed" && !stopped) || notPushed;
 const needsYou = ({ state, silentMs }: ThreadSummary) => state === "waiting" || silentMs !== null;
 
 const now = "Current";
@@ -33,7 +34,7 @@ export const filters: Record<string, (thread: ThreadSummary) => boolean> = {
   [now]: among(() => true),
   "Needs you": among(needsYou),
   Working: among(works),
-  Failed: among(({ state, stopped, notPushed }) => (state === "failed" && !stopped) || notPushed),
+  Failed: among(failed),
   Stopped: among(({ stopped }) => stopped),
   Finished: among((thread) => !works(thread) && !needsYou(thread)),
   Snoozed: ({ place }) => place === "snoozed",
@@ -101,6 +102,41 @@ export function ThreadList() {
     );
   };
 
+  // What works, and what ended and nobody looked at yet. If there is no such result, when the last one ended, so that
+  // opening a thread does not move the list.
+  const summaryOf = (items: ThreadSummary[], folded?: boolean) => {
+    const working = items.filter((thread) => works(thread) && !needsYou(thread)).length;
+    const ended = items
+      .filter((thread) => thread.state === "done" || failed(thread))
+      .sort((one, other) => newest(one.updatedAt, other.updatedAt));
+    const fresh = ended.filter(isNew);
+    const results = [
+      { icon: Check, word: "finished", of: fresh.filter((thread) => !failed(thread)) },
+      { icon: OctagonX, word: "failed", of: fresh.filter(failed) },
+    ].filter(({ of }) => of.length);
+    const last = !folded && !results.length && ended[0];
+    if (!working && !results.length && !last) return null;
+    return (
+      <>
+        {working > 0 && (
+          <SidebarFact icon={LoaderCircle} busy strong>
+            {working} working
+          </SidebarFact>
+        )}
+        {results.map(({ icon, word, of }) => (
+          <SidebarFact key={word} icon={icon} strong>
+            {of.length} {word}, <When at={of[0].updatedAt} />
+          </SidebarFact>
+        ))}
+        {last && (
+          <SidebarFact icon={failed(last) ? OctagonX : Check}>
+            last {failed(last) ? "failed" : "finished"} <When at={last.updatedAt} />
+          </SidebarFact>
+        )}
+      </>
+    );
+  };
+
   const group = ({ key, name, items, icon, project, folded }: Group) => {
     if (!items.length) return null;
     const shown = looking || (open[key] ?? !folded);
@@ -108,14 +144,13 @@ export function ThreadList() {
     const fresh = new Set(items.filter(isNew).slice(0, NEW));
     const rows = all ? items : items.filter((thread, index) => index < FEW || works(thread) || fresh.has(thread) || isOpen(thread));
     const rest = items.length - rows.length;
-    const urgent = items.find(isNew) ?? items.find(works);
     return (
       <SidebarGroup
         key={key}
         name={name}
         icon={icon}
         count={items.length}
-        status={urgent && (isNew(urgent) ? "New" : lookOf(urgent).short)}
+        summary={summaryOf(items, folded)}
         open={shown}
         onToggle={() => setOpen(key, !shown)}
         action={
