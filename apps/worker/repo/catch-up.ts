@@ -60,7 +60,7 @@ async function describe(directory: string, user: Identity, files: string[]): Pro
   return { files, replayed: commit, theirs: short(theirs), shown: short(`${status}\n\n${diff}`) };
 }
 
-// Goes on until the commits conflict again, or are on top of the latest default branch. `asked` are the files the agent
+// Goes on until the commits conflict again, or are on top of the latest commit of the branch. `asked` are the files the agent
 // was just asked to solve: with a marker left in one of them it is not solved yet.
 export async function catchUp(directory: string, user: Identity, asked: string[]): Promise<Stop | null> {
   const doing = await ongoing(directory, user);
@@ -75,7 +75,7 @@ export async function catchUp(directory: string, user: Identity, asked: string[]
     if (await isOnTop(directory, user)) return null;
     // A rebase drops merge commits, and with them what was resolved there.
     const merges = await git(directory, ["rev-list", "--merges", "--max-count=1", `${LATEST}..HEAD`], user);
-    next = merges ? ["merge", "--quiet", "-m", "chore: merge the latest default branch", LATEST] : ["rebase", "--quiet", LATEST];
+    next = merges ? ["merge", "--quiet", "-m", "chore: merge the latest commits of the branch", LATEST] : ["rebase", "--quiet", LATEST];
   }
   try {
     await git(directory, [...SETTINGS, ...next], user);
@@ -84,7 +84,7 @@ export async function catchUp(directory: string, user: Identity, asked: string[]
     if (!files.length) throw error;
     return describe(directory, user, files);
   }
-  if (!(await isOnTop(directory, user))) throw new Error("The commits are not on top of the default branch");
+  if (!(await isOnTop(directory, user))) throw new Error("The commits are not on top of the branch");
   return null;
 }
 

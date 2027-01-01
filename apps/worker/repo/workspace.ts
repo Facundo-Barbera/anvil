@@ -122,7 +122,7 @@ async function writeIndexedChanges(repo: Repo, base: string) {
 }
 
 // Where the new commits have what `finds` looks for: files by name, and messages by commit. What the clone brought and
-// `known`, which came from the default branch later, is not new.
+// `known`, which came from the branch they go to later, is not new.
 export async function findInCommits(directory: string, known: string[], user: Identity, finds: (text: string) => boolean) {
   const repo = { dir: directory, user };
   const commits = await gitLine(repo, ["rev-list", "HEAD", "--not", ...known, "--remotes=origin"]);

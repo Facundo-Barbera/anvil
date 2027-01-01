@@ -69,7 +69,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
   }
   // A machine that was lost can have left the workspace between two commits.
   if (repository.base) await abandon(cwd, user);
-  // The default branch as the commits were last put on top of it.
+  // The branch they go to as the commits were last put on top of it.
   let upstream: string[] = [];
   const removeLeftovers = () => (repository.base ? removeSandboxLeftovers(cwd, user) : repairGit(cwd, user));
   await removeLeftovers();
@@ -89,7 +89,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
       await removeLeftovers();
       return workspace.save(turnId, again);
     },
-    // Puts the commits on top of the latest default branch. Each call goes on until the next conflict, and returns null
+    // Puts the commits on top of the latest commit of the branch they go to. Each call goes on until the next conflict, and returns null
     // once there is none left.
     async startCatchUp({ branch, repository: from }: DeliveryConflict) {
       const commit = await fetchLatest(cwd, branch, repositoryOf(from), user, STATE_DIRECTORY);

@@ -139,7 +139,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
       return proxyGitHub(request, ofServer ?? load, writeAccess.proxyToken);
     },
 
-    // A conflict with the default branch pushes the commits to the branch of the thread only if it ends the delivery.
+    // A conflict with the branch pushes the commits to another one only if it ends the delivery: the one of the thread, or
+    // one of their own when it is that one they conflict with.
     async deliver(threadId: string, commit: string, conflictEnds: boolean): Promise<DeliveryResult> {
       if (!/^[0-9a-f]{40}$/.test(commit)) {
         throw new RepositoryError("invalid_input", "A full commit id is required");
@@ -166,7 +167,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
               draft: pullRequest.draft ?? false,
             }
           : null,
-        toDefault: thread.deliverToDefault ? { fallbackBranch: conflictEnds ? ownBranch : null } : null,
+        toDefault: thread.deliverToDefault,
+        fallbackBranch: !conflictEnds ? null : branch === ownBranch ? `${ownBranch}-conflict-${commit.slice(0, 12)}` : ownBranch,
       });
       return { status: "published", ...published };
     },

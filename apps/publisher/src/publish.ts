@@ -12,7 +12,7 @@ import { git } from "./git";
 
 const HEADER_LIMIT = 64 * 1024;
 const REASON_LIMIT = 500;
-const LATEST = "refs/latest/default";
+const LATEST = "refs/latest/branch";
 
 async function download(url: string, file: string) {
   const response = await fetch(url);
@@ -91,12 +91,20 @@ const pushCommit = (repository: string, remote: string, commit: string, ref: str
     throw refusal(error);
   });
 
+const isBehind = (error: unknown) => error instanceof RepositoryError && error.message.includes("! [rejected]");
+
+// Most branches are new or only get more commits, which needs no history.
 async function pushBranch(push: Push, ref: string) {
   const { commit, branch } = push.request;
-  return withCommits(push, ["--depth=1"], async (repository, remote) => {
-    await pushCommit(repository, remote, commit, ref, push.token);
-    return { branch, commit };
-  });
+  try {
+    return await withCommits(push, ["--depth=1"], async (repository, remote) => {
+      await pushCommit(repository, remote, commit, ref, push.token);
+      return { branch, commit };
+    });
+  } catch (error) {
+    if (!isBehind(error)) throw error;
+    return pushOnTop(push, ref, false);
+  }
 }
 
 // The files that a merge would leave in conflict, which it names after the tree it wrote.
@@ -108,9 +116,21 @@ const mergeConflicts = (worktree: string) =>
 
 type Problem = { reason: string; files: string[] };
 
-// Returns why the commits cannot go on top of the latest default branch, or null when they now do.
+const isOnTop = (worktree: string) => succeeds(git(worktree, ["merge-base", "--is-ancestor", LATEST, "HEAD"]));
+
+// Whether the commits are those of the branch written again, such as by an agent that put them on top of a newer default
+// branch in a later turn. A commit keeps its author and their date through a rebase or an amend.
+async function rewritesBranch(worktree: string) {
+  const authored = async (range: string) =>
+    (await git(worktree, ["log", "--no-merges", "--format=%at %ae %an", range])).split("\n").filter(Boolean);
+  const ours = new Set(await authored("HEAD"));
+  const replaced = await authored(`HEAD..${LATEST}`);
+  return replaced.length > 0 && replaced.every((commit) => ours.has(commit));
+}
+
+// Returns why the commits cannot go on top of the latest commit of the branch, or null when they now do.
 async function rebase(worktree: string): Promise<Problem | null> {
-  if (await succeeds(git(worktree, ["merge-base", "--is-ancestor", LATEST, "HEAD"]))) return null;
+  if (await isOnTop(worktree)) return null;
   // A rebase drops merge commits, and with them what was resolved there.
   if (await git(worktree, ["rev-list", "--merges", "--max-count=1", `${LATEST}..HEAD`])) {
     return { reason: "the commits include a merge", files: await mergeConflicts(worktree) };
@@ -125,10 +145,10 @@ async function rebase(worktree: string): Promise<Problem | null> {
   }
 }
 
-async function pushDefault(push: Push, ref: string, fallbackBranch: string | null): Promise<Omit<Published, "pullRequestUrl">> {
+async function pushOnTop(push: Push, ref: string, isDefault: boolean): Promise<Omit<Published, "pullRequestUrl">> {
   const { token, request } = push;
-  const { commit, branch } = request;
-  const fallback = fallbackBranch === null ? null : await requireBranchName(fallbackBranch);
+  const { commit, branch, fallbackBranch } = request;
+  const fallback = fallbackBranch ? await requireBranchName(fallbackBranch) : null;
   return withCommits(push, [], async (repository, remote) => {
     const worktree = `${repository}.work`;
     await git(repository, ["worktree", "add", "--quiet", "--detach", worktree, commit]);
@@ -138,10 +158,16 @@ async function pushDefault(push: Push, ref: string, fallbackBranch: string | nul
       return git(repository, ["rev-parse", LATEST]);
     };
     for (let onto = await latest(); ; ) {
+      // Replayed on their earlier versions they would conflict with themselves, so the branch is joined as it was, with
+      // the files as the thread left them.
+      if (!isDefault && !(await isOnTop(worktree)) && (await rewritesBranch(worktree))) {
+        await git(worktree, [...COMMITTER, "merge", "--quiet", "--strategy=ours", "-m", `chore: continue ${branch} with its commits written again`, LATEST]);
+      }
       const problem = await rebase(worktree);
       if (problem) {
         const { reason, files } = problem;
-        // The branch is the thread's own, and an earlier turn may have left commits there that were rebased since.
+        // The branch is the thread's own or only for this commit, and an earlier turn may have left commits there that were
+        // rebased since.
         if (fallback) await pushCommit(repository, remote, commit, fallback, token, true);
         return {
           branch: fallbackBranch ?? branch,
@@ -174,7 +200,7 @@ export async function publish(app: GitHubApp, request: PublishRequest): Promise<
     const base = pullRequest?.base ?? defaultBranch;
     const push = { app, request, token };
     if (branch === defaultBranch && toDefault && !pullRequest) {
-      return { base, ...(await pushDefault(push, ref, toDefault.fallbackBranch)) };
+      return { base, ...(await pushOnTop(push, ref, true)) };
     }
     if (branch === defaultBranch || (pullRequest && branch === base)) {
       throw new RepositoryError(
@@ -184,7 +210,7 @@ export async function publish(app: GitHubApp, request: PublishRequest): Promise<
     }
     return { base, ...(await pushBranch(push, ref)) };
   });
-  if (!pullRequest) return { ...pushed, pullRequestUrl: null };
+  if (!pullRequest || pushed.code) return { ...pushed, pullRequestUrl: null };
 
   const pullRequestUrl = await app.withToken(
     caller,

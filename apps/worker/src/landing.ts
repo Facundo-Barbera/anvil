@@ -63,7 +63,7 @@ async function answerTo(ask: Ask, prompt: string): Promise<Landed> {
 
 export const removeSecrets = (places: string[], ask: Ask) => answerTo(ask, remove(places));
 
-// Puts the commits on top of a default branch that moved. The agent that wrote them solves what conflicts.
+// Puts the commits on top of a branch that moved. The agent that wrote them solves what conflicts.
 export async function land({ conflict, session, ask, installDependencies }: Landing): Promise<Landed> {
   const { branch } = conflict;
   const work = await session.startCatchUp(conflict);

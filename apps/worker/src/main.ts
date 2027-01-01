@@ -390,7 +390,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   let finished = false;
   let unresolved: string | null = null;
   let refusedCommit: string | null = null;
-  // Again each time the default branch moved and conflicts with the commits, until they land or the agent gives up.
+  // Again each time the branch moved and conflicts with the commits, until they land or the agent gives up.
   for (let again = false; ; again = true) {
     if (report.outcome === "done") report = { ...report, outputs };
     if (session && report.outcome === "done" && grant.repository?.access === "write") {

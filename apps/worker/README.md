@@ -108,11 +108,11 @@ Before a delivery, `findInCommits` in `repo/workspace.ts` looks for the values i
 
 ## Delivery
 
-The worker saves the commits, and web has the publisher put them on top of the latest default branch and push them. If others push in the meantime, the publisher starts over until it is first. If the commits conflict, nothing is pushed and the answer to `finish` is the conflict: the turn stays open.
+The worker saves the commits, and web has the publisher put them on top of the latest commit of their branch and push them, the default branch or any other. Only commits are added to a branch: a later turn that wrote its earlier commits again, such as on top of a newer default branch, gets a merge commit that joins the branch as it was and keeps the files of the thread. If others push in the meantime, the publisher starts over until it is first. If the commits conflict, nothing is pushed and the answer to `finish` is the conflict: the turn stays open.
 
-`src/landing.ts` then replays the commits in the workspace (`repo/catch-up.ts`) and asks the same agent, in the same conversation, to solve each stop: it gets the files, both sides and the commits of the default branch that changed them. The worker runs the Git commands, because the sandbox does not let the agent's own write every file. Once all commits are in place the agent runs the checks again, and the worker reports again. This repeats as often as the default branch moves. Commits that include a merge are merged and not rebased, so that nothing solved there is lost.
+`src/landing.ts` then replays the commits in the workspace (`repo/catch-up.ts`) and asks the same agent, in the same conversation, to solve each stop: it gets the files, both sides and the commits of the branch that changed them. The worker runs the Git commands, because the sandbox does not let the agent's own write every file. Once all commits are in place the agent runs the checks again, and the worker reports again. This repeats as often as the branch moves. Commits that include a merge are merged and not rebased, so that nothing solved there is lost.
 
-If the agent answers `CANNOT RESOLVE`, the workspace goes back to the commits as they were, they are pushed to `anvil/<thread id>`, and the thread fails with `delivery_conflict` and the files. A machine that is lost in between undoes the unfinished replay when it starts again.
+If the agent answers `CANNOT RESOLVE`, the workspace goes back to the commits as they were, they are pushed to `anvil/<thread id>`, or to `anvil/<thread id>-conflict-<commit>` when that is the branch they conflict with, and the thread fails with `delivery_conflict` and the files. A machine that is lost in between undoes the unfinished replay when it starts again.
 
 ## When the worker or its machine is lost
 
