@@ -1,10 +1,12 @@
 import "server-only";
-import { ModelChoiceError, readChoice, type WantedModel } from "@anvil/protocol";
+import { ModelChoiceError, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Outputs } from "@anvil/recipes";
-import { activeRecipes, answerWait, call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
+import { discardStaged } from "@/lib/recipes/advance";
+import { activeRecipes, answerWait, call, listedRecordsOf, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "@/lib/recipes/runs";
 import { relaunchStep } from "@/lib/recipes/relaunch";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "@/lib/recipes/stored";
 import { adminClient } from "@/lib/supabase/admin";
+import { CHOICE } from "@/lib/threads/choice";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { accountId } from "./claude-accounts";
 import { ToolError } from "./errors";
@@ -12,7 +14,8 @@ import { runUrl, threadUrl } from "./links";
 import { needsEveryProject, reaches } from "./scope";
 import { findProject } from "./threads";
 
-type Listed = RecipeRun & { project: { name: string }; claude_account: { name: string } | null };
+type Listed = Shown & RecipeRun;
+type Shown = StoredChoice & Pick<RecipeRun, "id" | "recipe" | "version" | "state" | "state_version" | "outputs" | "failure" | "follow"> & { project: { name: string }; claude_account: { name: string } | null };
 
 async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   try {
@@ -26,7 +29,7 @@ async function translated<T>(work: Promise<T>, runId?: string): Promise<T> {
   }
 }
 
-function present(run: Listed, records: RecipeRecord[]) {
+function present(run: Shown, records: RecipeRecord[]) {
   return {
     recipe_run_id: run.id,
     recipe: run.recipe,
@@ -38,6 +41,7 @@ function present(run: Listed, records: RecipeRecord[]) {
     failure: run.failure,
     claude_account: run.claude_account?.name ?? null,
     model: readChoice(run),
+    follow: run.follow,
     waits: records.flatMap((record) => {
       const { options } = record;
       if (record.state !== "pending" || !("ask" in options)) return [];
@@ -68,8 +72,11 @@ function present(run: Listed, records: RecipeRecord[]) {
   };
 }
 
-function runsOf(bot: BotIdentity) {
-  const runs = adminClient().from("recipe_runs").select("*, project:projects(name), claude_account:claude_accounts(name)").eq("bot_id", bot.id).is("hidden", false);
+// What a list shows of a run, without what it was given.
+const LISTED = `id, recipe, version, state, state_version, outputs, failure, follow, ${CHOICE}`;
+
+function runsOf(bot: BotIdentity, columns = "*") {
+  const runs = adminClient().from("recipe_runs").select(`${columns}, project:projects(name), claude_account:claude_accounts(name)`).eq("bot_id", bot.id).is("hidden", false);
   return bot.projectIds ? runs.in("project_id", bot.projectIds) : runs;
 }
 
@@ -108,12 +115,12 @@ export const botRecipes = {
   get,
 
   async listOpen(bot: BotIdentity) {
-    const { data, error } = await runsOf(bot)
+    const { data, error } = await runsOf(bot, LISTED)
       .in("state", ["queued", "running", "waiting"])
       .order("created_at")
-      .returns<Listed[]>();
+      .returns<Shown[]>();
     if (error) throw new Error(`Listing the recipe runs failed: ${error.code}`);
-    const records = data.length ? await recordsOf(data.map(({ id }) => id)) : [];
+    const records = data.length ? await listedRecordsOf(data.map(({ id }) => id)) : [];
     return data.map((run) => present(run, records.filter(({ run_id }) => run_id === run.id)));
   },
 
@@ -164,12 +171,12 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; follow: boolean; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
-    const { inputs, wanted, idempotencyKey, version = recipe.latest_version } = input;
+    const { inputs, wanted, follow, idempotencyKey, version = recipe.latest_version } = input;
     const claudeAccountId = await accountId(bot, input.claudeAccount);
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, idempotencyKey }));
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, follow, idempotencyKey }));
     return get(bot, run.id);
   },
 
@@ -179,14 +186,15 @@ export const botRecipes = {
     return get(bot, id);
   },
 
-  async relaunch(bot: BotIdentity, id: string, step?: string) {
-    await translated(relaunchStep(await load(bot, id), step));
+  async relaunch(bot: BotIdentity, id: string, wanted: { step?: string; follow: boolean }) {
+    await translated(relaunchStep(await load(bot, id), wanted));
     return get(bot, id);
   },
 
   async cancel(bot: BotIdentity, id: string, reason?: string) {
-    await load(bot, id);
+    const run = await load(bot, id);
     await translated(call("cancel_recipe_run", { p_run_id: id, p_reason: reason ?? null }));
+    discardStaged(run);
     return get(bot, id);
   },
 };

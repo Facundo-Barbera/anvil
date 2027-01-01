@@ -1,6 +1,6 @@
 "use client";
 
-import type { FailureCode } from "@anvil/protocol";
+import type { FailureCode, StoredSetup } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { ChatPage } from "@anvil/ui/chat-page";
 import { Field, Textarea } from "@anvil/ui/field";
@@ -12,6 +12,7 @@ import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw, UserRound } from "lu
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
+import { setupOfThread } from "@/lib/setup";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
 import { errand } from "../../ask";
@@ -21,6 +22,7 @@ import { FileGroup } from "../../file-group";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
 import { useLooking } from "../../news";
+import { Stale } from "../../stale";
 import { useThreads, type Change } from "../../thread-store";
 import { duration } from "../format";
 import { until } from "../place";
@@ -191,7 +193,7 @@ function filesOf({ messages, sent, files }: ThreadView) {
 }
 
 export function ThreadScreen({ id }: { id: string }) {
-  const { threads, views, refused, load, act, see } = useThreads();
+  const { threads, views, stale, refused, load, act, see } = useThreads();
   const { go, layer, show, hide } = useGoing();
   const [, setNew] = useDraft("new");
   const phone = usePhone();
@@ -206,6 +208,17 @@ export function ThreadScreen({ id }: { id: string }) {
 
   const looking = useLooking();
   const unread = view?.thread.unread ? view.thread.version : null;
+
+  // The look at the turn hears of each step at once, and the thread is only loaded again when the start is over.
+  const [heard, setHeard] = useState<{ id: string; setup: StoredSetup }>();
+  const setup = useMemo(() => {
+    if (!view) return null;
+    const loaded = view.thread.setup;
+    const live = heard?.id === id ? heard.setup : null;
+    const isNewer = live && (!loaded || live.version > loaded.version || (live.version === loaded.version && live.attempt >= loaded.attempt && !loaded.endedAt));
+    return setupOfThread({ ...view.thread, setup: isNewer ? live : loaded });
+  }, [view, heard, id]);
+  const hearSetup = useCallback((next: StoredSetup) => setHeard({ id, setup: next }), [id]);
 
   const missing = view === undefined || (view !== null && summary !== undefined && view.thread.updatedAt < summary.updatedAt);
   useEffect(() => {
@@ -231,7 +244,7 @@ export function ThreadScreen({ id }: { id: string }) {
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {
     setError(undefined);
-    void act(id, { startSeconds: null, silentMs: null, noRoom: null, outOfLimit: null, ...change }, work).then((result) => setError(result.error));
+    void act(id, { silentMs: null, noRoom: null, outOfLimit: null, ...change }, work).then((result) => setError(result.error));
   };
 
   if (view === null && !summary) {
@@ -281,7 +294,7 @@ export function ThreadScreen({ id }: { id: string }) {
               <Details thread={view.thread} cost={view.cost} pace={view.pace} accounts={view.accounts} />
               <Losses losses={view.thread.losses} />
               <Files files={view.files} />
-              <History thread={view.thread} pushes={view.pushes} />
+              <History thread={view.thread} setup={setup} pushes={view.pushes} />
               <Cancel
                 state={view.thread.state}
                 onCancel={(form) => run({ state: "canceled", waitingFor: null }, errand(id, { action: "cancel", reason: String(form.get("reason") ?? "") }))}
@@ -296,6 +309,8 @@ export function ThreadScreen({ id }: { id: string }) {
         {view ? (
           <Conversation
             view={view}
+            setup={setup}
+            onSetup={hearSetup}
             error={error}
             onStop={() =>
               run({ state: "failed", stopped: true, failure: { code: "stopped_by_owner", message: "You stopped the machine" } }, errand(id, { action: "stop" }))
@@ -324,6 +339,10 @@ export function ThreadScreen({ id }: { id: string }) {
             )}
             <Notices thread={view.thread} accounts={view.accounts} />
           </Conversation>
+        ) : stale[id] ? (
+          <div className="mx-auto w-full max-w-184 p-4">
+            <Stale empty onRetry={() => void load(id, true)} />
+          </div>
         ) : (
           <MessageList assistant="Claude" waiting="Opening the conversation" messages={[]} status="submitted" />
         )}

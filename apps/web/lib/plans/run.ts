@@ -1,6 +1,6 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
-import type { Definition } from "@anvil/recipes";
+import { checksOf, type Definition } from "@anvil/recipes";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 import { accountOf } from "@/lib/claude/account-of";
@@ -8,13 +8,14 @@ import { listClaudeAccounts } from "@/lib/claude/accounts";
 import { connection } from "@/lib/router/server";
 import { recipesChanged } from "@/lib/recipes/advance";
 import { RecipeError } from "@/lib/recipes/runs";
+import { isAnvil } from "@/lib/recipes/session";
 import { graphOf } from "@/lib/recipes/steps";
 import { describe, nextVersionOf, recipesOf, saveRecipe, startRun, versionOf, type StoredRecipe } from "@/lib/recipes/stored";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@/lib/supabase/admin";
 import { choiceOf } from "@/lib/threads/choice";
 import { wantedModel } from "@/lib/threads/requests";
-import { changeModels, flowName, flowSource, type StepModels } from "./flow";
+import { changeModels, flowName, flowSource, type Release, type StepModels } from "./flow";
 import { readPlan } from "./store";
 import { readApproval, readPlannedThread } from "./threads";
 
@@ -41,14 +42,16 @@ const trigger = z.object({
   workflows: z.union([z.string().transform((name) => [name]), z.array(z.string())]).optional(),
 });
 
-// The names of the jobs that release the default branch after every push to it. A flow waits for them, so a release that
-// may not start, such as one for tags or for some paths, is not one of them.
-async function releasesOf(ownerId: string, repository: string) {
+// The workflows that release the default branch after every push to it, with the names of their jobs. A flow waits for
+// them, so a release that may not start, such as one for tags or for some paths, is not one of them. afterCi has those that
+// no push starts: these releases, and what starts after one, such as a build of images.
+async function releasesOf(ownerId: string, repository: string): Promise<{ releases: Release[]; afterCi: string[] }> {
+  const none = { releases: [], afterCi: [] };
   const repositories = connection()?.repositories;
-  if (!repositories) return [];
+  if (!repositories) return none;
   const folder = async (path: string) => (await repositories.read(ownerId, repository, `/contents${path}`)) as { name: string; path: string }[];
   const has = (files: { name: string }[], name: string) => files.some((file) => file.name === name);
-  if (!has(await folder(""), ".github") || !has(await folder("/.github"), "workflows")) return [];
+  if (!has(await folder(""), ".github") || !has(await folder("/.github"), "workflows")) return none;
   const paths = (await folder("/.github/workflows")).map(({ path }) => path).filter((path) => /\.ya?ml$/.test(path));
   const [{ default_branch: branch }, files] = await Promise.all([
     repositories.read(ownerId, repository, "") as Promise<{ default_branch: string }>,
@@ -63,22 +66,39 @@ async function releasesOf(ownerId: string, repository: string) {
     const { data } = trigger.safeParse(event ?? {});
     return data && (!data.branches || data.branches.some((name) => [branch, "*", "**"].includes(name))) ? data : null;
   };
+  const startedBy = (on: Record<string, unknown>) => ("workflow_run" in on ? (onBranch(on.workflow_run)?.workflows ?? []) : []);
   // Each push starts it, or a workflow that each push starts.
   function followsPush({ name, on }: (typeof workflows)[number], after: string[] = []): boolean {
     if ("push" in on) {
       const narrowed = Object.keys(on.push ?? {}).some((key) => key !== "branches");
       if (!narrowed && onBranch(on.push)) return true;
     }
-    const before = "workflow_run" in on ? (onBranch(on.workflow_run)?.workflows ?? []) : [];
+    const before = startedBy(on);
     return workflows.some((other) => before.includes(other.name) && !after.includes(other.name) && followsPush(other, [...after, name]));
   }
-  return workflows
+  const releases = workflows
     .filter((workflow) => /\b(release|deploy)/i.test(`${workflow.name} ${workflow.path}`) && followsPush(workflow))
-    .flatMap(({ jobs }) => {
+    .flatMap(({ name: workflow, jobs }) => {
       // What GitHub fills in later is not known here, only the words before it.
       const names = Object.entries(jobs).map(([id, { name = id }]) => name.replace(/(^|\s+)\$\{\{.*$/s, ""));
-      return names.every((name) => name && !name.includes("${{")) ? names : [];
+      return names.every((name) => name && !name.includes("${{")) ? [{ workflow, jobs: names }] : [];
     });
+  const isRelease = (name: string) => releases.some(({ workflow }) => workflow === name);
+  function followsRelease({ name, on }: (typeof workflows)[number], after: string[] = []): boolean {
+    const before = startedBy(on);
+    return before.some(isRelease) || workflows.some((other) => before.includes(other.name) && !after.includes(other.name) && followsRelease(other, [...after, name]));
+  }
+  const afterCi = workflows.filter((workflow) => !("push" in workflow.on) && (isRelease(workflow.name) || followsRelease(workflow))).map(({ name }) => name);
+  return { releases, afterCi };
+}
+
+// What checks a commit that is put together, from what the default branch has. The script fills in which commit it is.
+async function commandsOf(ownerId: string, repository: string) {
+  const repositories = connection()?.repositories;
+  if (!repositories) return null;
+  const { default_branch: branch } = (await repositories.read(ownerId, repository, "")) as { default_branch: string };
+  const read = (path: string) => repositories.read(ownerId, repository, `/${path}`);
+  return checksOf({ read }, branch, { commit: "${{ needs.integrate.commit }}", holder: "${{ needs.integrate.branch }}" });
 }
 
 const planOf = ({ latest }: StoredRecipe) => latest.definition.inputs.plan?.default as { thread_id?: string; version?: number } | undefined;
@@ -94,13 +114,13 @@ const modelsIn = ({ inputs }: Definition): StepModels | null => stepModels.safeP
 // The bot that starts it, whose write access then counts. Without one it is the owner.
 type Starter = { clientId?: string; idempotencyKey?: string };
 
-type FlowWanted = Starter & { threadId: string; version: number; note?: string; wanted?: WantedModel; models?: StepModels };
+type FlowWanted = Starter & { threadId: string; version: number; note?: string; wanted?: WantedModel; models?: StepModels; follow?: boolean };
 
 // The recipe of a plan, ready to be stored and started. One that was already made from this version is used as it is now,
 // so an edit of it is never written over. A newer version of the plan, or other models, is a newer version of the recipe.
 export async function prepareFlow(
   owner: Pick<Owner, "id">,
-  { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey }: FlowWanted,
+  { threadId, version, note, wanted: asked = {}, models: changed = {}, clientId, idempotencyKey, follow }: FlowWanted,
 ) {
   const thread = await readPlannedThread(owner.id, threadId);
   const plan = await readPlan(adminClient(), threadId, version);
@@ -128,7 +148,9 @@ export async function prepareFlow(
         note: note ?? (await readApproval(threadId))?.note ?? null,
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,
-        releases: toDefaultBranch ? await releasesOf(owner.id, project.repository) : [],
+        ...(toDefaultBranch ? await releasesOf(owner.id, project.repository) : { releases: [], afterCi: [] }),
+        ofAnvil: isAnvil(project.repository),
+        commands: toDefaultBranch ? await commandsOf(owner.id, project.repository) : null,
       });
   const definition = stored?.latest.definition ?? (await describe(written));
   const models = modelsIn(definition);
@@ -152,6 +174,8 @@ export async function prepareFlow(
       const run = await startRun({
         clientId: clientId ?? null, idempotencyKey, projectId: project.id, recipe: { id: recipe.id, name }, version: recipe.version,
         inputs: { plan: { thread_id: threadId, version } }, wanted: choice,
+        // The bot of the plan also hears about it when a person starts its flow.
+        follow: follow ?? thread.client !== null,
       });
       recipesChanged();
       return run.id;

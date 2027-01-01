@@ -1,7 +1,8 @@
-import { RepositoryError, type Caller } from "@anvil/protocol";
+import { outageOf, RepositoryError, type Caller } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
 import type { ActionRequest, ActionResponse } from "@anvil/protocol";
 import { changeRepository, createTag } from "./change";
+import { gitFailure } from "./git";
 import { proxyToken } from "./proxy-token";
 import { publish } from "./publish";
 
@@ -13,6 +14,15 @@ function personOf(caller: Caller) {
 }
 
 const isRelease = (caller: Caller | undefined) => caller !== undefined && "system" in caller;
+
+// For what nobody expected: a connection that broke, a wait that was too long, AWS, or git.
+function unexpected(error: unknown): ActionResponse<never> {
+  const ofGit = error instanceof Error && "stderr" in error ? gitFailure(error as { stderr?: string }) : null;
+  if (ofGit?.passes || outageOf(error)) return { ok: false, code: "unavailable", message: "The GitHub action failed" };
+  // Only what git said is shown. Another message can have a signed address in it, and is in the log.
+  const reason = ofGit?.reason ?? (error instanceof Error ? error.name : "unknown");
+  return { ok: false, code: "internal", message: `The GitHub action failed, and trying again does not help: ${reason}` };
+}
 
 export async function runAction(
   loading: Promise<GitHubApp>,
@@ -45,6 +55,6 @@ export async function runAction(
       return { ok: false, code: error.code, message: error.message };
     }
     console.error("GitHub action failed", request.action, error instanceof Error ? error.message : "unknown");
-    return { ok: false, code: "internal", message: "The GitHub action failed" };
+    return unexpected(error);
   }
 }

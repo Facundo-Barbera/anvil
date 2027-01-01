@@ -44,7 +44,8 @@ const isHere = (href: string) => href === location.pathname + location.search;
 // other way goes back too, and going somewhere takes the place of that entry. A file can be open over a layer, and Back
 // then leaves the layer there.
 export function Going({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  // Null only in the folder pages, which is not the app.
+  const pathname = usePathname()!;
   const router = useRouter();
   const [from, setFrom] = useState(pathname);
   const [target, setTarget] = useState<string | null>(null);

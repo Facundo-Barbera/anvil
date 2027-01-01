@@ -1,5 +1,6 @@
 import "server-only";
 import type { ActionRequest, ActionResponse, Standing } from "@anvil/protocol";
+import { databaseError } from "@/lib/passing";
 import { adminClient } from "@/lib/supabase/admin";
 import type { InvokeAction } from "./write-access";
 
@@ -8,7 +9,7 @@ const TRIES = 20;
 
 async function call<T>(name: string, args: Record<string, unknown>) {
   const { data, error } = await adminClient().rpc(name, args);
-  if (error) throw new Error(`${name} failed: ${error.code}`);
+  if (error) throw databaseError(name, error);
   return data as T;
 }
 

@@ -6,12 +6,12 @@ import { choiceOf } from "@/lib/threads/choice";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
-export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
+export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
 
 type PullRequest = { url: string; number: number };
 
 // What the review of a round said about it, and the same in a few words as short. Nothing is known until its gate decided.
-type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null };
+type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null; unverified: boolean };
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
@@ -24,7 +24,7 @@ export type Step = {
   kind: StepKind | null;
   // The name of the model of a thread, null when it is not known.
   model: string | null;
-  // What came out of it, in one line.
+  // What came out of it, in one line. Of a step that is stuck, why.
   summary: string | null;
   state: StepState;
   startedAt: string | null;
@@ -97,10 +97,11 @@ const idOf = ({ job, name }: RecipeRecord) => `${job}/${name}`;
 // The engine keeps what a review decided in a step of its own, which is not one to show.
 const GATE = /^_gate(-\d+)?$/;
 const isGate = ({ name }: RecipeRecord) => GATE.test(name);
-// What it asks when a round found the same as an earlier one. See judge in helpers.ts of packages/recipes.
-const STALL = /^stall-round-(\d+)$/;
+// What it asks when a round found the same as an earlier one, or could not check something. Older helpers called that
+// access. See judge in helpers.ts of packages/recipes.
+const ASKED = /^(?:stall|missing|access)-round-(\d+)$/;
 
-const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false };
+const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false, unverified: false };
 const firstLine = (value: string | null) => value?.split("\n").find((line) => line.trim())?.trim() ?? null;
 
 // A check as the summary of an event about checks has it, one in each line. See events.ts of packages/recipes.
@@ -121,21 +122,25 @@ function inShort(summary: string | null) {
   return words.replace(/\s+/g, " ").trim() || null;
 }
 
+// A round that older helpers stored says what it could not check in missing_access.
+type StoredGate = Pick<GateResult, "round" | "passed" | "findings" | "stalled" | "escalated"> & { missing_access?: string[] };
+
 function verdictsOf(records: RecipeRecord[], job: string) {
   return new Map(
     records.flatMap((record): [number, Verdict][] => {
       if (record.job !== job || !isGate(record) || !record.result) return [];
-      const { round, passed, findings, stalled, escalated, ...said } = record.result.outputs._loop as GateResult;
-      const feedback = said.feedback ?? text(findings.map((finding) => `- ${finding}`).join("\n"));
+      const { round, passed, findings, stalled, escalated, missing_access: lacked, missing = lacked ?? [], ...said } = record.result.outputs._loop as Partial<GateResult> & StoredGate;
+      const feedback = said.feedback ?? text([...findings, ...missing].map((finding) => `- ${finding}`).join("\n"));
       const summary = said.summary ?? firstLine(feedback);
-      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated }]];
+      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated, unverified: missing.length > 0 }]];
     }),
   );
 }
 
 // Several reviews can send the same job back.
 function joined(reviews: Map<number, Verdict>[]) {
-  const all = Map.groupBy(reviews.flatMap((review) => [...review]), ([round]) => round);
+  // One that could not check something sent nothing back.
+  const all = Map.groupBy(reviews.flatMap((review) => [...review].filter(([, { unverified }]) => !unverified)), ([round]) => round);
   const words = (values: (string | null)[], between: string) => values.filter(Boolean).join(between) || null;
   return new Map(
     [...all].map(([round, entries]): [number, Verdict] => {
@@ -147,6 +152,7 @@ function joined(reviews: Map<number, Verdict>[]) {
         passed: verdicts.every(({ passed }) => passed),
         stalled: verdicts.some(({ stalled }) => stalled),
         escalated: verdicts.some(({ escalated }) => escalated),
+        unverified: false,
       }];
     }),
   );
@@ -173,7 +179,7 @@ export function asRecorded<T extends Pick<Definition, "jobs" | "steps">>(recipe:
     const [job = "", name = ""] = id.split("/");
     const { uses, run } = recipe.jobs[job] ?? {};
     const action = uses ?? (run !== undefined && run !== "function" ? "anvil/command" : null);
-    if (!action || name.replace(ROUND, "") === RECORDED[action] || STALL.test(name)) return id;
+    if (!action || name.replace(ROUND, "") === RECORDED[action] || ASKED.test(name)) return id;
     return `${job}/${RECORDED[action]}`;
   };
   const taken = new Set(recipe.steps.flatMap(({ names }) => Object.keys(names)));
@@ -240,7 +246,7 @@ function stateOf(record: JoinedRecord, open: boolean, failed: boolean, by: strin
   if (failed || record.state === "failed") return failed ? "failed" : open ? "failed" : "canceled";
   if (record.state === "done") return "done";
   if (!open) return "canceled";
-  if (record.kind === "wait") return !("ask" in record.options) ? "waiting" : answererOf(record.options, by) === "you" ? "yours" : "bot";
+  if (record.kind === "wait") return !("ask" in record.options) ? (record.stuck ? "stuck" : "waiting") : answererOf(record.options, by) === "you" ? "yours" : "bot";
   if (record.thread?.waiting_for === "approval") return "yours";
   return record.thread?.state === "queued" ? "starting" : "running";
 }
@@ -339,7 +345,7 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     const verdicts = loopOf(review)?.verdicts;
     if (!verdicts?.size || latest(verdicts)!.passed) return true;
     const last = Math.max(...verdicts.keys());
-    return records.some(({ job, name, result }) => job === review && Number(STALL.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
+    return records.some(({ job, name, result }) => job === review && Number(ASKED.exec(name)?.[1]) === last && result?.outputs.choice === "accept-anyway");
   };
   const verdictsFor = (job: string) => loopOf(job)?.verdicts ?? joined(loops.filter(({ goto }) => goto === job).map(({ verdicts }) => verdicts));
 
@@ -382,9 +388,9 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
 
   function roundsOf(own: JoinedRecord[]) {
     const { job } = own[0]!;
-    // What a review asks when it stalls is no round of it.
-    const isStall = loopOf(job) && STALL.test(own[0]!.name);
-    if (isStall || !loops.some(({ jobs }) => jobs.has(job))) return {};
+    // What a review asks is no round of it.
+    const isQuestion = loopOf(job) && ASKED.test(own[0]!.name);
+    if (isQuestion || !loops.some(({ jobs }) => jobs.has(job))) return {};
     const verdicts = verdictsFor(job);
     const rounds = own.map((record): StepRound => {
       const [id, round] = [idOf(record), roundOf(idOf(record))];
@@ -409,13 +415,14 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
         ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }
         : null;
     const inRounds = roundsOf(own);
+    const state = stateOf(record, open, id === failedNode, by);
     return {
       id,
       ...madeBy(id, record),
       // What the last review said is only the result of a step that ended.
-      summary: summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
+      summary: state === "stuck" ? record.stuck : summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
       label: titleOf(recipe, id, among),
-      state: stateOf(record, open, id === failedNode, by),
+      state,
       ...timesOf(record),
       threadId: record.thread_id,
       planOf: open && record.thread?.waiting_for === "approval" ? record.thread_id : null,
@@ -485,7 +492,7 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     const chain = chainOf(review);
     const [from, to] = [((verdict && chain.findLast((group) => group[0]?.rounds)) ?? chain.at(-1))?.[0], chainOf(goto)[0]?.[0]];
     if (!from || !to) return [];
-    if (!verdict) return [{ from: from.id, to: to.id, kind: "loop", label: "On fail" }];
+    if (!verdict || verdict.unverified) return [{ from: from.id, to: to.id, kind: "loop", label: "On fail" }];
     const round = Math.max(...verdicts.keys(), ...[...inside].flatMap((job) => chainOf(job).flat().map((step) => step.round ?? 1)));
     const label = [`Round ${round}`, verdict.short].filter(Boolean).join(" · ");
     return [{ from: from.id, to: to.id, kind: "loop", round, label, feedback: verdict.feedback ?? undefined }];

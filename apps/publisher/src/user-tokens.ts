@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { CreateSecretCommand, GetSecretValueCommand, PutSecretValueCommand, ResourceNotFoundException, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { gitHubUserSecret, RepositoryError, type GitHubUser } from "@anvil/protocol";
+import { gitHubUserSecret, isUnavailable, RepositoryError, type GitHubUser } from "@anvil/protocol";
 
 // Without an end when the App does not let tokens expire.
 type Tokens = { access: string; expiresAt: number | null; refresh: string | null };
@@ -54,6 +54,7 @@ export function userTokens(privateKey: string, oauthApp: () => Promise<OAuthApp 
       body: JSON.stringify({ client_id: app.clientId, client_secret: app.clientSecret, ...wanted }),
       signal: AbortSignal.timeout(20_000),
     });
+    if (isUnavailable(response)) throw new RepositoryError("unavailable", `GitHub answered ${response.status} to a sign-in`);
     const reply = (await response.json()) as OAuthReply;
     if (reply.error === "bad_refresh_token" || reply.error === "bad_verification_code") throw signInAgain();
     if (!reply.access_token) throw new RepositoryError("internal", `GitHub gave no user token: ${reply.error ?? response.status}`);

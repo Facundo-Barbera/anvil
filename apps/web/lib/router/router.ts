@@ -4,14 +4,17 @@ import { TEST_SESSION } from "@/lib/access";
 import type { ArtifactStore } from "@/lib/artifacts";
 import type { EnvironmentStore } from "@/lib/environments";
 import { directAccess } from "@/lib/direct";
-import { defaultChoice, readChoice, RepositoryError, type ModelChoice } from "@anvil/protocol";
+import { defaultChoice, readChoice, RepositoryError, setupSteps, type ModelChoice } from "@anvil/protocol";
 import type { RepositoryAccess } from "@/lib/github/service";
 import { answer, bearer, isRecord, password } from "@/lib/http";
 import { MachineRefused, NoRoom, type MachinesControl } from "@/lib/machines/control";
-import { checksAnvil } from "@/lib/plans/last-check";
+import { passingReason } from "@/lib/passing";
+import { flowHistory, readWanted } from "@/lib/recipes/history";
 import type { TurnPlans } from "@/lib/plans/turns";
+import { getsSession } from "@/lib/recipes/session";
 import { readJournal, readModelCalls, readVitals, readWorkerEnd } from "./worker-reports";
 import type { DevServers } from "@/lib/servers";
+import { beginSetup } from "@/lib/setups";
 import { secretPaths } from "@/lib/secrets";
 import { saveModelCalls } from "@/lib/threads/model-calls";
 import { saveParts } from "@/lib/threads/parts";
@@ -25,6 +28,7 @@ import type {
   BootGrant,
   Delivery,
   DeliveryConflict,
+  DeliveryDelayed,
   Failure,
   FailureCode,
   FinishReply,
@@ -33,6 +37,7 @@ import type {
   NextReply,
   Progress,
   SavedArtifacts,
+  SetupReports,
   TurnGrant,
   TurnMessage,
 } from "@anvil/protocol";
@@ -62,15 +67,19 @@ type RouterOptions = {
   repositories: RepositoryAccess | null;
   plans: TurnPlans;
   servers: Pick<DevServers, "readerOf">;
+  // Goes on after the answer, so that nobody waits for it.
+  later: (work: () => Promise<void>) => void;
 };
 
 const WORKER_FAILURES = new Set<FailureCode>(["agent_error", "step_failed", "rate_limited", "session_failed"]);
 
-// What became of the commits: delivered or not, back to the worker with a conflict, or given up because of one.
+// What became of the commits: delivered or not, back to the worker with a conflict, given up because of one, or not
+// delivered yet and why.
 type Delivered = {
   delivery?: Record<string, unknown>;
   conflict?: DeliveryConflict;
   undelivered?: NonNullable<Failure["delivery"]>;
+  delayed?: string;
 };
 
 const after = (ms: number) => new Date(Date.now() + ms);
@@ -156,6 +165,7 @@ export function createRouter({
   repositories,
   plans,
   servers,
+  later,
 }: RouterOptions) {
   const tickets = ticketOffice(ticketKey);
 
@@ -190,6 +200,19 @@ export function createRouter({
     return { workflow: declared, environment: found.environment };
   }
 
+  // Until the machine speaks for itself, only EC2 knows how far it is.
+  async function followStart(threadId: string, machineId: string, setup: SetupReports) {
+    const standing = await machines.watch(threadId, machineId);
+    if (standing?.state === "running") {
+      setup.end("start");
+      const { host_check: host, system_check: system } = standing;
+      setup.begin("boot", host && system ? `When EC2 said that it runs, its status checks were ${host} (host) and ${system} (system)` : undefined);
+    } else if (standing?.state && standing.state !== "pending") {
+      setup.fail(standing.reason ?? `EC2 says that the machine is ${standing.state}`);
+    }
+    await setup.sent();
+  }
+
   async function launch(thread: QueuedThread) {
     const { id, stateVersion } = thread;
     if (thread.access !== "none" && !repositories) {
@@ -199,17 +222,34 @@ export function createRouter({
       });
       return;
     }
+    const { key, reports: setup } = beginSetup({ thread: id }, stateVersion);
+    setup.begin("request");
     try {
       const { workflow, environment } = await declaredBy(thread);
-      const outcome = await machines.start(id, {
+      setup.runsOn(workflow.runsOn);
+      const { outcome, machine } = await machines.start(id, {
         runsOn: workflow.runsOn,
-        boot: bootWith("boot", { threadId: id, stateVersion }),
+        boot: { ...bootWith("boot", { threadId: id, stateVersion }), setup: key },
         rehearsedError: thread.rehearsedAwsError,
         template: environment.template && (await environments.wanted(environment.template)),
         ownerId: thread.ownerId,
       });
-      if (outcome === "wait") await queue.postpone(id, stateVersion, after(MINUTE), null);
+      if (outcome === "wait") {
+        setup.begin("request", "The machine is still going off or on, and is asked again within about a minute");
+        await queue.postpone(id, stateVersion, after(MINUTE), null);
+      } else if (outcome === "running") {
+        // Its worker takes the turn without a start.
+        setup.end("request");
+        for (const step of setupSteps.ec2) setup.skip(step, "The machine was already on");
+        setup.finish();
+      } else {
+        setup.end("request");
+        setup.begin("start");
+        if (machine) later(() => followStart(id, machine.id, setup));
+      }
     } catch (error) {
+      const why = error instanceof WorkflowError || error instanceof NoRoom || error instanceof MachineRefused || error instanceof RepositoryError;
+      setup.fail(why ? error.message : "anvil could not reach AWS");
       if (error instanceof WorkflowError) {
         await queue.fail(id, stateVersion, { code: "workflow_invalid", message: error.message.slice(0, 2000) });
         return;
@@ -219,8 +259,9 @@ export function createRouter({
         return;
       }
       console.error("A machine could not be started", error instanceof Error ? error.message : "unknown");
-      const known = error instanceof MachineRefused || error instanceof RepositoryError;
-      await queue.postpone(id, stateVersion, after(MINUTE), known ? error.message : "anvil could not reach AWS");
+      await queue.postpone(id, stateVersion, after(MINUTE), why ? error.message : "anvil could not reach AWS");
+    } finally {
+      later(setup.sent);
     }
   }
 
@@ -260,7 +301,9 @@ export function createRouter({
       return { delivery: { ...published, pull_request_url: pullRequestUrl } };
     } catch (error) {
       const known = error instanceof RepositoryError;
-      if (!known) console.error("Delivery failed", error instanceof Error ? error.message : "unknown");
+      const delayed = passingReason(error);
+      if (!known || delayed) console.error(delayed ? "Delivery delayed" : "Delivery failed", threadId, error instanceof Error ? error.message : "unknown");
+      if (delayed) return { delayed };
       return {
         delivery: {
           status: "failed",
@@ -272,16 +315,20 @@ export function createRouter({
     }
   }
 
-  // Null for every thread but the last step of a plan for anvil.
+  // Null for every thread but those of a job that declares a session.
   async function testSession(thread: RunningThread) {
-    if (!(await checksAnvil(thread))) return null;
+    if (!(await getsSession(thread))) return null;
     return { [TEST_SESSION]: tickets.issue("test-session", { threadId: thread.id, stateVersion: thread.stateVersion }, after(TEST_SESSION_LIFE)) };
+  }
+
+  async function isWorking({ threadId, stateVersion }: Ticket) {
+    const current = await queue.current(threadId);
+    return current?.state === "running" && current.stateVersion === stateVersion;
   }
 
   async function opensTestSession(token: string) {
     const ticket = tickets.read("test-session", token);
-    const current = ticket && (await queue.current(ticket.threadId));
-    return current?.state === "running" && current.stateVersion === ticket?.stateVersion;
+    return ticket !== null && isWorking(ticket);
   }
 
   const fileLinks = (files: SentMessage["attachments"]) =>
@@ -303,17 +350,25 @@ export function createRouter({
       }),
     );
 
+  // Ends the turn for a reason that would only come again. Anything that passes reaches the worker as an outage instead:
+  // it asks again, and gets the same turn as long as it has not begun it.
+  async function refuseTurn(thread: RunningThread, error: unknown, failure: Failure) {
+    console.error("A turn could not be granted", thread.id, error instanceof Error ? error.message : "unknown");
+    if (passingReason(error)) throw error;
+    await queue.fail(thread.id, thread.stateVersion, failure);
+    return null;
+  }
+
   async function grantTurn(thread: RunningThread): Promise<TurnGrant | null> {
     const ticket = workerToken({ threadId: thread.id, stateVersion: thread.stateVersion });
     let repository: TurnGrant["repository"];
     try {
       repository = await repositoryFor(thread, ticket);
     } catch (error) {
-      await queue.fail(thread.id, thread.stateVersion, {
+      return refuseTurn(thread, error, {
         code: "access_unavailable",
         message: error instanceof RepositoryError ? error.message : "The repository could not be reached",
       });
-      return null;
     }
     try {
       const { setup, desktop, artifacts: paths } = thread.workflow;
@@ -344,12 +399,11 @@ export function createRouter({
         secrets: await secrets(thread.id, await secretPaths(thread.ownerId, thread.projectId)),
         variables: await testSession(thread),
       };
-    } catch {
-      await queue.fail(thread.id, thread.stateVersion, {
+    } catch (error) {
+      return refuseTurn(thread, error, {
         code: "boot_failed",
         message: "The machine could not get access to the Claude token, the secrets or the attached files",
       });
-      return null;
     }
   }
 
@@ -495,6 +549,13 @@ export function createRouter({
     return answer({ errors: plans.check(ticket.threadId, value) });
   }
 
+  async function history(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket || !(await isWorking(ticket))) return unauthorized();
+    const wanted = readWanted(await readBody(request));
+    return wanted ? answer(await flowHistory(ticket.threadId, wanted)) : answer({ code: "invalid_input" }, 400);
+  }
+
   async function progress(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket) return unauthorized();
@@ -549,7 +610,9 @@ export function createRouter({
           message: "The agent ended without a proposal, and this thread needs one approved first",
         });
       } else {
-        const { delivery, conflict, undelivered } = await deliver(threadId, stateVersion, report.delivery);
+        const { delivery, conflict, undelivered, delayed } = await deliver(threadId, stateVersion, report.delivery);
+        // The turn stays open, and the worker reports it again until the commits are delivered.
+        if (delayed) return answer({ code: "delivery_delayed", message: delayed } satisfies DeliveryDelayed, 503);
         if (conflict) return answer({ conflict } satisfies FinishReply);
         if (undelivered) {
           const why = report.delivery && "commit" in report.delivery ? report.delivery.unresolved : null;
@@ -592,5 +655,6 @@ export function createRouter({
     finish,
     leave,
     journal,
+    history,
   };
 }

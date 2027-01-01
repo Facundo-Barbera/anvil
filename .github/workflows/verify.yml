@@ -10,8 +10,112 @@ on:
 permissions: {}
 
 jobs:
+  # The others say something about this commit only once production has it.
+  release:
+    name: Wait for the release of this commit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/wait-release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Runs beside the others, whose machines send the heartbeats that it watches.
+  measure:
+    name: Measure signed in and watch the database
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Sign in to AWS, only to read the e2e token
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          aws-region: us-east-1
+      - name: Sign in to anvil, time it and watch the locks
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: node scripts/measure.mjs measure-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: measure-evidence
+          path: measure-evidence/
+          if-no-files-found: error
+
+  # A job of its own, so that it says something about the setup also when another check fails before it.
+  setup:
+    name: Watch machines being set up
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: verify-setup
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 110
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install the browser
+        run: |
+          npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          playwright install --with-deps chromium-headless-shell
+          command -v psql || sudo apt-get install --yes --no-install-recommends postgresql-client
+      - name: Sign in to AWS, only to read the e2e token
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          aws-region: us-east-1
+      - name: Start threads and a dev server, and compare what the page, the database and MCP say
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: NODE_PATH="$(npm root --global)" node scripts/browse-setup.mjs setup-evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: setup-evidence
+          path: setup-evidence/
+          if-no-files-found: error
+
   browser:
     name: Use the website in a browser
+    needs: release
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify-browser
@@ -60,6 +164,7 @@ jobs:
 
   verify:
     name: Run real threads in production
+    needs: release
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: verify

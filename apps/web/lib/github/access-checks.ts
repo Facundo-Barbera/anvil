@@ -1,5 +1,6 @@
 import "server-only";
 import { RepositoryError } from "@anvil/protocol";
+import { passingReason } from "@/lib/passing";
 import { adminClient } from "@/lib/supabase/admin";
 import type { RepositoryAccess } from "./service";
 
@@ -14,7 +15,7 @@ export async function checkAccess(repositories: RepositoryAccess | null) {
         await repositories.check(person, repository);
       } catch (error) {
         // A loss is an answer, and who has to sign in again learns it from what they do.
-        if (error instanceof RepositoryError && error.code !== "internal") return;
+        if (error instanceof RepositoryError && error.code !== "internal" && !passingReason(error)) return;
         console.error("The access to a repository could not be checked", error instanceof Error ? error.message : "unknown");
       }
     }),

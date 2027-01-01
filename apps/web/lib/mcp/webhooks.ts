@@ -2,7 +2,7 @@ import "server-only";
 import type { BotIdentity } from "@/lib/tokens/authenticate";
 import { listWebhooks } from "@/lib/webhooks/deliver";
 import { publicAddresses } from "@/lib/webhooks/address";
-import { allowedHosts, isAllowedUrl, removeEndpoint, replaceSecret, saveEndpoint } from "@/lib/webhooks/endpoints";
+import { allowedHosts, isAllowedUrl, listEndpoints, removeEndpoint, replaceSecret, saveEndpoint } from "@/lib/webhooks/endpoints";
 import { canSeal } from "@/lib/webhooks/seal";
 import { adminClient } from "@/lib/supabase/admin";
 import { ToolError } from "./errors";
@@ -14,7 +14,7 @@ const notReady = () =>
     "anvil cannot send webhooks yet. The owner has to set ANVIL_WEBHOOK_HOSTS and ANVIL_WEBHOOK_SEALING_KEY.",
   );
 
-// A bot has one endpoint for all its events, so a token does not touch it while another one of the bot reaches further.
+// Every endpoint of a bot gets all its events, so a token does not touch it while another one of the bot reaches further.
 async function mayUse(bot: BotIdentity) {
   if (!bot.projectIds) return;
   const { data, error } = await adminClient()
@@ -26,12 +26,26 @@ async function mayUse(bot: BotIdentity) {
     .returns<{ project_ids: string[] | null }[]>();
   if (error) throw new Error(`Loading the tokens of the bot failed: ${error.code}`);
   if (data.some(({ project_ids }) => !project_ids?.every((id) => reaches(bot, id)))) {
-    needsEveryProject(bot, "use the webhook of a bot that has another token for more projects");
+    needsEveryProject(bot, "use the webhooks of a bot that has another token for more projects");
   }
 }
 
+// The endpoint with that name or url. Without one it is the only endpoint of the bot.
+async function find(bot: BotIdentity, webhook?: string) {
+  const own = await listEndpoints([bot.id]);
+  if (webhook) return own.find(({ name, url }) => name === webhook || url === webhook);
+  if (own.length > 1) {
+    throw new ToolError(
+      "invalid_input",
+      `You have ${own.length} webhook endpoints. Say which one in webhook: ${own.map(({ name, url }) => name ?? url).join(", ")}.`,
+    );
+  }
+  return own.at(0);
+}
+
 export const botWebhooks = {
-  async register(bot: BotIdentity, url: string, authHeader?: string) {
+  async register(bot: BotIdentity, endpoint: { url: string; name?: string; authHeader?: string }) {
+    const { url } = endpoint;
     await mayUse(bot);
     const hosts = allowedHosts();
     if (!hosts.length || !canSeal()) throw notReady();
@@ -46,14 +60,19 @@ export const botWebhooks = {
     if (!(await publicAddresses(url)).length) {
       throw new ToolError("invalid_input", "The host of the url does not resolve, or it has an internal address.");
     }
-    return saveEndpoint(bot.id, url, authHeader);
+    const saved = await saveEndpoint(bot.id, endpoint);
+    if (!saved) {
+      throw new ToolError("invalid_input", "Another webhook endpoint of yours has that url or name. Remove it first, or register it with its own name.");
+    }
+    return saved;
   },
 
-  async rotateSecret(bot: BotIdentity) {
+  async rotateSecret(bot: BotIdentity, webhook?: string) {
     await mayUse(bot);
     if (!canSeal()) throw notReady();
-    const secret = await replaceSecret(bot.id);
-    if (!secret) throw new ToolError("not_found", "You have no webhook endpoint. Register one with register_webhook.");
+    const endpoint = await find(bot, webhook);
+    const secret = endpoint && (await replaceSecret(bot.id, endpoint.id));
+    if (!secret) throw new ToolError("not_found", "You have no such webhook endpoint. list_webhooks shows yours, and register_webhook adds one.");
     return secret;
   },
 
@@ -62,8 +81,9 @@ export const botWebhooks = {
     return listWebhooks([bot.id]);
   },
 
-  async remove(bot: BotIdentity) {
+  async remove(bot: BotIdentity, webhook?: string) {
     await mayUse(bot);
-    return removeEndpoint(bot.id);
+    const endpoint = await find(bot, webhook);
+    return endpoint ? removeEndpoint(bot.id, endpoint.id) : false;
   },
 };

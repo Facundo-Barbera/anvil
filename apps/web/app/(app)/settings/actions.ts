@@ -209,11 +209,11 @@ export async function revokeNamedToken(tokenId: string) {
   });
 }
 
-export async function removeWebhook(clientId: string) {
+export async function removeWebhook(clientId: string, endpointId: string) {
   return change("Removing a webhook", async () => {
     const bots = await directory.bots();
     if (!bots.some(({ id }) => id === clientId)) return { error: "That bot no longer exists." };
-    await removeEndpoint(clientId);
+    await removeEndpoint(clientId, endpointId);
     return {};
   });
 }

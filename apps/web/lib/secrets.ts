@@ -1,5 +1,6 @@
 import "server-only";
 import { personSecrets, projectSecrets, shortestHidden } from "@anvil/protocol";
+import { databaseError } from "@/lib/passing";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 
@@ -49,12 +50,12 @@ export async function listSecrets(ownerId: string): Promise<Secret[]> {
     .eq("owner_id", ownerId)
     .order("name")
     .returns<Secret[]>();
-  if (error) throw new Error(`Loading the secrets failed: ${error.code}`);
+  if (error) throw databaseError("Loading the secrets", error);
   return data;
 }
 
 export async function missingSecrets(ownerId: string): Promise<MissingSecret[]> {
-  const { data, error } = await adminClient().rpc("missing_secrets", { p_owner: ownerId });
+  const { data, error } = await adminClient().rpc("missing_secrets", { p_owner: ownerId }, { get: true });
   if (error) throw new Error(`Loading the missing secrets failed: ${error.code}`);
   return data;
 }

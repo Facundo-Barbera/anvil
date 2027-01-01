@@ -1,13 +1,20 @@
 import type { ThreadState } from "@/lib/threads/types";
-import type { Published, RepositoryGrant } from "@anvil/protocol";
-import { gitHubProxy, RepositoryError } from "@anvil/protocol";
+import type { Published, RepositoryErrorCode, RepositoryGrant } from "@anvil/protocol";
+import { gitHubProxy, isUnavailable, RepositoryError } from "@anvil/protocol";
 import { ORIGIN, threadUrl } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
-import { proxyGitHub, type Reader } from "./proxy";
+import { askGitHub, proxyGitHub, type Reader } from "./proxy";
 import { signed } from "./signature";
 import type { WriteAccess } from "./write-access";
 
-export type ThreadRepositoryStore = { load(threadId: string): Promise<ThreadRepository | null> };
+type OfTurn = Pick<ThreadRepository, "threadId" | "stateVersion">;
+
+export type ThreadRepositoryStore = {
+  load(threadId: string): Promise<ThreadRepository | null>;
+  // What an earlier try of this turn to deliver the commit already did.
+  published(turn: OfTurn, commit: string): Promise<Published | null>;
+  keepPublished(turn: OfTurn, commit: string, published: Published): Promise<void>;
+};
 
 export type DeliveryResult =
   | { status: "kept"; commit: string }
@@ -15,6 +22,16 @@ export type DeliveryResult =
 
 type Change = { branch: string; commit: string; endedAt: string };
 type PullRequest = { state: "open" | "closed"; closed_at: string | null; head: { sha: string } };
+
+// What is not there is an answer of GitHub, which a wait tells from a read that did not work.
+const ANSWERS: Partial<Record<number, RepositoryErrorCode>> = { 404: "not_found", 422: "invalid_input" };
+
+// Why a read of GitHub gave nothing. A limit says so in its text, with the status of a refusal.
+export async function notRead(response: Response, path: string) {
+  const { status, headers } = response;
+  const code = isUnavailable({ status, headers, message: await response.text() }) ? "unavailable" : (ANSWERS[status] ?? "internal");
+  return new RepositoryError(code, `GitHub answered ${status} for ${path}`);
+}
 
 export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess) {
   async function loadThread(threadId: string, states: ThreadState[]) {
@@ -54,7 +71,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         const address = `/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
         const response = await ask(token, repository, address, "application/vnd.github.raw+json");
         if (response.status === 404) return null;
-        if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+        if (!response.ok) throw await notRead(response, path);
         // A folder is a list in JSON.
         if (response.headers.get("content-type")?.startsWith("application/json")) return null;
         return Buffer.from(await response.arrayBuffer());
@@ -81,9 +98,21 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     async read(person: string, repository: string, path: string): Promise<unknown> {
       const { token } = await writeAccess.readToken(person, repository);
       const response = await ask(token, repository, path);
-      if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+      if (!response.ok) throw await notRead(response, path);
+      return response.json().catch((error) => {
+        throw error instanceof SyntaxError ? new RepositoryError("internal", `GitHub answered ${response.status} without JSON for ${path}`) : error;
+      });
+    },
+
+    async pullRequest(person: string, repository: string, number: number): Promise<unknown> {
+      const { token } = await writeAccess.reviewToken(person, repository);
+      const response = await ask(token, repository, `/pulls/${number}`);
+      if (!response.ok) throw await notRead(response, `/pulls/${number}`);
       return response.json();
     },
+
+    // As a machine reads it, for the server itself.
+    readAs: (request: Request, reader: Reader) => askGitHub(request, () => Promise.resolve(reader), writeAccess.proxyToken),
 
     // When each change got to the default branch, or its pull request was merged or closed. "before" is a change that
     // is there and has no time of its own, and null one that is not there yet.
@@ -93,7 +122,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         const response = await ask(token, repository, path);
         // A commit that was only on a deleted branch.
         if (response.status === 404) return null;
-        if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+        if (!response.ok) throw await notRead(response, path);
         return (await response.json()) as T;
       };
       const main = (await read<{ default_branch: string }>(""))?.default_branch;
@@ -145,6 +174,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         throw new RepositoryError("invalid_input", "A full commit id is required");
       }
       const thread = await loadThread(threadId, ["running", "done"]);
+      const earlier = await store.published(thread, commit);
+      if (earlier) return { status: "published", ...earlier };
       if (!thread.repository || effectiveAccess(thread) !== "write") {
         throw new RepositoryError("access_not_allowed", "This thread has no write access");
       }
@@ -168,6 +199,8 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
           : null,
         toDefault: thread.deliverToDefault ? { fallbackBranch: conflictEnds ? ownBranch : null } : null,
       });
+      // After a conflict that the agent solves nothing was pushed.
+      if (!published.code || conflictEnds) await store.keepPublished(thread, commit, published);
       return { status: "published", ...published };
     },
   };

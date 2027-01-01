@@ -32,13 +32,33 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 ## Verify
 
-`Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main` against what is deployed. It blocks nothing, and only one runs at a time.
+`Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main`, once production has that commit: the job `release` (`scripts/wait-release.sh`) waits for the release that deployed it, and fails if CI or that release did not pass. It blocks nothing, and only one runs at a time.
 
 It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on and then 4 hours of its disk. A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 
+### Timings and locks
+
+`scripts/measure.mjs` runs beside the other jobs, because their machines send the heartbeats that it watches. It signs in as the [e2e user](e2e.md) with the token from AWS. Its tables are in the summary of the run and in the artifact `measure-evidence`, without ids or titles of threads.
+
+- **Timings:** ten calls each of `/threads`, `/api/threads` and the MCP tool `status`, spread over 5 minutes, with p50, max and HTTP status. A call only counts if its answer is one for the e2e user: the threads in it are of that user in the database, and the token of the bot was used. It also shows what the same address says without a session.
+- **MCP:** a session cannot call it, so the job makes a bot `measure-…` of the e2e user whose token lasts an hour, and deletes both at the end. The bot of a job that was killed is deleted by the next one.
+- **Locks:** during those 5 minutes it looks 3 or 4 times a second at who waits for a lock of whom, and compares `pg_stat_statements` and `pg_stat_database` before and after. It changes no lock and no statistics.
+
+It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines, if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
+
+### The setup of machines
+
+The job `setup` runs `scripts/browse-setup.mjs` as the e2e user. It starts three threads with Sonnet, one after the other, and looks at the page of each from the first second: the second one has the first as its history, and the third is canceled as soon as its machine starts, which is a failure that touches nobody else. Then it starts the dev server of the project on Fargate, if the admin has that switched on.
+
+- **What it compares:** the steps on the page, those in `setup_steps`, and those in the MCP tool `status`, which it asks as a bot `setup-…` that it deletes at the end. At the end of a start they have to be the same, also after a reload.
+- **What it needs to see:** steps that change while the page is open, a median that says it is an estimate, and for the canceled thread the step that failed and why.
+- **What it keeps:** the artifact `setup-evidence` has each change with its time in `setup.json`, and pictures at 1440 and 393 in light and dark, at the first estimate, while the machine works and at the end. The pictures show threads of the e2e user.
+
+What it could not look at, such as Fargate while its switch is off, is a warning and not a pass. It cancels and settles its threads and stops their machines and the dev server, also after a failure.
+
 ### Real threads
 
-Both jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The first job (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
+All jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recipe of a check is in the account of the owner. The job `verify` (`scripts/verify.mjs`) uses the bot `release-check` of that user, whose token lasts for that run only. It starts 14 machines, and `rest` moves the clock of a thread that is finished, so that its machine does not wait 10 minutes for nothing:
 
 | Thread | What it checks |
 | --- | --- |
@@ -55,11 +75,15 @@ Both jobs act as the [e2e user](e2e.md), so no thread, plan, recipe run or recip
 
 Only the owner of the database can set those three columns. The account is never really filled. Machines of earlier runs whose work could not be saved must first be saved by the current worker, by themselves, and then get one more turn that has to save too.
 
-It also counts the list of the owner before and after the run, without titles, and fails if the run changed it or made a thread, plan, recipe run or recipe in any account but that of the e2e user; checks that every thread and run of a check has the mark of a test, but the one like the composer, and no other does; and saves a [recipe](recipes.md), starts it, and edits and deletes it while it runs. Each version of the recipes it knows runs until it passes once, on a scratch branch that it deletes, with write access that it writes in the database and ends with the run. The recipes are those of the e2e user. The pictures of `visual-evidence` are in the artifact `recipe-evidence`.
+It also counts the list of the owner before and after the run, without titles, and fails if the run changed it or made a thread, plan, recipe run or recipe in any account but that of the e2e user; checks that every thread and run of a check has the mark of a test, but the one like the composer, and no other does; and saves a [recipe](recipes.md), starts it, and edits and deletes it while it runs. Each version of the recipes it knows runs until it passes once, on a scratch branch that it deletes, with write access that it writes in the database and ends with the run. The recipes are those of the e2e user.
+
+Meanwhile the bot has two webhook endpoints, both on the sign-in page of anvil, which answers any `POST` with 200. So `ANVIL_WEBHOOK_HOSTS` must have `anvil.bixku.dev` or be `*`; otherwise the check fails and says so. The first one alone gets the events of one run, and then every event has to reach both, with the same id. The summary lists the events with the answer of each endpoint, and the last event of each endpoint that is older than this, such as that of the owner's bot. Both endpoints are removed at the end, also after a failure.
+
+The pictures of `visual-evidence` are in the artifact `recipe-evidence`.
 
 ### The website in a browser
 
-The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 3 machines: one for a thread that takes every message of the check at every size, one for a thread that says what it can reach, and one for a flow that is canceled.
+The job `browser` signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It starts 3 machines: one for a thread that takes every message of the check at every size, one for a thread that says what it can reach, and one for a flow that is canceled.
 
 - That thread writes a long answer, takes a follow-up, a message while it works and a stop. The check fails if something covers the conversation, if "Latest message" is on text, if a message does not show at once, if a stopped thread says Failed, or if the sidebar does not say Done with the thread.
 - Four sign-ins at once all have to work.
@@ -68,13 +92,13 @@ The second job signs in as the [e2e user](e2e.md) with `scripts/browse.mjs`. It 
 - It uses anvil like a person with a phone, with touch, at 393x852, 375x667, 412x915 and 852x393: the menu and Back, a copy of the long answer, the details, writing with the height that a keyboard leaves, sending and stopping in the thread that has the machine, and every section of Settings. It fails if a control is smaller than 44 px, a field has text under 16 px, a word of a table is split, a column is too narrow to read, a state takes the room of a title in the menu or shares its shape with another, or something wide does not say in words that there is more.
 - `scripts/browse-places.mjs` settles, undoes, searches, brings back with a message, pins, snoozes and opens the filter "Tests" at 1440x900 and 393x852, with the answer of anvil held back to see that nothing waits for it. It moves the clocks of its threads 3 days back and waits for the real job: what is old and what belongs to a merged or closed pull request has to settle, and what works, waits, failed unseen, is pinned, snoozed or fresh has to stay. It uses the menus with the accessibility tree of Chromium on, and fails if the console has a warning.
 - With `scripts/browse-files.mjs` it also stores two pictures, a log and a PDF the way the composer does, in a thread made in the database, opens them in the viewer at both sizes, and fails if one opens a tab or if anvil is asked for a file. Those pictures are `viewer-*`.
-- `scripts/browse-flows.mjs` uses [Flows](recipes.md#flows): it turns a recipe off and on, starts runs on the screen, follows them on a page that is never loaded again, answers them, cancels one, and reads the audit log. `one-pr` runs at 1440x900 and is sent back once before it is merged, `visual-evidence` runs at 393x852, `ten-one-two-one` runs with three parts, a plan is approved as a flow and has to link to its run, and one more `one-pr` is made to fail. They work on a scratch branch, and a version that passed is not run again. The screen is looked at every time, with the runs of earlier checks and with two answered questions shown as if they were open. What is sent there is held back. It then deletes the branches it made with `tidy`, which closes their pull requests.
+- `scripts/browse-flows.mjs` uses [Flows](recipes.md#flows): it turns a recipe off and on, starts runs on the screen, follows them on a page that is never loaded again, answers them, cancels one, and reads the audit log. `one-pr` runs at 1440x900 and is sent back once before it is merged, `visual-evidence` runs at 393x852, a plan with two steps at the same time is approved as a flow, has to be reviewed before its pull request and has to link to its run, and one more `one-pr` is made to fail. They work on a scratch branch, and a version that passed is not run again. The screen is looked at every time, with the runs of earlier checks and with two answered questions shown as if they were open. What is sent there is held back. It then deletes the branches it made with `tidy`, which closes their pull requests.
 
 `scripts/browse-tokens.mjs` issues a token over MCP with a bot that administers the project, uses it, looks at it in Settings, revokes it over MCP and sees that it stops working. It does the same with a second one that is revoked in Settings. As the administrator of anvil, it also issues one for a project it does not administer: refused until the other bot has write access there.
 
 `scripts/browse-access.mjs` stores a made-up secret for each of the two test people in Settings, and one thread of the first runs commands whose output is read from the database:
 
-- **The git and gh proxy:** it clones, fetches, lists a run and reads its log. A push (`--dry-run`, which asks GitHub the same first question and can leave nothing behind) and another private repository are refused, and no GitHub token is in its variables or in a file it can read.
+- **The git and gh proxy:** it clones, fetches, lists a run, reads its log and reads the pull requests. Closing one, a push (`--dry-run`, which asks GitHub the same first question and can leave nothing behind) and another private repository are refused, and no GitHub token is in its variables or in a file it can read.
 - **The environment:** it has the tools of `.anvil/environment.yml`, and they were installed before its machine was made, so it started from the stored image. If there is no image yet, the check waits for the one that this thread causes and starts a second thread from it.
 - **Secrets:** a command has the right value, and printing it plain, in base64 and as in a URL shows `[redacted]`.
 - **Two people:** neither sees the secret of the other in Settings, the thread does not have the one of `e2e-2`, and `e2e-2` cannot open the thread. `e2e-2` has no Claude account and so no machine: the output says that its commands were not checked.
@@ -91,7 +115,7 @@ The tables are in the summary of the run, and a click that took over a second sa
 
 The first release that keeps threads in the browser also measures the website it replaces, right before "4. Web", into the artifact `browser-before`. That step turns itself off after that release and never stops one.
 
-The job reads the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. The job also connects to the database with the same secret as `Release` and the first job, to move those clocks. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
+The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the same secret as `Release`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
 
 ## Bot tokens
 

@@ -145,6 +145,8 @@ type Starting = {
   // For all its threads, instead of the account of the project.
   claudeAccountId?: string | null;
   wanted?: WantedModel;
+  // Whether its bot wants to be woken when it finishes. A repeat with the same key keeps what the first one stored.
+  follow: boolean;
   idempotencyKey?: string;
 };
 
@@ -165,7 +167,7 @@ async function begin({ source, helpers }: StoredVersion, inputs: Outputs) {
   throw new RecipeError("invalid_input", begun.problems.map(({ input, message }) => `inputs.${input}: ${message}`).join("\n"), null, begun.problems);
 }
 
-export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, idempotencyKey }: Starting) {
+export async function startRun({ clientId, projectId, recipe, version, inputs, event, claudeAccountId, wanted = {}, follow, idempotencyKey }: Starting) {
   const [stored, defaults] = await Promise.all([versionOf(recipe.id, version), defaultsOf(projectId, recipe.name)]);
   const begun = await begin(stored, { ...defaults, ...inputs });
   const choice = wantsModel(wanted) ? chooseModel(await choiceOfProject(adminClient(), projectId), wanted) : null;
@@ -179,6 +181,7 @@ export async function startRun({ clientId, projectId, recipe, version, inputs, e
     p_event: event ?? null,
     p_idempotency_key: idempotencyKey ?? null,
     p_claude_account_id: claudeAccountId ?? null,
+    p_follow: follow,
     ...choiceArgs(choice),
   });
 }

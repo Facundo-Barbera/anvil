@@ -1,9 +1,10 @@
 import { chooseModel } from "@anvil/protocol";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
-import { changedChoice, choiceArgs, choiceOf, choiceOfProject } from "./choice";
+import { CHOICE, changedChoice, choiceArgs, choiceOf, choiceOfProject } from "./choice";
 import type {
   Actor,
   Caller,
+  ListedThread,
   NewMessage,
   NewThread,
   Placing,
@@ -50,6 +51,10 @@ export function toThreadError(error: PostgrestError) {
 
 // A thread with the messages that did not reach its agent yet.
 const THREAD = "*, machine_report, claude, models_used, undelivered:thread_messages(id, message, created_at)";
+
+// The ones of a list say less, because a bot asks for it again and again: not their prompts and workflows, and of the Claude
+// account only what it is now.
+const LISTED = `id, title, project_id, state, state_version, waiting_for, response, outputs, failure, follow, settled_at, ${CHOICE}, machine_report, claude:next_claude, models_used, undelivered:thread_messages(id, message, created_at)`;
 
 export function createThreadCore(client: SupabaseClient) {
   async function get(threadId: string, viewer: Actor): Promise<Thread> {
@@ -101,6 +106,7 @@ export function createThreadCore(client: SupabaseClient) {
         p_delivery: input.delivery,
         p_attachments: input.attachments,
         p_claude_account_id: input.claude_account_id,
+        p_follow: input.follow,
       });
       let { data, error } = await create();
       // The same thread was asked for twice at once, and the other one made it. Asking again finds it.
@@ -119,6 +125,7 @@ export function createThreadCore(client: SupabaseClient) {
         ...choiceArgs(changedChoice(choiceOf(thread), input)),
         p_attachments: input.attachments,
         p_idempotency_key: input.idempotency_key,
+        p_follow: input.follow,
       });
       if (error) throw toThreadError(error);
       return data;
@@ -168,10 +175,10 @@ export function createThreadCore(client: SupabaseClient) {
       return data;
     },
 
-    async listOpen(viewer: Actor): Promise<Thread[]> {
+    async listOpen(viewer: Actor): Promise<ListedThread[]> {
       let query = client
         .from("threads")
-        .select(THREAD)
+        .select(LISTED)
         .in("state", ["queued", "running", "waiting"])
         .is("hidden", false)
         .is("undelivered.delivered_at", null)
@@ -181,7 +188,7 @@ export function createThreadCore(client: SupabaseClient) {
       if (viewer.kind === "bot") query = query.eq("bot_id", viewer.id);
       if (viewer.kind === "owner") query = query.eq("owner_id", viewer.id);
 
-      const { data, error } = await query;
+      const { data, error } = await query.overrideTypes<ListedThread[], { merge: false }>();
       if (error) throw toThreadError(error);
       return data;
     },

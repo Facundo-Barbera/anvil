@@ -2,7 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chown, lstat, mkdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { ServerGrant, ServerReport } from "@anvil/protocol";
+import { setupReports, type Direct, type ServerGrant, type ServerReport } from "@anvil/protocol";
 import { git, installIdentity, relayAddress } from "../repo/git.js";
 import { checkout } from "../repo/workspace.js";
 import { pause, post, surely, TURN_TIMEOUT } from "./anvil.js";
@@ -27,16 +27,19 @@ const SHOWN = 3000;
 class ServerFailure extends Error {}
 
 const { ANVIL_BOOT, ANVIL_DISK = "/disk", ANVIL_IDLE_MS, ANVIL_PORT } = process.env;
-const { url, code } = JSON.parse(ANVIL_BOOT ?? "{}") as { url: string; code: string };
+const { url, code, setup: reportsTo } = JSON.parse(ANVIL_BOOT ?? "{}") as { url: string; code: string; setup?: Direct };
 const idleLimit = Number(ANVIL_IDLE_MS);
 
-let redact = redactor([code]);
+const keys = [code, ...(reportsTo ? [reportsTo.key] : [])];
+let redact = redactor(keys);
 let log = "";
 function say(line: string) {
   const text = redact.clean(line);
   console.log(text);
   log = `${log}${text}\n`.slice(-SHOWN);
 }
+
+const setup = setupReports(reportsTo, { clean: (text) => redact.clean(text) });
 
 const endpoint = (name: string) => new URL(`/api/servers/${name}`, url);
 
@@ -77,24 +80,26 @@ async function devUser(): Promise<AgentUser> {
   return user;
 }
 
-// The files of the last run stay. They only move on to what the branch has now if nothing in them is in the way.
+// The files of the last run stay. They only move on to what the branch has now if nothing in them is in the way. Returns
+// what became of them, or null if there were none and the repository was cloned.
 async function getCode(user: AgentUser, repository: string, branch: string) {
   const { workspace } = user;
   const from = [`${relayAddress(repository)}.git`, `refs/heads/${branch}`];
   if (await lstat(path.join(workspace, ".git")).catch(() => null)) {
-    try {
-      await git(workspace, ["fetch", "--quiet", ...from], user);
-      await git(workspace, ["merge", "--quiet", "--ff-only", "FETCH_HEAD"], user);
-      say(`The files of the last run are here, with the latest commits of ${branch}`);
-    } catch {
-      say(`The files of the last run are here. The latest commits of ${branch} did not fit on top of them`);
-    }
-    return;
+    const works = (args: string[]) => git(workspace, args, user).then(() => true, () => false);
+    const kept = !(await works(["fetch", "--quiet", ...from]))
+      ? `The files of the last run are here. The latest commits of ${branch} could not be fetched`
+      : (await works(["merge", "--quiet", "--ff-only", "FETCH_HEAD"]))
+        ? `The files of the last run are here, with the latest commits of ${branch}`
+        : `The files of the last run are here. The latest commits of ${branch} did not fit on top of them`;
+    say(kept);
+    return kept;
   }
   await checkout(repository, workspace, user);
   await git(workspace, ["fetch", "--quiet", ...from], user);
   await git(workspace, ["checkout", "--quiet", "-B", branch, "FETCH_HEAD"], user);
   say(`Got ${repository}, branch ${branch}, at ${await git(workspace, ["rev-parse", "--short", "HEAD"], user)}`);
+  return null;
 }
 
 // Without a path that says it, an answer of any kind is enough.
@@ -108,26 +113,36 @@ const answers = (port: number, ready: string | null) =>
   );
 
 async function serve({ repository: grant, branch, install: declared, dev, secrets, token, openKey, openUrl }: ServerGrant, report: (what: ServerReport) => Promise<unknown>) {
+  setup.end("connect");
+  setup.begin("secrets");
   const gate = serverGate({ openKey, openUrl, port: dev.port });
   await gate.listen(ANVIL_PORT ? Number(ANVIL_PORT) : undefined);
   const user = await devUser();
   const values = await readSecrets(secrets);
-  redact = redactor([code, token, openKey, ...Object.values(values)]);
+  redact = redactor([...keys, token, openKey, ...Object.values(values)]);
   const repository = repositoryOf(grant);
   const env = { ...commandEnvironment(user, false, repository), ...values };
 
+  setup.end("secrets");
+  setup.begin("code");
   await installIdentity();
   await gitHubRelayOf(user, () => token).use(grant);
-  await getCode(user, repository, branch);
+  const kept = await getCode(user, repository, branch);
+  if (kept) setup.skip("code", kept);
+  else setup.end("code");
 
   const install = declared ?? (await automaticInstall(user.workspace))?.join(" ");
-  if (install) {
+  if (!install) setup.skip("dependencies", "There is nothing to install");
+  else {
+    setup.begin("dependencies");
     const late = setTimeout(() => end("SIGKILL"), INSTALL_LIMIT);
     const ended = await run(install, user, env);
     clearTimeout(late);
     if (ended !== "it ended with code 0") throw new ServerFailure(`${install} failed: ${ended}`);
+    setup.end("dependencies");
   }
 
+  setup.begin("server");
   let over: string | null = null;
   const ended = run(dev.run, user, env).then((how) => (over = how));
   const started = Date.now();
@@ -137,6 +152,8 @@ async function serve({ repository: grant, branch, install: declared, dev, secret
     await pause(LOOK);
   }
   gate.setReady();
+  setup.end("server");
+  setup.finish();
   say(`Ready after ${Math.round((Date.now() - started) / 1000)} s`);
   await report({ state: "ready" });
 
@@ -167,13 +184,18 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   });
 }
 
+setup.end("worker");
+setup.begin("connect");
 const grant = await surely(async () => (await (await post(endpoint("boot"), code, {}, TURN_TIMEOUT)).json()) as ServerGrant);
 const report = (what: ServerReport) => surely(() => post(endpoint("report"), grant.token, what, TURN_TIMEOUT));
 let last: ServerReport = { state: "idle" };
 try {
   await serve(grant, report);
 } catch (error) {
-  say(error instanceof Error ? error.message : "Unknown error");
+  const reason = error instanceof Error ? error.message : "Unknown error";
+  say(reason);
+  setup.fail(reason);
+  await setup.sent();
   last = { state: "failed", log: log.trim() };
 }
 // anvil stops the task, and first sends nobody here any more.

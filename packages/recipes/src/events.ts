@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
+import { branchOf, committedAt, countsFor, headOf, isBefore, isPushStarting, leftToNewer, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -12,9 +13,9 @@ const checkRun = z.object({
   html_url: z.string().nullable(),
   output: z.object({ title: words, summary: words, text: words }).nullish(),
   app: z.object({ slug: words }).nullish(),
+  check_suite: z.object({ id: z.number() }).nullish(),
 });
-const workflow = z.object({ id: z.number(), name: z.string(), path: z.string() });
-const workflowRun = z.object({ id: z.number(), name: words, status: z.string().nullable(), conclusion: z.string().nullable(), html_url: z.string(), head_sha: z.string() });
+const commitStatus = z.object({ id: z.number(), context: z.string(), state: z.string(), description: words, target_url: words });
 const workflowJob = z.object({
   id: z.number(),
   name: z.string(),
@@ -28,18 +29,6 @@ const deploymentStatus = z.object({ state: z.string(), description: words, log_u
 
 const PASSED = ["success", "neutral", "skipped"];
 const passes = ({ conclusion }: { conclusion: string | null }) => PASSED.includes(conclusion ?? "");
-
-async function pages<Item extends z.ZodType>(github: GitHub, path: string, item: Item, key?: string): Promise<z.output<Item>[]> {
-  const items: z.output<Item>[] = [];
-  for (let page = 1; ; page++) {
-    const answer = await github.read(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
-    const found = z.array(item).parse(key ? (answer as Record<string, unknown>)[key] : answer);
-    items.push(...found);
-    if (found.length < 100) return items;
-  }
-}
-
-const headOf = async (github: GitHub, branch: string) => z.object({ object: z.object({ sha: z.string() }) }).parse(await github.read(`git/ref/heads/${branch}`)).object.sha;
 
 // How much of a report or a log an agent gets to read. The address of the check has all of it.
 const EXCERPT = 6_000;
@@ -106,8 +95,6 @@ async function verdictOf(github: GitHub, commit: string, checks: Check[]): Promi
   };
 }
 
-type Run = z.output<typeof workflowRun>;
-
 async function ofRun(github: GitHub, name: string, run: Run) {
   const itself: Check = { id: run.id, name, conclusion: run.conclusion, url: run.html_url, output: null, ofActions: false };
   if (passes(run)) return verdictOf(github, run.head_sha, [itself]);
@@ -116,62 +103,135 @@ async function ofRun(github: GitHub, name: string, run: Run) {
   return verdictOf(github, run.head_sha, jobs.every(passes) ? [...jobs, itself] : jobs);
 }
 
-// A run of a newer commit that contains this one. GitHub leaves out runs of a queue when newer ones arrive, and a release
-// takes the newest commit there is.
-async function ofNewer(github: GitHub, runs: string, name: string, sha: string) {
-  const { commit } = z.object({ commit: z.object({ committer: z.object({ date: z.string() }) }) }).parse(await github.read(`commits/${sha}`));
-  const since = await pages(github, `${runs}?created=${encodeURIComponent(`>=${commit.committer.date}`)}`, workflowRun, "workflow_runs");
-  let failed: Run | null = null;
-  let open = false;
-  for (const run of since) {
-    if (run.head_sha === sha || ["skipped", "cancelled"].includes(run.conclusion ?? "")) continue;
-    const { status } = z.object({ status: z.string() }).parse(await github.read(`compare/${sha}...${run.head_sha}?per_page=1`));
-    if (status !== "ahead") continue;
-    if (run.conclusion === "success") return ofRun(github, name, run);
-    if (run.status !== "completed") open = true;
-    else failed ??= run;
-  }
-  return failed && !open ? ofRun(github, name, failed) : null;
+const pullRequest = z.object({ state: z.string(), mergeable_state: z.string(), head: z.object({ sha: z.string(), ref: z.string() }) });
+
+// Whether GitHub holds it back at that commit. It takes a moment until it knows about a new one. open also means that there
+// is nothing to wait for: it was closed, or somebody else moved it.
+async function stateOfPull(github: GitHub, number: number, commit: string): Promise<"blocked" | "unknown" | "open"> {
+  const { state, mergeable_state: mergeable, head } = pullRequest.parse(await github.pullRequest(number));
+  if (state !== "open") return "open";
+  if (head.sha !== commit) return (await headOf(github, head.ref)) === commit ? "unknown" : "open";
+  return mergeable === "unknown" || mergeable === "blocked" ? mergeable : "open";
 }
 
 const text = z.string().trim().min(1);
 const shaOrBranch = { error: "needs sha or branch" };
 
-// match is what a wait has to name, and look returns nothing until the event has happened.
-const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, match: z.output<Match>) => Promise<Outputs | null>) => ({
+// What a look found: that it happened, or that it did not yet. stuck says why nothing on GitHub is going to make it happen,
+// as it is now, and is null while something can.
+type Look = { outputs: Outputs } | { stuck: string | null };
+const notYet: Look = { stuck: null };
+const noCommit = (sha: string): Look => ({ stuck: `Commit ${short(sha)} does not exist in this repository.` });
+const noBranch = (branch: string): Look => ({ stuck: `Branch ${branch} does not exist in this repository.` });
+
+// What GitHub asks of a pull request at that commit before it can be merged.
+async function checksOfPull(github: GitHub, number: number, commit: string, known: boolean): Promise<Look> {
+  const runs = await pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs");
+  const state = await stateOfPull(github, number, commit);
+  if (state === "unknown") return notYet;
+  const checks = runs.map(({ html_url: url, app, ...run }): Check => ({ ...run, url, ofActions: app?.slug === "github-actions" }));
+  if (state === "open" || known) return { outputs: await verdictOf(github, commit, checks.filter(passes)) };
+  if (runs.some(({ status }) => status !== "completed")) return notYet;
+  // GitHub can also require a status of the commit, which is no check run. Without the permission to read them in a private
+  // repository, only the others count.
+  const statuses = await pages(github, `commits/${commit}/status`, commitStatus, "statuses").catch(() => null);
+  for (const { id, context, state: conclusion, description, target_url: url } of statuses ?? []) {
+    if (conclusion !== "pending") checks.push({ id, name: context, conclusion, url: url ?? null, output: { title: description }, ofActions: false });
+  }
+  if (!checks.every(passes)) return { outputs: await verdictOf(github, commit, checks) };
+  // One that it requires can be missing here, such as a job that needs another one, or a status that is still on its way.
+  if (!statuses || statuses.some((status) => status.state === "pending") || runs.some(({ conclusion }) => conclusion === "success")) return notYet;
+  return { stuck: await whyNoCheck(github, commit) };
+}
+
+// What the checks of a commit say, "open" while one runs, or null if none says anything. With a branch, they are those it
+// got there, without the ones of a pull request it was in before. Those of the workflows in without never count.
+async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string, without: string[]): Promise<Outputs | "open" | null> {
+  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), branch || without.length ? runsAt(github, commit) : []]);
+  const ofBranch = countsFor(branch, main);
+  const counts = (run: Run) => ofBranch(run) && !without.includes(run.name ?? "");
+  const others = new Set(ofActions.filter((run) => !counts(run)).map((run) => run.check_suite_id));
+  const runs = all.filter(({ check_suite: suite }) => !suite || !others.has(suite.id));
+  if (ofActions.some((run) => counts(run) && run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
+  if (runs.some(({ status }) => status !== "completed")) return "open";
+  // A check that was skipped says nothing, and others can still be on their way.
+  if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
+  // Those of other apps can be there before GitHub starts its own.
+  if (branch && (await isPushStarting(github, commit, branch, ofActions))) return null;
+  return verdictOf(github, commit, runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" })));
+}
+
+// match is what a wait has to name.
+const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, match: z.output<Match>) => Promise<Look>) => ({
   match,
   look: (github: GitHub, given: unknown) => look(github, match.parse(given)),
 });
 
 export const events: Record<string, ReturnType<typeof event>> = {
-  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch }) => {
-    const commit = sha ?? (await headOf(github, branch!));
-    const runs = await pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs");
-    if (runs.some(({ status }) => status !== "completed")) return null;
-    // A check that was skipped says nothing, and others can still be on their way.
-    if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
-    return verdictOf(github, commit, runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" })));
+  // With pull, the number of a pull request at sha, only the checks that GitHub requires to merge it have to pass. With known: "true" too,
+  // GitHub only has to know that the pull request is at sha. without names workflows to leave out, one on each line.
+  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional(), without: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named, pull, known, without }) => {
+    const commit = sha ?? (await headOf(github, named!));
+    if (!commit) return noBranch(named!);
+    if (sha && !(await committedAt(github, sha))) return noCommit(sha);
+    if (pull) return checksOfPull(github, Number(pull), commit, Boolean(known));
+    const main = await github.defaultBranch();
+    const branch = await branchOf(github, { sha, branch: named }, main);
+    const left = without?.split("\n") ?? [];
+    let found = await checksOf(github, commit, branch, main, left);
+    if (!found && sha && branch) {
+      // One that landed in a merge has none of its own, so the newest commit of the branch answers for it.
+      const newest = await headOf(github, branch);
+      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch, main, left);
+    }
+    if (found === "open") return notYet;
+    return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, branch) };
   }),
 
-  // workflow is its name, or the name of its file. With contained: "true", a run of a newer commit counts too.
+  // workflow is its name, or the name of its file. A commit without a run of its own takes the one of a newer commit of the
+  // default branch that contains it, and with contained: "true" one of any branch, which then has to be one that did its
+  // work and did not leave it to a newer one. With sha and branch it is about the commit
+  // on that branch, and so it is with only the sha of a commit that the default branch has.
   "github.workflow_run": event(
     z.object({ workflow: text, sha: text.optional(), branch: text.optional(), contained: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch),
-    async (github, { workflow: wanted, sha, branch, contained }) => {
-      const known = (await pages(github, "actions/workflows", workflow, "workflows")).find(({ name, path }) => name === wanted || path.split("/").at(-1) === wanted);
-      if (!known) return null;
-      const runs = `actions/workflows/${known.id}/runs`;
-      const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch ? { branch } : {}), per_page: "100" });
-      const { workflow_runs: found } = z.object({ workflow_runs: z.array(workflowRun) }).parse(await github.read(`${runs}?${query}`));
+    async (github, { workflow: wanted, sha, branch: named, contained }) => {
+      const workflows = await workflowsOf(github);
+      const known = workflows.find(({ name, path }) => name === wanted || path.split("/").at(-1) === wanted);
+      if (!known) return { stuck: `No workflow named ${wanted} exists in this repository.` };
+      const main = await github.defaultBranch();
+      const branch = await branchOf(github, { sha, branch: named }, main);
+      const counts = countsFor(branch, main);
+      // A release can also run for a tag of the commit, which GitHub gives as its branch.
+      const query = new URLSearchParams({ ...(sha ? { head_sha: sha } : {}), ...(branch && !(sha && contained) ? { branch } : {}) });
+      const left = async (each: Run) => contained === "true" && (await leftToNewer(github, known, each, workflows));
       // The newest one comes first. One that was skipped says nothing.
-      const run = found.find(({ conclusion }) => conclusion !== "skipped");
-      const replaced = !run || run.conclusion === "cancelled";
-      const newer = contained && sha && replaced ? await ofNewer(github, runs, known.name, sha) : null;
-      if (newer) return newer;
-      return run?.status === "completed" ? ofRun(github, known.name, run) : null;
+      let run: Run | undefined;
+      for (const each of await newestRuns(github, `actions/workflows/${known.id}/runs?${query}`)) {
+        if (each.conclusion === "skipped" || !counts(each) || (await left(each))) continue;
+        run = each;
+        break;
+      }
+      const ended = async (of: Run): Promise<Look> => ({ outputs: await ofRun(github, known.name, of) });
+      if (run && run.status !== "completed") return notYet;
+      // A newer one can still bring what this one did not.
+      if (run && (contained ? passes(run) : run.conclusion !== "cancelled")) return ended(run);
+
+      const since = sha && (await committedAt(github, sha));
+      if (sha && !since) return noCommit(sha);
+      if (sha && since) {
+        const newer = await newerRun(github, known, { sha, since, branch: contained ? null : (branch ?? main), left });
+        if (newer.run) return ended(newer.run);
+        if (newer.open) return notYet;
+      }
+      if (run) return ended(run);
+      const commit = sha ?? (await headOf(github, branch!));
+      if (!commit) return noBranch(branch!);
+      return { stuck: await whyNoRun(github, workflows, known, { sha: commit, branch, anywhere: contained === "true" }) };
     },
   ),
 
   "github.deployment": event(z.object({ sha: text.optional(), environment: text.optional() }).refine(({ sha, environment }) => sha || environment, { error: "needs sha or environment" }), async (github, match) => {
+    if (match.sha && !(await committedAt(github, match.sha))) return noCommit(match.sha);
     const found = z.array(deployment).parse(await github.read(`deployments?${new URLSearchParams({ ...match, per_page: "100" })}`));
     // The newest one of each environment, which comes first.
     const newest = found.filter(({ environment }, index) => found.findIndex((other) => other.environment === environment) === index);
@@ -183,7 +243,7 @@ export const events: Record<string, ReturnType<typeof event>> = {
         return { id, name: environment, conclusion: state, url: log_url || target_url || null, output: { title: description }, ofActions: false };
       }),
     );
-    if (!states.length || states.some(({ conclusion }) => ["pending", "queued", "in_progress"].includes(conclusion))) return null;
-    return verdictOf(github, newest[0]!.sha, states);
+    if (!states.length || states.some(({ conclusion }) => ["pending", "queued", "in_progress"].includes(conclusion))) return notYet;
+    return { outputs: await verdictOf(github, newest[0]!.sha, states) };
   }),
 };

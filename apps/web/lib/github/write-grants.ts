@@ -1,4 +1,5 @@
 import "server-only";
+import { databaseError } from "@/lib/passing";
 import { activeRecipes } from "@/lib/recipes/runs";
 import { adminClient } from "@/lib/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
@@ -60,10 +61,11 @@ export async function projectAccess(bot: BotIdentity) {
 }
 
 export const writeLog: WriteLog = {
-  async start(threadId, branch) {
+  async start(threadId, branch, commit) {
     const { data, error } = await adminClient().rpc("start_repository_write", {
       p_thread_id: threadId,
       p_branch: branch,
+      p_commit: commit,
     });
     if (error?.message === "write_not_granted") {
       throw new RepositoryError(
@@ -71,7 +73,7 @@ export const writeLog: WriteLog = {
         "This bot has no write access to the project now, so nothing was pushed. Only the owner can turn it on",
       );
     }
-    if (error) throw new Error(`Recording the write failed: ${error.code}`);
+    if (error) throw databaseError("Recording the write", error);
     return data as number;
   },
 

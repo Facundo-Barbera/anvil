@@ -4,6 +4,7 @@ import { recordsOf, type RecipeRun } from "../recipes/runs";
 import { threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
 import { adminClient } from "../supabase/admin";
+import { whyNotAchieved } from "../threads/result";
 import { post, publicAddresses } from "./address";
 import { isAllowedUrl, listEndpoints } from "./endpoints";
 import { unseal } from "./seal";
@@ -13,6 +14,7 @@ const SUMMARY_LENGTH = 300;
 
 type ClaimedEvent = {
   id: string;
+  endpoint_id: string;
   bot_id: string;
   type: string;
   occurred_at: string;
@@ -32,7 +34,7 @@ type Attempt = { accepted: boolean; status: number | null; failure: string | nul
 
 type Change = {
   detail: { response?: string; reason?: string; plan_version?: number; failure?: { message: string; delivery?: DeliveryOutput }; outputs?: { delivery?: DeliveryOutput } };
-  thread: { project: { name: string } | null };
+  thread: { follow: boolean | null; recipe_run_id: string | null; project: { name: string } | null };
 };
 
 function shorten(text: string) {
@@ -42,11 +44,11 @@ function shorten(text: string) {
 
 type AboutThread = ClaimedEvent & { thread_id: string };
 
-async function describe({ thread_id, state_version }: AboutThread) {
+async function describe({ thread_id, state_version, thread_state }: AboutThread) {
   const admin = adminClient();
   const { data, error } = await admin
     .from("thread_history")
-    .select("detail, thread:threads(project:projects(name))")
+    .select("detail, thread:threads(follow, recipe_run_id, project:projects(name))")
     .eq("thread_id", thread_id)
     .eq("state_version", state_version)
     .single<Change>();
@@ -54,14 +56,29 @@ async function describe({ thread_id, state_version }: AboutThread) {
 
   const { response, failure, reason, plan_version, outputs } = data.detail;
   const plan = plan_version ? await readPlan(admin, thread_id, plan_version) : null;
-  const text = response ?? failure?.message ?? reason ?? plan?.summary;
+  const notAchieved = thread_state === "done" ? whyNotAchieved(outputs ?? {}) : null;
+  const text = notAchieved ?? response ?? failure?.message ?? reason ?? plan?.summary;
   const summary = text ? shorten(text) : null;
-  return { project: data.thread.project?.name ?? null, summary, delivery: outputs?.delivery ?? failure?.delivery ?? null };
+  const { recipe_run_id, project } = data.thread;
+  const follow = data.thread.follow === true;
+  return {
+    project: project?.name ?? null,
+    summary,
+    delivery: outputs?.delivery ?? failure?.delivery ?? null,
+    result: thread_state !== "done" ? null : notAchieved === null ? "achieved" : "not_achieved",
+    follow,
+    // Not achieved is a failure to whoever launched it. What a step did not achieve is for its run.
+    wakes: follow || (notAchieved !== null && !recipe_run_id),
+  };
 }
 
-const heading = ({ type, id, occurred_at }: ClaimedEvent) => ({
+// What the bot has to act on. Everything else is also sent, as news.
+const WAKES = ["input.needed", "plan.ready", "recipe.failed", "thread.failed"];
+
+const heading = ({ type, id, occurred_at }: ClaimedEvent, wakes = false) => ({
   type,
   id,
+  wake: WAKES.includes(type) || ((type === "recipe.finished" || type === "thread.finished") && wakes),
   occurred_at: new Date(occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
 });
 
@@ -76,7 +93,7 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
     state === "pending" && "ask" in options ? [{ wait: `${job}/${name}`, ask: options.ask, for: options.for ?? "bot", choices: options.choices }] : [],
   );
   return JSON.stringify({
-    ...heading(event),
+    ...heading(event, run.follow),
     recipe_run: {
       id: runId,
       recipe: run.recipe,
@@ -85,15 +102,16 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
       state_version: event.state_version,
       summary: run.failure ? shorten(run.failure) : null,
       outputs: run.outputs,
+      follow: run.follow,
       waits,
     },
     next: { tool: "status", args: { recipe_run_id: runId } },
   });
 }
 
-function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<ReturnType<typeof describe>>) {
+function eventBody(event: AboutThread, { project, summary, delivery, result, follow, wakes }: Awaited<ReturnType<typeof describe>>) {
   return JSON.stringify({
-    ...heading(event),
+    ...heading(event, wakes),
     thread: {
       id: event.thread_id,
       title: event.thread_title,
@@ -102,8 +120,10 @@ function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<R
       state: event.thread_state,
       waiting_for: event.waiting_for,
       state_version: event.state_version,
+      result,
       summary,
       delivery,
+      follow,
     },
     next: {
       tool: event.waiting_for === "approval" ? "plan" : "status",
@@ -112,7 +132,13 @@ function eventBody(event: AboutThread, { project, summary, delivery }: Awaited<R
   });
 }
 
-async function send(event: ClaimedEvent): Promise<Attempt> {
+async function bodyOf(event: ClaimedEvent) {
+  const { thread_id, recipe_run_id } = event;
+  if (!thread_id) return recipeBody(event, recipe_run_id ?? "");
+  return eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
+}
+
+async function send(event: ClaimedEvent, written: Promise<string>): Promise<Attempt> {
   if (!isAllowedUrl(event.url)) return { accepted: false, status: null, failure: "url_not_allowed" };
   const addresses = await publicAddresses(event.url);
   if (!addresses.length) return { accepted: false, status: null, failure: "no_public_address" };
@@ -128,9 +154,7 @@ async function send(event: ClaimedEvent): Promise<Attempt> {
 
   let body: string;
   try {
-    const { thread_id, recipe_run_id } = event;
-    if (thread_id) body = eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
-    else body = await recipeBody(event, recipe_run_id ?? "");
+    body = await written;
   } catch {
     return { accepted: false, status: null, failure: "unreadable_thread" };
   }
@@ -162,11 +186,18 @@ export async function deliverDue() {
   const { data, error } = await admin.rpc("claim_webhooks", { max_events: null });
   if (error) throw new Error(`Claiming webhooks failed: ${error.code}`);
 
+  // Every endpoint of a bot gets the same body, so it is written once for each event.
+  const bodies = new Map<string, Promise<string>>();
   const outcomes = await Promise.all(
     (data as ClaimedEvent[]).map(async (event) => {
-      const attempt = await send(event);
+      const body = bodies.get(event.id) ?? bodyOf(event);
+      bodies.set(event.id, body);
+      // An endpoint that is refused before the body is needed does not read its failure.
+      body.catch(() => {});
+      const attempt = await send(event, body);
       const settled = await admin.rpc("settle_webhook", {
         event_id: event.id,
+        settled_endpoint: event.endpoint_id,
         settled_attempt: event.attempt,
         accepted: attempt.accepted,
         response_status: attempt.status,
@@ -189,7 +220,7 @@ export async function deliverDue() {
 async function listUndelivered(botIds: string[]) {
   const { data, error } = await adminClient()
     .from("webhook_outbox")
-    .select("id, bot_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error")
+    .select("id, endpoint_id, type, thread_id, recipe_run_id, occurred_at, attempts, last_status, last_error, settled_at")
     .eq("delivery", "undelivered")
     .in("bot_id", botIds)
     .order("occurred_at", { ascending: false });
@@ -202,8 +233,8 @@ export async function listWebhooks(botIds: string[]) {
   return endpoints.map((endpoint) => ({
     ...endpoint,
     undelivered: undelivered.filter(
-      ({ bot_id, occurred_at }) =>
-        bot_id === endpoint.bot_id && Date.parse(occurred_at) >= Date.parse(endpoint.updated_at),
+      ({ endpoint_id, settled_at }) =>
+        endpoint_id === endpoint.id && Date.parse(settled_at) >= Date.parse(endpoint.updated_at),
     ),
   }));
 }

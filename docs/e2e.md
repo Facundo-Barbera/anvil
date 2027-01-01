@@ -33,11 +33,11 @@ await page.goto("https://anvil.bixku.dev/threads");
 
 Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from GitHub Actions. See [deploy.md](deploy.md#verify).
 
-### In the last step of a plan
+### In a job of a flow
 
-The thread that checks the result of a plan for `Facundo-Barbera/anvil` needs neither AWS nor the token. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. Its prompt says how (`READS_GITHUB` in `apps/web/lib/plans/flow.ts`).
+A job of a recipe for `Facundo-Barbera/anvil` that declares `session: "test"` needs neither AWS nor the token. The commands of its threads and machines have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. anvil tells its threads how to use it (`SIGNS_IN` in `apps/web/lib/recipes/session.ts`). The last check of a plan for anvil declares it.
 
-- **Who gets it:** only the step `verify/verify` of a run that waits for it, made from an approved plan of the same person (`apps/web/lib/plans/last-check.ts`).
+- **Who gets it:** only a step that its run still waits for, of a job that declares it, in a run with write access to the project (`getsSession` in the same file).
 - **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
 - **What it opens:** only the two test people, and nothing else of anvil. Deleting `anvil/e2e-token` turns it off too.
 - **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).
@@ -60,6 +60,26 @@ where repository = 'Facundo-Barbera/anvil' and owner_id = (select id from auth.u
 ```
 
 Within about a minute its running turns stop and the project disappears for the test user. The same with `false` brings it back.
+
+## Rehearse a failure of the database
+
+`scripts/browse-outage.mjs` shows what a person sees when the database fails after their session was checked. It needs no access to anything: it builds anvil, serves it on this machine with a stand-in for Supabase, signs in with an email code, and lets the stand-in refuse, break, cut, garble or never answer. anvil itself has no switch for failures.
+
+```sh
+PLAYWRIGHT=/opt/browser/node_modules/playwright-core PLAYWRIGHT_BROWSERS_PATH=/opt/browser/browsers node scripts/browse-outage.mjs artifacts/outage
+```
+
+Those two variables are for a machine of anvil. Elsewhere, `NODE_PATH` can lead to an installed `playwright`. It fails if a page does not answer, answers with plain text, tells something internal, or does not come back with "Try again", and if a page without a session does not lead to the sign-in. A new page that asks the database something goes into its list `PAGES`.
+
+| What failed | What shows |
+| --- | --- |
+| A page | `app/failed.tsx`, and the sidebar stays (`error.tsx` of each group) |
+| A layout | The same words alone (`app/error.tsx`, and `app/global-error.tsx` for the root) |
+| What the browser loads by itself: threads and flows | `app/(app)/stale.tsx` in its place |
+| The check of the session, or the way into a dev server | `lib/not-answering.ts` |
+| Everything, before a page begins | `pages/500.tsx` |
+
+What a page asks the database goes as a read, with `{ get: true }` for a function: only reads are given up after 10 s (`lib/supabase/fetch.ts`). Otherwise the page waits for a silent database until the host ends it with a text of its own.
 
 ## Create, change and revoke the token
 
