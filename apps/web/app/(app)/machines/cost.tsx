@@ -42,7 +42,7 @@ function linesOf({ uses, files, environments, servers }: Snapshot) {
     {
       key: "disk",
       what: "Disks",
-      note: `${hours(sum(mine, ({ disk_hours }) => disk_hours))} of disk. A stopped machine keeps its disk for 4 hours, so that a follow-up goes on fast, and then it is removed, or sooner when its thread is settled or canceled. That is why disks last longer than machines run.`,
+      note: `${hours(sum(mine, ({ disk_hours }) => disk_hours))} of disk. A machine and its disk are removed together. Only a machine whose work could not be saved yet stays off and keeps its disk.`,
       amount: disk,
     },
   ];

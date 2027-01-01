@@ -116,6 +116,8 @@ export interface MachineFacts {
   lost: boolean;
   // Nobody is expected to write to its thread again, so it goes once its work is saved.
   finished: boolean;
+  // The last time that its worker saved without a turn, it could not.
+  save_failed: boolean;
   // Of a thread that a check of anvil made.
   is_check: boolean;
   // The last figures of a machine that is on.

@@ -53,8 +53,11 @@ const FIGURES = 10_000;
 // once, the calls to the model once a minute, and the token of the worker once an hour to renew it.
 const TELL = 60_000;
 const RENEW = 60 * 60_000;
+// The machine is deleted once nobody wrote or watched its desktop for 10 minutes. So while it waits it saves again this often,
+// because what the agent left running, or a person on the desktop, can change files after the turn.
+const SAVE_AGAIN = 9 * 60_000;
 
-// Set while the machine is on only to save.
+// Set while the worker saves without a turn.
 let saving = false;
 
 // A log can have a fence of its own.
@@ -145,8 +148,9 @@ function connect(anvil: Anvil, database: Database, firstToken: string, { show, c
         return { working: !(error instanceof Refused), messages: null, removing: [], reported: false };
       }
     },
-    async nextTurn(turn: number): Promise<TurnGrant | null> {
+    async nextTurn(turn: number, saveAgain: () => Promise<void>): Promise<TurnGrant | null> {
       let figuresAt = 0;
+      let savedAt = Date.now();
       for (let failures = 0; ; ) {
         const vitals = Date.now() - figuresAt >= FIGURES ? await readVitals() : null;
         if (vitals) figuresAt = Date.now();
@@ -154,6 +158,10 @@ function connect(anvil: Anvil, database: Database, firstToken: string, { show, c
         if (seen) follow(seen);
         if (seen && !seen.ready && Date.now() - heardAt < RENEW) {
           failures = 0;
+          if (Date.now() - savedAt >= SAVE_AGAIN) {
+            await saveAgain();
+            savedAt = Date.now();
+          }
           await pause(LOOK);
           continue;
         }
@@ -541,17 +549,27 @@ async function work(user: AgentUser, anvil: Anvil, code: string, setup: SetupRep
     return session;
   };
 
-  if (first.purpose === "save") {
+  // A save that fails here makes the worker leave and say why, and the machine is kept until one works.
+  const saveOnly = async (opened: ThreadSession, turnId: string) => {
     saving = true;
-    await (await open({ repository: null })).save(first.turnId);
-    return;
-  }
+    const from = Date.now();
+    await opened.save(turnId, true);
+    console.log(`Saved the work again in ${Date.now() - from} ms`);
+  };
+  if (first.purpose === "save") return saveOnly(await open({ repository: null }), first.turnId);
   let grant: TurnGrant | null = first;
   while (grant) {
     console.log(`Thread ${grant.threadId} started turn ${grant.turnId}`);
     const finished = await runTurn({ user, grant, anvil, database, link, processes, github, open, setup });
     console.log(`Thread ${grant.threadId} ended turn ${grant.turnId}`);
-    grant = finished ? await link.nextTurn(Number(grant.turnId)) : null;
+    const turnId: string = grant.turnId;
+    grant = finished
+      ? await link.nextTurn(Number(turnId), async () => {
+          if (!session) return;
+          await saveOnly(session, turnId);
+          saving = false;
+        })
+      : null;
   }
 }
 

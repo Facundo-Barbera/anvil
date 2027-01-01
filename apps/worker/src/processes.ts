@@ -88,7 +88,7 @@ export function agentProcesses(user: AgentUser) {
     {
       name: "list_processes",
       description:
-        "Show what start_process started in this thread, whether it still runs, and the end of its output. If something is not running and its output has no exit code, it was stopped or killed, or the machine restarted: start it again if you need it.",
+        "Show what start_process started in this thread, whether it still runs, and the end of its output. If something is not running and its output has no exit code, it was stopped or killed, or the machine restarted: start it again if you need it. A new machine has an empty list.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       async run() {
         const all = await list(commands.clean);

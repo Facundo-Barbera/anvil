@@ -38,7 +38,7 @@ import {
 import { addressFor, forgetAddress, keepOnlyAddresses, pointAddress, readAddresses } from "./addresses";
 import { serverScript } from "./boot-script";
 import { containerFor, imageOf, tendContainers } from "./containers";
-import { idleLimit, offLimit } from "./policy";
+import { idleLimit } from "./policy";
 import { settings } from "./settings";
 import { tellBackend } from "./backend";
 
@@ -115,6 +115,7 @@ async function listSnapshots(project?: string) {
   return found.sort((a, b) => b.StartTime!.getTime() - a.StartTime!.getTime());
 }
 
+const offLimit = 4 * 60 * 60_000;
 const isFresh = ({ StartTime }: Snapshot, now: number) => now - StartTime!.getTime() < offLimit;
 
 async function subnetsWithDisks() {

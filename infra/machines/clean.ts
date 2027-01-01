@@ -36,10 +36,13 @@ async function savedTurn(threadId: string) {
 // Kept while this function stays warm. A new one gets another from the backend.
 let direct: Direct | undefined;
 
+// What the last save of the machine itself says counts for more than the save that is in S3, which can be from before it.
+const isSaved = (tags: Tags, { turn_id, save_failed }: MachineFacts) => !save_failed && (turn_id === null || tags[machineTags.savedTurn] === turn_id);
+
 // A machine whose work may still have to be saved, which only the backend can start.
 const needsBackend = ({ state, tags }: Machine, facts: MachineFacts | undefined, now: number) =>
   state === "stopped" &&
-  Boolean(facts?.may_save && facts.turn_id !== null && tags[machineTags.savedTurn] !== facts.turn_id) &&
+  Boolean(facts?.may_save && !isSaved(tags, facts)) &&
   asksToSave({ stoppedAt: time(tags[machineTags.stoppedAt]), saveAttempts: Number(tags[machineTags.saveAttempts] ?? 0) }, now);
 
 async function readFacts(machines: Machine[], ended: EndedMachine[], now: Date) {
@@ -86,10 +89,7 @@ async function review(machine: Machine, facts: MachineFacts | undefined, answere
     await forgetCleanup(machine);
   } else if (facts && !facts.working) {
     const turn = facts.turn_id ?? "none";
-    saved =
-      facts.turn_id === null ||
-      tags[machineTags.savedTurn] === turn ||
-      (await savedTurn(machine.thread_id!)) === turn;
+    saved = isSaved(tags, facts) || (!facts.save_failed && (await savedTurn(machine.thread_id!)) === turn);
     await refreshTags(machine, {
       [machineTags.idleSince]: new Date(facts.idle_since).toISOString(),
       ...(saved ? { [machineTags.savedTurn]: turn } : {}),

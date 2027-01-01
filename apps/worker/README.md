@@ -51,7 +51,7 @@ An earlier website sends an address at GitHub and a token for it. The relay then
 
 ## Saved sessions
 
-`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted. The worker saves before it reports a turn, and a machine started only to save never receives the Claude token.
+`lifecycle/` keeps the conversation and the files in S3, and `src/session.ts` connects it. The local state is in `/var/lib/anvil`. At the end of a turn, `repo/workspace.ts` commits what the agent left uncommitted. The worker saves before it reports a turn. Between turns it saves again every 9 minutes, because a machine is deleted after 10 idle minutes and something can change files after the turn. If that fails it leaves and says why, and the machine is kept and started only to save, which never receives the Claude token. What Git ignores and what is outside the workspace is not saved, so the next machine does not have it.
 
 While a command runs, Claude Code's sandbox holds the place of protected files that do not exist, such as `.bashrc` or `.mcp.json`, with empty files, and they can stay on the disk. `removeSandboxLeftovers` in `repo/workspace.ts` deletes them when a session opens, before a delivery and before a save, and logs their names. It never deletes a file with content:
 

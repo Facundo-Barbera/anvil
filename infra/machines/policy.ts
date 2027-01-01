@@ -1,8 +1,7 @@
 const minute = 60_000;
-// Dev servers on Fargate stop and lose their disks after the same times.
+// Dev servers on Fargate stop after the same time.
 export const idleLimit = 10 * minute;
 const silentLimit = 10 * minute;
-export const offLimit = 4 * 60 * minute;
 export const saveLimit = 3;
 const saveSpacing = 10 * minute;
 
@@ -28,17 +27,16 @@ type Action = "keep" | "stop" | "destroy" | "save" | "give_up";
 
 export function decide(machine: Situation, now: number): Action {
   if (machine.working) return "keep";
-  if (machine.finished && machine.saved) return "destroy";
 
-  if (machine.running) {
-    const idle = now - Math.max(machine.idleSince, machine.startedAt);
-    const silent = now - Math.max(machine.seenAt, machine.startedAt);
-    return idle >= idleLimit || silent >= silentLimit ? "stop" : "keep";
-  }
+  const idle = now - Math.max(machine.idleSince, machine.startedAt);
+  const silent = now - Math.max(machine.seenAt, machine.startedAt);
+  if (machine.running && !machine.finished && idle < idleLimit && silent < silentLimit) return "keep";
+  if (machine.saved) return "destroy";
 
-  const off = now - machine.stoppedAt;
-  if (machine.saved) return off >= offLimit ? "destroy" : "keep";
+  // Its disk has work that is nowhere else. It goes off only to start again with a worker that just saves, and stays off when
+  // that does not work either.
+  if (machine.running) return idle >= idleLimit || silent >= silentLimit ? "stop" : "keep";
   if (!machine.maySave) return "keep";
   if (machine.saveAttempts >= saveLimit) return "give_up";
-  return off >= machine.saveAttempts * saveSpacing ? "save" : "keep";
+  return now - machine.stoppedAt >= machine.saveAttempts * saveSpacing ? "save" : "keep";
 }

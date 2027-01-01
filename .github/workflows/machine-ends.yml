@@ -1,7 +1,6 @@
 name: Machine ends
 
-# Only reads numbers and ids, while machines change from being stopped to being deleted. It goes away with the last commit of that
-# work.
+# Starts three threads of the e2e user, to see machines deleted instead of stopped. It goes away with the last commit of that work.
 on:
   workflow_dispatch:
 
@@ -22,20 +21,96 @@ jobs:
       PGDATABASE: postgres
       PGSSLMODE: require
     steps:
-      - name: Threads that waited, and what the statistics already have
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Three threads that live like real ones
         run: |
-          psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
-          \echo Queued now
-          select id, updated_at::timestamp(0) as since, public.waits_for_claude(t) is not null as waits_for_claude from public.threads t where state = 'queued';
-          \echo Started since 18:54
-          select h.thread_id, t.is_test, t.state, b.action as queued_by, b.created_at::timestamp(0) as queued, h.created_at::timestamp(0) as started,
-            round(extract(epoch from h.created_at - b.created_at)) as waited_s,
-            (select string_agg(m.id || ' ' || m.state, ', ' order by m.started_at) from public.machines m where m.thread_id = h.thread_id) as machines
-          from public.thread_history h join public.thread_history b on b.thread_id = h.thread_id and b.state_version = h.state_version - 1
-          join public.threads t on t.id = h.thread_id
-          where h.action = 'start' and h.created_at > '2027-01-01 18:54+00' order by h.created_at;
-          \echo Failed since 18:54
-          select id, is_test, failure ->> 'code' as code, left(failure ->> 'message', 120) as message, updated_at::timestamp(0) from public.threads where state = 'failed' and updated_at > '2027-01-01 18:54+00';
-          \echo Tables
-          select relname, n_live_tup as rows, pg_size_pretty(pg_total_relation_size(relid)) as size from pg_stat_user_tables where schemaname = 'public' order by pg_total_relation_size(relid) desc limit 25;
-          SQL
+          cat > scripts/machine-ends.mjs <<'JS'
+          import { call, FINAL, issue, KEEP_MACHINE, pause, revoke, sql, stateOf, viaMcp } from "./production.mjs";
+          const BOT = "ends-check";
+          const began = Date.now();
+          const say = (name, text) => console.log(`${new Date().toISOString()} ${name}: ${text}`);
+          const ids = [];
+          const machines = (id) => sql("select string_agg(id || ' ' || state, ', ' order by created_at) from public.machines where thread_id = :'id';", { id });
+          async function until(name, look, right) {
+            for (let last; ; await pause(5_000)) {
+              const now = look();
+              if (now !== last) say(name, now || "no machine yet");
+              last = now;
+              if (right(now)) return now;
+              if (Date.now() - began > 27 * 60_000) throw new Error(`${name}: it did not happen: ${now}`);
+            }
+          }
+          const ended = (name, id) => until(name, () => stateOf(id), (state) => FINAL.includes(state));
+          const become = (name, id, pattern) => until(name, () => machines(id), (found) => pattern.test(found));
+          async function start(name, prompt, more = {}) {
+            const { thread_id: id } = await call("create_thread", { prompt, model: "sonnet", ...more });
+            sql(KEEP_MACHINE, { id });
+            ids.push(id);
+            say(name, id);
+            return id;
+          }
+          const turns = (id) => sql(
+            `select string_agg(format('version %s waited %s s', h.state_version, round(extract(epoch from h.created_at - b.created_at)::numeric, 1)), ', ' order by h.state_version)
+             from public.thread_history h join public.thread_history b on b.thread_id = h.thread_id and b.state_version = h.state_version - 1
+             where h.thread_id = :'id' and h.action = 'start';`, { id });
+          const steps = (id) => sql(
+            `select string_agg(format('%s/%s %s %s s %s', s.version, p.step, p.state, round(extract(epoch from p.ended_at - p.began_at)::numeric, 1), coalesce(p.note, '')), '; ' order by s.id, p.began_at)
+             from public.setup_steps p join public.setups s on s.id = p.setup_id where s.thread_id = :'id';`, { id });
+
+          // Its turn ends, nobody writes for 10 minutes, and then the follow-up needs the files and the conversation.
+          async function followed() {
+            const name = "follow-up";
+            const id = await start(name, 'Run with Bash: openssl rand -hex 8 > kept.txt; cat kept.txt; echo "late" > late.sh. Then remember the number 7319 and answer only: ready.', { project: "Facundo-Barbera/anvil", access: "read" });
+            await ended(name, id);
+            const before = sql("select string_agg(part ->> 'output', ' ') from public.thread_parts where thread_id = :'id' and part ->> 'output' is not null;", { id });
+            await become(name, id, /destroyed$/);
+            await call("reply", { thread_id: id, message: "Run with Bash: cat kept.txt late.sh; git log --oneline -1 | wc -l. Answer with what it printed and with the number that I asked you to remember." });
+            await ended(name, id);
+            say(name, `before: ${before.replaceAll("\n", " ")} | after: ${(await viaMcp(id)).response.replaceAll("\n", " ")}`);
+            say(name, turns(id));
+            say(name, steps(id));
+            say(name, machines(id));
+          }
+          // As if the worker had said that it could not save: the machine has to stay until a save works.
+          async function notSaved() {
+            const name = "failed save";
+            const id = await start(name, "Write the file word.txt with the word kept, and answer only: ready.");
+            await ended(name, id);
+            sql("update public.machines set save_tried_at = clock_timestamp(), save_error = 'Rehearsed' where thread_id = :'id';", { id });
+            await become(name, id, /stop/);
+            await become(name, id, /destroyed$/);
+            say(name, `the save said: ${sql("select coalesce(save_error, 'saved') || ' at ' || save_tried_at from public.machines where thread_id = :'id';", { id })}`);
+          }
+          // Somebody watches its desktop until 13 minutes after the turn.
+          async function watched() {
+            const name = "desktop";
+            const id = await start(name, "Answer only: ready. Use no tools.");
+            await ended(name, id);
+            const from = Date.now();
+            while (Date.now() - from < 13 * 60_000) {
+              sql("update public.machines set desktop_open = true, desktop_seen_at = clock_timestamp() where thread_id = :'id';", { id });
+              await pause(20_000);
+            }
+            const then = machines(id);
+            say(name, `13 minutes after its turn: ${then}`);
+            if (!then.endsWith("running")) throw new Error("The machine with an open desktop did not stay on");
+            sql("update public.machines set desktop_open = false where thread_id = :'id';", { id });
+            await call("settle", { thread_id: id });
+            await become(name, id, /destroyed$/);
+          }
+          issue(BOT);
+          try {
+            for (const { reason } of await Promise.allSettled([followed(), notSaved(), watched()])) {
+              if (reason) { console.log(`::error::${reason.message}`); process.exitCode = 1; }
+            }
+          } finally {
+            for (const id of ids) {
+              if (!FINAL.includes(stateOf(id))) await call("cancel", { thread_id: id, reason: "The check ended" });
+              await call("settle", { thread_id: id });
+            }
+            revoke(BOT);
+          }
+          JS
+          node scripts/machine-ends.mjs

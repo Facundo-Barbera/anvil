@@ -46,7 +46,7 @@ With nothing to do, nothing of anvil runs on AWS: no machine, no Lambda, and no 
 | `anvil-settle` | Settles threads (`settle_by_rules`), which needs nothing of AWS |
 
 - **Nothing stays asleep:** there is nothing to turn on or off. The row that makes work is what wakes anvil, whoever wrote it, and while it is due the call is made again every minute. AWS can have a machine whose row was never written, so `claim_thread` leaves a mark before it is asked for, and anvil looks for 5 more minutes after that and after the last machine is gone (`worked_at`). What is launched also wakes the flows at once, without waiting for the minute.
-- **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off between its looks. Its work is looked at when it stops and 10 and 20 minutes later, and its disk goes after 4 hours.
+- **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off because its work could not be saved, until a release brings another worker.
 - **What waits for somebody to look:** whether the access to a repository was lost, and whether the change of an ended thread landed, are asked of GitHub while its person has anvil open (`people.looked_at`), while the project works, or when GitHub says that somebody pushed.
 - **A release** stores the address of the backend (`set_waking`). The key of the call is made in the database and never leaves it but to call. A new kind of work that AWS has to do needs its line in one of those two functions.
 
@@ -70,16 +70,19 @@ Each machine has the tags `anvil:thread` and `anvil:owner`, the thread and the u
 | Machine | Action |
 | --- | --- |
 | Its thread was settled or canceled, or is a test whose turn ended, with the work saved and no desktop viewer | Destroy it and its disk, on or off |
-| Running with nothing to do and no desktop viewer for 10 minutes | Stop |
-| Running, and its worker silent for 10 minutes | Stop. The backend queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
+| Running with nothing to do and no desktop viewer for 10 minutes, with the work saved | Destroy it and its disk |
+| The same, with work that is not saved | Stop, and then the next line |
+| Running a turn, and its worker silent for 10 minutes | Stop. The backend queues the turn again, and the machine starts from its disk. The third loss since the last message fails the thread |
 | Stopped with work that is not saved | Start it to save, at most 3 times with each worker release, 10 minutes apart. Then leave a notice and keep the disk until a later release saves it or the owner deletes it |
-| Stopped for 4 hours with its work saved, or with no work | Destroy it and its disk |
+| Stopped with its work saved, or with no work | Destroy it and its disk |
+
+No machine is kept off to start faster: it is off only for the minutes that it takes to save its work or to recover a lost turn, or for as long as its work cannot be saved.
 
 A later message to a thread without a machine starts a new one, which gets the saved work back. A test is a thread with `threads.is_test` or `is_rehearsal`. One that a check writes to again has `threads.keeps_machine` until the check is done with it, and its machine lives like that of a real thread.
 
 With each look, `machines` also writes the memory and disk that each machine on uses to its log, and CloudWatch makes the metrics `MemoryUsed` and `DiskUsed` of the namespace `anvil/machines` from those lines, in MB, with the dimension `RunsOn`. They are what the worker said last, so a peak between two looks is not in them. `oomKills` in `machines.vitals` counts what the kernel killed for lack of memory. The lines also have the id of the machine and whether a check made it, for Logs Insights. They stay two weeks, and the metrics 15 months.
 
-Each minute it sends what it sees to the database (`watch_machines`), which answers with the state of each thread and whether there is work that only the backend can do (`private.work_is_due`): a thread that needs a machine, a flow, a webhook, an email, a change to look for in GitHub. Only then, or when it stopped something or has to save, it calls the backend, and then wakes the flows in a call of its own. Its key for the database comes from the backend and is kept only in memory, so a new instance of the function asks the backend first. The saved turn comes from `sessions/<thread>/snapshot.json`. A follow-up that arrives while its machine is being stopped stays queued, and the machine starts again from its disk once it is off. If the database does not answer it asks the backend, and if that does not either, idle machines still stop, but nothing is destroyed. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web. The same cleanup ends the sessions it started more than 60 seconds ago that are not connected or have no viewer.
+Each minute it sends what it sees to the database (`watch_machines`), which answers with the state of each thread and whether there is work that only the backend can do (`private.work_is_due`): a thread that needs a machine, a flow, a webhook, an email, a change to look for in GitHub. Only then, or when it stopped something or has to save, it calls the backend, and then wakes the flows in a call of its own. Its key for the database comes from the backend and is kept only in memory, so a new instance of the function asks the backend first. The saved turn comes from `sessions/<thread>/snapshot.json`. A follow-up that arrives while its machine is being deleted stays queued and gets another one. If the machine only goes off, it starts again from its disk. If the database does not answer it asks the backend, and if that does not either, idle machines stop, and nothing is destroyed until somebody can say that its work is saved. The desktop uses a Session Manager session to port 5901 of the machine. Only `machines` can start one, only with the `AWS-StartSSHSession` document, and it returns the address and token of that session to web. The same cleanup ends the sessions it started more than 60 seconds ago that are not connected or have no viewer.
 
 ### What it cost
 

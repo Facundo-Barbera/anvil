@@ -41,6 +41,6 @@ If the root of the repository has a `package-lock.json`, the worker runs `npm ci
 These need nothing in the file. Agents are told about them in `apps/worker/src/instructions.ts`.
 
 - A command of the agent ends with everything it started, also with `nohup` or `setsid`: each one has its own process namespace, which keeps the Claude token out of its reach. `start_process` starts a command in a namespace that belongs to the worker instead, so a dev server stays up between turns. `list_processes` shows what runs and the end of its output, `stop_process` ends it, and `wait_process` returns when it ends by itself or when somebody writes to the thread. Long checks run this way too, while the agent works on something else.
-- It does not keep the machine on. After the machine stops and starts again the server is gone, `list_processes` says so, and the agent can start it again.
+- It does not keep the machine on. The next machine of the thread does not have the server, and the agent can start it again.
 - `browse http://localhost:3000` opens a page in Chromium without Docker, on `ec2-small` too, and runs the Playwright code it gets. Chromium is a tool of the machine: anvil works without it. No port is open to the outside.
 - `save_artifacts` keeps files at once, such as screenshots, also when `artifacts` does not list them.

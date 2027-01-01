@@ -84,17 +84,13 @@ async function machineIs(id, wanted) {
   throw new Error(`The machine of ${id} was not ${wanted} in time`);
 }
 
-const machineStopped = (id) => machineIs(id, "stopped");
-
-// A machine whose work is not saved starts again within two minutes of its stop, to save it.
-const WATCH_MS = 4 * 60_000;
-
-async function savedAndOff(id) {
-  await machineStopped(id);
-  const latest = () => sql("select state || ' ' || started_at from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id });
-  const before = latest();
-  await pause(WATCH_MS);
-  expect(latest() === before, `${id}: its machine started again to save its work, so the turn had not saved it. The last try to save said: ${saveOf(id).error}`);
+// An idle machine is deleted after 10 minutes, with no clock moved. One whose turn did not save starts again before that, only to save.
+async function savedAndGone(id) {
+  const startedAt = () => sql("select started_at from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id });
+  const before = startedAt();
+  const machine = await machineIs(id, "destroyed");
+  expect(startedAt() === before, `${id}: its machine started again to save its work, so the turn had not saved it`);
+  return machine;
 }
 
 // How the last start only to save ended, if it was after the last turn.
@@ -148,21 +144,19 @@ async function hotFollowUp(id) {
   if (hot > HOT_LIMIT_S) throw new Error(`The hot follow-up took ${hot} s, more than ${HOT_LIMIT_S} s`);
 }
 
-// The machine stops here because it was idle for 10 minutes, and goes on from its disk. Settled, it is destroyed, and the next
-// message gets the saved work on another one.
+// The machine is deleted here because it was idle for 10 minutes, and the next message gets the saved work on another one. That one
+// goes as soon as the thread is settled.
 async function settling(id) {
-  const stopped = await machineStopped(id);
-  await followUp(id, "Follow-up after the idle stop");
-  const same = recordOf(id).machines.map((machine) => machine.id).join();
-  expect(same === stopped, `${id}: it did not go on with the machine that stopped, ${stopped}: ${same}`);
+  const first = await savedAndGone(id);
+  await followUp(id, "Follow-up after the idle machine was deleted");
   const settled = [await call("settle", { thread_id: id }), await call("settle", { thread_id: id }), await viaMcp(id)];
   const back = [await call("unsettle", { thread_id: id }), await viaMcp(id)];
   await call("settle", { thread_id: id });
-  const destroyed = await machineIs(id, "destroyed");
-  await followUp(id, "Follow-up after its machine was destroyed");
-  const next = recordOf(id).machines.find((machine) => machine.id !== destroyed)?.id;
-  publish("The machine of a settled thread was destroyed, and its work went on with another", `Thread ${id}: ${destroyed} stopped when it was idle, started again and was destroyed once the thread was settled. Then ${next}`);
-  expect(destroyed === stopped && next, `${id}: it did not go from ${stopped} to another machine: ${destroyed}, ${next}`);
+  const second = await machineIs(id, "destroyed");
+  await followUp(id, "Follow-up after the thread was settled");
+  const machines = recordOf(id).machines.map((machine) => machine.id);
+  publish("An idle machine and the one of a settled thread were deleted, and the work went on with others", `Thread ${id}: ${machines.join(", ")}`);
+  expect(new Set([first, second]).size === 2 && machines.length === 3, `${id}: it did not go on with new machines: ${machines.join(", ")}`);
   const after = await viaMcp(id);
   const found = [settled, back, [after]].map((all) => all.map((thread) => thread.settled).join(" "));
   publish("A bot settles a thread and brings it back", `After settle, twice, and in status: ${found[0]}. After unsettle: ${found[1]}. After a message to it when it was settled: ${found[2]}`);
@@ -359,8 +353,8 @@ const lostMachine = () =>
     expect(again.includes(`after ${value}`), `${id}: the disk was lost: ${again}`);
     expect(ON_DISK.test(again), `${id}: /tmp is not on the disk after the machine started again: ${again}`);
     publish("A machine that was turned off left its last figures, its state in EC2 and its log", evidence);
-    await savedAndOff(id);
-    publish("The work of a machine that was turned off was saved", `Thread ${id} on ${machine}: it stopped when it was idle and did not start again to save`);
+    await savedAndGone(id);
+    publish("The work of a machine that was turned off was saved", `Thread ${id} on ${machine}: it was deleted when it was idle and did not start again to save`);
     const handled = await handledNotice(id);
     expect(handled === "nobody false", `${id}: the notice of a test was emailed: ${handled}`);
     publish("The notice of a test is emailed to nobody", `Thread ${id}, marked as a test: its notice was handled with recipient nobody, and no email was sent`);
@@ -381,10 +375,10 @@ async function saveEarlier() {
   const results = await Promise.allSettled(
     ids.map(async (id) => {
       const at = await savedByItself(id);
-      await machineStopped(id);
+      await machineIs(id, "destroyed");
       await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools." });
       await finished(id, viaMcp);
-      await savedAndOff(id);
+      await savedAndGone(id);
       return `saved by itself at ${at}, and again after one more turn`;
     }),
   );
@@ -778,19 +772,18 @@ async function devServer(id) {
   const { machines } = recordOf(id);
   expect(machines.length === 1, `${id}: it used ${machines.length} machines`);
 
-  await machineStopped(id);
+  await machineIs(id, "destroyed");
   await call("reply", { thread_id: id, message: AGAIN });
   await finished(id, viaMcp);
   const third = named("third");
   expect(third && third !== first, `${id}: the server was not started again: ${printed()}`);
-  expect(/: not running\./.test(printed()), `${id}: the agent was not told that the server was gone: ${printed()}`);
   expect(/^stopped 000/m.test(printed()), `${id}: the server did not stop: ${printed()}`);
   publish("A dev server outlived its command and its turn, and was opened in Chromium without Docker", [
     `Thread ${id} on ${machines[0].id}`,
     `First turn: ${first}`,
     `Follow-up: ${second}`,
     `Screenshot: ${PICTURES}/${picture.name}, ${picture.size} bytes, sha256 ${picture.sha256}`,
-    `The idle machine stopped with the server running. After it started again: ${third}`,
+    `The idle machine was deleted with the server running. On the next one: ${third}`,
     "Stopped by the agent: the port no longer answers",
   ].join("\n"));
 }
