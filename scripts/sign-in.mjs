@@ -164,6 +164,16 @@ async function checkTestPeople() {
   check("A session that was signed out cannot be renewed", left.ok && !replayed.ok, `${left.status}, ${replayed.status}`);
 }
 
+const listProjects = (as) =>
+  fetch(`${SITE}/api/mcp`, {
+    method: "POST",
+    headers: { ...(as && { Authorization: `Bearer ${as}` }), "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+  });
+
+const projectsIn = async (response) => JSON.parse(mcpAnswer(await response.text()).result?.content?.[0]?.text ?? "{}").projects?.map(({ project }) => project).join(", ");
+
+// After the test person signed in, which gives them the project anvil.
 async function checkBot() {
   const { token, hash, hint } = newToken();
   sql(
@@ -174,15 +184,9 @@ async function checkBot() {
      select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;`,
     { e2e: TEST_PEOPLE[0], bot: `sign-in-${hash.slice(0, 8)}`, hash, hint },
   );
-  const call = (as) =>
-    fetch(`${SITE}/api/mcp`, {
-      method: "POST",
-      headers: { ...(as && { Authorization: `Bearer ${as}` }), "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
-    });
-  const [known, unknown] = await Promise.all([call(token), call()]);
-  const { result } = mcpAnswer(await known.text());
-  check("A bot token gets an answer from MCP", known.ok && result && !result.isError, String(known.status));
+  const [known, unknown] = await Promise.all([listProjects(token), listProjects()]);
+  const projects = await projectsIn(known);
+  check("A bot token gets an answer from MCP, with the project of its person", known.ok && projects === "anvil", `${known.status}, ${projects}`);
   check("MCP refuses who has no token", unknown.status === 401, String(unknown.status));
 }
 
@@ -234,6 +238,18 @@ async function checkBrowser(key) {
     const kept = await context.cookies(ORIGIN);
     check("No page can read the session", kept.filter(({ name }) => name.startsWith("__Host-")).every(({ httpOnly, secure }) => httpOnly && secure) && !(await page.evaluate(() => document.cookie)).includes("__Host-"));
 
+    await page.goto(`${ORIGIN}/settings/tokens`);
+    await press("Add bot");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Bot name").fill("helper");
+    await dialog.getByRole("button", { name: "Add bot" }).click();
+    await page.getByRole("button", { name: "Issue token" }).click();
+    await dialog.getByRole("button", { name: "Confirm with passkey" }).click();
+    const issued = await dialog.locator("code").innerText();
+    const theirs = await listProjects(issued);
+    const projects = await projectsIn(theirs);
+    check("The passkey confirms a token for a bot, which works", theirs.ok, String(theirs.status));
+    check("That bot sees nothing of the other person", projects === "", projects);
     await page.goto(`${ORIGIN}/passkey`);
     await picture("5-passkeys");
     const first = await sees("Added");
@@ -279,7 +295,7 @@ try {
   closing.push(() => next.kill(), () => writeFileSync(path.join(FOLDER, "log.txt"), log.join("")));
   const safe = await serveSafely(folder);
   closing.push(() => safe.server.close());
-  await Promise.all([checkTestPeople(), checkBot(), process.env.BROWSER === "no" || checkBrowser(safe.key)]);
+  await Promise.all([checkTestPeople().then(checkBot), process.env.BROWSER === "no" || checkBrowser(safe.key)]);
 } finally {
   for (const close of closing) close();
   TEST_PEOPLE.forEach(removeUser);
