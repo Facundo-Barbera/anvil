@@ -11,6 +11,7 @@ const parameters = once(async () => {
 // What the owner keeps only in Vercel and the backend needs too. The website stores it in AWS when it changed, so that
 // every value still has one place where it is changed.
 const SHARED = [
+  "DATABASE_URL",
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",

@@ -150,8 +150,8 @@ jobs:
           names="$(jq -r '.[].key' <<< "$stored")"
           # When each one that a release does not set changed, and the hosts that it sets, which tells the backend whether it
           # needs them again.
-          echo "version=$(jq -c 'map(select(.key | test("^ANVIL_(AWS_|WORKER_RELEASE_|WEBHOOK_HOSTS$)") | not) | {key, updatedAt})
-            | sort_by(.key) + [env.WEBHOOK_HOSTS]' <<< "$stored" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -c 'map(select(.key | test("^(DATABASE_URL$|ANVIL_(AWS_|WORKER_RELEASE_|WEBHOOK_HOSTS$))") | not) | {key, updatedAt})
+            | sort_by(.key) + [env.WEBHOOK_HOSTS, "DATABASE_URL"]' <<< "$stored" | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           # Vercel does not turn a Sensitive variable into a plain one, so this one stays as it is stored.
           echo "webhook_hosts=$(jq -c 'map(select(.key == "ANVIL_WEBHOOK_HOSTS") | {type, target: ([.target] | flatten)})[0] // {}' <<< "$stored")" >> "$GITHUB_OUTPUT"
           required=(
@@ -302,6 +302,9 @@ jobs:
           RELEASE_URL: ${{ steps.worker.outputs.url }}
           RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
           STORED_WEBHOOK_HOSTS: ${{ steps.variables.outputs.webhook_hosts }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
         run: |
           jq -n '
             (env.STACK | fromjson) as $stack
@@ -322,6 +325,9 @@ jobs:
             | to_entries
             | map(if (.value // "") == "" then error("\(.key) has no value") else . end)
             | map({key, value, type: "plain", target: ["production"]})
+            # The port that lends a connection for one question, so that many servers share the few that the database has.
+            | . + [{key: "DATABASE_URL", type: "encrypted", target: ["production"],
+                value: "postgresql://postgres.\(env.PROJECT_REF):\(env.SUPABASE_DB_PASSWORD | @uri)@\(env.POOLER_HOST):6543/postgres"}]
             | . + [{key: "ANVIL_WEBHOOK_HOSTS", value: env.WEBHOOK_HOSTS, type: "plain", target: ["production"]}
                 + (env.STORED_WEBHOOK_HOSTS | fromjson)]
           ' > "$RUNNER_TEMP/variables.json"
