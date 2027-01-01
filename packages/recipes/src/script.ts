@@ -66,12 +66,12 @@ function scan(source: string) {
   return { plain: plain.join(""), texts, depths };
 }
 
-type Part = { plain: string; texts: string[] };
+type Part = { plain: string; texts: Text[] };
 
 // A step can have the name of a change without being one.
 const partOf = ({ plain, texts }: Pick<ReturnType<typeof scan>, "plain" | "texts">, from = 0, to = plain.length): Part => ({
   plain: plain.slice(from, to),
-  texts: texts.filter(({ at }) => at >= from && at < to && !/\b(?:step|thread|wait)\s*\(\s*$/.test(plain.slice(0, at))).map(({ value }) => value),
+  texts: texts.filter(({ at }) => at >= from && at < to && !/\b(?:step|thread|wait)\s*\(\s*$/.test(plain.slice(0, at))).map(({ at, value }) => ({ at: at - from, value })),
 });
 
 const DECLARED = /\b(?:function\s*\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)|\bexport\s+default\b/g;
@@ -93,16 +93,35 @@ function reached(first: Part, declared: Map<string, Part>) {
   return [...parts];
 }
 
-// What the script calls each helper it imports.
+const IMPORT = /\bimport\s*(?:([\w$]+)\s*,?\s*)?(?:\{([^}]*)\}|\*\s*as\s+([\w$]+))?\s*from\s*["']anvil["']/g;
+
+// What the script calls each helper it imports or takes out of all of them, and what it calls all of them together.
 function importedBy(source: string) {
-  const found = new Map<string, string>();
-  for (const [, list = ""] of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*["']anvil["']/g)) {
+  const single = new Map<string, string>();
+  const whole = new Set<string>();
+  const add = (list: string, as: RegExp) => {
     for (const entry of list.split(",")) {
-      const [helper, called = helper] = entry.trim().split(/\s+as\s+/);
-      if (helper && called) found.set(called, helper);
+      const [helper, called = helper] = entry.trim().split(as);
+      if (helper && called) single.set(called, helper);
     }
+  };
+  for (const [, main, list = "", all] of source.matchAll(IMPORT)) {
+    add(list, /\s+as\s+/);
+    for (const name of [main, all]) if (name) whole.add(name);
   }
-  return found;
+  for (const [, list = "", from = ""] of scan(source).plain.matchAll(/\{([^{}]*)\}\s*=\s*([\w$]+)(?![\w$]|\s*[.?[(])/g)) if (whole.has(from)) add(list, /\s*:\s*/);
+  return { single, whole };
+}
+
+// anvil.openPr, anvil?.openPr and anvil["openPr"], whose text is only spaces in the plain code.
+const MEMBER = /(?<![\w$]|(?<!\.\.)\.)([\w$]+)\s*(?:\??\.\s*([\w$]+)|(?:\?\.\s*)?\[(\s*)\])/g;
+
+function helpersIn({ plain, texts }: Part, { single, whole }: ReturnType<typeof importedBy>) {
+  const members = [...plain.matchAll(MEMBER)].flatMap(({ index, 0: { length }, 1: from = "", 2: name }) => {
+    if (!whole.has(from)) return [];
+    return name ?? texts.filter(({ at }) => at > index && at < index + length).map(({ value }) => value);
+  });
+  return [...names(plain).flatMap((name) => single.get(name) ?? []), ...members];
 }
 
 export function readScript(source: string, helpers: string) {
@@ -113,14 +132,14 @@ export function readScript(source: string, helpers: string) {
     // What the code of a job does: whether it starts a thread, and every text it has as a whole, with the helper it comes from.
     of(code: string) {
       const parts = reached(partOf(scan(code)), own);
-      const called = new Set(parts.flatMap(({ plain }) => names(plain)).flatMap((name) => imported.get(name) ?? []));
+      const called = new Set(parts.flatMap((part) => helpersIn(part, imported)));
       return {
         startsThread: parts.some(({ plain }) => /\bthread\s*\(/.test(plain)),
         texts: [
-          ...parts.flatMap(({ texts }) => texts).map((text) => ({ text, by: text })),
+          ...parts.flatMap(({ texts }) => texts).map(({ value }) => ({ text: value, by: value })),
           ...[...called].flatMap((helper) => {
             const part = ofAnvil.get(helper);
-            return part ? reached(part, ofAnvil).flatMap(({ texts }) => texts.map((text) => ({ text, by: helper }))) : [];
+            return part ? reached(part, ofAnvil).flatMap(({ texts }) => texts.map(({ value }) => ({ text: value, by: helper }))) : [];
           }),
         ],
       };
