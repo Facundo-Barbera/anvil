@@ -70,6 +70,7 @@ The last check of a flow made from a plan for anvil can read anvil over MCP with
 
 - It reads as the owner of the run: the test account for a run of its own, otherwise the person whose recipes it is about. Only the project of the run, and the recipes for every project.
 - It has `list_recipes`, `status` and `flow_history`, and no tool that writes. Only this check has `flow_history`: a thread has a tool with the same name on its machine.
+- `flow_history` says what a run and each of its rounds cost, and the page of a run shows the same. `public.run_costs` adds it up from `model_calls` and `machines`, by record of the run. The hours of a thread that goes on in several rounds are exact in all and less so by round, because the database does not keep when its machine was off in between.
 - It works while the turn of the check runs, and at most 3 hours. No token is stored, so there is none to revoke. The worker hides it like a secret.
 
 ```bash

@@ -4,6 +4,7 @@ import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
 import { choiceOf } from "../threads/choice";
 import type { ThreadState } from "../threads/types";
+import type { Spent } from "./costs";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
 export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
@@ -12,7 +13,8 @@ type PullRequest = { url: string; number: number };
 
 // What the review of a round said about it, and the same in a few words as short. Nothing is known until its gate decided.
 type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null; unverified: boolean };
-export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
+// record is the name of what the run stored about it, as job/name.
+export type StepRound = Verdict & { record: string; round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
 type StepKind = NonNullable<Definition["jobs"][string]["kind"]> | "decision";
@@ -41,7 +43,7 @@ export type Step = {
   pullRequest: PullRequest | null;
   checks: { name: string; conclusion: string | null; url: string | null }[];
   answer: { choice: string; note: string | null; by: string } | null;
-  cost: number | null;
+  cost: Spent | null;
   // Only for a step in a loop: the round it is in, every one so far, and the last feedback in a few words.
   round?: number;
   rounds?: StepRound[];
@@ -394,11 +396,11 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     const verdicts = verdictsFor(job);
     const rounds = own.map((record): StepRound => {
       const [id, round] = [idOf(record), roundOf(idOf(record))];
-      return { ...noVerdict, ...verdicts.get(round), round, state: stateOf(record, open, id === failedStep, by), threadId: record.thread_id, ...timesOf(record) };
+      return { ...noVerdict, ...verdicts.get(round), record: id, round, state: stateOf(record, open, id === failedStep, by), threadId: record.thread_id, ...timesOf(record) };
     });
     // Code that fails is not stored as a step.
     if (failedStep && failedNode === nodeOf(idOf(own[0]!)) && !own.some((record) => idOf(record) === failedStep)) {
-      rounds.push({ ...noVerdict, round: roundOf(failedStep), state: "failed", threadId: null, startedAt: null, endedAt: null });
+      rounds.push({ ...noVerdict, record: failedStep, round: roundOf(failedStep), state: "failed", threadId: null, startedAt: null, endedAt: null });
     }
     return { round: rounds.at(-1)!.round, rounds, feedbackSummary: latest(verdicts)?.short ?? null };
   }
