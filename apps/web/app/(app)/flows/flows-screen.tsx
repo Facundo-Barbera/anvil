@@ -5,7 +5,7 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { useRuns, type Tab } from "../run-store";
 import { NeedsYou } from "./needs-you";
 import { RunList } from "./run-list";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 import { Start } from "./start";
 
 export function FlowsScreen() {
