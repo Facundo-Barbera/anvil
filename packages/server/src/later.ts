@@ -43,8 +43,10 @@ export function later(work: Work) {
 
 // Flows, threads and webhooks that may have something to do now. The flows function does it, wherever this is called, and
 // nobody waits for it.
+export const flowsFunction = () => process.env.ANVIL_FLOWS_NAME ?? flowsName;
+
 export function wake(what: Wake) {
   const here = onWake;
   const request: FlowsRequest = { wake: what };
-  later(() => (here ? here(what) : invoker(awsAccess(), flowsName).send(request)));
+  later(() => (here ? here(what) : invoker(awsAccess(), flowsFunction()).send(request)));
 }

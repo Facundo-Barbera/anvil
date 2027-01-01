@@ -1,10 +1,10 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
-import { askDirect, flowsName, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
+import { askDirect, type Direct, type FlowsRequest, type Tick, type Watched } from "@anvil/protocol";
 
 const lambda = new LambdaClient();
 
 const call = (request: FlowsRequest, InvocationType: "Event" | "RequestResponse") =>
-  lambda.send(new InvokeCommand({ FunctionName: flowsName, InvocationType, Payload: JSON.stringify(request) }), {
+  lambda.send(new InvokeCommand({ FunctionName: process.env.FLOWS_NAME, InvocationType, Payload: JSON.stringify(request) }), {
     abortSignal: AbortSignal.timeout(55_000),
   });
 

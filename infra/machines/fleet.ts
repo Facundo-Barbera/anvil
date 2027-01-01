@@ -42,6 +42,9 @@ const ec2 = new EC2Client();
 const templates = JSON.parse(process.env.TEMPLATES ?? "{}") as Record<RunsOn | "builder" | "container", string>;
 const subnets = (process.env.SUBNETS ?? "").split(",").filter(Boolean);
 
+// Production and the rehearsal look at the same account, and each one ends machines that it does not know. So each only sees its own.
+export const stage = process.env.STAGE;
+
 const STATES = { pending: "starting", running: "running", stopping: "stopping", stopped: "stopped" } as const;
 const ENDED = ["shutting-down", "terminated"];
 const CLEANUP_TAGS = [
@@ -97,7 +100,7 @@ async function find(states: string[], ...filters: Filter[]) {
   for await (const { Reservations } of pages) {
     instances.push(...(Reservations ?? []).flatMap(({ Instances }) => Instances ?? []));
   }
-  return instances;
+  return instances.filter((instance) => tagsOf(instance)[machineTags.stage] === stage);
 }
 
 const isBuilder = (instance: Instance) => machineTags.environment in tagsOf(instance) || machineTags.container in tagsOf(instance);
@@ -217,7 +220,7 @@ type Run = { templateId: string; image: string | undefined; script: string; tags
 
 // In the first subnet whose zone has room.
 async function run({ templateId, image, script, tags, token }: Run, rehearsedError: string | null = null) {
-  const Tags = toTags({ [machineTags.managed]: "true", ...tags });
+  const Tags = toTags({ [machineTags.managed]: "true", ...(stage && { [machineTags.stage]: stage }), ...tags });
   for (const [index, subnet] of subnets.entries()) {
     try {
       rehearse(rehearsedError);

@@ -8,6 +8,7 @@ export const flowsName = "anvil-flows";
 
 // What only the website knows, as one SecureString of Parameter Store. See settings.ts of packages/server.
 export const backendSettings = "/anvil/backend-settings";
+export const rehearsalSettings = "/anvil/rehearsal-settings";
 export const settingsPath = "/api/internal/settings";
 
 export type Wake =

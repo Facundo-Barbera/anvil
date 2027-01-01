@@ -11,7 +11,7 @@ import {
 } from "@anvil/protocol";
 import { endUnusedSessions } from "./desktop";
 import { tendEnvironments } from "./environments";
-import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, type Machine, type Tags } from "./fleet";
+import { destroy, examine, forgetCleanup, list, listEnded, stage, start, stop, tag, type Machine, type Tags } from "./fleet";
 import { asksToSave, decide } from "./policy";
 import { noRoomFor } from "./room";
 import { tendServers } from "./servers";
@@ -200,6 +200,7 @@ export async function clean() {
     await tellBackend({ kind: "report", changes, losses }).catch(report("report"));
     await wakeFlows().catch(report("flows"));
   }
-  problems.push(...(await Promise.all([tendEnvironments(now.getTime()), tendServers(now.getTime())])).flat());
+  // The images and the dev servers are those of production.
+  if (!stage) problems.push(...(await Promise.all([tendEnvironments(now.getTime()), tendServers(now.getTime())])).flat());
   if (problems.length) throw new Error(problems.join("; "));
 }

@@ -28,11 +28,14 @@ const SHARED = [
   "RESEND_API_KEY",
 ];
 
+// The rehearsal has settings of its own, so that it never changes those of production.
+const stored = () => process.env.ANVIL_SETTINGS_NAME ?? backendSettings;
+
 // Null before the website stored any.
 export async function readSettings() {
   const { client, GetParameterCommand, ParameterNotFound } = await parameters();
   try {
-    const { Parameter } = await client.send(new GetParameterCommand({ Name: backendSettings, WithDecryption: true }));
+    const { Parameter } = await client.send(new GetParameterCommand({ Name: stored(), WithDecryption: true }));
     return JSON.parse(Parameter?.Value ?? "{}") as Record<string, string>;
   } catch (error) {
     if (error instanceof ParameterNotFound) return null;
@@ -42,23 +45,23 @@ export async function readSettings() {
 
 async function write(settings: Record<string, string | undefined>) {
   const { client, PutParameterCommand } = await parameters();
-  await client.send(new PutParameterCommand({ Name: backendSettings, Value: JSON.stringify(settings), Type: "SecureString", Overwrite: true }));
+  await client.send(new PutParameterCommand({ Name: stored(), Value: JSON.stringify(settings), Type: "SecureString", Overwrite: true }));
 }
 
 export const storeSettings = () => write(Object.fromEntries(SHARED.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))));
 
 export async function changeSettings(changes: Record<string, string>) {
-  const stored = await readSettings();
-  if (Object.entries(changes).some(([name, value]) => stored?.[name] !== value)) await write({ ...stored, ...changes });
+  const before = await readSettings();
+  if (Object.entries(changes).some(([name, value]) => before?.[name] !== value)) await write({ ...before, ...changes });
 }
 
 // What was stored last, in place of what there was before.
 export async function takeSettings() {
-  const stored = await readSettings();
-  if (!stored) return false;
+  const settings = await readSettings();
+  if (!settings) return false;
   for (const name of SHARED) {
-    if (stored[name] === undefined) delete process.env[name];
-    else process.env[name] = stored[name];
+    if (settings[name] === undefined) delete process.env[name];
+    else process.env[name] = settings[name];
   }
   return true;
 }

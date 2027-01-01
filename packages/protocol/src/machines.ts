@@ -6,6 +6,8 @@ import type { Vitals } from "./worker.js";
 export const machineTags = {
   managed: "anvil:managed",
   thread: "anvil:thread",
+  // Of the rehearsal, whose machines anvil in production leaves alone. Those of production have none.
+  stage: "anvil:stage",
   // The person whose thread or dev server it is.
   owner: "anvil:owner",
   runsOn: "anvil:runs-on",

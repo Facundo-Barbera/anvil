@@ -3,9 +3,9 @@ import { CfnBudget } from "aws-cdk-lib/aws-budgets";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
-import { machineTags, passingFiles } from "@anvil/protocol";
+import { flowsName, machineTags, passingFiles } from "@anvil/protocol";
 import { Access } from "../constructs/access";
-import { Backend } from "../constructs/backend";
+import { Backend, rehearsalFlows } from "../constructs/backend";
 import { Data } from "../constructs/data";
 import { DatabaseAccess } from "../constructs/database-access";
 import { DevServers } from "../constructs/dev-servers";
@@ -55,19 +55,14 @@ export class AnvilStack extends Stack {
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
     const { database } = new Data(this, "Data", { vpc, access });
-    new DatabaseAccess(this, "DatabaseAccess", { vpc, database, caller: access.appRole });
+    const databaseAccess = new DatabaseAccess(this, "DatabaseAccess", { vpc, database, caller: access.appRole });
     const domain = new URL(props.appUrl).hostname;
     const signIn = new SignIn(this, "SignIn", { name: "anvil", domain, caller: access.appRole });
     // The same once more, for the workflow "Sign-in", so that it signs in without touching anybody.
     const rehearsal = new SignIn(this, "SignInRehearsal", { name: "anvil-rehearsal", domain, caller: access.createSignInCheckRole(), codes: "/anvil/rehearsal-codes" });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
-    const machines = new Machines(this, "Machines", {
-      vpc,
-      securityGroup: workerSecurityGroup,
-      machineRole: access.machineRole,
-      bucket,
-      servers,
-    });
+    const fleet = { vpc, securityGroup: workerSecurityGroup, machineRole: access.machineRole, bucket, servers };
+    const machines = new Machines(this, "Machines", { ...fleet, flows: flowsName });
     machines.handler.grantInvoke(access.appRole);
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
     gitHub.action.grantInvoke(access.releaseRole);
@@ -81,6 +76,16 @@ export class AnvilStack extends Stack {
       ANVIL_AWS_GITHUB_ACTION_NAME: gitHub.action.functionName,
     };
     const backend = new Backend(this, "Backend", { role: access.appRole, callers: [access.appRole, access.releaseRole], environment });
+    // The same backend and machines on a copy of the data, where a real thread can run without touching anybody. It costs nothing until
+    // somebody calls it. See infra/README.md.
+    const rehearsalMachines = new Machines(this, "RehearsalMachines", { ...fleet, flows: rehearsalFlows, stage: "rehearsal" });
+    rehearsalMachines.handler.grantInvoke(access.appRole);
+    const rehearsalBackend = new Backend(this, "RehearsalBackend", {
+      role: access.appRole,
+      callers: [access.appRole],
+      environment: { ...environment, ANVIL_AWS_MACHINES_NAME: rehearsalMachines.handler.functionName, DATABASE_FUNCTION: databaseAccess.rehearsal.functionName },
+      isRehearsal: true,
+    });
     const web = new Web(this, "Web", { vpc, role: access.appRole, backend: backend.url, environment });
     database.connections.allowDefaultPortFrom(web.service);
     this.addBudget(props.alertEmail);
@@ -100,6 +105,7 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "MachinesSubnet", { value: vpc.publicSubnets[0]!.subnetId });
     new CfnOutput(this, "MachinesSecurityGroup", { value: workerSecurityGroup.securityGroupId });
     new CfnOutput(this, "BackendUrl", { value: backend.url.url });
+    new CfnOutput(this, "RehearsalUrl", { value: rehearsalBackend.url.url });
     new CfnOutput(this, "WebUrl", { value: `https://${web.distribution.distributionDomainName}` });
     new CfnOutput(this, "GitHubActionName", { value: gitHub.action.functionName });
     new CfnOutput(this, "GitHubAppSecret", { value: gitHub.appSecret.secretArn });

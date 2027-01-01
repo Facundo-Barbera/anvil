@@ -1,7 +1,8 @@
 import "server-only";
 import { row } from "../database/client";
 import { sql } from "../database/sql";
-import { flowsName, troubleAlarm, type FlowsRequest } from "@anvil/protocol";
+import { troubleAlarm, type FlowsRequest } from "@anvil/protocol";
+import { flowsFunction } from "../later";
 import { awsAccess, invoker } from "../router/aws";
 import { countTrouble, isInTrouble } from "../trouble";
 
@@ -40,4 +41,4 @@ export async function confirmRecovery(answered = 0) {
   await askRecovery(answered);
 }
 
-export const askRecovery = (answered = 0) => invoker(awsAccess(), flowsName).send({ confirm: { answered } } satisfies FlowsRequest);
+export const askRecovery = (answered = 0) => invoker(awsAccess(), flowsFunction()).send({ confirm: { answered } } satisfies FlowsRequest);

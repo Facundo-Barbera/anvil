@@ -8,7 +8,7 @@ import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { backendName, backendSettings, flowsName, troubleAlarm, troubleMetric, type FlowsRequest } from "@anvil/protocol";
+import { backendName, backendSettings, flowsName, rehearsalSettings, troubleAlarm, troubleMetric, type FlowsRequest } from "@anvil/protocol";
 
 const tokenParameter = "/anvil/sweeper-token";
 
@@ -18,12 +18,16 @@ interface BackendProps {
   // Who else may call them directly.
   readonly callers: IGrantable[];
   readonly environment: Record<string, string>;
+  // For a copy of the data: with names and settings of its own, and nothing that calls it by itself.
+  readonly isRehearsal?: boolean;
 }
+
+export const rehearsalFlows = `${flowsName}-rehearsal`;
 
 export class Backend extends Construct {
   readonly url: FunctionUrl;
 
-  constructor(scope: Construct, id: string, { role, callers, environment }: BackendProps) {
+  constructor(scope: Construct, id: string, { role, callers, environment, isRehearsal = false }: BackendProps) {
     super(scope, id);
     const stack = Stack.of(this);
 
@@ -45,12 +49,31 @@ export class Backend extends Construct {
         retryAttempts: 0,
         // flows calls itself while the database does not answer, and ends with that. See recovery.ts of packages/server.
         recursiveLoop: RecursiveLoop.ALLOW,
-        environment: { ...environment, TOKEN_PARAMETER: tokenParameter },
+        environment: { ...environment, TOKEN_PARAMETER: tokenParameter, ...(isRehearsal && { ANVIL_FLOWS_NAME: rehearsalFlows, ANVIL_SETTINGS_NAME: rehearsalSettings }) },
         logGroup,
       });
     };
-    const handler = create("", backendName, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
-    const flows = create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
+    const [name, flowsOf, settings] = isRehearsal ? [`${backendName}-rehearsal`, rehearsalFlows, rehearsalSettings] : [backendName, flowsName, backendSettings];
+    const handler = create("", name, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
+    const flows = create("Flows", flowsOf, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
+    if (!isRehearsal) this.runByItself(flows, role);
+    // Anybody reaches the address, like that of the website, and every route asks who it is.
+    this.url = handler.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
+
+    const parameter = (name: string) => stack.formatArn({ service: "ssm", resource: "parameter", resourceName: name.slice(1) });
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter", "ssm:PutParameter"], resources: [parameter(settings)] }));
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [parameter(tokenParameter)] }));
+    // By their names, because the functions wait for the policy of their role, which is one of the callers.
+    const named = [name, flowsOf].map((resourceName) =>
+      stack.formatArn({ service: "lambda", resource: "function", resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME }),
+    );
+    for (const caller of callers) {
+      caller.grantPrincipal.addToPrincipalPolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: named }));
+    }
+  }
+
+  // The minute, and the alarm of the database.
+  private runByItself(flows: Lambda, role: Role) {
     const minute: FlowsRequest = { minute: true };
     new Schedule(this, "Minute", {
       description: "Asks the database of anvil whether anything is due",
@@ -79,18 +102,5 @@ export class Backend extends Construct {
       }),
     );
     role.addToPrincipalPolicy(new PolicyStatement({ actions: ["cloudwatch:DescribeAlarms"], resources: ["*"] }));
-    // Anybody reaches the address, like that of the website, and every route asks who it is.
-    this.url = handler.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
-
-    const parameter = (name: string) => stack.formatArn({ service: "ssm", resource: "parameter", resourceName: name.slice(1) });
-    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter", "ssm:PutParameter"], resources: [parameter(backendSettings)] }));
-    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [parameter(tokenParameter)] }));
-    // By their names, because the functions wait for the policy of their role, which is one of the callers.
-    const named = [backendName, flowsName].map((resourceName) =>
-      stack.formatArn({ service: "lambda", resource: "function", resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME }),
-    );
-    for (const caller of callers) {
-      caller.grantPrincipal.addToPrincipalPolicy(new PolicyStatement({ actions: ["lambda:InvokeFunction"], resources: named }));
-    }
   }
 }

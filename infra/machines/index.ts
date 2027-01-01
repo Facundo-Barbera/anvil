@@ -2,7 +2,7 @@ import { machineTags, type EnvironmentBuild, type MachinesReply, type MachinesRe
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
 import { buildOf } from "./environments";
-import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, startBuilder, stop, watch, type Machine } from "./fleet";
+import { destroy, examine, forgetCleanup, hasStopped, launch, list, stage, start, startBuilder, stop, watch, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
 import { noRoomFor } from "./room";
 import { answerServers } from "./servers";
@@ -32,7 +32,7 @@ async function startMachine({
   const [machine] = await list(threadId);
   if (!machine) {
     const launched = await launch(threadId, runsOn, boot, rehearsedError, template, ownerId);
-    const build = template?.build && launched.missing ? await buildMissing(template, launched.missing) : undefined;
+    const build = template?.build && launched.missing && !stage ? await buildMissing(template, launched.missing) : undefined;
     return { ...done("started", launched.machine), build };
   }
   if (machine.state === "starting") return done("wait", machine);

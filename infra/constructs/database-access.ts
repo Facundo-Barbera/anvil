@@ -19,6 +19,8 @@ interface DatabaseAccessProps {
 // hour, and the backend needs GitHub. So the backend stays outside and asks a function that is inside. It runs what it is given,
 // so it can do nothing else: connect as one user and write its log.
 export class DatabaseAccess extends Construct {
+  readonly rehearsal: Lambda;
+
   constructor(scope: Construct, id: string, { vpc, database, caller }: DatabaseAccessProps) {
     super(scope, id);
     const securityGroup = new SecurityGroup(this, "Group", { vpc, description: "The function that asks the database of anvil" });
@@ -47,7 +49,8 @@ export class DatabaseAccess extends Construct {
         logGroup: new LogGroup(this, `${id}Logs`, { retention: RetentionDays.TWO_WEEKS, removalPolicy: RemovalPolicy.DESTROY }),
       });
     create("Function", "anvil-database", "anvil").grantInvoke(caller);
-    // The same for a copy of the data, where a change is tried. Nothing of production asks it.
-    create("Rehearsal", "anvil-database-rehearsal", "rehearsal");
+    // The same for a copy of the data, where a change is tried. Only the rehearsal of the backend asks it.
+    this.rehearsal = create("Rehearsal", "anvil-database-rehearsal", "rehearsal");
+    this.rehearsal.grantInvoke(caller);
   }
 }

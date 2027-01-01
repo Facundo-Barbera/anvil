@@ -7,7 +7,7 @@ import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
-import { computeTypes, flowsName, machineTags, templateResultKey } from "@anvil/protocol";
+import { computeTypes, machineTags, templateResultKey } from "@anvil/protocol";
 import type { DevServers } from "./dev-servers";
 import { createWorkerTemplate } from "./worker-template";
 
@@ -19,6 +19,10 @@ interface MachinesProps {
   readonly machineRole: Role;
   readonly bucket: IBucket;
   readonly servers: DevServers;
+  // The function that it tells what it sees.
+  readonly flows: string;
+  // Only for the rehearsal.
+  readonly stage?: string;
 }
 
 export class Machines extends Construct {
@@ -60,6 +64,8 @@ export class Machines extends Construct {
       bundling: { format: OutputFormat.ESM, minify: true, bundleAwsSDK: true, banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
       environment: {
         DESKTOP_DOCUMENT: desktopDocument,
+        FLOWS_NAME: props.flows,
+        ...(props.stage && { STAGE: props.stage }),
         BUCKET: props.bucket.bucketName,
         SERVERS: Stack.of(this).toJsonString(props.servers.settings),
         SUBNETS: props.vpc.publicSubnets.map(({ subnetId }) => subnetId).join(","),
@@ -74,7 +80,7 @@ export class Machines extends Construct {
     });
 
     this.allowMachines(props);
-    props.servers.allow(this.handler);
+    if (!props.stage) props.servers.allow(this.handler);
     for (const { template, instanceType } of templates) this.allowLaunch(template, instanceType);
   }
 
@@ -82,7 +88,7 @@ export class Machines extends Construct {
     return Stack.of(this).formatArn({ service, resource, resourceName, account });
   }
 
-  private allowMachines({ vpc, securityGroup, machineRole, bucket, servers }: MachinesProps) {
+  private allowMachines({ vpc, securityGroup, machineRole, bucket, servers, flows }: MachinesProps) {
     const managed = { StringEquals: { [`aws:ResourceTag/${machineTags.managed}`]: "true" } };
     const ofEnvironment = {
       ...managed,
@@ -183,7 +189,7 @@ export class Machines extends Construct {
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
       new PolicyStatement({
         actions: ["lambda:InvokeFunction"],
-        resources: [Stack.of(this).formatArn({ service: "lambda", resource: "function", resourceName: flowsName, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+        resources: [Stack.of(this).formatArn({ service: "lambda", resource: "function", resourceName: flows, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
       }),
     ];
     for (const statement of statements) this.handler.addToRolePolicy(statement);
