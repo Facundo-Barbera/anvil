@@ -9,7 +9,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
-| 1. Migrations | `supabase/migrations` | `supabase db push`, through `scripts/migrate.sh` |
+| 1. Migrations | `supabase/migrations` | `scripts/migrate.sh`, each one in a transaction of its own |
 | 2. Infra | `infra`, `apps/backend`, `apps/publisher`, or a package they use | Shows the diff, deploys `Anvil` |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Web | `apps/web`, any package it uses, `release.yml`, or after 2 or 3 | Sets the variables that come from AWS and the worker and `ANVIL_WEBHOOK_HOSTS`, builds, deploys |
@@ -18,7 +18,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 anvil works on the same tables while 1 runs. A migration that does not get a table within half a second gives up, everything it did is undone, and it is tried again for up to 10 minutes. This keeps it out of a deadlock with a call that waits for it. Change one table per migration where you can, so that it never holds one table while it waits for another. When it needs several, take them all at the top, in the order that anvil uses (`threads`, `thread_runs`, `thread_messages`, `machines`). Otherwise it may never find a quiet moment:
 
 ```sql
-do $$ begin lock table public.thread_runs, public.machines; end $$;
+lock table public.thread_runs, public.machines;
 ```
 
 After a `Release` succeeds, the `Images` workflow (`.github/workflows/images.yml`) deploys `AnvilImages`, the [image](../infra/README.md#images) that new machines start from, with the image definition of the latest release and the worker that web asks for. When the worker, its package list or the image definition changed, it builds them and waits, which takes about 12 minutes; otherwise nothing changes. The release does not wait for it: until the images are ready, new machines start from the earlier ones and replace the worker, or install everything themselves. If it fails, run `Images` by hand with "Run workflow"; the next successful release also tries again.
