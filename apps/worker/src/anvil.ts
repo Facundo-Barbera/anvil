@@ -104,8 +104,9 @@ export function anvilClient(address: string) {
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
     },
+    // Only the first one is kept, and nobody else can send it.
     async journal(workerToken: string, journal: LostJournal) {
-      await post(endpoint("journal"), workerToken, journal);
+      await surely(() => post(endpoint("journal"), workerToken, journal));
     },
     async leave(token: string, leaving: Leaving = {}) {
       await surely(() => post(endpoint("leave"), token, leaving, LEAVE_TIMEOUT));
