@@ -47,7 +47,10 @@ export type ShownSetup = {
 // How the work ended although its machine never said that it was ready.
 type End = { failed: boolean; reason: string; at: string };
 
-function show({ machine, attempt, expected, beganAt, endedAt, steps: stored }: StoredSetup, end: End | null, reason: string | null): ShownSetup {
+const CUT_OFF = "The machine stopped before it was ready";
+
+// `reason` is why it ended, for a step that failed without saying why itself.
+function show({ machine, attempt, expected, beganAt, endedAt, steps: stored }: StoredSetup, ending: End | null, reason: string): ShownSetup {
   const place = machine === "fargate" ? "fargate" : "ec2";
   const known = new Map(stored.map((step) => [step.step, step]));
   const spoke = stored.find(({ step }) => !BEFORE.includes(step))?.beganAt;
@@ -59,7 +62,7 @@ function show({ machine, attempt, expected, beganAt, endedAt, steps: stored }: S
       state: found?.state ?? ("pending" as const),
       beganAt: found?.beganAt ?? null,
       endedAt: found?.endedAt ?? null,
-      note: found?.note ?? (found?.state === "failed" ? reason : null),
+      note: found?.note || (found?.state === "failed" ? reason : null),
       usualMs: found?.state === "running" ? (expected[step] ?? null) : null,
     };
     if (!spoke || !BEFORE.includes(step) || (found && found.state !== "running")) return shown;
@@ -67,9 +70,12 @@ function show({ machine, attempt, expected, beganAt, endedAt, steps: stored }: S
   });
   const last = steps.at(-1)!;
   const isReady = () => last.state === "done" || last.state === "skipped";
-  if (end && !endedAt) {
+  // A start that is over without being ready failed, also between two steps.
+  const end = endedAt ? (isReady() ? null : { failed: true, reason, at: endedAt }) : ending;
+  if (end) {
     const open = steps.filter(({ state }) => state === "running");
-    if (!open.length && end.failed) open.push(...steps.filter(({ state }) => state === "pending").slice(0, 1));
+    const isNamed = endedAt && steps.some(({ state }) => state === "failed");
+    if (!open.length && end.failed && !isNamed) open.push(...steps.filter(({ state }) => state === "pending").slice(0, 1));
     for (const step of end.failed ? open : steps.filter(({ state }) => state === "running" || state === "pending")) {
       Object.assign(step, { state: end.failed ? "failed" : "skipped", note: end.reason, endedAt: step.beganAt && end.at, usualMs: null });
     }
@@ -91,24 +97,26 @@ export function setupOfThread({ setup, state, version, failure, updatedAt: at }:
   if (!setup) return null;
   const turns = version - setup.version;
   const goesOn = (state === "queued" && turns === 0) || (state === "running" && turns === 1);
-  const reason = state === "failed" && turns <= 2 ? (failure?.message ?? null) : null;
-  const end = ((): End | null => {
-    if (goesOn) return null;
-    if (turns <= 2 && state === "failed") return { failed: true, reason: reason ?? "The thread ended before the machine was ready", at };
-    if (turns <= 2 && state === "canceled") return { failed: true, reason: "The thread was canceled", at };
-    if (state === "queued") return { failed: true, reason: "The machine stopped before it was ready", at };
-    return { failed: false, reason: "Nothing was reported about it", at };
+  const reason = ((): string => {
+    if (turns <= 2 && state === "failed") return failure?.message || "The thread ended before the machine was ready";
+    if (turns <= 2 && state === "canceled") return "The thread was canceled";
+    return CUT_OFF;
   })();
-  return show(setup, end, reason);
+  const isFailure = state === "queued" || (turns <= 2 && (state === "failed" || state === "canceled"));
+  const end = isFailure ? { failed: true, reason, at } : { failed: false, reason: "Nothing was reported about it", at };
+  return show(setup, goesOn ? null : end, reason);
 }
 
 // The last start of a dev server, which says itself when it is off.
 export function setupOfServer(setup: StoredSetup, { state, updated_at }: { state: string | null; updated_at: string | null }) {
   const at = updated_at ?? setup.beganAt;
-  const reason = state === "failed" ? "The dev server failed before it was ready. What it said last has the reason" : "It was stopped before it was ready";
+  const reason = ((): string => {
+    if (state === "failed") return "The dev server failed before it was ready. What it said last has the reason";
+    return state === "stopped" ? "It was stopped before it was ready" : CUT_OFF;
+  })();
   // It can be ready although its last words were lost.
-  if (state === "running") return show(setup, { failed: false, reason: "Nothing was reported about it", at }, null);
-  return show(setup, state === "failed" || state === "stopped" ? { failed: true, reason, at } : null, null);
+  if (state === "running") return show(setup, { failed: false, reason: "Nothing was reported about it", at }, reason);
+  return show(setup, state === "failed" || state === "stopped" ? { failed: true, reason, at } : null, reason);
 }
 
 // The one that is going on, or the one that failed and is not followed by another yet.
