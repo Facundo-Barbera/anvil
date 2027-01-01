@@ -53,8 +53,10 @@ export class Web extends Construct {
 
     this.cluster = new Cluster(this, "Cluster", { vpc });
     const taskDefinition = new FargateTaskDefinition(this, "Task", {
-      cpu: 512,
-      memoryLimitMiB: 1024,
+      // With half of it, the first page after a start took 2 s in place of 1.2 s, and every other one a quarter longer. 2 GB is the least
+      // that goes with it.
+      cpu: 1024,
+      memoryLimitMiB: 2048,
       runtimePlatform: { cpuArchitecture: CpuArchitecture.ARM64, operatingSystemFamily: OperatingSystemFamily.LINUX },
       taskRole: role,
     });
