@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { answer, isRecord } from "@/lib/http";
-import { recipesChanged } from "@/lib/recipes/advance";
+import { answer, isRecord } from "@anvil/server/http";
+import { wake } from "@anvil/server/later";
 
 export const maxDuration = 300;
 
@@ -35,6 +35,6 @@ export async function POST(request: Request) {
   const repository = isRecord(payload.repository) ? payload.repository.full_name : null;
   const event = request.headers.get("x-github-event") ?? "";
   const isOver = !COMPLETED.includes(event) || payload.action === "completed";
-  if (EVENTS.includes(event) && isOver && typeof repository === "string") recipesChanged(repository);
+  if (EVENTS.includes(event) && isOver && typeof repository === "string") wake({ kind: "recipes", repository });
   return answer({ ok: true });
 }

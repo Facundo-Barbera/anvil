@@ -5,7 +5,7 @@ import { EmptyState } from "@anvil/ui/empty-state";
 import { ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { CircleCheck, Play, RotateCw } from "lucide-react";
-import { isOpen } from "@/lib/recipes/steps";
+import { isOpen } from "@anvil/server/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 import { Elapsed } from "../elapsed";
 import { AppLink } from "../going";
@@ -29,7 +29,7 @@ export function Run({ run }: { run: RunSummary }) {
       </strong>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span className="flex text-foreground">
-          <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : run.state === "failed" ? "problem" : "neutral"}>
+          <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck"].includes(word) ? "attention" : run.state === "failed" ? "problem" : "neutral"}>
             {word}
           </StatusBadge>
         </span>

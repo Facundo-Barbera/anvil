@@ -3,8 +3,8 @@
 import { Choice } from "@anvil/ui/choice";
 import { Notice } from "@anvil/ui/notice";
 import { useState } from "react";
-import { accountOf } from "@/lib/claude/account-of";
-import type { ClaudeAccount } from "@/lib/claude/accounts";
+import { accountOf } from "@anvil/server/claude/account-of";
+import type { ClaudeAccount } from "@anvil/server/claude/accounts";
 import { accountOptions } from "../claude-choice";
 import { chooseClaude } from "./actions";
 

@@ -2,19 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
 import { archivePlan } from "@/lib/plans/list";
 import { commentsOf, noteOf } from "@/lib/plans/review";
-import { HANDED_OVER, prepareFlow, previewFlow, type FlowPreview } from "@/lib/plans/run";
-import { readPlan } from "@/lib/plans/store";
-import { RecipeError } from "@/lib/recipes/runs";
-import { decidePlan, type Decision, type DecisionError } from "@/lib/delegation/decide";
-import { connection } from "@/lib/router/server";
+import { HANDED_OVER, prepareFlow, previewFlow, type FlowPreview } from "@anvil/server/plans/run";
+import { readPlan } from "@anvil/server/plans/store";
+import { RecipeError } from "@anvil/server/recipes/runs";
+import { decidePlan, type Decision, type DecisionError } from "@anvil/server/delegation/decide";
+import { wake } from "@anvil/server/later";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
-import { wantedModel } from "@/lib/threads/requests";
+import { wantedModel } from "@anvil/server/threads/wanted-model";
 
 type ReviewState = { error?: string };
 
@@ -94,7 +93,7 @@ export async function review(_: ReviewState, form: FormData): Promise<ReviewStat
     return { error: "The decision was not saved. Try again." };
   }
 
-  after(() => connection()?.router.dispatch());
+  wake({ kind: "threads" });
   revalidatePath("/", "layout");
   if (!flow) return {};
   let run: string;

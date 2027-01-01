@@ -9,7 +9,7 @@ import {
   stringToBase64URL,
 } from "@supabase/ssr";
 import { AuthClient } from "@supabase/supabase-js";
-import { supabaseConfig } from "./config";
+import { supabaseConfig } from "@anvil/server/supabase/config";
 
 // Only for what is asked of the sign-in service. The time a person takes with the passkey does not count.
 const ANSWERS_WITHIN_MS = 10_000;

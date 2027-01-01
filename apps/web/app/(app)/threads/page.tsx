@@ -1,4 +1,4 @@
-import { listClaudeAccounts } from "@/lib/claude/accounts";
+import { listClaudeAccounts } from "@anvil/server/claude/accounts";
 import { directory } from "@/lib/delegation/sources";
 import { requireAccess } from "@/lib/session";
 import { NewThread } from "./new-thread";

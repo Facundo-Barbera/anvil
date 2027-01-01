@@ -2,11 +2,10 @@ import { machineTags, type EnvironmentBuild, type MachinesReply, type MachinesRe
 import { clean } from "./clean";
 import { openDesktop } from "./desktop";
 import { buildOf } from "./environments";
-import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, startBuilder, stop, type Machine } from "./fleet";
+import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, startBuilder, stop, watch, type Machine } from "./fleet";
 import { saveLimit } from "./policy";
 import { noRoomFor } from "./room";
 import { answerServers } from "./servers";
-import { readToken } from "./web";
 
 type Done = Extract<MachinesReply, { ok: true }>;
 
@@ -30,7 +29,7 @@ async function startMachine({
   template,
   ownerId,
 }: Extract<MachinesRequest, { action: "start" }>) {
-  const [[machine]] = await Promise.all([list(threadId), readToken()]);
+  const [machine] = await list(threadId);
   if (!machine) {
     const launched = await launch(threadId, runsOn, boot, rehearsedError, template, ownerId);
     const build = template?.build && launched.missing ? await buildMissing(template, launched.missing) : undefined;
@@ -78,6 +77,8 @@ async function showDesktop(threadId: string): Promise<MachinesReply> {
   return desktop ? { ...done("running", machine), desktop } : done("wait", machine);
 }
 
+const watchMachine = async (id: string): Promise<MachinesReply> => ({ ...done("wait", null), standing: await watch(id) });
+
 function answer(request: Exclude<MachinesRequest, { action: "clean" }>) {
   switch (request.action) {
     case "start":
@@ -88,6 +89,8 @@ function answer(request: Exclude<MachinesRequest, { action: "clean" }>) {
       return deleteMachine(request.threadId);
     case "desktop":
       return showDesktop(request.threadId);
+    case "watch":
+      return watchMachine(request.machineId);
   }
 }
 
@@ -104,7 +107,7 @@ function done(outcome: Done["outcome"], machine: Machine | null): Done {
 
 export async function handler(request: MachinesRequest | ServersRequest): Promise<MachinesReply | ServersReply | void> {
   if (request.action === "clean") return clean();
-  if (request.action === "start-server" || request.action === "route-server" || request.action === "stop-server") return answerServers(request);
+  if (request.action === "start-server" || request.action === "route-server" || request.action === "stop-server" || request.action === "watch-server") return answerServers(request);
   try {
     return await answer(request);
   } catch (error) {

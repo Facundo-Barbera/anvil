@@ -1,55 +1,34 @@
 import "server-only";
-import type { StoredChoice } from "@anvil/protocol";
+import type { StoredChoice, StoredSetup } from "@anvil/protocol";
 import { cache } from "react";
-import { ARTIFACT_COLUMNS, type StoredArtifact } from "@/lib/artifacts";
+import { ARTIFACT_COLUMNS, type StoredArtifact } from "@anvil/server/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
 import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/cost";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
-import type { Pace } from "@/lib/threads/model-calls";
-import { CHOICE, choiceOf } from "@/lib/threads/choice";
-import { shortTitle } from "@/lib/threads/title";
-import type { Actor, ClaudeOfThread, HistoryEntry, ModelUse, SentMessage, Thread } from "@/lib/threads/types";
-import { botLabel } from "@/lib/tokens/bot-name";
-
-export type DeliveryOutput = {
-  status: "kept" | "published" | "failed" | "conflict";
-  commit?: string;
-  branch?: string;
-  code?: string;
-  message?: string;
-  files?: string[];
-  pull_request_url?: string | null;
-};
+import { listParts, PAGE, type Row as PartRow } from "@anvil/server/threads/parts";
+import type { Pace } from "@anvil/server/threads/model-calls";
+import { CHOICE, choiceOf } from "@anvil/server/threads/choice";
+import { shortTitle } from "@anvil/server/threads/title";
+import type { Actor, ClaudeOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 
 // A turn that still goes on has no `ms`: what it took so far is old when it arrives, so the page counts from the start.
 type Turn = { version: number; startedAt: string; ms: number | null };
 
-export type Named = { id: string; name: string };
-
 export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
 
 const SUMMARY =
-  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, project:projects(name), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
+  "id, title, state, state_version, waiting_for, updated_at, client_id, project_id, latest_plan_version, approved_plan_version, delivered:outputs->delivery, not_achieved:outputs->not_achieved, project:projects(name, access_lost_at), client:clients(name), waits_for_room, waits_for_claude, failure_code:failure->>code, undelivered:failure->delivery, recipe_run_id, place, unread, settled_at, settled_because, pinned_at, snoozed_until, used_at";
 const DETAIL =
-  `mark:view_mark, pace:thread_pace, claude, prompt, repository, access, delivery, ${CHOICE}, models_used, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, attachments, actor_kind, actor_id, delivered_at, removing_at, removed_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(state, seen_at, created_at, started_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
+  `mark:view_mark, setup:thread_setup, pace:thread_pace, claude, prompt, repository, access, delivery, ${CHOICE}, models_used, latest_plan_sha256, failure, runs_on:workflow->>runsOn, sent:thread_messages(id, message, attachments, actor_kind, actor_id, delivered_at, removing_at, removed_at, created_at, idempotency_key), lost_machines(${LOSS_COLUMNS}), machines(seen_at, ${COST_COLUMNS}), notices(kind, state_version), artifacts(${ARTIFACT_COLUMNS}), parts:thread_parts(state_version, seq, part)`;
 const STEP = "state_version, action, created_at, never_ran:detail->never_ran";
 // What only a thread that is not over yet says about itself.
-const WORK = "machines(state, seen_at, created_at, started_at), notices(kind, state_version)";
+const WORK = "machines(seen_at), notices(kind, state_version)";
 
 const SILENT_AFTER = 2 * 60_000;
-const ANSWERS_WITHIN = 60_000;
-
-// Measured in production, from the message to the start of the work. The first is used until a machine is measured.
-const NEW_MACHINE_SECONDS = 60;
-const STOPPED_MACHINE_SECONDS = 25;
 
 type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
-
-// Where a thread belongs, as the function place of the database says it.
-// One that is only a plan never had a turn, and shows in Plans.
-type Place = "current" | "snoozed" | "settled" | "run" | "plan" | "rehearsal";
 
 type SummaryRow = Pick<
   Thread,
@@ -65,11 +44,12 @@ type SummaryRow = Pick<
   | "approved_plan_version"
 > & {
   delivered: DeliveryOutput | null;
-  project: { name: string } | null;
+  not_achieved: unknown;
+  project: { name: string; access_lost_at: string | null } | null;
   client: { name: string } | null;
   waits_for_room: { reason: string; since: string } | null;
   waits_for_claude: { name: string; until: string } | null;
-  machines: { state: string; seen_at: string | null; created_at: string; started_at: string }[];
+  machines: { seen_at: string | null }[];
   notices: { kind: string; state_version: number }[];
   failure_code: string | null;
   undelivered: DeliveryOutput | null;
@@ -99,7 +79,7 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "fast"
     | "latest_plan_sha256"
     | "failure"
-  > & { mark: string | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { mark: string | null; setup: StoredSetup | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -109,29 +89,9 @@ function turnsOf(steps: Step[]): Turn[] {
   });
 }
 
-const newMachineSeconds = cache(async () => {
-  const { data, error } = await adminClient().rpc("new_machine_seconds");
-  if (error) console.error("The start of new machines could not be measured", error.code);
-  return (data as number | null) ?? NEW_MACHINE_SECONDS;
-});
-
-// Only a thread that waits for a machine says how long that takes, so the others do not ask.
-const newMachineFor = (rows: Pick<SummaryRow, "state">[]) =>
-  rows.some(({ state }) => state === "queued") ? newMachineSeconds() : NEW_MACHINE_SECONDS;
-
-function startSeconds({ state, machines }: Pick<SummaryRow, "state" | "machines">, now: number, newMachine: number) {
-  if (state !== "queued") return null;
-  const machine = machines.find(({ state }) => state !== "destroyed");
-  if (!machine) return newMachine;
-  const seen = Date.parse(machine.seen_at ?? "") || 0;
-  const on = machine.state === "starting" || machine.state === "running";
-  if (on && seen > Date.parse(machine.started_at) && now - seen < ANSWERS_WITHIN) return null;
-  return on && machine.created_at === machine.started_at ? newMachine : STOPPED_MACHINE_SECONDS;
-}
-
 const latest = (...times: (string | null)[]) => new Date(Math.max(...times.map((time) => Date.parse(time ?? "") || 0))).toISOString();
 
-function summary(row: SummaryRow, newMachine: number) {
+function summary(row: SummaryRow) {
   const now = Date.now();
   const seen = row.state === "running" ? row.machines.flatMap(({ seen_at }) => (seen_at ? [Date.parse(seen_at)] : [])) : [];
   const asleep = row.snoozed_until !== null && Date.parse(row.snoozed_until) > now;
@@ -164,12 +124,13 @@ function summary(row: SummaryRow, newMachine: number) {
     updatedAt: row.updated_at,
     latestPlan: row.latest_plan_version,
     planApproved: row.latest_plan_version !== null && row.approved_plan_version === row.latest_plan_version,
+    // It is done, and said that it did not do what it was asked.
+    notAchieved: Boolean(row.not_achieved),
     notPushed: row.delivered?.status === "failed",
     // The files that kept the commits from the default branch.
     conflict: row.undelivered?.files ?? null,
     turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
-    startSeconds: row.waits_for_room || row.waits_for_claude ? null : startSeconds(row, now, newMachine),
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
@@ -189,7 +150,6 @@ export const threads = {
         .from("threads")
         .select(SUMMARY)
         .eq("owner_id", ownerId)
-        .is("hidden", false)
         .in("is_rehearsal", rehearsals ? [true, false] : [false])
         .order("settled_at", { ascending: false, nullsFirst: true })
         .order("updated_at", { ascending: false })
@@ -207,9 +167,10 @@ export const threads = {
     ]);
     const error = all.error ?? working.error;
     if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
-    const newMachine = await newMachineFor(all.data!);
     const workOf = new Map(working.data!.map((row) => [row.id, row]));
-    return all.data!.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }, newMachine));
+    // What "hidden" says, which the database would look up for each thread again although its project is already here.
+    const shown = all.data!.filter(({ project }) => !project?.access_lost_at);
+    return shown.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }));
   }),
 
   // All of a thread in one question. Every page that opens asks it for several threads.
@@ -241,8 +202,9 @@ export const threads = {
       return bot ? botLabel(bot.name) : "An unknown bot";
     };
     const thread = {
-      ...summary(data, await newMachineFor([data])),
+      ...summary(data),
       prompt: data.prompt,
+      setup: data.setup,
       runsOn: data.runs_on,
       // Null only for a thread that this page is still starting.
       claude: data.claude as ClaudeOfThread | null,
@@ -265,7 +227,7 @@ export const threads = {
 
   async planVersions(threadId: string) {
     // Only the page of a plan needs what reads plans, and every page loads this file.
-    const { listPlanVersions } = await import("@/lib/plans/store");
+    const { listPlanVersions } = await import("@anvil/server/plans/store");
     const versions = await listPlanVersions(await serverClient(), threadId);
     return versions.map((plan) => ({
       version: plan.version,

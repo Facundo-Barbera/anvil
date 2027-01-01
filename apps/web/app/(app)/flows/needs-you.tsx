@@ -6,7 +6,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { Notice } from "@anvil/ui/notice";
 import { Check, FileCheck, MessageCircleQuestion } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { forYou } from "@/lib/recipes/steps";
+import { forYou } from "@anvil/server/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 import { AppLink } from "../going";
 import { useRuns } from "../run-store";

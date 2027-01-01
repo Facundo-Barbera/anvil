@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { SignOut } from "@/app/sign-out";
 import { noticeEmailOf } from "@/lib/people";
-import { settleAfterDays } from "@/lib/threads/settling";
+import { settleAfterDays } from "@anvil/server/threads/settling";
 import { ActionDialog } from "../action-dialog";
 import { saveNoticeEmail } from "./actions";
 import { Notifications } from "./notifications";

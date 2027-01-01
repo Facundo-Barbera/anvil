@@ -3,8 +3,9 @@ import { CfnBudget } from "aws-cdk-lib/aws-budgets";
 import { BlockPublicAccess, Bucket, BucketEncryption, HttpMethods, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
-import { machineTags } from "@anvil/protocol";
+import { machineTags, passingFiles } from "@anvil/protocol";
 import { Access } from "../constructs/access";
+import { Backend } from "../constructs/backend";
 import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
@@ -32,7 +33,7 @@ export class AnvilStack extends Stack {
       minimumTLSVersion: 1.2,
       // The pages of anvil put files here, and read them to show them.
       cors: [{ allowedMethods: [HttpMethods.GET, HttpMethods.PUT], allowedOrigins: [props.appUrl], allowedHeaders: ["content-type", "range"] }],
-      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(1) }],
+      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(1) }, { prefix: passingFiles, expiration: Duration.days(1) }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
@@ -51,7 +52,6 @@ export class AnvilStack extends Stack {
     const turboCache = new TurboCache(this, "TurboCache", access);
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
-      appUrl: props.appUrl,
       vpc,
       securityGroup: workerSecurityGroup,
       machineRole: access.machineRole,
@@ -61,6 +61,19 @@ export class AnvilStack extends Stack {
     machines.handler.grantInvoke(access.appRole);
     const gitHub = new GitHubAction(this, "GitHub", { caller: access.appRole });
     gitHub.action.grantInvoke(access.releaseRole);
+    const backend = new Backend(this, "Backend", {
+      role: access.appRole,
+      callers: [access.appRole, access.releaseRole],
+      environment: {
+        ANVIL_AWS_CLAUDE_TOKEN_ROLE_ARN: access.claudeTokenRole.roleArn,
+        ANVIL_AWS_CLAUDE_TOKEN_SECRET_ARN: claudeToken.ref,
+        ANVIL_AWS_SECRETS_ROLE_ARN: access.secretsRole.roleArn,
+        ANVIL_AWS_THREAD_STORAGE_ROLE_ARN: access.threadStorageRole.roleArn,
+        ANVIL_AWS_FILES_BUCKET: bucket.bucketName,
+        ANVIL_AWS_MACHINES_NAME: machines.handler.functionName,
+        ANVIL_AWS_GITHUB_ACTION_NAME: gitHub.action.functionName,
+      },
+    });
     this.addBudget(props.alertEmail);
     // Tells what belongs to anvil from the rest of the account.
     Tags.of(this).add(machineTags.managed, "true");
@@ -75,6 +88,7 @@ export class AnvilStack extends Stack {
     new CfnOutput(this, "MachinesName", { value: machines.handler.functionName });
     new CfnOutput(this, "MachinesSubnet", { value: vpc.publicSubnets[0]!.subnetId });
     new CfnOutput(this, "MachinesSecurityGroup", { value: workerSecurityGroup.securityGroupId });
+    new CfnOutput(this, "BackendUrl", { value: backend.url.url });
     new CfnOutput(this, "GitHubActionName", { value: gitHub.action.functionName });
     new CfnOutput(this, "GitHubAppSecret", { value: gitHub.appSecret.secretArn });
   }

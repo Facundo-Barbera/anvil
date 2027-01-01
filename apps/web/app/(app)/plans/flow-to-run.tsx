@@ -4,7 +4,7 @@ import { Graph } from "@anvil/ui/graph";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { ArrowDown, Bot, Cog, GitBranch, Merge, MessageCircleQuestion, Pencil, Split } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { FlowPreview } from "@/lib/plans/run";
+import type { FlowPreview } from "@anvil/server/plans/run";
 import { ModelChoice, usable } from "../model-choice";
 
 // Who does a step, always as an icon and words. A script that chooses its models itself does not say it.

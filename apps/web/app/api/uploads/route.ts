@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { OwnerError } from "@/lib/machines/owner";
-import { connection } from "@/lib/router/server";
+import { connection } from "@anvil/server/router/server";
 import { perform } from "@/lib/threads/requests";
 
 // Where the browser puts the files of a message.

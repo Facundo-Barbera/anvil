@@ -14,7 +14,28 @@ export type RepositoryErrorCode =
   | "token_expired"
   | "branch_not_allowed"
   | "push_rejected"
+  // GitHub, or something on the way to it, could not answer now. The same question can work later.
+  | "unavailable"
   | "internal";
+
+type GitHubAnswer = { status: number; headers: Pick<Headers, "get">; message?: string };
+
+// An outage or a limit, and no answer to what was asked.
+export const isUnavailable = ({ status, headers, message = "" }: GitHubAnswer) =>
+  status >= 500 || status === 429 || headers.get("retry-after") !== null || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message);
+
+type OfService = { code?: unknown; cause?: { code?: unknown }; $fault?: string; $metadata?: { httpStatusCode?: number } };
+
+// What kept AWS, or a connection to any service, from an answer now. Null for an error that would only come again.
+export function outageOf(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const { code, cause, $fault, $metadata } = error as OfService;
+  const ofConnection = String(code ?? cause?.code ?? "");
+  const status = $metadata?.httpStatusCode ?? 0;
+  const passes = $fault === "server" || status === 429 || status >= 500 || /Throttl|TooManyRequests|^TimeoutError$/.test(error.name) ||
+    /^(ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|EHOSTUNREACH|ENETUNREACH|UND_ERR_\w+)$/.test(ofConnection);
+  return passes ? ofConnection || error.name : null;
+}
 
 export class RepositoryError extends Error {
   constructor(
@@ -80,6 +101,7 @@ export type RepositoryChange =
   | { kind: "forward-branch"; branch: string; commit: string }
   | { kind: "delete-branch"; branch: string }
   | { kind: "open-pull-request"; branch: string; base: string; title: string; body: string }
+  | { kind: "close-pull-request"; number: number }
   | { kind: "merge-pull-request"; number: number; commit: string };
 
 // refused says why GitHub could not do it now: a conflict, or a branch that moved.

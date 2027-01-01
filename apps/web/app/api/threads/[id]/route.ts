@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { loadView } from "@/app/(app)/threads/[id]/load";
-import { answer } from "@/lib/http";
+import { answer } from "@anvil/server/http";
 import { changeAccount, continueThread, stopMachine } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
 import { draft, perform } from "@/lib/threads/requests";
-import { threadCore } from "@/lib/threads/server";
-import { withTimes } from "@/lib/timing";
+import { threadCore } from "@anvil/server/threads/server";
+import { withTimes } from "@anvil/server/timing";
 
 // No maxDuration here: Vercel would put this into another function than the list of threads, which every open page keeps warm.
 

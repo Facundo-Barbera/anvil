@@ -4,12 +4,12 @@ import { Notice } from "@anvil/ui/notice";
 import { FileText, GitCompare } from "lucide-react";
 import Link from "next/link";
 import { comparePlans } from "@/lib/plans/compare";
-import { readPlan, type StoredPlan } from "@/lib/plans/store";
-import { flowInWords } from "@/lib/plans/streams";
-import { readRemarks, type PlannedThread } from "@/lib/plans/threads";
+import { readPlan, type StoredPlan } from "@anvil/server/plans/store";
+import { flowInWords } from "@anvil/server/plans/streams";
+import { readRemarks, type PlannedThread } from "@anvil/server/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
-import { choiceOf } from "@/lib/threads/choice";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { choiceOf } from "@anvil/server/threads/choice";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 import { ReviewForm } from "./review-form";
 
 type Props = { thread: PlannedThread; plan: StoredPlan; older: number[]; from?: string };

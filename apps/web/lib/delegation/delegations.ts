@@ -1,6 +1,6 @@
 import "server-only";
-import { adminClient } from "@/lib/supabase/admin";
-import type { Named } from "./sources";
+import { adminClient } from "@anvil/server/supabase/admin";
+import type { Named } from "@anvil/server/threads/types";
 
 export type Delegation = {
   id: string;

@@ -1,5 +1,5 @@
 import type { ThreadSummary } from "@/lib/delegation/sources";
-import type { Placing } from "@/lib/threads/types";
+import type { Placing } from "@anvil/server/threads/types";
 
 const HOUR = 60 * 60_000;
 

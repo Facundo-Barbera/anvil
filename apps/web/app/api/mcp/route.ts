@@ -1,12 +1,10 @@
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { after } from "next/server";
-import { answer } from "@/lib/http";
-import { errorBody, ToolError } from "@/lib/mcp/errors";
-import { createServer } from "@/lib/mcp/server";
-import { botThreads } from "@/lib/mcp/threads";
-import { recipesChanged } from "@/lib/recipes/advance";
-import { connection } from "@/lib/router/server";
-import { authenticateBot } from "@/lib/tokens/authenticate";
+import { answer } from "@anvil/server/http";
+import { errorBody, ToolError } from "@anvil/server/mcp/errors";
+import { createServer } from "@anvil/server/mcp/server";
+import { botThreads } from "@anvil/server/mcp/threads";
+import { wake } from "@anvil/server/later";
+import { authenticateBot } from "@anvil/server/tokens/authenticate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -33,8 +31,8 @@ async function handle(request: Request) {
         createServer({
           bot,
           threads: botThreads(),
-          wake: () => after(() => connection()?.router.dispatch()),
-          wakeRecipes: recipesChanged,
+          wake: () => wake({ kind: "threads" }),
+          wakeRecipes: () => wake({ kind: "recipes" }),
         }),
       { maxRequestBodySize: VERCEL_BODY_LIMIT, maxSubscriptions: 0 },
     );

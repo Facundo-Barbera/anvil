@@ -371,12 +371,23 @@ jobs:
           url="$(vercel deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN")"
           echo "Web: $url" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Sign in to AWS, only to tag the release
-        if: needs.plan.outputs.going_back == 'false'
+      # The website has just got the settings that the backend on AWS works with too, such as a new worker.
+      - name: Sign in to AWS, only to tag the release and call the backend
+        if: needs.plan.outputs.web == 'true' || needs.plan.outputs.going_back == 'false'
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-release
           aws-region: us-east-1
+      - name: 5. Settings of the backend
+        if: needs.plan.outputs.web == 'true'
+        run: |
+          failed="$(aws lambda invoke --function-name anvil-backend --cli-binary-format raw-in-base64-out \
+            --payload '{"settings":"renew"}' --query FunctionError --output text "$RUNNER_TEMP/backend.json")"
+          if [ "$failed" != None ]; then
+            echo "::error::The backend did not take its settings"
+            jq -r '.errorMessage // empty' "$RUNNER_TEMP/backend.json"
+            exit 1
+          fi
       - name: Tag the release
         if: needs.plan.outputs.going_back == 'false'
         run: |

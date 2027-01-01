@@ -6,8 +6,8 @@ import { Field, FieldError, Input, Textarea } from "@anvil/ui/field";
 import { Switch } from "@anvil/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from "lucide-react";
-import type { PlanDraft } from "@/lib/plans";
-import { flowInWords, wavesOf } from "@/lib/plans/streams";
+import type { PlanDraft } from "@anvil/server/plans/index";
+import { flowInWords, wavesOf } from "@anvil/server/plans/streams";
 import { newStep, type FormStep } from "./form";
 
 type Props = {

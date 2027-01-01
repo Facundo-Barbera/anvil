@@ -1,10 +1,10 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { GitHubUser } from "@anvil/protocol";
-import { ORIGIN } from "@/lib/mcp/links";
-import { connection } from "@/lib/router/server";
+import { ORIGIN } from "@anvil/server/mcp/links";
+import { connection } from "@anvil/server/router/server";
 import { signInLink, startSession } from "@/lib/start-session";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 
 const CALLBACK = `${ORIGIN}/api/github/callback`;
 const ASK_AGAIN_MS = 60_000;

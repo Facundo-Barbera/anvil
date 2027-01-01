@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { environmentCost, serverCost, type ServerHours } from "./cost";
 import type { Loss } from "./losses";
 

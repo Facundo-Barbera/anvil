@@ -13,7 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { accountOf } from "@/lib/claude/account-of";
+import { accountOf } from "@anvil/server/claude/account-of";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
 import { ClaudeChoice } from "../claude-choice";
@@ -22,7 +22,7 @@ import { every } from "../ask";
 import { useGoing } from "../going";
 import { useRuns, type Values } from "../run-store";
 import { NewFlow, ScriptOf, type Deleted } from "./script";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 
 const AGAIN_MS = 3_000;
 

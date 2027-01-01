@@ -15,7 +15,7 @@ import { destroy, examine, forgetCleanup, list, listEnded, start, stop, tag, typ
 import { asksToSave, decide } from "./policy";
 import { noRoomFor } from "./room";
 import { tendServers } from "./servers";
-import { askWatch, tellWeb } from "./web";
+import { askWatch, tellBackend, wakeFlows } from "./backend";
 
 const s3 = new S3Client();
 
@@ -33,11 +33,11 @@ async function savedTurn(threadId: string) {
   }
 }
 
-// Kept while this function stays warm. A new one gets another from the website.
+// Kept while this function stays warm. A new one gets another from the backend.
 let direct: Direct | undefined;
 
-// A machine whose work may still have to be saved, which only the website can start.
-const needsWeb = ({ state, tags }: Machine, facts: MachineFacts | undefined, now: number) =>
+// A machine whose work may still have to be saved, which only the backend can start.
+const needsBackend = ({ state, tags }: Machine, facts: MachineFacts | undefined, now: number) =>
   state === "stopped" &&
   Boolean(facts?.may_save && facts.turn_id !== null && tags[machineTags.savedTurn] !== facts.turn_id) &&
   asksToSave({ stoppedAt: time(tags[machineTags.stoppedAt]), saveAttempts: Number(tags[machineTags.saveAttempts] ?? 0) }, now);
@@ -57,9 +57,9 @@ async function readFacts(machines: Machine[], ended: EndedMachine[], now: Date) 
   const watched = direct ? await askWatch(direct, review) : null;
   if (watched) {
     const facts = byId(watched.machines);
-    if (!machines.some((machine) => needsWeb(machine, facts.get(machine.id), now.getTime()))) return { facts, due: watched.due };
+    if (!machines.some((machine) => needsBackend(machine, facts.get(machine.id), now.getTime()))) return { facts, due: watched.due };
   }
-  const reply = (await tellWeb({ ...review, direct: !watched })) as ReviewReply;
+  const reply = (await tellBackend({ ...review, direct: !watched })) as ReviewReply;
   if (!watched) direct = reply.direct;
   return { facts: byId(reply.machines), due: true };
 }
@@ -74,7 +74,7 @@ async function refreshTags(machine: Machine, wanted: Tags) {
 const attemptsOf = ({ tags }: Machine, facts: MachineFacts | undefined) =>
   tags[machineTags.saveRelease] === facts?.save_boot?.release.sha256 ? Number(tags[machineTags.saveAttempts] ?? 0) : 0;
 
-async function review(machine: Machine, facts: MachineFacts | undefined, webAnswered: boolean, now: number) {
+async function review(machine: Machine, facts: MachineFacts | undefined, answered: boolean, now: number) {
   const running = machine.state === "running";
   const { tags } = machine;
 
@@ -99,12 +99,12 @@ async function review(machine: Machine, facts: MachineFacts | undefined, webAnsw
   return decide(
     {
       running,
-      working: facts ? facts.working : !webAnswered && !tags[machineTags.idleSince],
+      working: facts ? facts.working : !answered && !tags[machineTags.idleSince],
       saved,
       maySave: Boolean(facts?.save_boot),
       startedAt: time(machine.started_at),
       idleSince: time(tags[machineTags.idleSince]),
-      seenAt: webAnswered ? time(facts?.seen_at) : now,
+      seenAt: answered ? time(facts?.seen_at) : now,
       stoppedAt: time(tags[machineTags.stoppedAt]),
       saveAttempts: attemptsOf(machine, facts),
     },
@@ -175,9 +175,12 @@ export async function clean() {
   );
 
   console.log(JSON.stringify({ machines: machines.length, changes, lost: losses.map(({ id }) => id) }));
-  // Without anything to do or to tell, the website is left alone.
+  // Without anything to do or to tell, the backend is left alone.
   const { due = false } = reviewed ?? {};
-  if (due || (facts && changes.length + losses.length)) await tellWeb({ kind: "report", changes, losses }).catch(report("report"));
+  if (due || (facts && changes.length + losses.length)) {
+    await tellBackend({ kind: "report", changes, losses }).catch(report("report"));
+    await wakeFlows().catch(report("flows"));
+  }
   problems.push(...(await Promise.all([tendEnvironments(now.getTime()), tendServers(now.getTime())])).flat());
   if (problems.length) throw new Error(problems.join("; "));
 }

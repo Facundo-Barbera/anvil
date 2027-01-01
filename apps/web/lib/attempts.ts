@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
-import { supabaseConfig } from "./supabase/config";
+import { supabaseConfig } from "@anvil/server/supabase/config";
 
 // Also false for an address that nobody has here.
 export async function claimAttempt(kind: "send" | "verify", email: string): Promise<boolean> {

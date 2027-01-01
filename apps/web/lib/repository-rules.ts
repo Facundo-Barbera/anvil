@@ -1,6 +1,6 @@
 import "server-only";
-import { availableRepositories, ProjectError } from "@/lib/projects";
-import { adminClient } from "@/lib/supabase/admin";
+import { availableRepositories, ProjectError } from "@anvil/server/projects";
+import { adminClient } from "@anvil/server/supabase/admin";
 
 const errors = ["passkey_required", "no_repository", "not_found"] as const;
 

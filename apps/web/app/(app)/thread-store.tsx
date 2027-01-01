@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
-import type { Placing } from "@/lib/threads/types";
+import type { Placing } from "@anvil/server/threads/types";
 import type { ActionResult } from "./action-dialog";
 import { errand, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
 import { useLook } from "./look";
@@ -19,11 +19,14 @@ type Store = {
   threads: ThreadSummary[];
   // A thread that does not exist is null, and one that was not loaded yet is missing.
   views: Record<string, ThreadView | null>;
+  // What could not be loaded, as long as it is not there.
+  stale: Record<string, true>;
   // Begins a thread. It is there at once, and what is asked of it meanwhile follows when anvil has it.
   start: (id: string, written: Written, choices: Pick<Starting, "projectId" | "projectName" | "planFirst" | "claudeAccountId">) => void;
   // Why a thread could not begin, and how to try it again or take back what was written.
   refused: Record<string, { error: string; again: () => void; takeBack: () => string }>;
-  load: (id: string) => Promise<void>;
+  // `anew` does not wait for the question that is under way.
+  load: (id: string, anew?: boolean) => Promise<void>;
   refresh: () => Promise<void>;
   act: (id: string, change: Change, work: () => Promise<ActionResult>) => Promise<ActionResult>;
   // Moves a thread in the list, and offers to take that back.
@@ -47,8 +50,8 @@ function withThread(list: ThreadSummary[], thread: ThreadSummary) {
   return olderThan(thread, known) ? list : list.map((item) => (item === known ? { ...known, ...summaryOf(thread) } : item));
 }
 
-const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask }: ThreadSummary) => ({
-  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notPushed, conflict, turns, silentMs, startSeconds, longTask,
+const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, longTask }: ThreadSummary) => ({
+  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, longTask,
 });
 
 const without = <Kept,>(all: Record<string, Kept>, id: string) =>
@@ -64,6 +67,7 @@ export function useThreads() {
 export function ThreadStore({ initial, mark, children }: { initial: ThreadSummary[]; mark: string; children: ReactNode }) {
   const [known, setThreads] = useState(initial);
   const [loaded, setViews] = useState<Store["views"]>({});
+  const [stale, setStale] = useState<Store["stale"]>({});
   // Threads that were sent from here. What anvil says about them takes their place.
   const [starting, setStarting] = useState<Record<string, ThreadView>>({});
   const [refused, setRefused] = useState<Store["refused"]>({});
@@ -79,18 +83,23 @@ export function ThreadStore({ initial, mark, children }: { initial: ThreadSummar
   // Which state of the list this is.
   const listed = useRef<string | null>(mark);
 
-  const load = useCallback((id: string) => {
+  const load = useCallback((id: string, anew = false) => {
     const under = loading.current.get(id);
-    if (under) return under;
-    const work = readSurely<ThreadView>(`/api/threads/${encodeURIComponent(id)}`)
+    if (under && !anew) return under;
+    const counts = () => loading.current.get(id) === work;
+    const settle = () => setStale((current) => (current[id] ? without(current, id) : current));
+    if (anew) settle();
+    const missed = () => counts() && setStale((current) => ({ ...current, [id]: true }));
+    const work: Promise<void> = readSurely<ThreadView>(`/api/threads/${encodeURIComponent(id)}`, undefined, missed)
       .then((answer) => {
-        if (!answer || loading.current.get(id) !== work) return;
+        if (!answer || !counts()) return;
+        settle();
         const { data } = answer;
         setViews((current) => ({ ...current, [id]: data }));
         if (data) setThreads((current) => withThread(current, data.thread));
       })
       .finally(() => {
-        if (loading.current.get(id) === work) loading.current.delete(id);
+        if (counts()) loading.current.delete(id);
       });
     loading.current.set(id, work);
     return work;
@@ -263,8 +272,8 @@ export function ThreadStore({ initial, mark, children }: { initial: ThreadSummar
   });
 
   const store = useMemo(
-    () => ({ threads, views, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals }),
-    [threads, views, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals],
+    () => ({ threads, views, stale, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals }),
+    [threads, views, stale, start, refused, load, refresh, act, put, moved, see, rehearsals, showRehearsals],
   );
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }

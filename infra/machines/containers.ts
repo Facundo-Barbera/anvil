@@ -10,7 +10,7 @@ import { containerBuildScript } from "./boot-script";
 import { buildLimit, resultOf } from "./environments";
 import { baseOfContainers, destroy, listBuilders, startContainerBuilder, type Machine } from "./fleet";
 import { settings } from "./settings";
-import { tellWeb } from "./web";
+import { tellBackend } from "./backend";
 
 const ecr = new ECRClient();
 const minute = 60_000;
@@ -49,7 +49,7 @@ async function tend({ id, state, started_at, tags }: Machine, now: number) {
       ? "The machine was not ready after an hour."
       : ((await resultOf(`container-${container.split("-")[0]}`, started_at))?.log ?? "The machine went off before it could say how it went.");
   const built: BuiltContainer = { container, ok, log, started_at };
-  await tellWeb({ kind: "container", built });
+  await tellBackend({ kind: "container", built });
   await destroy(id);
 }
 
@@ -60,7 +60,7 @@ async function deleteUnused() {
     kept.push(...imageIds.flatMap(({ imageTag }) => imageTag ?? []));
   }
   if (!kept.length) return;
-  const unused = (await tellWeb({ kind: "containers", containers: kept })) as string[];
+  const unused = (await tellBackend({ kind: "containers", containers: kept })) as string[];
   if (!unused.length) return;
   await ecr.send(new BatchDeleteImageCommand({ repositoryName: settings.repository, imageIds: unused.slice(0, 100).map((imageTag) => ({ imageTag })) }));
 }

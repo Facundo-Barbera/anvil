@@ -1,6 +1,6 @@
 import { Notice } from "@anvil/ui/notice";
 import Link from "next/link";
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import { When } from "../threads/when";
 import type { Snapshot } from "./types";
 

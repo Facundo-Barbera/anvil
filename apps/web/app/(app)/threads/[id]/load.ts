@@ -1,5 +1,5 @@
 import "server-only";
-import { listClaudeAccounts } from "@/lib/claude/accounts";
+import { listClaudeAccounts } from "@anvil/server/claude/accounts";
 import { describeAudit, listAudit } from "@/lib/audit/log";
 import { threads } from "@/lib/delegation/sources";
 import { filesToView } from "@/lib/files";

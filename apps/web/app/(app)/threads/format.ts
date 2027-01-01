@@ -1,5 +1,5 @@
 import { models, type ModelChoice } from "@anvil/protocol";
-import type { ModelUse } from "@/lib/threads/types";
+import type { ModelUse } from "@anvil/server/threads/types";
 
 export const inWords = ({ model, effort, fast }: ModelChoice) => [models[model].name, effort, ...(fast ? ["fast"] : [])].join(", ");
 

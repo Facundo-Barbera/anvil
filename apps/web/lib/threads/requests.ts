@@ -1,17 +1,15 @@
 import "server-only";
-import { efforts, ModelChoiceError, modelNames } from "@anvil/protocol";
+import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
-import { attachment } from "@/lib/artifacts";
-import { answer, isOwnPage } from "@/lib/http";
-import { ClaudeAccountError } from "@/lib/claude/accounts";
+import { attachment } from "@anvil/server/artifacts";
+import { answer, isOwnPage } from "@anvil/server/http";
+import { ClaudeAccountError } from "@anvil/server/claude/accounts";
 import { OwnerError } from "@/lib/machines/owner";
-import { RecipeError } from "@/lib/recipes/runs";
+import { RecipeError } from "@anvil/server/recipes/runs";
 import { requireAccess, type Owner } from "@/lib/session";
-import { withTimes } from "@/lib/timing";
-import { ThreadError } from "./core";
-
-// A page that was open before there was a choice names only the model, or nothing.
-export const wantedModel = { model: z.enum(modelNames).optional(), effort: z.enum(efforts).optional(), fast: z.boolean().optional() };
+import { withTimes } from "@anvil/server/timing";
+import { ThreadError } from "@anvil/server/threads/core";
+import { wantedModel } from "@anvil/server/threads/wanted-model";
 
 export const draft = z.object({
   message: z.string().trim().min(1),

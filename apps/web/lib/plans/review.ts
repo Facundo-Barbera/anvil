@@ -1,4 +1,4 @@
-import { WHOLE_PLAN, type PlanComment, type PlanSection } from "./outline";
+import { WHOLE_PLAN, type PlanComment, type PlanSection } from "@anvil/server/plans/outline";
 
 // What a review says: comments on sections, the answers that differ from the recommended ones, and a text on the whole plan.
 export type PlanReview = { comments: PlanComment[]; answers: PlanComment[]; note: string };

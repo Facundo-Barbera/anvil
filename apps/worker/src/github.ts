@@ -4,7 +4,7 @@ import type { ListenOptions } from "node:net";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { gitHubProxy, gitHubRelay, type RepositoryGrant } from "@anvil/protocol";
+import { gitHubProxy, gitHubRelay, takesLinks, type RepositoryGrant } from "@anvil/protocol";
 import { writeAs } from "../lifecycle/run-as.js";
 import { installRelay } from "../repo/git.js";
 import type { AgentUser } from "./environment.js";
@@ -57,6 +57,7 @@ async function pass(request: IncomingMessage, response: ServerResponse, url: URL
   const headers = new Headers({
     authorization: `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`,
     "accept-encoding": "identity",
+    [takesLinks]: "1",
   });
   for (const name of ASKED) if (request.headers[name]) headers.set(name, String(request.headers[name]));
   const { method = "GET" } = request;
@@ -65,8 +66,13 @@ async function pass(request: IncomingMessage, response: ServerResponse, url: URL
   const passed = [...answer.headers].filter(([name]) => !["connection", "content-encoding", "location", "set-cookie", "transfer-encoding"].includes(name));
   // Without its encoding the answer has another length.
   const encoded = answer.headers.has("content-encoding");
-  response.writeHead(answer.status, Object.fromEntries(passed.filter(([name]) => !encoded || name !== "content-length")));
-  if (answer.body) await pipeline(Readable.fromWeb(answer.body), response);
+  // anvil stored a large answer and says where. Git and gh see it as if it came from here.
+  const link = answer.status === 303 ? answer.headers.get("location") : null;
+  const stored = link ? await fetch(link, { redirect: "error", signal: gone.signal }) : null;
+  if (stored && !stored.ok) throw new Error(`The stored answer answered ${stored.status}`);
+  const { status, body: content } = stored ?? answer;
+  response.writeHead(status, Object.fromEntries(passed.filter(([name]) => name !== "content-length" || (!encoded && !stored))));
+  if (content) await pipeline(Readable.fromWeb(content), response);
   else response.end();
 }
 

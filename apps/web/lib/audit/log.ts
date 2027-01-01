@@ -1,7 +1,7 @@
 import "server-only";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 
 type TokenAction = "token_issued" | "token_revoked";
 type WriteAction =

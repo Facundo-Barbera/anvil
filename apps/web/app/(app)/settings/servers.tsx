@@ -1,4 +1,4 @@
-import { serverPages } from "@anvil/protocol";
+import { serverPages, type StoredSetup } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { EmptyState } from "@anvil/ui/empty-state";
@@ -6,9 +6,12 @@ import { Field, Input } from "@anvil/ui/field";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Box, Circle, CircleCheck, CircleStop, CircleX, ExternalLink, FolderGit2, LoaderCircle, Play, type LucideIcon } from "lucide-react";
-import { serversOf, serverSwitch, type ProjectServer } from "@/lib/servers";
+import { serversOf, serverSwitch, type ProjectServer } from "@anvil/server/servers";
+import { serverSetups } from "@anvil/server/setups";
+import { setupOfServer } from "@anvil/server/setup";
 import { ActionButton } from "../action-button";
 import { ActionDialog } from "../action-dialog";
+import { SetupProgress, SetupSummary } from "../setup-progress";
 import { When } from "../threads/when";
 import { startServer, stopServer } from "./actions";
 import { Follow } from "./follow";
@@ -52,10 +55,11 @@ function Start({ server }: { server: ProjectServer }) {
   );
 }
 
-function ProjectItem({ server, on }: { server: ProjectServer; on: boolean }) {
+function ProjectItem({ server, setup: stored, on }: { server: ProjectServer; setup?: StoredSetup; on: boolean }) {
   const { project_id, project, branch, log, updated_at } = server;
   const state = stateOf(server, on);
   const { icon, tone, busy, label, about }: Shown = shown[state];
+  const setup = stored && setupOfServer(stored, server);
   const isOn = Boolean(busy) || state === "running";
   return (
     <Item icon={FolderGit2} title={project} action={<StatusBadge icon={icon} tone={tone} busy={busy && icon === LoaderCircle}>{label}</StatusBadge>}>
@@ -65,6 +69,7 @@ function ProjectItem({ server, on }: { server: ProjectServer; on: boolean }) {
           <> Branch <code>{branch}</code>, since <When at={updated_at} show="clock" />.</>
         )}
       </p>
+      {setup && (setup.state === "running" ? <SetupProgress setup={setup} /> : <SetupSummary setup={setup} />)}
       {state === "failed" && log && (
         <Disclosure title="What it said last">
           <pre className="max-h-60 overflow-auto rounded-md bg-tint px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{log}</pre>
@@ -87,7 +92,7 @@ function ProjectItem({ server, on }: { server: ProjectServer; on: boolean }) {
 }
 
 export async function Servers({ personId }: { personId: string }) {
-  const [servers, { on, canSwitch }] = await Promise.all([serversOf(personId), serverSwitch(personId)]);
+  const [servers, { on, canSwitch }, setups] = await Promise.all([serversOf(personId), serverSwitch(personId), serverSetups(personId)]);
   const changing = servers.some((server) => ["building", "starting", "address"].includes(stateOf(server, on)));
   return (
     <>
@@ -107,7 +112,7 @@ export async function Servers({ personId }: { personId: string }) {
       {servers.length ? (
         <ItemList>
           {servers.map((server) => (
-            <ProjectItem key={server.project_id} server={server} on={on} />
+            <ProjectItem key={server.project_id} server={server} setup={setups.get(server.project_id)} on={on} />
           ))}
         </ItemList>
       ) : (

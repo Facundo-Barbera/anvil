@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { land } from "./land.js";
+import { baseOf, land } from "./land.js";
 import { openScript, ScriptError, type Code } from "./sandbox.js";
 import { NAME, request, verbs, type Definition, type MachineCode, type Outputs, type Permissions, type Request, type StoredArtifact, type ThreadOptions, type ToolCall, type WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
@@ -10,7 +10,10 @@ export type Result = {
   response?: string;
   thread_id?: string;
   answered_by?: string;
+  // Of a step that landed commits: each one it was given, and the one the branch got.
+  landed?: Landed[];
 };
+type Landed = { branch: string; commit: string; as: string };
 
 type Key = { job: string; name: string };
 
@@ -51,11 +54,16 @@ function checked<Shape extends z.ZodType>(shape: Shape, given: unknown, id: stri
   throw new Error(`${id} was not given what it needs:\n${z.prettifyError(read.error)}`);
 }
 
-// An error of anvil itself, which is not a result of the recipe.
-class Broken extends Error {}
+// An error of anvil itself, which is not a result of the recipe. A host throws it where a script would otherwise take
+// the error for an answer.
+export class Broken extends Error {
+  constructor(cause: unknown) {
+    super("anvil could not go on", { cause });
+  }
+}
 const keep = <T>(work: Promise<T>) =>
   work.catch((error) => {
-    throw new Broken("anvil could not go on", { cause: error });
+    throw new Broken(error);
   });
 
 // Runs the script from its first line. A verb that already has a result returns it, and one that has none starts and
@@ -68,6 +76,27 @@ export async function advance(
   const stored = new Map(records.map((record) => [`${record.job}/${record.name}`, record]));
   const used = new Set<string>();
   const stepping = new Set<string>();
+  // How often each step put a commit on a branch in this pass.
+  const landings = new Map<string, number>();
+
+  // What landed, by the job that did it, in the order it happened. A step is here when it is stored.
+  const landed = records.flatMap(({ job, result }) => (result?.landed ?? []).map((landed) => ({ job, ...landed })));
+  const landing = new Map<string, Landed[]>();
+
+  // A merge lands as another commit, which is the one that GitHub checks and releases. What a wait after it names is then
+  // that one, also for a script that goes on with the commit it gave. The branch says that the wait comes after the landing,
+  // because a commit that landed as it was still has the runs of its pull request. It is here and not in the helpers, so it also
+  // works for the recipes that were saved with older ones.
+  function asLanded(job: string, options: WaitOptions): WaitOptions {
+    if (!("event" in options)) return options;
+    // A set also goes through what is added to it meanwhile.
+    const before = new Set([job]);
+    for (const name of before) for (const need of (Object.hasOwn(definition.jobs, name) && definition.jobs[name]?.needs) || []) before.add(need);
+    const last = landed.findLast((each) => before.has(each.job) && [each.commit, each.as].includes(options.match.sha ?? ""));
+    // One that names another branch is not about the landing.
+    if (!last || (options.match.branch && options.match.branch !== last.branch)) return options;
+    return { ...options, match: { ...options.match, sha: last.as, branch: last.branch } };
+  }
 
   function resultOf({ job, name }: Key) {
     const id = `${job}/${name}`;
@@ -92,24 +121,48 @@ export async function advance(
       if (asked.method === "defaultBranch") return github.defaultBranch();
       if (asked.method === "read") return github.read(checked(z.string(), asked.argument, `github.read in ${id}`));
       const change = checked(verbs.change, asked.argument, `github.change in ${id}`);
-      const lands = job?.uses === "anvil/land" || job?.uses === "anvil/merge" || (change.kind === "forward-branch" && asked.name === "push-main");
-      if (!lands || (change.kind !== "forward-branch" && change.kind !== "merge-into-branch")) return github.change(change);
-      const landed = await land(github, change, {
-        step: asked.name,
-        exists: (name) => stored.has(`${asked.job}/${name}`),
-        async run(name, options) {
-          const thread = { job: asked.job, name };
-          const known = resultOf(thread);
-          if (!known) await keep(host.startThread(thread, options));
+      // Whatever the step is called. Counted first, so that two landings of one step never share their parts.
+      if (change.kind !== "forward-branch" && change.kind !== "merge-into-branch" && change.kind !== "merge-pull-request") return github.change(change);
+      const count = (landings.get(id) ?? 0) + 1;
+      landings.set(id, count);
+      // Whatever a step is called, it lands what it puts on the default branch. That is asked first, so that nothing can fail
+      // after the branch moved.
+      const branch = change.kind === "merge-pull-request" ? await baseOf(github, change.number) : change.branch;
+      const lands = job?.uses === "anvil/land" || job?.uses === "anvil/merge" || (change.kind === "forward-branch" && asked.name === "push-main") || branch === (await github.defaultBranch());
+      // A script also merges into branches of its own, where nothing lands.
+      if (change.kind === "merge-into-branch" && !lands) return github.change(change);
+      const changed = await land(github, change, {
+        step: count > 1 ? `${asked.name}-also-${count}` : asked.name,
+        has: (name) => stored.has(`${asked.job}/${name}`),
+        async keep(name, make) {
+          const known = resultOf({ job: asked.job, name });
+          if (known && known !== HELD) return known.outputs;
+          const outputs = await make();
+          await keep(host.saveStep({ job: asked.job, name }, { outputs, artifacts: [] }));
+          return outputs;
+        },
+        async run(name, start) {
+          const part = { job: asked.job, name };
+          const record = stored.get(`${asked.job}/${name}`);
+          if (record?.state === "failed") return { failed: record.error ?? `${asked.job}/${name} has no result` };
+          const known = resultOf(part);
+          if (!known) {
+            if ("thread" in start) await keep(host.startThread(part, start.thread));
+            else if ("machine" in start) await keep(host.startMachine(part, start.machine));
+            else await keep(host.addWait(part, start.wait));
+          }
           return known === HELD ? null : known;
         },
       });
-      return landed ?? HELD;
+      if (lands && changed?.commit) landing.set(id, [...(landing.get(id) ?? []), { branch, commit: change.commit, as: changed.commit }]);
+      return changed ?? HELD;
     }
     if (asked.kind === "save") {
       if (!stepping.delete(id)) throw new Error(`${id} is not running`);
-      const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [] };
+      const own = landing.get(id);
+      const result: Result = { outputs: checked(verbs.outputs, asked.outputs, `outputs of ${id}`), artifacts: [], ...(own && { landed: own }) };
       await keep(host.saveStep(key, result));
+      landed.push(...(own ?? []).map((each) => ({ job: asked.job, ...each })));
       return result;
     }
     const known = resultOf(key);
@@ -127,7 +180,7 @@ export async function advance(
     }
     if (asked.kind === "thread") await keep(host.startThread(key, checked(verbs.thread, asked.options, id)));
     else if (asked.kind === "machine") await keep(host.startMachine(key, checked(verbs.machine, asked.options, id)));
-    else await keep(host.addWait(key, checked(verbs.wait, asked.options, id)));
+    else await keep(host.addWait(key, asLanded(asked.job, checked(verbs.wait, asked.options, id))));
     return HELD;
   }
 

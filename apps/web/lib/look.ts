@@ -1,7 +1,7 @@
 import "server-only";
-import type { ThreadPart } from "@anvil/protocol";
+import type { StoredSetup, ThreadPart } from "@anvil/protocol";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 
 // Each mark is another one as soon as what it stands for would look different. See the migration look.
 // An open page asks for them itself, see app/(app)/look.ts.
@@ -14,6 +14,8 @@ export type Look = {
   version?: number;
   seen?: string;
   parts?: ThreadPart[];
+  // While the machine of that turn starts.
+  setup?: StoredSetup;
 };
 
 // The mark goes with what it stands for. It has to be read before that, so that a change in between is only loaded twice.

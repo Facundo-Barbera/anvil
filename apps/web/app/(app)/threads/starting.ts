@@ -1,4 +1,4 @@
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import type { ThreadView } from "./[id]/load";
 import { outgoing, type Written } from "./thread-composer";
 
@@ -41,11 +41,12 @@ export function viewOf(id: string, { message, model, effort, fast, files, projec
       updatedAt: now,
       latestPlan: null,
       planApproved: false,
+      notAchieved: false,
       notPushed: false,
       conflict: null,
       turns: [],
       silentMs: null,
-      startSeconds: null,
+      setup: null,
       longTask: false,
       prompt: message,
       runsOn: null,
