@@ -193,7 +193,6 @@
   }
 }
 
-/* The text of a page of a PDF, unseen over its picture. pdf.js says where each piece goes with these variables. */
 /* Stripes, so that an estimate does not look like something that was measured. */
 @utility progress-estimated {
   background: repeating-linear-gradient(135deg, var(--foreground) 0 3px, transparent 3px 6px);
@@ -213,6 +212,7 @@
   }
 }
 
+/* The text of a page of a PDF, unseen over its picture. pdf.js says where each piece goes with these variables. */
 @utility pdf-text {
   position: absolute;
   inset: 0;

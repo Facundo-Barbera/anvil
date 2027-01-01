@@ -78,7 +78,8 @@ export function setupReports(direct: Direct | undefined, { clean = (text) => tex
   function set(step: SetupStep, { note, ...change }: Omit<Known, "began"> & { began?: number }) {
     const earlier = known.get(step);
     if (over || (earlier && earlier.state !== "running")) return;
-    const said = note === undefined ? earlier?.note : clean(note).trim().slice(0, LONGEST_NOTE);
+    // Postgres refuses half of a character and NUL, and with them every later report, because each one has all steps.
+    const said = note === undefined ? earlier?.note : clean(note).trim().slice(0, LONGEST_NOTE).toWellFormed().replaceAll("\0", "");
     known.set(step, { began: earlier?.began ?? change.ended ?? Date.now(), ...change, note: said });
     changed();
   }
@@ -105,6 +106,11 @@ export function setupReports(direct: Direct | undefined, { clean = (text) => tex
     // Whatever was going on did not work, and nothing follows it.
     fail(reason?: string) {
       for (const [step, { state }] of known) if (state === "running") end(step, "failed", reason);
+      finish();
+    },
+    // One step failed on its own and has its reason. Whatever else was going on did not fail, but nothing follows it either.
+    abandon(why: string) {
+      for (const [step, { state }] of known) if (state === "running") end(step, "skipped", why);
       finish();
     },
     // Until everything arrived, or was given up. For a process that is about to end.

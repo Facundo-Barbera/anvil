@@ -27,6 +27,8 @@ Each start of a machine has a row in `setups` and one for each step in `setup_st
 | The boot script, from its first line | `start` and `boot` by the uptime of the kernel, `worker` | `worker` |
 | The worker | `connect`, `code`, `secrets`, `environment`, `dependencies`, `services`, `agent` | `connect`, `secrets`, `code`, `dependencies`, `server` |
 
+While a task of ECS starts, the note of the step says its `lastStatus` as ECS gives it, and a step that is over keeps the ones it saw. When a service does not start, only `services` failed, with what the service said, and the other steps that were going on are `skipped` as interrupted.
+
 - **Key:** each start has its own, which only reports about that start. It is in the user data next to the boot code, and the worker hides it like a secret.
 - **Speed:** nobody waits for a report. Each one has all steps of its sender, so a lost one is made good by the next. Nothing of it locks or writes `threads`, `thread_runs` or `machines`.
 - **Estimates:** until the instance runs, a step shows the median of the last 50 starts of the same type, and says that it is an estimate. Without an earlier start it shows none. An estimate never ends a step.

@@ -63,10 +63,10 @@ as $$
   ) usual;
 $$;
 
--- The key reports about this start and opens nothing else. Says whether the start is new: a dev server that waited for its
--- container goes on with the one it has, with another key.
+-- The key reports about this start and opens nothing else. A dev server that waited for its container goes on with the start it
+-- has, with another key.
 create function public.begin_setup(p_key text, p_version integer, p_thread_id text default null, p_project_id uuid default null)
-returns boolean
+returns void
 language plpgsql
 security definer
 set search_path = ''
@@ -84,7 +84,7 @@ begin
   if p_thread_id is null then
     update public.setups set key_hash = hash where project_id = p_project_id and version = p_version;
     if found then
-      return false;
+      return;
     end if;
   else
     select t.workflow ->> 'runsOn' into kind from public.threads t where t.id = p_thread_id;
@@ -97,7 +97,6 @@ begin
   values (p_thread_id, p_project_id, p_version, try, kind, from_disk, hash, private.usual_setup(kind, from_disk))
   returning id into started;
   insert into public.setup_steps (setup_id, step, state, began_at) values (started, 'request', 'running', pg_catalog.clock_timestamp());
-  return true;
 end;
 $$;
 
@@ -133,7 +132,8 @@ begin
   order by r.step
   on conflict (setup_id, step) do update set
     state = excluded.state,
-    ended_at = greatest(s.began_at, excluded.ended_at),
+    -- greatest() leaves out what is null, and a step that is still running has no end.
+    ended_at = case when excluded.ended_at is not null then greatest(s.began_at, excluded.ended_at) end,
     note = coalesce(excluded.note, s.note)
   where s.state = 'running';
 
@@ -212,8 +212,9 @@ begin
 end;
 $$;
 
--- As before, and while the machine of this turn starts also how far it is.
-create or replace function public.look(
+-- As before, and while the machine of this turn starts also how far it is. Only look asks it, which leaves out a thread whose
+-- repository its person does not reach any more.
+create or replace function public.look_at_all(
   p_owner_id uuid, p_marks boolean, p_tests boolean, p_rehearsals boolean, p_thread_id text default null, p_turn integer default null,
   p_from integer default 0, p_seen text default null, p_run_id text default null
 )

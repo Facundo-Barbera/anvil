@@ -310,7 +310,17 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   const prepareServices = async () => {
     if (!grant.setup.length) return setup.skip("services", "The project needs none");
     setup.begin("services", grant.setup.join(", "));
-    await Promise.all(grant.setup.map((name) => promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal })));
+    await Promise.all(grant.setup.map(async (name) => {
+      try {
+        await promisify(execFile)("bash", [setupScript(name)], { signal: abort.signal });
+      } catch (error) {
+        abort.signal.throwIfAborted();
+        const said = (error as { stderr?: string }).stderr?.trim() || describe(error);
+        setup.end("services", "failed", `${name} did not start. ${lastWords(clean(said))}`);
+        setup.abandon("Interrupted, because a service did not start");
+        throw error;
+      }
+    }));
     setup.end("services");
   };
   const askClaude = (opened: ThreadSession, prompt: string, planning: boolean, tools: WorkerTool[] = []) =>

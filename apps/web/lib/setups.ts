@@ -8,24 +8,23 @@ type Of = { thread: string } | { project: string };
 
 // Begins to tell how the machine of a thread or a dev server starts. The machine gets the key and goes on with it. Nothing
 // here waits for the database or fails, because a start matters more than what is known about it.
-export function beginSetup(of: Of, version: number): { key: Direct; reports: SetupReports; isNew: Promise<boolean> } {
+export function beginSetup(of: Of, version: number): { key: Direct; reports: SetupReports } {
   const key = randomBytes(32).toString("base64url");
   const { url, key: apikey } = supabaseConfig();
-  const isNew = Promise.resolve(
+  const begun = Promise.resolve(
     adminClient().rpc("begin_setup", {
       p_key: key,
       p_version: version,
       ...("thread" in of ? { p_thread_id: of.thread } : { p_project_id: of.project }),
     }),
   ).then(
-    ({ data, error }) => {
+    ({ error }) => {
       if (error) console.error("The start was not recorded", error.code);
-      return data !== false;
     },
-    () => true,
+    () => console.error("The start was not recorded"),
   );
   const direct = { url, apikey, key };
-  return { key: direct, reports: setupReports(direct, { after: isNew }), isNew };
+  return { key: direct, reports: setupReports(direct, { after: begun }) };
 }
 
 export async function serverSetups(ownerId: string) {

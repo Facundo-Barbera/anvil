@@ -33,8 +33,8 @@ const BOOT_WINDOW = 30 * MINUTE;
 // It only works while that run is on, and one that is used can be on for long.
 const TOKEN_LIFE = 365 * 24 * 60 * MINUTE;
 const OPEN_WINDOW = MINUTE;
-// Each one ends when something changed, or after most of a minute.
-const WATCH_ROUNDS = 5;
+// Each question about a task takes most of a minute at the longest, and the website has 5 minutes for all of them.
+const FOLLOW_FOR = 4 * MINUTE;
 const LONGEST_LOG = 4000;
 const BRANCH = /^(?!.*(\.\.|\/\/|@\{))[A-Za-z0-9_][\w./@+-]{0,199}(?<![./])$/;
 
@@ -171,15 +171,22 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
   // ECS knows the times of a task, and its container speaks for itself once it runs.
   async function followTask(task: string, setup: SetupReports) {
     let known: TaskTimes | null = null;
-    for (let round = 0; round < WATCH_ROUNDS; round++) {
+    // What ECS said during each step, in its own words.
+    const said = { provision: [] as string[], pull: [] as string[], start: [] as string[] };
+    const steps = ["provision", "pull", "start"] as const;
+    for (const until = Date.now() + FOLLOW_FOR; Date.now() < until; ) {
       const reply: ServersReply = await ask({ action: "watch-server", task, known });
       if (reply.outcome !== "watched") return;
       if (!reply.times) continue;
       known = reply.times;
       const times = [known.created_at, known.pull_started_at, known.pull_stopped_at, known.started_at].map((time) => (time ? Date.parse(time) : null));
-      for (const [index, step] of (["provision", "pull", "start"] as const).entries()) {
+      const now = said[steps.findLast((_, index) => times[index]) ?? "provision"];
+      if (now.at(-1) !== known.status) now.push(known.status);
+      for (const [index, step] of steps.entries()) {
         const [began, ended] = [times[index], times[index + 1]];
-        if (began) setup.set(step, ended ? { state: "done", began, ended } : { state: "running", began });
+        if (!began) continue;
+        if (ended) setup.set(step, { state: "done", began, ended, note: said[step].length ? `ECS said ${said[step].join(", then ")}` : undefined });
+        else setup.set(step, { state: "running", began, note: `ECS says ${known.status}` });
       }
       if (known.stopped_at && !known.started_at) setup.fail(known.reason ?? "AWS stopped it and did not say why");
       await setup.sent();
@@ -224,9 +231,8 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
 
   const known = (error: unknown) => error instanceof ServerError || error instanceof WorkflowError || error instanceof RepositoryError;
 
-  async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>) {
-    const { key, reports: setup, isNew: begun } = beginSetup({ project: at.project }, at.run);
-    const isNew = await begun;
+  async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>, isNew: boolean) {
+    const { key, reports: setup } = beginSetup({ project: at.project }, at.run);
     if (isNew) setup.begin("request");
     else {
       setup.end("container");
@@ -264,7 +270,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
       if (error?.message === "dev_servers_off") throw new ServerError("Dev servers on Fargate are off.");
       if (error?.message === "dev_server_not_startable") throw new ServerError("It is already on. Stop it first.");
       if (error) throw new Error(`Starting the dev server failed: ${error.code}`);
-      await launchOrFail({ project, run: run as number }, { owner_id: owner, branch }, async () => declared);
+      await launchOrFail({ project, run: run as number }, { owner_id: owner, branch }, async () => declared, true);
     } catch (error) {
       throw known(error) ? new ServerError((error as Error).message) : error;
     }
@@ -389,7 +395,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
         waiting.map(async ({ project_id: project, run }) => {
           const row = await load(project);
           if (!row) return;
-          await launchOrFail({ project, run }, row, () => declaredBy(row.owner_id, row.project.repository)).catch((error: unknown) =>
+          await launchOrFail({ project, run }, row, () => declaredBy(row.owner_id, row.project.repository), false).catch((error: unknown) =>
             console.error("A dev server did not start", error instanceof Error ? error.message : "unknown"),
           );
         }),
