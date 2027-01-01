@@ -37,7 +37,7 @@ const LATEST = [NARROW, PHONES[0].viewport, PHONES[1].viewport, SMALL, WIDE];
 const WITH_KEYBOARD = 0.6;
 const TOUCH_PX = 44;
 // What the page of Settings lists on a phone, in this order. General is that page itself.
-const SECTIONS = ["Claude accounts", "Bots and tokens", "Projects and write access", "Approving for you", "Audit log"];
+const SECTIONS = ["Claude accounts", "Secrets", "Bots and tokens", "Projects and write access", "Dev servers", "Approving for you", "Audit log"];
 const SLOW_MS = 1000;
 // A person sees this as at once. The runner is slower than most computers, so it gets a little more than 100 ms.
 const AT_ONCE_MS = 150;

@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, viaMcp } from "./production.mjs";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, TEST_PEOPLE, viaMcp } from "./production.mjs";
 import { checkModels, expectUsed } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
@@ -377,25 +377,26 @@ async function saveEarlier() {
   return results.flatMap(({ reason }) => (reason ? [reason.message] : []));
 }
 
-// Every thread and run of the e2e user is marked, but the thread like the composer, and no other is.
+// Every thread and run of a test person is marked, but the thread like the composer, and no other is. The ids of those with
+// a wrong mark are in the error, and nothing else of them, because this log is public.
 async function marks() {
-  const [marked, missed, mistaken] = sql(
-    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test)
-     from (select t.is_test, u.email = :'e2e' and t.rehearsed_recipient is null as of_test
+  const [marked, missed, mistaken, wrong] = sql(
+    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test),
+       string_agg(id::text, ', ') filter (where is_test <> of_test)
+     from (select t.id, t.is_test, u.email in ${TEST_PEOPLE} and t.rehearsed_recipient is null as of_test
        from public.threads t join auth.users u on u.id = t.owner_id) as made;`,
-    { e2e: E2E },
   ).split("|");
   publish("Threads marked as tests", `Marked: ${marked}. Tests without the mark: ${missed}. Marked, but made by someone else: ${mistaken}`);
-  expect(missed === "0" && mistaken === "0", "The marks of the tests are wrong");
-  // Flows shows a person only runs without the mark, and the user of the checks only those with it.
-  const [tests, unmarked, taken] = sql(
-    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test)
-     from (select r.is_test, u.email = :'e2e' as of_test
+  expect(missed === "0" && mistaken === "0", `The marks of the tests are wrong: ${wrong}`);
+  // Flows shows a person only runs without the mark, and a test person only those with it.
+  const [tests, unmarked, taken, wrongRuns] = sql(
+    `select count(*) filter (where of_test and is_test), count(*) filter (where of_test and not is_test), count(*) filter (where is_test and not of_test),
+       string_agg(id::text, ', ') filter (where is_test <> of_test)
+     from (select r.id, r.is_test, u.email in ${TEST_PEOPLE} as of_test
        from public.recipe_runs r join auth.users u on u.id = r.owner_id) as made;`,
-    { e2e: E2E },
   ).split("|");
   publish("Recipe runs marked as tests", `Marked: ${tests}. Tests without the mark: ${unmarked}. Marked, but made by someone else: ${taken}`);
-  expect(unmarked === "0" && taken === "0", "The marks of the recipe runs are wrong");
+  expect(unmarked === "0" && taken === "0", `The marks of the recipe runs are wrong: ${wrongRuns}`);
 }
 
 // The list of the owner, as the website reads it. Only counts, because this log is public.
@@ -404,7 +405,7 @@ const ownersList = () =>
     sql(
       `with listed as (
          select t.*, public.place(t) as place, public.unread(t) as unread from public.threads t
-         join auth.users u on u.id = t.owner_id where u.email <> :'e2e' and public.place(t) in ('current', 'snoozed', 'settled')
+         join auth.users u on u.id = t.owner_id where u.email not in ${TEST_PEOPLE} and public.place(t) in ('current', 'snoozed', 'settled')
        )
        select json_build_object('at', clock_timestamp(), 'all', count(*), 'current', count(*) filter (where place = 'current'),
          'snoozed', count(*) filter (where place = 'snoozed'), 'settled', count(*) filter (where place = 'settled'),
@@ -413,7 +414,6 @@ const ownersList = () =>
          'waiting', count(*) filter (where place = 'current' and state = 'waiting'),
          'failed', count(*) filter (where place = 'current' and state = 'failed'),
          'unread', count(*) filter (where place = 'current' and unread)) from listed;`,
-      { e2e: E2E },
     ),
   );
 
@@ -443,7 +443,7 @@ async function listAsBefore(before) {
      select coalesce((select pair from split where kind = 'thread'), '0 0'), coalesce((select pair from split where kind = 'plan'), '0 0'),
        coalesce((select pair from split where kind = 'run'), '0 0'), coalesce((select pair from split where kind = 'recipe'), '0 0'),
        (select count(*) from made where mine and listed and owner_id <> ${E2E_ID}),
-       (select count(*) from made where not mine and listed and owner_id <> ${E2E_ID});`,
+       (select count(*) from made join auth.users u on u.id = made.owner_id where not mine and listed and u.email not in ${TEST_PEOPLE});`,
     { bot: BOT, e2e: E2E, at: before.at },
   ).split("|");
   const [ofE2e, ofOthers] = [0, 1].map((side) => [threads, plans, runs, recipes].map((pair) => Number(pair.split(" ")[side])));

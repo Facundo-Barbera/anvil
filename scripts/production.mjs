@@ -10,6 +10,9 @@ export const REPOSITORY = "Facundo-Barbera/anvil";
 export const E2E = "e2e@anvil.bixku.dev";
 // The id of that user, in SQL that is given the variable e2e.
 export const E2E_ID = "(select id from auth.users where email = :'e2e')";
+// Every test person, as a list in SQL. The second one is for looking by hand that nobody sees what is of somebody else,
+// and what it starts is marked as a test too. See docs/e2e.md.
+export const TEST_PEOPLE = `('${E2E}', 'e2e-2@anvil.bixku.dev')`;
 export const FINAL = ["done", "failed", "canceled"];
 export const LOOK_MS = 10_000;
 
