@@ -62,7 +62,8 @@ export class DevServers extends Construct {
       description: "The machine that makes the container of a dev server: sends it to the registry",
       assumedBy: new ServicePrincipal("ec2.amazonaws.com"),
     });
-    this.repository.grantPush(this.builderRole);
+    // A push also reads what the registry already has: without ecr:BatchGetImage it is refused.
+    this.repository.grantPullPush(this.builderRole);
 
     // Which task has the server of each address now.
     const store = new KeyValueStore(this, "Store");
