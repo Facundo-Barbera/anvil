@@ -145,13 +145,14 @@ async function checksOfPull(github: GitHub, number: number, commit: string, know
 }
 
 // What the checks of a commit say, "open" while one runs, or null if none says anything. With a branch, they are those it
-// got there, without the ones of a pull request it was in before.
-async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string): Promise<Outputs | "open" | null> {
-  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), branch ? runsAt(github, commit) : []]);
-  const counts = countsFor(branch, main);
+// got there, without the ones of a pull request it was in before. Those of the workflows in without never count.
+async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string, without: string[]): Promise<Outputs | "open" | null> {
+  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), branch || without.length ? runsAt(github, commit) : []]);
+  const ofBranch = countsFor(branch, main);
+  const counts = (run: Run) => ofBranch(run) && !without.includes(run.name ?? "");
   const others = new Set(ofActions.filter((run) => !counts(run)).map((run) => run.check_suite_id));
   const runs = all.filter(({ check_suite: suite }) => !suite || !others.has(suite.id));
-  if (ofActions.some((run) => run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
+  if (ofActions.some((run) => counts(run) && run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
   if (runs.some(({ status }) => status !== "completed")) return "open";
   // A check that was skipped says nothing, and others can still be on their way.
   if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
@@ -168,19 +169,20 @@ const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, mat
 
 export const events: Record<string, ReturnType<typeof event>> = {
   // With pull, the number of a pull request at sha, only the checks that GitHub requires to merge it have to pass. With known: "true" too,
-  // GitHub only has to know that the pull request is at sha.
-  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named, pull, known }) => {
+  // GitHub only has to know that the pull request is at sha. without names workflows to leave out, one on each line.
+  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional(), without: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named, pull, known, without }) => {
     const commit = sha ?? (await headOf(github, named!));
     if (!commit) return noBranch(named!);
     if (sha && !(await committedAt(github, sha))) return noCommit(sha);
     if (pull) return checksOfPull(github, Number(pull), commit, Boolean(known));
     const main = await github.defaultBranch();
     const branch = await branchOf(github, { sha, branch: named }, main);
-    let found = await checksOf(github, commit, branch, main);
+    const left = without?.split("\n") ?? [];
+    let found = await checksOf(github, commit, branch, main, left);
     if (!found && sha && branch) {
       // One that landed in a merge has none of its own, so the newest commit of the branch answers for it.
       const newest = await headOf(github, branch);
-      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch, main);
+      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch, main, left);
     }
     if (found === "open") return notYet;
     return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, branch) };

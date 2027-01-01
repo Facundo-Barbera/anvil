@@ -14,12 +14,16 @@ type FlowOfPlan = {
   // The workflows that release the default branch by themselves, and their jobs, as GitHub names them. Empty without a
   // release that is known.
   releases: Release[];
+  // The workflows that only start once CI ended: those releases, and what follows one.
+  afterCi: string[];
   // Whether the repository is the one of anvil, whose test people the last check can use.
   ofAnvil: boolean;
   // What checks a commit on a machine before it goes to the default branch. Null if the project names nothing that does.
   commands: string[] | null;
 };
 export type Release = { workflow: string; jobs: string[] };
+
+const laterOf = ({ releases, afterCi }: Pick<FlowOfPlan, "releases" | "afterCi">) => afterCi.filter((name) => !releases.some(({ workflow }) => workflow === name));
 
 const quoted = (value: unknown) => JSON.stringify(value);
 
@@ -251,7 +255,10 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
 
 // From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
 // branch. If the branch moved, pushMain checks both together first.
-const landing = (releases: Release[], commands: string[] | null) => `    land: {
+function landing(plan: FlowOfPlan, commands: string[] | null) {
+  const { releases, afterCi } = plan;
+  const later = laterOf(plan);
+  return `    land: {
       needs: ${quoted(["integrate", "review", ...(commands ? ["checks"] : [])])},
       permissions: { github: ["contents:write"] },
       async run({ needs, step }) {
@@ -269,8 +276,8 @@ const landing = (releases: Release[], commands: string[] | null) => `    land: {
         const { branch } = needs.land;
         let { commit } = needs.land;
         if (!commit) return { outputs: { commit } };
-        const look = async (name) => (await wait(name, { event: "github.checks", match: { sha: commit } })).outputs.checks;
-        // The checks of a release are on the same commit, and the job after this one reads them.
+        const look = async (name) => (await wait(name, { event: "github.checks", match: { sha: commit${afterCi.length ? ', without: AFTER_CI.join("\\n")' : ""} } })).outputs.checks;
+        // The checks of a release that the push started are on the same commit, and the job after this one reads them.
         const failedIn = (checks) => checks.filter(({ name, conclusion }) => !PASSED.includes(conclusion) && !isRelease(name));
         let checks = await look("checks");
         // A newer commit can cancel the run of this one. It contains this one, so its checks count.
@@ -293,11 +300,20 @@ const landing = (releases: Release[], commands: string[] | null) => `    land: {
     ? `
     release: {
       needs: ["land", "ci"],
-      async run({ needs, wait }) {
+      async run({ needs, ${later.length ? "step, " : ""}wait }) {
         const { commit } = needs.ci;
         if (!commit) return { outputs: { commit } };
-        // The release of a newer commit counts too, and one that left the work to a newer one does not.
-        const ended = await Promise.all(RELEASES.map((workflow, index) => wait(\`wait-\${index + 1}\`, { event: "github.workflow_run", match: { workflow, sha: commit, contained: "true" } })));
+${
+  later.length
+    ? `        // What follows the release only counts if the work changed a file with its name in the path.
+        const { outputs: changed } = await step("changed", async ({ github }) => {
+          const { files } = await github.read(\`compare/\${now.base}...\${now.reviewed}?per_page=1\`);
+          return { outputs: { workflows: LATER.filter((workflow) => files.some(({ filename }) => wordsOf(filename).includes(wordsOf(workflow)))) } };
+        });
+`
+    : ""
+}        // The release of a newer commit counts too, and one that left the work to a newer one does not.
+        const ended = await Promise.all(${later.length ? "[...RELEASES, ...changed.workflows]" : "RELEASES"}.map((workflow, index) => wait(\`wait-\${index + 1}\`, { event: "github.workflow_run", match: { workflow, sha: commit, contained: "true" } })));
         const failed = ended.filter(({ outputs }) => !outputs.passed);
         if (failed.length) throw new Error(\`The release did not pass for \${commit}:\\n\${failed.map(({ outputs }) => outputs.feedback ?? outputs.summary).join("\\n\\n")}\`);
         return { outputs: { commit } };
@@ -305,6 +321,7 @@ const landing = (releases: Release[], commands: string[] | null) => `    land: {
     },`
     : ""
 }`;
+}
 
 // From the integration to a pull request, which is opened once the review and CI passed. Another round adds to the same one.
 const proposal = (title: string) => `    ci: {
@@ -381,7 +398,8 @@ ${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "parts" },
     },`;
 }
 
-function stepsCode(work: Stream[], { toDefaultBranch, releases, commands }: FlowOfPlan) {
+function stepsCode(work: Stream[], plan: FlowOfPlan) {
+  const { toDefaultBranch, releases, commands } = plan;
   const entry = (names: Record<string, string>, sometimes = false) => `    { names: ${quoted(names)}${sometimes ? ", sometimes: true" : ""} },`;
   const waves = wavesOf(work).flatMap((wave) => {
     const decided = wave.filter(({ owner_decides }) => owner_decides);
@@ -407,6 +425,7 @@ function stepsCode(work: Stream[], { toDefaultBranch, releases, commands }: Flow
                 entry({ "ci/checks": "Wait for CI" }),
                 entry({ "ci/newer": "Look for a newer commit" }, true),
                 entry({ "ci/checks-newer": "Wait for CI of a newer commit" }, true),
+                ...(laterOf(plan).length ? [entry({ "release/changed": "Look what the release has to bring" })] : []),
                 ...(releases.length ? [entry({ "release/wait": "Wait for the release" })] : []),
               ]
             : [
@@ -423,14 +442,21 @@ function stepsCode(work: Stream[], { toDefaultBranch, releases, commands }: Flow
 }
 
 // What the jobs after the integration read on GitHub.
-const landingCode = (releases: Release[]) => `
+const landingCode = ({ releases, afterCi }: FlowOfPlan) => `
 const PASSED = ["success", "neutral", "skipped"];
 // The jobs of the release. One of a matrix has its values after its name.
 const RELEASE = ${quoted(releases.flatMap(({ jobs }) => jobs))};
 const RELEASES = ${quoted(releases.map(({ workflow }) => workflow))};
 const isJob = (job, name) => \`\${name} \`.startsWith(\`\${job} \`);
 const isRelease = (name) => RELEASE.some((job) => isJob(job, name));
-`;
+${afterCi.length ? `// The workflows that only start once CI ended, so the wait for CI leaves them out.\nconst AFTER_CI = ${quoted(afterCi)};\n` : ""}${
+  laterOf({ releases, afterCi }).length
+    ? `// Those of them that follow the release. The flow only waits for one if the work is about it.
+const LATER = AFTER_CI.filter((workflow) => !RELEASES.includes(workflow));
+const wordsOf = (text) => \` \${text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(" ")} \`;
+`
+    : ""
+}`;
 
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
 // and whoever wants another flow edits it. The input plan says which plan it came from.
@@ -476,7 +502,7 @@ const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
 const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
 const worded = ({ id, criterion, evidence, ...rest }) => \`- \${[id, criterion, evidence ?? JSON.stringify(rest)].filter(Boolean).join(": ")}\`;
-${toDefaultBranch ? landingCode(releases) : ""}
+${toDefaultBranch ? landingCode(plan) : ""}
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
 async function work({ needs, thread, wait }, { title, access, uses, task, decision }) {
   const commits = carried(needs);
@@ -579,7 +605,7 @@ ${work.map((stream) => streamCode(spec, stream)).join("\n")}
 ${fixing(joined(work))}
 ${integration(spec.title, toDefaultBranch)}
 ${reviewing(spec.title, commands)}
-${toDefaultBranch ? landing(releases, commands) : proposal(spec.title)}
+${toDefaultBranch ? landing(plan, commands) : proposal(spec.title)}
 ${verification(spec.title, toDefaultBranch, releases, ofAnvil)}
 ${cleaning(toDefaultBranch)}
   },
