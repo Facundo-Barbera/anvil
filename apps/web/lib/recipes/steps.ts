@@ -6,7 +6,7 @@ import { choiceOf } from "@/lib/threads/choice";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
-export type StepState = "pending" | "starting" | "running" | "waiting" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
+export type StepState = "pending" | "starting" | "running" | "waiting" | "stuck" | "yours" | "bot" | "done" | "failed" | "canceled" | "skipped";
 
 type PullRequest = { url: string; number: number };
 
@@ -24,7 +24,7 @@ export type Step = {
   kind: StepKind | null;
   // The name of the model of a thread, null when it is not known.
   model: string | null;
-  // What came out of it, in one line.
+  // What came out of it, in one line. Of a step that is stuck, why.
   summary: string | null;
   state: StepState;
   startedAt: string | null;
@@ -242,7 +242,7 @@ function stateOf(record: JoinedRecord, open: boolean, failed: boolean, by: strin
   if (failed || record.state === "failed") return failed ? "failed" : open ? "failed" : "canceled";
   if (record.state === "done") return "done";
   if (!open) return "canceled";
-  if (record.kind === "wait") return !("ask" in record.options) ? "waiting" : answererOf(record.options, by) === "you" ? "yours" : "bot";
+  if (record.kind === "wait") return !("ask" in record.options) ? (record.stuck ? "stuck" : "waiting") : answererOf(record.options, by) === "you" ? "yours" : "bot";
   if (record.thread?.waiting_for === "approval") return "yours";
   return record.thread?.state === "queued" ? "starting" : "running";
 }
@@ -411,13 +411,14 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
         ? { choice: String(outputs.choice), note: text(outputs.note), by: nameOf(record.result.answered_by ?? "") }
         : null;
     const inRounds = roundsOf(own);
+    const state = stateOf(record, open, id === failedNode, by);
     return {
       id,
       ...madeBy(id, record),
       // What the last review said is only the result of a step that ended.
-      summary: summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
+      summary: state === "stuck" ? record.stuck : summaryOf(record, checks, answer) ?? (record.result ? (inRounds.feedbackSummary ?? null) : null),
       label: titleOf(recipe, id, among),
-      state: stateOf(record, open, id === failedNode, by),
+      state,
       ...timesOf(record),
       threadId: record.thread_id,
       planOf: open && record.thread?.waiting_for === "approval" ? record.thread_id : null,

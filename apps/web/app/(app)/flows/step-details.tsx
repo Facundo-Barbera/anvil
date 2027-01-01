@@ -124,8 +124,8 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
     ...(startedAt ? [{ label: "Started", value: <When at={startedAt} /> }, { label: endedAt ? "Took" : "Going for", value: <Elapsed from={startedAt} to={endedAt} /> }] : []),
     ...(cost ? [{ label: "Cost", value: `${usd(cost)} estimated` }] : []),
     ...(answer ? [{ label: "Answer", value: `“${answer.choice}”, given by ${answer.by}` }] : []),
-    // The answer and the failure are already said in full.
-    ...(step.summary && !answer && !(state === "failed" && failure) ? [{ label: "Result", value: step.summary }] : []),
+    // The answer, the failure and why it is stuck are already said in full.
+    ...(step.summary && !answer && state !== "stuck" && !(state === "failed" && failure) ? [{ label: "Result", value: step.summary }] : []),
     ...(commit ? [{ label: "Commit", value: commit }] : []),
     ...(answer?.note ? [{ label: "Note", value: <span className="whitespace-pre-wrap">{answer.note}</span> }] : []),
   ];
@@ -133,13 +133,19 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
     <>
       <div className="grid justify-items-start gap-2 pr-12">
         <h2 className="wrap-anywhere">{step.label}</h2>
-        <StatusBadge icon={icon} busy={busy} tone={state === "yours" ? "attention" : state === "failed" ? "problem" : "neutral"}>
+        <StatusBadge icon={icon} busy={busy} tone={state === "yours" || state === "stuck" ? "attention" : state === "failed" ? "problem" : "neutral"}>
           {word}
         </StatusBadge>
       </div>
       {state === "failed" && failure && (
         <Notice kind="error" title={`It failed at “${step.label}”`}>
           <p className="whitespace-pre-wrap">{failure.reason}</p>
+        </Notice>
+      )}
+      {state === "stuck" && (
+        <Notice kind="warning" title="GitHub has nothing on its way for this step">
+          <p>{step.summary}</p>
+          <p>anvil keeps looking, and the flow goes on by itself if that changes.</p>
         </Notice>
       )}
       {unused[state] && <p className="text-muted-foreground">{unused[state]}</p>}

@@ -70,7 +70,7 @@ function LinkedRun({ plan }: { plan: ListedPlan }) {
       </AppLink>
     );
   }
-  const { word } = runLook(known ?? { state: plan.run_state, asks: [], plans: [] });
+  const { word } = runLook(known ?? { state: plan.run_state, asks: [], plans: [], stuck: false });
   const title = known?.title ?? shortTitle(plan.run_title ?? "Flow");
   return (
     <span className="grid gap-0.5 phone:flex phone:flex-wrap phone:items-center phone:gap-x-2">

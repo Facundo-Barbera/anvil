@@ -56,6 +56,8 @@ export type RecipeRecord = StoredRecord & {
   kind: "thread" | "step" | "wait";
   thread_id: string | null;
   options: ShownWait;
+  // Why a wait for GitHub cannot end as GitHub is now, in words. Null while it can.
+  stuck: string | null;
   created_at: string;
   settled_at: string | null;
 };
@@ -108,7 +110,7 @@ export async function listedRecordsOf(runIds: string[]) {
   const records = () => adminClient().from("recipe_records");
   const [all, asked] = await Promise.all([
     records()
-      .select("run_id, job, name, kind, state, thread_id, error, created_at, settled_at, answered_by:result->>answered_by")
+      .select("run_id, job, name, kind, state, thread_id, error, stuck, created_at, settled_at, answered_by:result->>answered_by")
       .in("run_id", runIds)
       .order("created_at")
       .returns<(Omit<RecipeRecord, "options" | "result"> & { answered_by: string | null })[]>(),

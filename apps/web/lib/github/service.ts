@@ -1,5 +1,5 @@
 import type { ThreadState } from "@/lib/threads/types";
-import type { Published, RepositoryGrant } from "@anvil/protocol";
+import type { Published, RepositoryErrorCode, RepositoryGrant } from "@anvil/protocol";
 import { gitHubProxy, isUnavailable, RepositoryError } from "@anvil/protocol";
 import { ORIGIN, threadUrl } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
@@ -23,10 +23,13 @@ export type DeliveryResult =
 type Change = { branch: string; commit: string; endedAt: string };
 type PullRequest = { state: "open" | "closed"; closed_at: string | null; head: { sha: string } };
 
+// What is not there is an answer of GitHub, which a wait tells from a read that did not work.
+const ANSWERS: Partial<Record<number, RepositoryErrorCode>> = { 404: "not_found", 422: "invalid_input" };
+
 // Why a read of GitHub gave nothing. A limit says so in its text, with the status of a refusal.
 export async function notRead(response: Response, path: string) {
   const { status, headers } = response;
-  const code = isUnavailable({ status, headers, message: await response.text() }) ? "unavailable" : "internal";
+  const code = isUnavailable({ status, headers, message: await response.text() }) ? "unavailable" : (ANSWERS[status] ?? "internal");
   return new RepositoryError(code, `GitHub answered ${status} for ${path}`);
 }
 
