@@ -298,29 +298,24 @@ async function pass(run: RecipeRun, repositories: RepositoryAccess | null) {
   }
 }
 
-// With a repository, only what is waited for in it.
-async function lookForEvents(repositories: RepositoryAccess | null, repository?: string) {
+// With a repository, all that is waited for in it, and otherwise what was not looked at for long enough.
+async function lookForEvents(repositories: RepositoryAccess | null, repository?: string, event?: string) {
   const { data, error } = await adminClient()
-    .from("recipe_records")
-    .select("*, run:recipe_runs!inner(*)")
-    .eq("kind", "wait")
-    .eq("state", "pending")
-    .not("options->>event", "is", null)
-    .in("run.state", ["queued", "running", "waiting"])
-    .returns<(RecipeRecord & { run: RecipeRun })[]>();
+    .rpc("take_event_waits", { p_repository: repository ?? null, p_event: event ?? null })
+    .select("*, run:recipe_runs!inner(*)");
   if (error) throw new Error(`Loading the events to look for failed: ${error.code}`);
   await Promise.all(
-    data.map(async ({ run, job, name, options, stuck }) => {
+    (data as unknown as (RecipeRecord & { run: RecipeRun })[]).map(async ({ run, job, name, options }) => {
       if (!("event" in options)) return;
       const at = { p_run_id: run.id, p_job: job, p_name: name };
       try {
         const project = await projectOf(run);
-        if (repository && project.repository?.toLowerCase() !== repository.toLowerCase()) return;
+        const from = new Date().toISOString();
         const seen = await events[options.event]!.look(gitHubFor(run, project, repositories, {}), options.match);
         if ("outputs" in seen) {
           await call("settle_recipe_wait", { ...at, p_result: { outputs: seen.outputs, artifacts: [], answered_by: options.event } });
-        } else if (seen.stuck !== stuck) {
-          await call("mark_recipe_wait", { ...at, p_stuck: seen.stuck });
+        } else {
+          await call("mark_recipe_wait", { ...at, p_stuck: seen.stuck, p_looked_at: from });
         }
       } catch (error) {
         console.error("An event could not be read", run.id, reasonOf(error));
@@ -344,12 +339,12 @@ async function release(run: RecipeRun, until: string, reason: string) {
   }
 }
 
-// Goes on with every run that can. repository is the one that something happened in, if that is known.
-export async function advanceRecipes(repository?: string) {
+// Goes on with every run that can. repository is the one that something happened in, if that is known, and event what.
+export async function advanceRecipes(repository?: string, event?: string) {
   const connected = connection();
   if (!connected) return;
   // What is waited for is looked for again the next time, and the runs that can go on do not depend on it.
-  await lookForEvents(connected.repositories, repository).catch((error) => console.error("The events could not be looked for", reasonOf(error)));
+  await lookForEvents(connected.repositories, repository, event).catch((error) => console.error("The events could not be looked for", reasonOf(error)));
   // Each run that could not go on is due again, but for whoever asks next.
   const stopped: string[] = [];
   for (;;) {

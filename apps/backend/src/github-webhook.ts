@@ -33,6 +33,6 @@ export async function onGitHub(request: Request) {
   const repository = isRecord(payload.repository) ? payload.repository.full_name : null;
   const event = request.headers.get("x-github-event") ?? "";
   const isOver = !COMPLETED.includes(event) || payload.action === "completed";
-  if (EVENTS.includes(event) && isOver && typeof repository === "string") wake({ kind: "recipes", repository });
+  if (EVENTS.includes(event) && isOver && typeof repository === "string") wake({ kind: "recipes", repository, event });
   return answer({ ok: true });
 }

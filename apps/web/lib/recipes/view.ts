@@ -5,7 +5,7 @@ import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
-import { threadCosts } from "@/lib/machines/cost";
+import { threadCosts } from "@/lib/machines/thread-costs";
 import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
 import { adminClient } from "@anvil/server/supabase/admin";

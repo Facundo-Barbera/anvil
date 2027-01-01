@@ -17,8 +17,8 @@
   What goes on without a page is in apps/backend, and web only wakes it
   with wake of packages/server. What asks all the time asks a database
   function with askDatabase of packages/protocol
-- apps/backend: the function on AWS for MCP, machines, the GitHub proxy,
-  webhooks of GitHub and the flows. apps/web sends the public addresses on
+- apps/backend: the two functions on AWS: one answers MCP, machines, the
+  GitHub proxy and webhooks of GitHub, and the other does the flows. apps/web sends the public addresses on
 - packages/server: what web and backend share, anything that reads Supabase
 - apps/worker: what runs on a machine
 - apps/publisher: the only code that writes to GitHub

@@ -17,7 +17,7 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | Folder | What it is |
 | --- | --- |
 | `apps/web` | The website, on Vercel |
-| `apps/backend` | The Lambda for the MCP server, the API of machines, the GitHub proxy, the webhooks and the flows |
+| `apps/backend` | The two Lambdas for the MCP server, the API of machines and the GitHub proxy, and for the flows and the webhooks |
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
@@ -88,7 +88,7 @@ Only the `machines` Lambda starts, stops and destroys machines; web and the work
 
 Notices only inform. They disappear by themselves when the thread moves on or its machine is gone, and go once by email, through Resend, to the address that the owner of the thread wrote in Settings, or to nobody without one. Set `RESEND_API_KEY` and `ANVIL_EMAIL_FROM`, a sender on a domain verified in Resend, such as `anvil <anvil@example.com>`. Without them the notices only show in anvil. Threads made by tests are marked with `threads.is_test` and are never emailed. The mark comes from who made the thread, the bot of Verify or a [test person](docs/e2e.md), and never from its title. `notices.recipient` says whom each notice was for.
 
-`GET /api/machines` lists the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
+`/machines` asks the database every 15 seconds (`machines_as_me`) for the machines with their time on, estimated cost and current step, the notices, and the estimated cost of the machines created this month. `POST /api/machines` takes `stop`, `delete`, `desktop` and `watch`. Both show and change only the machines of whoever is signed in.
 
 `delete` destroys a machine and its disk, only when it is stopped and its saves failed 3 times (`can_delete`). The request is written to the audit log first.
 

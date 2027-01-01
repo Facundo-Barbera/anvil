@@ -1,7 +1,5 @@
-import "server-only";
 import { z } from "zod";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
-import { adminClient } from "@anvil/server/supabase/admin";
 import { environmentCost, serverCost, type ServerHours } from "./cost";
 import type { Loss } from "./losses";
 
@@ -118,32 +116,26 @@ const prices = {
 
 const startOf = (month: string, later = 0) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + later, 1));
 
-// The machines of a month, one page of them, and what the month cost. All of it is one question to the database.
-export async function machineReport(ownerId: string, asked: z.output<typeof machineView>) {
+type Answer = Report & { environments: { builds: number; hours: number }; servers: ServerHours };
+type Ask = (name: string, args: Record<string, unknown>) => Promise<Answer | null>;
+
+// The machines of a month, one page of them, and what the month cost. All of it is one question to the database, with the
+// session of who asks: the website does it for the page, and then the page by itself. Null when there is no answer.
+export async function machineReport(ask: Ask, asked: z.output<typeof machineView>) {
   const at = Date.now();
   const month = asked.month ?? new Date(at).toISOString().slice(0, 7);
   const [from, to] = [startOf(month), startOf(month, 1)];
   const { state, order, by, account, search, sort, page, size } = asked;
-  const span = { p_owner: ownerId, p_from: from.toISOString(), p_to: to.toISOString() };
-  // As reads, so that they are asked again when the connection broke.
-  const building = adminClient().rpc("environment_hours", span, { get: true }).single<{ builds: number; hours: number }>();
-  const serving = adminClient().rpc("dev_server_hours", span, { get: true }).single<ServerHours>();
-  const reading = adminClient().rpc(
-    "machines_of_month",
-    {
-      ...span,
-      p_prices: JSON.stringify(prices),
-      p_view: JSON.stringify({ by, account, search, sort, page, size, states: states[state], down: order === "down" }),
-    },
-    { get: true },
-  );
-  const [{ data, error }, built, served] = await Promise.all([reading, building, serving]);
-  if (error) throw new Error(`Machines could not be loaded: ${error.code}`);
-  if (built.error) throw new Error(`The images of environments could not be loaded: ${built.error.code}`);
-  if (served.error) throw new Error(`The dev servers could not be loaded: ${served.error.code}`);
+  const answer = await ask("machines_as_me", {
+    p_from: from.toISOString(),
+    p_to: to.toISOString(),
+    p_prices: prices,
+    p_view: { by, account, search, sort, page, size, states: states[state], down: order === "down" },
+  });
+  if (!answer) return null;
   const elapsed = Math.min(1, (at - from.getTime()) / (to.getTime() - from.getTime()));
-  const environments = { ...built.data, usd: environmentCost(built.data.hours) };
-  return { ...(data as Report), environments, servers: { ...served.data, usd: serverCost(served.data) }, month, at, elapsed };
+  const environments = { ...answer.environments, usd: environmentCost(answer.environments.hours) };
+  return { ...answer, environments, servers: { ...answer.servers, usd: serverCost(answer.servers) }, month, at, elapsed };
 }
 
-export type Snapshot = Awaited<ReturnType<typeof machineReport>>;
+export type Snapshot = NonNullable<Awaited<ReturnType<typeof machineReport>>>;

@@ -1,6 +1,6 @@
 # anvil infrastructure
 
-The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `anvil-backend` and `machines` Lambdas and a $40 monthly budget alert.
+The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the `anvil-backend`, `anvil-flows` and `machines` Lambdas and a $40 monthly budget alert.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 
@@ -22,10 +22,17 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 ## The backend
 
-`anvil-backend` is the Lambda of `apps/backend`: MCP, what workers and dev servers ask, the GitHub proxy, the webhook of GitHub, and the flows, threads and webhooks that go on. It runs only when something calls it, on ARM with 1 GB, and has the app role, like the website.
+`apps/backend` is one bundle with two Lambdas. Both run only when something calls them, on ARM with 1 GB, and have the app role, like the website.
 
-- **Who calls it:** everybody over its own address, where each route asks who it is, and only `machines`, the website and the release directly (`BackendRequest` in `packages/protocol`). The addresses on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
-- **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. The website only sends a `wake`, which AWS takes without an answer. A call that fails is not repeated: the next minute does it.
+| Lambda | What it does | Who calls it |
+| --- | --- | --- |
+| `anvil-backend` (`index.ts`) | Answers: MCP, what workers and dev servers ask, the GitHub proxy and the webhook of GitHub | Everybody over its own address, where each route asks who it is. Directly, only `machines` and the release (`BackendRequest` in `packages/protocol`) |
+| `anvil-flows` (`flows.ts`) | Goes on by itself: the flows, the threads that wait for a machine, the webhooks of bots, and the ticks of `machines` | `anvil-backend`, `machines` and the website, directly (`FlowsRequest`). It has no address |
+
+- **Why two:** an instance takes one call at a time. What goes on by itself can take seconds or minutes, and whoever asked something in that time found no instance and waited over a second for a new one.
+- **Kept warm:** AWS takes an instance away after about 5 to 7 minutes without a call. So `machines` calls `anvil-backend` every minute with `warm`, which reads its settings again and ends. It costs about $0.02 a month. Calls that arrive together can still start new instances, and so does every release.
+- **Addresses:** those on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
+- **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. For a flow, a thread or a webhook it only sends a `wake` to `anvil-flows`, which AWS takes without an answer. A call that fails is not repeated: the next minute does it.
 - **Large answers:** AWS ends an answer at 200 MB and sends all but its first 6 MB slowly. What the GitHub proxy reads over 5 MB therefore goes to `passing/`, and the relay of the worker reads it there with a signed link.
 - **Settings:** see [deploy.md](../docs/deploy.md#the-settings-of-the-backend).
 

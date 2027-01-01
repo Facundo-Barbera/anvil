@@ -156,7 +156,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). To see in a private repository that a required status of a commit failed, `github.checks` with `pull` also needs Commit statuses (read), which anvil does not ask for: there it waits until GitHub no longer holds the pull request back. `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
 
-anvil looks when GitHub says that something happened, and once a minute in any case. For the first, add a webhook to the repository or to the GitHub App:
+anvil looks when GitHub says that something happened, once more at the next minute, and otherwise every 10 minutes. Where GitHub says nothing it looks once a minute: a wait for `github.checks` needs a Check suite of the last day, `github.workflow_run` a Workflow run and `github.deployment` a Deployment status (`github_webhooks` and `private.event_waits` in the database). A wait with `pull` is looked at every minute in any case, because a review has no webhook here. To have anvil told, add a webhook to the repository or to the GitHub App:
 
 1. The address is `https://anvil.bixku.dev/api/webhooks/github`, and the content type is `application/json`.
 2. The events are Check suites, Check runs, Workflow runs, Deployment statuses and Pushes.

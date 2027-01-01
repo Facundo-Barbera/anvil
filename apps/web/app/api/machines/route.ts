@@ -8,7 +8,6 @@ import {
   stopMachine,
   watchDesktop,
 } from "@/lib/machines/owner";
-import { machineReport, machineView } from "@/lib/machines/report";
 import { requireAccess, type Owner } from "@/lib/session";
 
 export const maxDuration = 60;
@@ -39,13 +38,6 @@ async function perform(owner: Owner, input: z.output<typeof request>) {
     case "watch":
       return { ok: true, open: await watchDesktop(owner.id, input.thread_id, input.control) };
   }
-}
-
-export async function GET(incoming: Request) {
-  const owner = await requireAccess("passkey");
-  const view = machineView.safeParse(Object.fromEntries(new URL(incoming.url).searchParams));
-  if (!view.success) return answer({ code: "invalid_input", message: z.prettifyError(view.error) }, 400);
-  return answer(await machineReport(owner.id, view.data));
 }
 
 export async function POST(incoming: Request) {

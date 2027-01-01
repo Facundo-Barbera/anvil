@@ -1,0 +1,26 @@
+import type { Writable } from "node:stream";
+import type { FlowsRequest } from "@anvil/protocol";
+import { finishLater, hostOnAws } from "@anvil/server/later";
+import { streamifyResponse } from "./http";
+import { settle } from "./settings";
+import { onTick } from "./tick";
+import { onWake } from "./wake";
+
+hostOnAws(onWake);
+
+async function onCall(request: FlowsRequest) {
+  await settle();
+  if ("tick" in request) return onTick(request.tick);
+  await onWake(request.wake);
+  return { ok: true };
+}
+
+// What goes on by itself: the flows, the threads that wait for a machine, the webhooks and the job of every minute. It has
+// no address. It streams so that the machines function has its answer before what goes on after it.
+export const handler = streamifyResponse(async (event: FlowsRequest, stream: Writable) => {
+  try {
+    stream.end(JSON.stringify(await onCall(event)));
+  } finally {
+    await finishLater();
+  }
+});

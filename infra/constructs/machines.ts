@@ -9,7 +9,7 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { backendName, computeTypes, machineTags, templateResultKey } from "@anvil/protocol";
+import { backendName, computeTypes, flowsName, machineTags, templateResultKey } from "@anvil/protocol";
 import type { DevServers } from "./dev-servers";
 import { createWorkerTemplate } from "./worker-template";
 
@@ -194,7 +194,9 @@ export class Machines extends Construct {
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
       new PolicyStatement({
         actions: ["lambda:InvokeFunction"],
-        resources: [Stack.of(this).formatArn({ service: "lambda", resource: "function", resourceName: backendName, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+        resources: [backendName, flowsName].map((resourceName) =>
+          Stack.of(this).formatArn({ service: "lambda", resource: "function", resourceName, arnFormat: ArnFormat.COLON_RESOURCE_NAME }),
+        ),
       }),
     ];
     for (const statement of statements) this.handler.addToRolePolicy(statement);

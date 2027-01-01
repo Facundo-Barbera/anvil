@@ -1,8 +1,10 @@
 import type { Tick } from "./machines.js";
 
-// The function of AWS that does the work of anvil that no page waits for. Its name is fixed, because it and the machines
-// function know each other.
+// The two functions of AWS that do the work of anvil that no page waits for. backend answers everybody over its address, and
+// flows does what goes on by itself, so that no call has to wait for an instance that is busy with that. Their names are
+// fixed, because they and the machines function know each other.
 export const backendName = "anvil-backend";
+export const flowsName = "anvil-flows";
 
 // What only the website knows, as one SecureString of Parameter Store. See settings.ts of packages/server.
 export const backendSettings = "/anvil/backend-settings";
@@ -10,8 +12,8 @@ export const settingsPath = "/api/internal/settings";
 
 export type Wake =
   // Every flow that can go on, then the threads that wait for a machine and the webhooks that are due. repository is the one
-  // that something happened in, if that is known.
-  | { kind: "recipes"; repository?: string }
+  // that something happened in, if that is known, and event what GitHub called it.
+  | { kind: "recipes"; repository?: string; event?: string }
   | { kind: "threads" }
   | { kind: "webhooks" }
   // What a run that is over sent to CI.
@@ -21,5 +23,7 @@ export type Wake =
 // published.
 export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEASE_URL: string; ANVIL_WORKER_RELEASE_SHA256: string } };
 
-// Whoever may call the function directly. Everybody else comes over its address, and every route there asks who it is.
-export type BackendRequest = { wake: Wake } | { tick: Tick } | { release: ReleaseSettings };
+// Whoever may call backend directly. Everybody else comes over its address, and every route there asks who it is. The
+// machines function calls it every minute with warm, so that AWS keeps an instance ready.
+export type BackendRequest = { release: ReleaseSettings } | { warm: true };
+export type FlowsRequest = { wake: Wake } | { tick: Tick };

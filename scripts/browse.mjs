@@ -1007,8 +1007,22 @@ async function photograph(first) {
   await phone.context().close();
 }
 
+// Those that wait for room would be tried again every minute for as long as they are there. Also the ones of a check that
+// was stopped before it came here.
+async function cancelWaiting() {
+  const waiting = (await query(
+    "select id from public.threads where state = 'queued' and prompt like 'Browser check %' and owner_id = (select id from auth.users where email = :'e2e');",
+    { e2e: E2E },
+  )).split("\n").filter(Boolean);
+  for (const id of waiting) {
+    const { status } = await fetch(`${SITE}/api/threads/${id}`, { method: "POST", headers, body: JSON.stringify({ action: "cancel", reason: "The check ended" }) });
+    console.log(`Cancel ${id}: ${status}`);
+  }
+}
+
 // Threads are never deleted. Stopping ends the work, and anvil destroys the machine of an ended thread by itself.
 async function cleanUp() {
+  await cancelWaiting();
   await query(
     "update public.threads set keeps_machine = false where keeps_machine and prompt like :'words' || '%' and owner_id = (select id from auth.users where email = :'e2e');",
     { e2e: E2E, words: `Browser check ${nonce}` },

@@ -6,7 +6,7 @@ import { build } from "esbuild";
 
 rmSync("dist", { recursive: true, force: true });
 await build({
-  entryPoints: ["src/index.ts"],
+  entryPoints: ["src/index.ts", "src/flows.ts"],
   outdir: "dist",
   outExtension: { ".js": ".mjs" },
   bundle: true,

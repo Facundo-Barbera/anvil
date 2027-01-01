@@ -1,16 +1,14 @@
 import type { Writable } from "node:stream";
 import type { BackendRequest } from "@anvil/protocol";
 import { gitHubClient } from "@anvil/server/github/client";
-import { finishLater, hostBackend } from "@anvil/server/later";
+import { finishLater, hostOnAws } from "@anvil/server/later";
 import { onGitHub } from "./github-webhook";
 import { requestOf, send, streamifyResponse, type HttpEvent } from "./http";
 import { onMcp } from "./mcp";
-import { onRelease, settle } from "./settings";
-import { onTick } from "./tick";
-import { onWake } from "./wake";
+import { onRelease, settle, takeThem } from "./settings";
 import { onProxy, onServer, onWorker } from "./worker";
 
-hostBackend(onWake);
+hostOnAws();
 
 // Whether people can sign in with GitHub. Vercel keeps it for a minute, for everybody. Verify also has webhooks sent here,
 // because it takes any request.
@@ -44,14 +42,11 @@ async function answered(event: HttpEvent) {
 
 async function onCall(request: BackendRequest) {
   if ("release" in request) await onRelease(request.release);
-  else await settle();
-  if ("tick" in request) return onTick(request.tick);
-  if ("wake" in request) await onWake(request.wake);
+  else await takeThem();
   return { ok: true };
 }
 
-// One function for everything, so that what goes on for one request finds it warm for the next. What goes on after an
-// answer does so here, before the function ends.
+// What goes on after an answer does so here, before the function ends. What may take long is for flows.ts.
 export const handler = streamifyResponse(async (event: HttpEvent | BackendRequest, stream: Writable) => {
   try {
     if ("requestContext" in event) await send(await answered(event), stream);

@@ -55,7 +55,8 @@
     },
     "apps/backend": {
       "entry": [
-        "src/index.ts"
+        "src/index.ts",
+        "src/flows.ts"
       ],
       "ignoreDependencies": [
         "@jitl/quickjs-wasmfile-release-sync"

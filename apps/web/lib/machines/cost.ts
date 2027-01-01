@@ -1,6 +1,4 @@
-import "server-only";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, serverDiskGiB, serverMemoryGiB, type RunsOn } from "@anvil/protocol";
-import { adminClient } from "@anvil/server/supabase/admin";
 
 export type CostRow = {
   runs_on: string;
@@ -29,15 +27,5 @@ export const serverCost = ({ hours, cpu_hours, build_hours }: ServerHours) =>
   cpu_hours * (fargateHourlyUsd.cpu + serverMemoryGiB(1) * fargateHourlyUsd.memoryGiB) +
   hours * (addressHourlyUsd + (serverDiskGiB * diskGiBMonthUsd) / MONTH_HOURS) +
   environmentCost(build_hours);
-
-export async function threadCosts(threadIds: string[]) {
-  const { data, error } = await adminClient()
-    .from("machines")
-    .select(`thread_id, ${COST_COLUMNS}`)
-    .in("thread_id", threadIds)
-    .returns<(CostRow & { thread_id: string })[]>();
-  if (error) throw new Error(`The cost could not be loaded: ${error.code}`);
-  return (threadId: string) => totalCost(data.filter((row) => row.thread_id === threadId));
-}
 
 export const totalCost = (machines: CostRow[]) => machines.reduce((total, row) => total + costOf(row), 0);
