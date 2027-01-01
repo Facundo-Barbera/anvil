@@ -6,7 +6,8 @@ import type { RecipeEvent, Result } from "./engine.js";
 import type { Action, GateResult, MachineCode, OnFail, Outputs, Permissions, RecipeInput, ThreadOptions, ToolCall, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
-type Tools = { github: GitHub; now: number; random: number };
+// pullRequest is not for scripts.
+type Tools = { github: Omit<GitHub, "pullRequest">; now: number; random: number };
 type StepCode = ((tools: Tools) => Promise<{ outputs: Outputs }> | { outputs: Outputs }) | MachineCode;
 type Verbs = {
   thread(name: string, options: ThreadOptions): Promise<Result>;
@@ -273,7 +274,7 @@ async function automate(name: string, job: Job, given: Given, { step, wait, tool
       const commit = commitFrom("commit");
       const { outputs } = await step(lands ? "land" : "merge", async ({ github }) => {
         const branch = said("branch") ?? (await github.defaultBranch());
-        // If the branch moved or conflicts, anvil brings the commit up to date in this step and says which one landed. See land.ts.
+        // If the branch moved, anvil brings both together in this step, checks that, and says which commit landed. See land.ts.
         const landed = await github.change({ kind: lands ? "forward-branch" : "merge-into-branch", branch, commit });
         if (landed.refused) return { outputs: { branch, commit, passed: false, feedback: `${branch} did not take the commit: ${landed.refused}` } };
         return { outputs: { branch, commit: landed.commit, passed: true } };
@@ -340,7 +341,7 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
         const at = { job, name };
         const { result, now, random } = (await verb("step", name, {})) as unknown as { result?: Result; now: number; random: number };
         if (result) return result;
-        const github: GitHub = {
+        const github: Tools["github"] = {
           read: (argument) => ask({ kind: "github", ...at, method: "read", argument }),
           defaultBranch: () => ask({ kind: "github", ...at, method: "defaultBranch" }) as Promise<string>,
           change: (argument) => ask({ kind: "github", ...at, method: "change", argument }) as ReturnType<GitHub["change"]>,
@@ -523,7 +524,7 @@ export function base64(text: string) {
   return encoded.slice(0, encoded.length - missing) + "=".repeat(missing);
 }
 
-const headOf = async (github: GitHub, branch: string) => ((await github.read(`git/ref/heads/${branch}`)) as { object: { sha: string } }).object.sha;
+const headOf = async (github: Tools["github"], branch: string) => ((await github.read(`git/ref/heads/${branch}`)) as { object: { sha: string } }).object.sha;
 
 export async function openPr({ step }: Pick<Verbs, "step">, { branch, base, title, body }: { branch: string; base?: string; title: string; body: string }) {
   return step("open-pr", async ({ github }) => {
@@ -546,7 +547,7 @@ export async function mergePr({ step }: Pick<Verbs, "step">, { pr, commit }: { p
 export async function pushMain({ step }: Pick<Verbs, "step">, { commit }: { commit: string }) {
   return step("push-main", async ({ github }) => {
     const branch = await github.defaultBranch();
-    // If the branch moved, anvil brings the commit up to date in this step and says which one landed. See land.ts.
+    // If the branch moved, anvil brings both together in this step, checks that, and says which commit landed. See land.ts.
     const landed = await github.change({ kind: "forward-branch", branch, commit });
     if (landed.refused) throw new Error(`${branch} did not take the commit: ${landed.refused}`);
     return { outputs: { branch, commit: landed.commit } };
@@ -554,7 +555,7 @@ export async function pushMain({ step }: Pick<Verbs, "step">, { commit }: { comm
 }
 
 // CI of most projects runs on pull requests, so what has to be checked gets one of its own. Deleting the branch closes it.
-async function stageCommit(github: GitHub, { commit, base }: { commit: string; base: string }) {
+async function stageCommit(github: Tools["github"], { commit, base }: { commit: string; base: string }) {
   const branch = `anvil-staging/${short(commit)}`;
   await github.change({ kind: "create-branch", branch, commit });
   const { pullRequestUrl } = await github.change({
@@ -591,7 +592,7 @@ type Entry = { branch: string; commit: string };
 // The queue is a list of branches in the repository, one for each commit, in the order they arrived.
 const queueOf = (target: string) => `anvil-queue/${target}/`;
 
-async function queued(github: GitHub, target: string): Promise<Entry[]> {
+async function queued(github: Tools["github"], target: string): Promise<Entry[]> {
   const refs = (await github.read(`git/matching-refs/heads/${queueOf(target)}`)) as { ref: string; object: { sha: string } }[];
   return refs
     .map((entry) => ({ branch: entry.ref.replace("refs/heads/", ""), commit: entry.object.sha }))
@@ -617,7 +618,7 @@ type Stage = {
   rejected: (Entry & { reason: string })[];
 };
 
-async function stageGroup(github: GitHub, given: string | undefined, size: number): Promise<Stage> {
+async function stageGroup(github: Tools["github"], given: string | undefined, size: number): Promise<Stage> {
   const target = given ?? (await github.defaultBranch());
   const nothing: Stage = { target, commit: null, staging: null, group: [], rejected: [] };
   const entries = (await queued(github, target)).slice(0, size);

@@ -174,7 +174,7 @@ jobs: {
 | `anvil/command` | `run`, `runsOn`, `setup`, `artifacts` | Runs commands on a machine of their own, which has the repository at its default branch | `run` |
 | `anvil/wait-ci` | `sha`, `workflow`, `branch` | Waits for `github.checks`, or for one workflow | `ci` |
 | `anvil/wait-release` | `sha`, `workflow` ("Release") | Waits for that workflow, also in a newer commit that contains this one | `release` |
-| `anvil/land` | `commit`, `branch` | Moves the branch to the commit, and brings it up to date first [if the branch moved](#when-the-branch-moved) | `land` |
+| `anvil/land` | `commit`, `branch` | Moves the branch to the commit. [If the branch moved](#when-the-branch-moved), it brings both together and checks that first | `land` |
 | `anvil/merge` | `commit`, `branch` | The same, always with a merge commit | `merge` |
 | `anvil/deploy` | `workflow` or `environment`, `sha` | Waits for a workflow that deploys, or for `github.deployment` | `deploy` |
 | `anvil/wait-event` | `event`, `match` | Waits for any [event](#events) | `event` |
@@ -235,14 +235,30 @@ A round stalls when it finds the same as any earlier round of that gate. Upper c
 
 ### When the branch moved
 
-`pushMain` moves the default branch to a commit. If the branch moved meanwhile, the run brings the commit up to date by itself, without a new approval, and with the permissions the push already needs:
+The default branch can move between the approval of a commit and its landing. The step that lands then brings both together by itself and checks the result before it gets there, without a new approval and with the permissions the landing already needs:
 
-1. The publisher merges the commit into the default branch: one merge commit on top of its newest head, with both.
-2. On a conflict a thread with access write merges it on its own branch, keeps what both sides meant, runs the checks of the project and commits. The run shows it as `<step>-resolve-<round>`, such as `push-main-resolve-1`.
-3. The branch moves to that commit, or it starts again from 1 if the branch moved meanwhile. There is no limit on rounds.
+1. The publisher merges the commit with the newest head on a branch of its own, `anvil-land/<head>-<commit>`. The default branch does not change yet.
+2. A machine checks the result, without an agent: it installs the dependencies and runs those of the scripts `check`, `typecheck`, `lint` and `build` that the `package.json` at the root has.
+3. The branch moves to exactly the commit that passed. GitHub only does this while nobody moved the branch again. If somebody did, it starts again from 1.
 
-The outputs of `pushMain` name the commit that landed. A stored version with older helpers lands the same way, but still names the commit it was given, which the branch contains. The merge commit is not checked by CI before it lands: a flow that needs that uses `mergeQueue`, which checks exactly what it moves the branch to.
+A thread with access write goes on with a conflict and with a result that does not pass. It merges the commit on its own branch, keeps what both sides meant, runs the checks and commits, and its commit starts again from 1. If a check fails for another reason, such as one that also fails on the default branch alone, it commits nothing and the run fails with what it says. A project without any of those scripts has no checks that run without an agent, so there a thread also does a merge without a conflict, and the branch moves to its commit if it did not move meanwhile.
 
-This is in `packages/recipes/src/land.ts`, which the server runs for every `forward-branch` of a step named `push-main`, and for `anvil/land` and `anvil/merge` in any round. A forward that GitHub refuses for another reason still fails the run. A step with another name gets `refused` and decides itself, as `mergeQueue` and the flows of plans do.
+There is no limit on rounds. Each has its number in the records of the run, next to the step that lands:
+
+| Record | What it is |
+| --- | --- |
+| `<step>-combine-<round>` | The merge, or that it conflicts |
+| `<step>-recheck-<round>` | The machine that checks it |
+| `<step>-resolve-<round>` | The thread |
+
+No server waits for them: the run goes on when the machine or the thread ends, as with any other step. `relaunch_step` starts the landing again without these records. The branches are deleted when it ends.
+
+This is in `packages/recipes/src/land.ts`. The server runs it for what a step does, whatever its name is and whatever helpers its version was saved with, so it also works for stored versions and for a step that a bot wrote itself:
+
+- every `forward-branch`, as in `pushMain`, `anvil/land`, `mergeQueue` and the flows of plans
+- every `merge-pull-request`, as in `mergePr`. GitHub merges the pull request itself, right after anvil saw that its base is still where it was checked. One that a thread had to solve lands as the commit of the thread, which closes it as merged
+- `merge-into-branch` in `anvil/merge`, and in any step if it is for the default branch
+
+So `refused` no longer says that the branch moved or that it conflicts there, and a landing that GitHub refuses for another reason still fails the run. The outputs name the commit that landed. A version with older helpers can still name the commit it was given, which the branch contains.
 
 `Verify` runs each version of the recipes it knows once in production, until it passes, once over MCP and, for some of them, once on the screen. See `scripts/verify-recipes.mjs` and `scripts/browse-flows.mjs`.
