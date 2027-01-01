@@ -33,6 +33,7 @@ const [run, work] = await Promise.all([
     union all select 'threads', state, count(*), max(updated_at)::text from public.threads where state in ('queued','running') group by 2
     union all select 'machines', state, count(*), max(seen_at)::text from public.machines where state in ('starting','running') group by 2
     union all select 'webhooks of the last hour', delivery, count(*), max(occurred_at)::text from public.webhook_outbox where occurred_at > now() - interval '1 hour' group by 2
+    union all select 'queued, rehearses ' || coalesce(rehearsed_aws_error, 'nothing'), case when is_test then 'test' else 'real' end, count(*), min(created_at)::text from public.threads where state = 'queued' group by 1, 2
     union all select 'now', '', 0, now()::text;`),
 ]);
 console.log(`run_37e7: ${run}\n${work}`);

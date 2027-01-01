@@ -382,11 +382,11 @@ jobs:
       - name: 5. Settings of the backend
         if: needs.plan.outputs.web == 'true'
         run: |
-          failed="$(aws lambda invoke --function-name anvil-backend --cli-binary-format raw-in-base64-out \
-            --payload '{"settings":"renew"}' --query FunctionError --output text "$RUNNER_TEMP/backend.json")"
-          if [ "$failed" != None ]; then
-            echo "::error::The backend did not take its settings"
-            jq -r '.errorMessage // empty' "$RUNNER_TEMP/backend.json"
+          # An error leaves no answer, because this function streams what it says.
+          aws lambda invoke --function-name anvil-backend --cli-binary-format raw-in-base64-out \
+            --payload '{"settings":"renew"}' "$RUNNER_TEMP/backend.json" > /dev/null
+          if ! jq -e '.ok == true' "$RUNNER_TEMP/backend.json" > /dev/null; then
+            echo "::error::The backend did not take its settings. Its log in AWS says why"
             exit 1
           fi
       - name: Tag the release

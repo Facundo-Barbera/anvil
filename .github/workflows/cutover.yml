@@ -78,9 +78,11 @@ jobs:
                 --period 1800 --statistics Sum Maximum --query 'Datapoints[].[Sum,Maximum]' --output text | tr '\n' ' ')"
             done
             group="$(aws lambda get-function-configuration --function-name "$function" --query LoggingConfig.LogGroup --output text)"
+            echo "no room, by minute: $(aws logs filter-log-events --log-group-name "$group" --start-time "$(date -d '-40 minutes' +%s000)" --filter-pattern InsufficientInstanceCapacity \
+              --query 'events[].timestamp' --output text | tr '\t' '\n' | grep . | cut -c1-10 | xargs -I{} date -u -d @{} +%H:%M | sort | uniq -c | tr '\n' ' ')"
             # Without names and ids, because everybody can read this.
-            aws logs filter-log-events --log-group-name "$group" --start-time "$(date -d '-15 minutes' +%s000)" --filter-pattern '?ERROR ?Error ?failed ?"Task timed out"' \
-              --query 'events[].[message]' --output text | sed -E 's#(thr|run)_[0-9a-f]+#\1_…#g; s#[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#…/…#g' | cut -c1-260 | tail -25
+            aws logs filter-log-events --log-group-name "$group" --start-time "$(date -d '-15 minutes' +%s000)" --filter-pattern '?WARN ?ERROR ?Error ?failed ?"Task timed out"' \
+              --query 'events[].[message]' --output text | sed -E 's#(thr|run)_[0-9a-f]+#\1_…#g; s#[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#…/…#g' | cut -c1-260 | grep -v '^$' | grep -v InsufficientInstanceCapacity | tail -25
           done
       - name: The tools of bots, and the work that goes on
         if: always()
