@@ -69,7 +69,7 @@ export type ProjectEnvironment = {
 };
 
 export async function environmentsOf(ownerId: string) {
-  const { data, error } = await adminClient().rpc("environments_of", { p_owner: ownerId });
+  const { data, error } = await adminClient().rpc("environments_of", { p_owner: ownerId }, { get: true });
   if (error) throw new Error(`Loading the environments failed: ${error.code}`);
   return data as ProjectEnvironment[];
 }

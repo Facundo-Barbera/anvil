@@ -70,7 +70,7 @@ function checked<T>(what: string, { data, error }: { data: T; error: { code: str
 }
 
 export async function serversOf(ownerId: string) {
-  return checked("Loading the dev servers", await adminClient().rpc("dev_servers_of", { p_owner: ownerId })) as ProjectServer[];
+  return checked("Loading the dev servers", await adminClient().rpc("dev_servers_of", { p_owner: ownerId }, { get: true })) as ProjectServer[];
 }
 
 // Whether they can run on Fargate, and whether this person decides it.

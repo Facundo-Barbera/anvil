@@ -61,6 +61,26 @@ where repository = 'Facundo-Barbera/anvil' and owner_id = (select id from auth.u
 
 Within about a minute its running turns stop and the project disappears for the test user. The same with `false` brings it back.
 
+## Rehearse a failure of the database
+
+`scripts/browse-outage.mjs` shows what a person sees when the database fails after their session was checked. It needs no access to anything: it builds anvil, serves it on this machine with a stand-in for Supabase, signs in with an email code, and lets the stand-in refuse, break, cut, garble or never answer. anvil itself has no switch for failures.
+
+```sh
+PLAYWRIGHT=/opt/browser/node_modules/playwright-core PLAYWRIGHT_BROWSERS_PATH=/opt/browser/browsers node scripts/browse-outage.mjs artifacts/outage
+```
+
+Those two variables are for a machine of anvil. Elsewhere, `NODE_PATH` can lead to an installed `playwright`. It fails if a page does not answer, answers with plain text, tells something internal, or does not come back with "Try again", and if a page without a session does not lead to the sign-in. A new page that asks the database something goes into its list `PAGES`.
+
+| What failed | What shows |
+| --- | --- |
+| A page | `app/failed.tsx`, and the sidebar stays (`error.tsx` of each group) |
+| A layout | The same words alone (`app/error.tsx`, and `app/global-error.tsx` for the root) |
+| What the browser loads by itself: threads and flows | `app/(app)/stale.tsx` in its place |
+| The check of the session, or the way into a dev server | `lib/not-answering.ts` |
+| Everything, before a page begins | `pages/500.tsx` |
+
+What a page asks the database goes as a read, with `{ get: true }` for a function: only reads are given up after 10 s (`lib/supabase/fetch.ts`). Otherwise the page waits for a silent database until the host ends it with a text of its own.
+
 ## Create, change and revoke the token
 
 anvil never reads the token. It reads the tag `sha256` of the secret, which holds its hash. This creates the token without showing it:
