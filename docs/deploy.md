@@ -289,11 +289,12 @@ Fast mode is paid with usage credits. When the latest call of an account that as
 
 ## Moving the sign-in to Cognito
 
-Supabase signs people in until the variable `NEXT_PUBLIC_COGNITO_POOL` exists in the GitHub environment `production`. It is the only switch, and the website is built with it. It changes together with the database, because Cognito knows nobody that Supabase would let read its tables.
+Supabase signs people in until the variable `NEXT_PUBLIC_COGNITO_POOL` exists in the GitHub environment `production`. It is the only switch, and the website is built with it. It changes together with the database: while `people` still points to the users of Supabase, somebody new from GitHub cannot be stored.
 
-1. Run the workflow [Sign-in](e2e.md#the-sign-in-itself), which has to pass for the commit that will be released.
-2. `bash scripts/with-database.sh anvil node scripts/import-people.mjs` makes a user for everybody in `people` who has none yet, with the same id. It sends no email and can run again.
-3. Set the variable to the output `SignInPool` of the stack, and run Release with `force_all`.
+1. No page may ask Supabase from the browser any more, because a session of Cognito means nothing there. `grep -rn rest/v1 apps/web/app` finds nothing then.
+2. Run the workflow [Sign-in](e2e.md#the-sign-in-itself), which has to pass for the commit that will be released.
+3. After the last copy of the database, `bash scripts/with-database.sh anvil node scripts/import-people.mjs` makes a user for everybody in `people` who has none yet, with the same id. It sends no email and can run again.
+4. Set the variable to the output `SignInPool` of the stack, and run Release with `force_all`.
 
 Every session ends then. Passkeys cannot be taken along, because Cognito accepts none that it did not make, so each person signs in once with a code by email or with GitHub and creates a passkey. The old one stays in their password manager until they delete it. Tokens of bots and of machines do not change.
 
