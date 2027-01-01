@@ -159,11 +159,16 @@ export async function examine(id: string): Promise<LossEvidence> {
 const WATCH_FOR = 50_000;
 const WATCH_EVERY = 1_500;
 
-// EC2 may not know a machine yet that it just accepted.
+// How a start went. EC2 may not know a machine yet that it just accepted, and for a moment can still say that one it starts
+// again is off, with the reason of back then. So off only counts once this start was seen, or if it is all EC2 ever says.
 export async function watch(id: string) {
+  let begun = false;
   for (const until = Date.now() + WATCH_FOR; ; ) {
     const standing = await standingOf(id);
-    if ((standing.state !== null && standing.state !== "pending") || Date.now() >= until) return standing;
+    const { state } = standing;
+    begun ||= state === "pending";
+    const unsure = state === null || state === "pending" || (!begun && (state === "stopping" || state === "stopped"));
+    if (!unsure || Date.now() >= until) return standing;
     await new Promise((resolve) => setTimeout(resolve, WATCH_EVERY));
   }
 }

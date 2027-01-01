@@ -23,7 +23,6 @@ create table public.setups (
 );
 create unique index setups_thread on public.setups (thread_id, version, attempt) where thread_id is not null;
 create unique index setups_project on public.setups (project_id, version) where project_id is not null;
-create index setups_alike on public.setups (again, machine, id);
 
 create table public.setup_steps (
   setup_id bigint not null references public.setups (id) on delete cascade,
@@ -41,7 +40,12 @@ alter table public.setups enable row level security;
 alter table public.setup_steps enable row level security;
 revoke all on table public.setups, public.setup_steps from public, anon, authenticated, service_role;
 
--- The median of the last starts of the same kind. A step without any is missing.
+-- The steps in which there is no machine yet that could say anything. Most starts of a dev server skip its container, so the last
+-- ones that did a step are found by the step and not among the last starts.
+create index setup_steps_usual on public.setup_steps (step, setup_id)
+  where state = 'done' and step in ('request', 'start', 'container', 'provision');
+
+-- The median of the last times that each step was done in a start of the same kind. A step without any is missing.
 create function private.usual_setup(p_machine text, p_again boolean)
 returns jsonb
 language sql
@@ -51,15 +55,17 @@ set search_path = ''
 as $$
   select coalesce(pg_catalog.jsonb_object_agg(usual.step, usual.ms), '{}')
   from (
-    select s.step, pg_catalog.round(1000 * percentile_cont(0.5) within group (order by extract(epoch from s.ended_at - s.began_at)))::bigint as ms
-    from (
-      select r.id from public.setups r
-      where r.again = p_again and (r.machine = p_machine or p_machine is null and r.machine <> 'fargate')
-      order by r.id desc limit 50
+    select early.step, pg_catalog.round(1000 * percentile_cont(0.5) within group (order by extract(epoch from recent.took)))::bigint as ms
+    from pg_catalog.unnest(array['request', 'start', 'container', 'provision']) as early (step)
+    cross join lateral (
+      select s.ended_at - s.began_at as took
+      from public.setup_steps s
+      join public.setups r on r.id = s.setup_id
+      where s.step = early.step and s.state = 'done' and s.step in ('request', 'start', 'container', 'provision')
+        and r.again = p_again and (r.machine = p_machine or p_machine is null and r.machine <> 'fargate')
+      order by s.setup_id desc limit 50
     ) recent
-    join public.setup_steps s on s.setup_id = recent.id
-    where s.state = 'done' and s.step in ('request', 'start', 'provision')
-    group by s.step
+    group by early.step
   ) usual;
 $$;
 

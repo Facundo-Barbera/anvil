@@ -31,7 +31,7 @@ While a task of ECS starts, the note of the step says its `lastStatus` as ECS gi
 
 - **Key:** each start has its own, which only reports about that start. It is in the user data next to the boot code, and the worker hides it like a secret.
 - **Speed:** nobody waits for a report. Each one has all steps of its sender, so a lost one is made good by the next. Nothing of it locks or writes `threads`, `thread_runs` or `machines`.
-- **Estimates:** until the instance runs, a step shows the median of the last 50 starts of the same type, and says that it is an estimate. Without an earlier start it shows none. An estimate never ends a step.
+- **Estimates:** until the instance or the task of ECS runs, a step shows the median of the last 50 times it was done in a start of the same type, and says that it is an estimate. A start that skipped it does not count, and without an earlier one it shows none. An estimate never ends a step.
 - **Failures:** the step keeps the reason, without the values of secrets. A thread that ended without a word of its machine gives its own reason (`apps/web/lib/setup.ts`).
 
 Open pages get it with their look at the turn, and bots as `setup` in `status` of MCP. A turn on a machine that is already on has no setup.
