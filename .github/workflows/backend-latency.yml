@@ -11,6 +11,13 @@ on:
       label:
         description: What it is, such as "Lambda before"
         required: true
+      latency:
+        description: Measure the latency
+        type: boolean
+        default: true
+      minutes:
+        description: How far back to look in the database
+        default: "30"
       thread:
         description: Also do one real thread
         type: boolean
@@ -34,11 +41,14 @@ jobs:
       PGSSLMODE: require
       SITE: ${{ inputs.site }}
       LABEL: ${{ inputs.label }}
+      MINUTES: ${{ inputs.minutes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: node scripts/backend-latency.mjs
+      - if: inputs.latency
+        run: node scripts/backend-latency.mjs
+      - run: node scripts/backend-rest.mjs
       - name: One real thread
         if: inputs.thread
         run: node scripts/backend-thread.mjs
