@@ -35,7 +35,7 @@ export async function settle() {
   takenAt = Date.now();
 }
 
-// After a release, which also tells the database where to call. The website costs computing time, so it is only asked when a variable changed in Vercel since then.
+// After a release, which the database is told too. The website costs computing time, so it is only asked when a variable changed in Vercel since then.
 export async function onRelease({ variables, worker }: ReleaseSettings) {
   if ((await readSettings())?.variables !== variables) await askWebsite();
   await changeSettings({ ...worker, variables });
@@ -44,7 +44,6 @@ export async function onRelease({ variables, worker }: ReleaseSettings) {
   await keepAlertedEndpoint();
   // An incident that lost who looks for its end gets another one.
   await askRecovery();
-  const url = new URL("/api/ring", process.env.ANVIL_AWS_BACKEND_URL);
-  const { error } = await adminClient().rpc("set_waking", { p_url: url.href });
-  if (error) throw new Error(`The database did not take the address of the backend: ${error.code}`);
+  const { error } = await adminClient().rpc("mark_release");
+  if (error) throw new Error(`The database did not hear of the release: ${error.code}`);
 }

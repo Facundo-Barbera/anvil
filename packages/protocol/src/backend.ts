@@ -25,7 +25,8 @@ export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEA
 
 // What a release asks backend directly. Everybody else comes over its address, and every route there asks who it is.
 export type BackendRequest = { release: ReleaseSettings };
-export type FlowsRequest = { wake: Wake } | { tick: Tick } | AlarmChange | { confirm: { answered: number } };
+// minute is the schedule, which asks whether anything is due.
+export type FlowsRequest = { minute: true } | { wake: Wake } | { tick: Tick } | AlarmChange | { confirm: { answered: number } };
 
 // Each question to the database that failed or took too long. As many as threshold in a minute turn the alarm of CloudWatch on, and it
 // says so when it changes.

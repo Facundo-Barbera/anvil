@@ -5,8 +5,10 @@ import { LambdaAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import { PolicyStatement, type IGrantable, type Role } from "aws-cdk-lib/aws-iam";
 import { Architecture, Code, Function as Lambda, RecursiveLoop, FunctionUrlAuthType, InvokeMode, Runtime, type FunctionUrl } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
+import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
+import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { backendName, backendSettings, flowsName, troubleAlarm, troubleMetric } from "@anvil/protocol";
+import { backendName, backendSettings, flowsName, troubleAlarm, troubleMetric, type FlowsRequest } from "@anvil/protocol";
 
 const tokenParameter = "/anvil/sweeper-token";
 
@@ -49,6 +51,13 @@ export class Backend extends Construct {
     };
     const handler = create("", backendName, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
     const flows = create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
+    const minute: FlowsRequest = { minute: true };
+    new Schedule(this, "Minute", {
+      description: "Asks the database of anvil whether anything is due",
+      schedule: ScheduleExpression.rate(Duration.minutes(1)),
+      // The next minute asks again.
+      target: new LambdaInvoke(flows, { input: ScheduleTargetInput.fromObject(minute), retryAttempts: 0, maxEventAge: Duration.minutes(1) }),
+    });
     // One alarm for each time that the database fails or is slow: it goes on at once. Silence keeps it as it is, and it
     // ends after minutes in which flows asked the database and got an answer.
     const trouble = new Alarm(this, "DatabaseTrouble", {

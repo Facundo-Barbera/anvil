@@ -38,17 +38,17 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 
 ## At rest
 
-With nothing to do, nothing of anvil runs on AWS: no machine, no Lambda, and no schedule. The database decides when that changes. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Two jobs of `pg_cron` look each minute, inside the database:
+With nothing to do, no machine runs. The database decides when that changes, and AWS asks it each minute. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Two things happen each minute:
 
-| Job | What it does |
+| What | What it does |
 | --- | --- |
-| `anvil-wake` | Asks if something is due (`private.aws_is_due` and `private.work_is_due`). Only then it calls `/api/ring` of `anvil-backend` with `pg_net`, which starts the cleanup of `machines` and, with it, the flows |
-| `anvil-settle` | Settles threads (`settle_by_rules`), which needs nothing of AWS |
+| The schedule of `anvil-flows` (EventBridge Scheduler) | Asks the database if something is due (`is_anything_due`, from `private.aws_is_due` and `private.work_is_due`). Only then it starts the cleanup of `machines` and, with it, the flows |
+| `anvil-settle` (`pg_cron`, inside the database) | Settles threads (`settle_by_rules`), which needs nothing of AWS |
 
 - **Nothing stays asleep:** there is nothing to turn on or off. The row that makes work is what wakes anvil, whoever wrote it, and while it is due the call is made again every minute. AWS can have a machine whose row was never written, so `claim_thread` leaves a mark before it is asked for, and anvil looks for 5 more minutes after that and after the last machine is gone (`worked_at`). What is launched also wakes the flows at once, without waiting for the minute.
 - **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off because its work could not be saved, until a release brings another worker.
 - **What waits for somebody to look:** whether the access to a repository was lost, and whether the change of an ended thread landed, are asked of GitHub while its person has anvil open (`people.looked_at`), while the project works, or when GitHub says that somebody pushed.
-- **A release** stores the address of the backend (`set_waking`). The key of the call is made in the database and never leaves it but to call. A new kind of work that AWS has to do needs its line in one of those two functions.
+- **A release** tells the database that it was there (`mark_release`). A new kind of work that AWS has to do needs its line in one of those two functions.
 
 ## When the database does not answer
 

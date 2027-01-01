@@ -1,4 +1,4 @@
-// What the database did by itself lately: the looks of pg_cron, the calls it made to AWS, and what is due now. Only numbers.
+// What the database did by itself lately: the looks of pg_cron, and what is due now. Only numbers.
 import { publish, sql } from "./production.mjs";
 
 const MINUTES = Number(process.env.MINUTES ?? 30);
@@ -10,9 +10,7 @@ publish(
     select 'looks of ' || j.jobname || ': ' || count(*) || ', not succeeded ' || count(*) filter (where d.status <> 'succeeded')
       || ', longest ' || round(max(extract(epoch from d.end_time - d.start_time) * 1000)) || ' ms'
       from cron.job j left join cron.job_run_details d on d.jobid = j.jobid and d.start_time > ${since} and d.status <> 'running' group by j.jobname order by 1;
-    select 'calls to AWS: ' || count(*) || ', answers ' || coalesce(string_agg(distinct coalesce(status_code::text, error_msg), ', '), 'none')
-      || ', at ' || coalesce(string_agg(to_char(created at time zone 'UTC', 'HH24:MI'), ' ' order by created), '-') from net._http_response where created > ${since};
-    select 'due now: aws ' || private.aws_is_due() || ', work ' || private.work_is_due() || ', address stored ' || (select url is not null from private.waking);
+    select 'due now: aws ' || private.aws_is_due() || ', work ' || private.work_is_due();
     select 'working: threads ' || (select count(*) from public.threads where state in ('queued', 'running')) || ', machines on '
       || (select count(*) from public.machines where state in ('starting', 'running', 'stopping')) || ', machines off ' || (select count(*) from public.machines where state = 'stopped')
       || ', flows ' || (select coalesce(string_agg(state || ' ' || n, ', '), 'none') from (select state, count(*) n from public.recipe_runs where state in ('queued', 'running', 'waiting') group by 1) f);
