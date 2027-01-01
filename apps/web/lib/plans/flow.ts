@@ -56,10 +56,13 @@ const ANSWER = [
   '- "missing": a list of what you could not check, each with why and what is missing for it.',
 ].join("\n");
 
-// The sections of details that name a step by its number or its title are only for that step. The others are for all.
-function detailsFor(spec: PlanSpec, stream: Stream) {
+// The sections of details for whoever does these steps. One that names a step by its number or its title is only for that
+// step. The others are for all.
+function detailsFor(spec: PlanSpec, streams: Stream[]) {
   const steps = spec.steps.map((step, index) => ({ number: index + 1, title: step.title }));
-  return (spec.details ?? []).filter((section) => namesStep(section.title, stream) || !steps.some((step) => namesStep(section.title, step)));
+  return (spec.details ?? [])
+    .filter(({ title }) => streams.some((stream) => namesStep(title, stream)) || !steps.some((step) => namesStep(title, step)))
+    .map(({ title, text }) => `# ${title}\n\n${text}`);
 }
 
 function sharedOf({ spec, version, note, rules }: FlowOfPlan) {
@@ -76,7 +79,7 @@ function sharedOf({ spec, version, note, rules }: FlowOfPlan) {
 const taskOf = (spec: PlanSpec, stream: Stream) =>
   [
     `# Your step: ${stream.number}. ${stream.title}\n\n${stream.changes === null ? "Change nothing in the repository." : `What it changes: ${stream.changes}`}\n\nHow it is checked: ${stream.check}`,
-    ...detailsFor(spec, stream).map(({ title, text }) => `# ${title}\n\n${text}`),
+    ...detailsFor(spec, [stream]),
   ].join("\n\n");
 
 // What each thread of the flow works with, by the name of its step.
@@ -367,7 +370,7 @@ export const READS_GITHUB =
 
 // Whether the product does what the plan says needs judgment. What GitHub says about it is known by now. Only a defect goes
 // back to the steps: what could not be checked is checked again here.
-function verification(title: string, toDefaultBranch: boolean, releases: Release[], ofAnvil: boolean) {
+function verification(title: string, toDefaultBranch: boolean, releases: Release[], ofAnvil: boolean, detailed: boolean) {
   const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
   const landed = releases.length
     ? "`Commit ${commit} is on the default branch. Its CI passed and its release ended.`"
@@ -387,7 +390,7 @@ ${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "parts" },
               landed,
               ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
               CHECKS,
-              ${quoted(READS_GITHUB)},
+${detailed ? "              DETAILS,\n" : ""}              ${quoted(READS_GITHUB)},
               "Something is only a defect if it happens again when you repeat it, and while the product itself is healthy.",
               ANSWER,
               PLAN,
@@ -469,6 +472,7 @@ export function flowSource(plan: FlowOfPlan) {
     `# What has to work\n\n${bullets([...work.map(({ number, title, check }) => `Step ${number}, ${title}: ${check}`), ...checks.map(({ title, check }) => `${title}: ${check}`)])}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
+  const details = checks.length ? detailsFor(spec, checks) : [];
   return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
 
 // Made from version ${version} of the plan of thread ${threadId}.
@@ -484,7 +488,7 @@ ${work.map((stream) => `  ${stream.number}: ${written(taskOf(spec, stream), "  "
 };
 
 const CHECKS = ${written(checked)};
-
+${details.length ? `\n// What the plan says in full of the steps that are part of the last check.\nconst DETAILS = ${written(details.join("\n\n"))};\n` : ""}
 // How every thread that checks something answers.
 const ANSWER = ${written(ANSWER)};
 // What one is told that goes on only because it could not check something. The engine adds what that was.
@@ -606,7 +610,7 @@ ${fixing(joined(work))}
 ${integration(spec.title, toDefaultBranch)}
 ${reviewing(spec.title, commands)}
 ${toDefaultBranch ? landing(plan, commands) : proposal(spec.title)}
-${verification(spec.title, toDefaultBranch, releases, ofAnvil)}
+${verification(spec.title, toDefaultBranch, releases, ofAnvil, details.length > 0)}
 ${cleaning(toDefaultBranch)}
   },
 };
