@@ -2,19 +2,24 @@
 // what can run at the same time one below the other. A line only ever goes to the next column. One that goes further has
 // a lane of its own in each column between, so it stays straight and never passes behind a node. A loop goes back, so it
 // has no say in any of that: it returns above all the rest.
+// A row that is too wide for its window, even as small as it can be read, has slimmer nodes, if that makes it fit.
 // In a narrow window the same graph is turned: its columns are rows from top to bottom. What can run at the same time stays
 // side by side, in as few rows as can be read, before anything that comes after it, and loops return on the left. Only what
 // this gives back is turned, so below everything is said as from left to right.
 
 export type Line = { from: string; to: string; kind?: "flow" | "loop"; label?: string };
-// `rows` is how many lines of text a node has more than the others.
-export type Item = { id: string; rows?: number };
+// `rows` is how many lines of text a node has more than the others, and `slimRows` when it is slim and its words wrap.
+export type Item = { id: string; rows?: number; slimRows?: number };
 // `head` is the drawing of its arrowhead, and x and y are the middle of the room for its label.
 type Loop = { from: string; to: string; label?: string; d: string; head: string; x: number; y: number; width: number };
 export type Box = { x: number; y: number; width: number; height: number };
 type Point = [x: number, y: number];
 
+// The text of a node is 14 px. Under this scale it would be smaller than 13 px.
+export const READABLE = 13 / 14;
 const WIDTH = 240;
+// A slim node is at least this wide, or its words would be cut.
+const SLIM = 156;
 const HEIGHT = 96;
 const ROW = 20;
 const SPACE = 20;
@@ -31,6 +36,7 @@ const GAP = 36;
 const STEP = 10;
 // Room for the head of a line, and around the whole graph.
 const HEAD = 14;
+const CLOSE = 2 * HEAD;
 const AROUND = 12;
 const TURN = 8;
 // The height that each loop takes above the nodes, the one of its label, how far from a corner of a node it starts or
@@ -48,8 +54,9 @@ const ALMOST = 20;
 const STARTS = 6;
 const SWEEPS = 12;
 
-// The size of a node along the way of the lines and across it, and the room between two that are side by side.
-type Shape = { along: number; across: number; space: number; turned: boolean };
+// The size of a node along the way of the lines and across it, the room between two that are side by side, and the least
+// one between two columns.
+type Shape = { along: number; across: number; space: number; gap: number; turned: boolean };
 // `carries` is which lines go on to each spot after it, because a lane can be shared.
 type Spot = { id: string; column: number; lane: boolean; alone?: boolean; rows: number; before: Spot[]; after: Spot[]; carries: Map<Spot, Line[]> };
 type Edge = { d: string; lines: Line[] };
@@ -420,7 +427,7 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
     const right = left + along + own.length * (LABEL + APART);
     end = right;
     const { straight, row } = uprightsOf(column, y);
-    const gap = Math.max(GAP, 2 * HEAD + (row.length - 1) * STEP);
+    const gap = Math.max(shape.gap, 2 * HEAD + (row.length - 1) * STEP);
     const start = (spot: Spot) => (spot.lane ? left : left + along);
     for (const { from, to } of straight) line(from[0]!, to[0]!, [[start(from[0]!), y.get(from[0]!)!], [right + gap, y.get(to[0]!)!]]);
     for (const [index, { from, to }] of row.entries()) {
@@ -445,32 +452,58 @@ function place(columns: Spot[][], returns: Line[], shape: Shape) {
   return { boxes, edges: paths, heads, loops: loopsOf(returns, flat, top, turned, labels), width, height };
 }
 
-// `narrow` is the width of a window that is too narrow to go from left to right.
-export function layout(items: Item[], all: Line[], narrow: number | null) {
-  if (!items.length) return { boxes: new Map<string, Box>(), edges: [], heads: [], loops: [], width: 0, height: 0 };
+// From left to right with nodes of their full size, unless only slimmer ones let all of it be read at once.
+function acrossWindow(items: Item[], lines: Line[], returns: Line[], room: Room) {
+  const placed = (along: number, slim: boolean) => {
+    const sized = slim ? items.map(({ id, slimRows }) => ({ id, rows: slimRows })) : items;
+    const columns = inOrder(columnsOf(sized, lines, placesOf(sized, lines), false));
+    return { ...place(columns, returns, { along, across: HEIGHT, space: SPACE, gap: slim ? CLOSE : GAP, turned: false }), slim };
+  };
+  const fits = ({ width, height }: { width: number; height: number }) => width * READABLE <= room.width && height * READABLE <= room.height;
+  const full = placed(WIDTH, false);
+  if (fits(full)) return full;
+  let [least, limit] = [SLIM, WIDTH + 1];
+  let best = placed(least, true);
+  if (!fits(best)) return full;
+  while (limit - least > 1) {
+    const along = Math.floor((least + limit) / 2);
+    const next = placed(along, true);
+    if (fits(next)) [best, least] = [next, along];
+    else limit = along;
+  }
+  return best;
+}
+
+// The most that a window has room for.
+type Room = { width: number; height: number };
+
+// A window that is `narrow` is too narrow to go from left to right.
+export function layout(items: Item[], all: Line[], room: Room, narrow: boolean) {
+  if (!items.length) return { boxes: new Map<string, Box>(), edges: [], heads: [], loops: [], width: 0, height: 0, slim: false };
   const lines = all.filter(({ kind }) => kind !== "loop");
   const returns = all.filter(({ kind }) => kind === "loop");
-  if (narrow === null) return place(inOrder(columnsOf(items, lines, placesOf(items, lines), false)), returns, { along: WIDTH, across: HEIGHT, space: SPACE, turned: false });
+  if (!narrow) return acrossWindow(items, lines, returns, room);
+  const turned = items.map(({ id, slimRows }) => ({ id, rows: slimRows }));
   // As many side by side as fit, and then as wide as they can be. Whole levels come first, unless keeping each branch
   // together crosses less. If not even one fits, the window shows a part of the graph.
   for (let most = MOST; ; most -= 1) {
-    const ways = [levelsOf(items, lines, most), placesOf(items, lines, most)]
-      .map((places) => inOrder(columnsOf(items, lines, places, true)))
+    const ways = [levelsOf(turned, lines, most), placesOf(turned, lines, most)]
+      .map((places) => inOrder(columnsOf(turned, lines, places, true)))
       .map((ordered) => (returns.length && isStacked(ordered) ? lanesLast(ordered) : ordered))
       .toSorted((a, b) => crossingsOf(a) - crossingsOf(b));
     for (const columns of ways) {
       if (!isStacked(columns)) for (const column of columns) if (column.length === 1) column[0]!.alone = true;
-      const fitted = (across: number) => place(columns, returns, { along: HEIGHT, across, space: SPACE, turned: true });
+      const fitted = (across: number) => place(columns, returns, { along: HEIGHT, across, space: SPACE, gap: GAP, turned: true });
       let [least, limit] = [most > 1 ? BESIDE : SLIMMEST, WIDEST + 1];
       let best = fitted(least);
-      if (best.width > narrow && most > 1) continue;
+      if (best.width > room.width && most > 1) continue;
       while (limit - least > 1) {
         const across = Math.floor((least + limit) / 2);
         const next = fitted(across);
-        if (next.width <= narrow) [best, least] = [next, across];
+        if (next.width <= room.width) [best, least] = [next, across];
         else limit = across;
       }
-      return best;
+      return { ...best, slim: true };
     }
   }
 }
