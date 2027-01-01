@@ -57,6 +57,7 @@ const pull = z.object({
   head: z.object({ sha: z.string(), ref: z.string(), repo: repository.nullable() }),
   base: z.object({ ref: z.string(), repo: repository }),
 });
+export const baseOf = async (github: GitHub, number: number) => pull.parse(await github.pullRequest(number)).base.ref;
 const refs = z.array(z.object({ ref: z.string(), object: z.object({ sha: z.string() }) }));
 const ref = z.object({ object: z.object({ sha: z.string() }) });
 const comparison = z.object({ status: z.string() });

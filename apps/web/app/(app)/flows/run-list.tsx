@@ -29,7 +29,7 @@ export function Run({ run }: { run: RunSummary }) {
       </strong>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span className="flex text-foreground">
-          <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : run.state === "failed" ? "problem" : "neutral"}>
+          <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck"].includes(word) ? "attention" : run.state === "failed" ? "problem" : "neutral"}>
             {word}
           </StatusBadge>
         </span>
