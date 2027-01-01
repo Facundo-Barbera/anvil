@@ -247,7 +247,8 @@ export function flowInWords(spec: Parameters<typeof streamsOf>[0]) {
     const numbers = listed.format(wave.map(({ number }) => String(number)));
     return wave.length > 1 ? `steps ${numbers} at the same time` : `step ${numbers}`;
   });
-  const joined = work.length > 1 && work.some(({ changes }) => changes !== null) ? ["all their work put together"] : [];
+  const changes = work.some((stream) => stream.changes !== null);
+  const joined = changes ? [...(work.length > 1 ? ["all their work put together"] : []), "a review and the checks at the same time"] : [];
   const words = [...waves, ...joined, "one check of the result"].join(", then ");
   return `${words[0]!.toUpperCase()}${words.slice(1)}.`;
 }

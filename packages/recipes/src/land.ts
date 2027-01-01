@@ -75,9 +75,9 @@ const INSTALLS: [lockfile: string, install: string][] = [
 ];
 const CHECKS = ["check", "typecheck", "lint", "build"];
 
-// The commands that check a commit on a machine, from the scripts of its package.json.
-async function checksOf(github: GitHub, commit: string, holder: string) {
-  const files = new Map(tree.parse(await github.read(`git/trees/${commit}`)).tree.map(({ path, sha }) => [path, sha]));
+// The commands that check a commit of the branch holder on a machine, from the scripts of the package.json that at has.
+export async function checksOf(github: Pick<GitHub, "read">, at: string, { commit, holder }: { commit: string; holder: string }) {
+  const files = new Map(tree.parse(await github.read(`git/trees/${at}`)).tree.map(({ path, sha }) => [path, sha]));
   const file = files.get("package.json");
   if (!file) return null;
   const { content } = z.object({ content: z.string() }).parse(await github.read(`git/blobs/${file}`));
@@ -178,7 +178,7 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     const combined = merged?.commit ?? candidate;
     const at = `${short(combined)}, on top of ${short(head)}`;
     if (isCurrent && candidate === commit) return { candidate, head, holder, commit: combined, commands: [], summary: `Merged as ${at}` };
-    const commands = await checksOf(github, combined, holder);
+    const commands = await checksOf(github, combined, { commit: combined, holder });
     // If the project names none, the thread that made it ran what there is.
     return { candidate, head, holder, commit: combined, commands: commands ?? (isCurrent ? [] : null), summary: `${branch} moved. Brought together as ${at}` };
   }

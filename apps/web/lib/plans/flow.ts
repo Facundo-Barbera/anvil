@@ -16,6 +16,8 @@ type FlowOfPlan = {
   releases: Release[];
   // Whether the repository is the one of anvil, whose test people the last check can use.
   ofAnvil: boolean;
+  // What checks a commit on a machine before it goes to the default branch. Null if the project names nothing that does.
+  commands: string[] | null;
 };
 export type Release = { workflow: string; jobs: string[] };
 
@@ -30,6 +32,25 @@ const written = (text: string, indent = "") => {
 const bullets = (items: string[]) => items.map((item) => `- ${item}`).join("\n");
 const part = (title: string, text: string) => (text ? [`# ${title}\n\n${text}`] : []);
 const jobOf = (number: number) => `stream-${number}`;
+const changing = (work: Stream[]) => work.filter(({ changes }) => changes !== null);
+
+// What holds for every change, next to what the plan says of each step.
+const ALWAYS = [
+  "What was asked for works, and what worked before still does",
+  "What fails says why",
+  "After a cancel or another try, everything is as it should be",
+  "What is shown is true, and every screen says the same",
+  "What is created for a moment is cleaned up",
+  "The rules of the project are kept",
+];
+
+const ANSWER = [
+  "Call set_outputs with these, also if you did before, and then write what you did and what you saw:",
+  '- "verdict": "pass"; "defect" if a finding blocks; or "could_not_verify" if nothing blocks but you could not check something you have to, such as for a missing session, account or data. First try to make what is missing yourself.',
+  '- "findings": a list with everything you found, empty if there is nothing. Each has "id", a short name that stays the same in later rounds; "criterion", what it breaks; "part", the number of the step that made it; "blocks"; and "evidence", with the file and line or what you did and saw.',
+  '- "blocks" is true only for a criterion that is not met, something that worked and no longer does, lost data or a security problem. Everything else is false and is kept for later.',
+  '- "missing": a list of what you could not check, each with why and what is missing for it.',
+].join("\n");
 
 // The sections of details that name a step by its number or its title are only for that step. The others are for all.
 function detailsFor(spec: PlanSpec, stream: Stream) {
@@ -62,7 +83,7 @@ function modelsOf(work: Stream[]): StepModels {
   const small: WantedModel = { model: "sonnet" };
   return {
     ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, isSmall({ simple, changes }) ? small : {}])),
-    ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {} } : {}),
+    ...(work.some(({ changes }) => changes !== null) ? { "integrate/merge": {}, "review/review": {} } : {}),
     "verify/verify": small,
   };
 }
@@ -94,51 +115,156 @@ ${needs.length ? `      needs: ${quoted(needs.map(jobOf))},\n` : ""}      run: (
 const joined = (work: Stream[]) =>
   work.filter(({ number, changes }) => changes !== null || !work.some(({ needs }) => needs.includes(number))).map(({ number }) => jobOf(number));
 
-// Only this needs judgment: a merge, and what came back from the jobs after it. A later round goes on in the same thread.
-const integration = (names: string[], title: string, toDefaultBranch: boolean) => `    integrate: {
+// Where every gate sends the work back to. In the first round the steps just made it. After that each finding goes on in the
+// thread that made the part it is about, and all of them work at the same time.
+const fixing = (names: string[]) => `    parts: {
       needs: ${quoted(names)},
-      async run({ input, needs, thread, step, feedback, escalate }) {
-        const commits = carried(needs);
-        if (!commits.length) return { outputs: { commit: null, branches: [] } };
-        const merged = await thread("merge", {
-          title: ${quoted(`Put together: ${title}`)},
-          access: "write",
-          ...input.models["integrate/merge"],
-          prompt: feedback
-            ? [
-                \`Your work came back:\\n\${feedback}\`,
-                "Fetch the newest default branch and merge it into your branch. Then fix what came back, run the checks of the project, and commit it.",
-                ...(escalate ? ["An earlier round came back with the same, so look for another cause and go another way."] : []),
-                "Do not push and do not open a pull request. The flow does that.",
-              ].join("\\n\\n")
-            : [
-                "You put together the work of the steps of a plan, as one step of a flow.",
-                \`Your branch starts at the newest default branch. Merge these commits into it, one after the other. They are already in this clone. Keep what each side does, and commit the result:\\n\${listed(commits)}\`,
-                "Then run the checks of the project, and fix only what the merge broke.",
-                "Do not push and do not open a pull request. The flow does that.",
-                PLAN,
-              ].join("\\n\\n"),
-        });
-        if (!merged.outputs.delivery) {
-          // It had nothing to merge if the default branch has all of it already.
-          const there = await alreadyLanded({ step }, { commits });
-          if (there) return { outputs: { commit: ${toDefaultBranch ? "there" : "null"}, branch: null, branches: Object.values(needs).flatMap((need) => need.branch ?? []) } };
-        }
-        const { branch, commit } = pushed(merged);
-        return { outputs: { commit, branch, branches: [...Object.values(needs).flatMap((need) => need.branch ?? []), branch] } };
+      async run({ needs, thread, step, round, feedback, findings, history, escalate }) {
+        now.worked = round;
+        const branches = Object.values(needs).flatMap((need) => need.branch ?? []);
+        if (round === 1) return { outputs: { commits: carried(needs), branches, answers: [] } };
+        if (!Object.keys(PARTS).length) throw new Error(\`The steps changed nothing, so nobody can fix what came back:\\n\${feedback}\`);
+        // What somebody sent back although the check could not tell. The note can name its step, such as step 2.
+        const notes = history
+          .filter((said) => said.round === round - 1 && said.verdict === "could_not_verify" && !said.missing.length && said.feedback)
+          .map(({ feedback: evidence }) => JSON.stringify({ part: /\\bstep (\\d+)/i.exec(evidence)?.[1], evidence }));
+        const back = [...findings, ...notes];
+        const owned = await ownedBy(back.length ? back : [feedback], needs, step);
+        const fixes = await Promise.all([...owned].map(async ([number, own]) => {
+          const fix = await thread(\`part-\${number}-fix\`, {
+            continue: needs[\`stream-\${number}\`].thread_id,
+            access: "write",
+            prompt: [
+              \`The work of all the steps was put together and checked, and this came back to your step:\\n\${own.map(worded).join("\\n")}\`,
+              ...(now.commit ? [\`First bring everything into your branch: git fetch origin \${now.on} && git merge \${now.commit}. It has your work and that of the others.\`] : []),
+              "Then fix all of it. If something is no defect, leave it as it is and say why in your answer: whoever checks it reads that.",
+              "Other threads fix what came back to their steps at the same time, so change only what yours needs. Run the checks that cover it, and commit.",
+              ...(escalate ? ["An earlier round came back with the same, so look for another cause and go another way."] : []),
+              "Do not push and do not open a pull request. The flow does that.",
+              \`All that came back, also to the others:\\n\${feedback}\`,
+            ].join("\\n\\n"),
+          });
+          return { commit: madeBy(fix).commit, answer: \`Step \${number}: \${fix.response}\` };
+        }));
+        return { outputs: { commits: fixes.flatMap(({ commit }) => commit ?? []), branches, answers: fixes.map(({ answer }) => answer) } };
       },
     },`;
 
+// Code merges the work on a branch that all rounds share, and only what conflicts needs a thread.
+const integration = (title: string, toDefaultBranch: boolean) => `    integrate: {
+      needs: ["parts"],
+      permissions: { github: ["contents:write"] },
+      async run({ input, needs, thread, step, previousThreadId }) {
+        const { commits, branches } = needs.parts;
+        if (!commits.length && !now.commit) return { outputs: { commit: null, branches } };
+        const { outputs } = await step("combine", async ({ github }) => {
+          let { base, work, commit } = now;
+          if (!base) {
+            base = commit = await headOf(github, await github.defaultBranch());
+            work = \`anvil-work/\${commits[0].slice(0, 12)}-parts\`;
+            // A pass that stopped in the middle can have left one.
+            await github.change({ kind: "delete-branch", branch: work });
+            await github.change({ kind: "create-branch", branch: work, commit: base });
+          }
+          const conflicts = [];
+          for (const next of commits) {
+            const merged = await github.change({ kind: "merge-into-branch", branch: work, commit: next });
+            if (merged.refused) conflicts.push(next);
+            else commit = merged.commit;
+          }
+          return { outputs: { base, work, commit, conflicts } };
+        });
+        const { base, work, conflicts } = outputs;
+        let { commit } = outputs;
+        if (conflicts.length) {
+          const merged = await thread("merge", {
+            ...(previousThreadId ? { continue: previousThreadId } : { title: ${quoted(`Put together: ${title}`)}, ...input.models["integrate/merge"] }),
+            access: "write",
+            prompt: [
+              "You put together the work of the steps of a plan, as one step of a flow. Some of it conflicts.",
+              \`First bring what is together already into your branch: git fetch origin \${work} && git merge \${commit}. Then merge these commits into it, one after the other. If one is not in this clone, git fetch origin brings it. Keep what each side does, and commit the result:\\n\${listed(conflicts)}\`,
+              "Then run the checks of the project, and fix only what the merge broke.",
+              "Do not push and do not open a pull request. The flow does that.",
+              ...(previousThreadId ? [] : [PLAN]),
+            ].join("\\n\\n"),
+          });
+          const solved = pushed(merged);
+          now.branches.push(solved.branch);
+          commit = (await step("combine-solved", async ({ github }) => {
+            let last;
+            for (const next of [solved.commit, ...conflicts]) {
+              last = await github.change({ kind: "merge-into-branch", branch: work, commit: next });
+              if (last.refused) throw new Error(\`Thread \${merged.thread_id} did not put \${next} together with the rest\`);
+            }
+            return { outputs: { commit: last.commit } };
+          })).outputs.commit;
+        }
+        Object.assign(now, { base, work, commit, on: work });
+        return { outputs: { commit${toDefaultBranch ? "" : ": commit === base ? null : commit"}, branch: work, branches: [...new Set([...branches, work, ...now.branches])] } };
+      },
+    },`;
+
+// Looks at the whole at once, in the same thread in every round, next to the checks that need no judgment.
+const reviewing = (title: string, commands: string[] | null) => `    review: {
+      needs: ["parts", "integrate"],
+      on_fail: { goto: "parts" },
+      async run({ input, needs, thread, round, history, previousThreadId }) {
+        const { commit, branch } = needs.integrate;
+        if (!commit) return { outputs: { passed: true } };
+        const before = now.reviewed;
+        now.reviewed = commit;
+        const others = history.filter((said) => said.round === round - 1 && said.job !== "review" && !said.passed).map(({ job, feedback }) => \`\${job}: \${feedback}\`);
+        const prompt = previousThreadId && now.worked !== round
+          ? [SAME, "Name again every finding that is still open, also those that do not block.", ANSWER]
+          : previousThreadId
+          ? [
+              \`What came back was worked on. The result is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed since your last look: git diff \${before} \${commit}.\`,
+              ...(others.length ? [\`This came back from others, and was worked on too:\\n\${others.join("\\n\\n")}\`] : []),
+              ...(needs.parts.answers.length ? [\`What the steps said:\\n\\n\${needs.parts.answers.join("\\n\\n---\\n\\n")}\`] : []),
+              "Look only at your findings that are open and at what changed. A finding that was declined with a good reason is closed. Something else in the older code only blocks if it is serious.",
+              "Name again every finding that is still open, also those that do not block.",
+              ANSWER,
+            ]
+          : [
+              "You review the work of all the steps of a plan together, before it goes anywhere, as one step of a flow. Change nothing in the repository.",
+              \`It is commit \${commit}: git fetch origin \${branch} && git checkout --detach \${commit}. What changed: git diff \${now.base} \${commit}.\`,
+              "Answer every criterion now and name everything you find at once, because the next round only looks at what is open and at what changed.",
+              "The checks of the project run next to you, so do not repeat them. What needs a release or production is checked after it landed, so it is no finding and nothing that you could not verify. That the default branch moved is no finding either.",
+              CHECKS,
+              ${quoted(`# What always has to hold\n\n${bullets(ALWAYS)}`)},
+              ANSWER,
+              PLAN,
+            ];
+        return judged("review", thread, { title: ${quoted(`Review: ${title}`)}, ...input.models["review/review"] }, previousThreadId, prompt);
+      },
+    },${
+  commands
+    ? `
+    checks: {
+      needs: ["integrate"],
+      on_fail: { goto: "parts" },
+      uses: "anvil/command",
+      with: ({ needs }) => ({ run: needs.integrate.commit ? COMMANDS : ["true"] }),
+    },`
+    : ""
+}`;
+
 // From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
 // branch. If the branch moved, pushMain checks both together first.
-const landing = (releases: Release[]) => `    land: {
-      needs: ["integrate"],
+const landing = (releases: Release[], commands: string[] | null) => `    land: {
+      needs: ${quoted(["integrate", "review", ...(commands ? ["checks"] : [])])},
       permissions: { github: ["contents:write"] },
-      run: ({ needs, step }) => (needs.integrate.commit ? pushMain({ step }, { commit: needs.integrate.commit }) : { outputs: { commit: null } }),
+      async run({ needs, step }) {
+        if (!needs.integrate.commit) return { outputs: { commit: null } };
+        const landed = await pushMain({ step }, { commit: needs.integrate.commit });
+        // What comes back from here on is fixed on top of what landed.
+        Object.assign(now, { commit: landed.outputs.commit, on: landed.outputs.branch });
+        return landed;
+      },
     },
     ci: {
       needs: ["land"],
-      on_fail: { goto: "integrate" },
+      on_fail: { goto: "parts" },
       async run({ needs, step, wait }) {
         const { branch } = needs.land;
         let { commit } = needs.land;
@@ -178,18 +304,13 @@ const landing = (releases: Release[]) => `    land: {
       },
     },`
     : ""
-}
-    clean: {
-      needs: ["integrate", "ci"],
-      permissions: { github: ["contents:write"] },
-      run: ({ needs, step }) => (needs.integrate.commit ? discard({ step }, { branches: needs.integrate.branches }) : { outputs: {} }),
-    },`;
+}`;
 
-// From the integration to a pull request, which is opened once CI passed.
+// From the integration to a pull request, which is opened once the review and CI passed. Another round adds to the same one.
 const proposal = (title: string) => `    ci: {
       needs: ["integrate"],
       permissions: { github: ["contents:write", "pull_requests:write"] },
-      on_fail: { goto: "integrate" },
+      on_fail: { goto: "parts" },
       async run({ needs, step, wait }) {
         const { commit } = needs.integrate;
         if (!commit) return { outputs: { commit } };
@@ -203,7 +324,7 @@ const proposal = (title: string) => `    ci: {
       },
     },
     propose: {
-      needs: ["integrate", "ci"],
+      needs: ["integrate", "review", "ci"],
       permissions: { github: ["pull_requests:write"] },
       async run({ needs, step }) {
         const { commit, branch } = needs.integrate;
@@ -211,13 +332,15 @@ const proposal = (title: string) => `    ci: {
         const { outputs } = await openPr({ step }, { branch, title: ${quoted(title)}, body: ABOUT });
         return { outputs: { ...outputs, commit } };
       },
-    },
-    clean: {
-      needs: ["integrate", "propose"],
+    },`;
+
+// Once nobody can need them for another round. The branch of a pull request stays.
+const cleaning = (toDefaultBranch: boolean) => `    clean: {
+      needs: ["integrate", "verify"],
       permissions: { github: ["contents:write"] },
       run({ needs, step }) {
-        const { commit, branch, branches } = needs.integrate;
-        return commit ? discard({ step }, { branches: branches.filter((other) => other !== branch) }) : { outputs: {} };
+        const branches = needs.integrate.branches${toDefaultBranch ? "" : ".filter((branch) => !needs.integrate.commit || branch !== needs.integrate.branch)"};
+        return branches.length ? discard({ step }, { branches }) : { outputs: {} };
       },
     },`;
 
@@ -234,33 +357,31 @@ function verification(title: string, toDefaultBranch: boolean, releases: Release
     : "`Commit ${commit} is on the default branch, and its CI passed. If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
   return `    verify: {
       needs: ${quoted(toDefaultBranch ? ["land", last] : [last])},
-${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "integrate" },
-      async run({ input, needs, thread }) {
+${ofAnvil ? '      session: "test",\n' : ""}      on_fail: { goto: "parts" },
+      async run({ input, needs, thread, round, previousThreadId }) {
         const { commit, url } = needs.${toDefaultBranch ? "land" : last};
-        const { outputs, response } = await thread("verify", {
-          title: ${quoted(`Check: ${title}`)},
-          access: "read",
-          ...input.models["verify/verify"],
-          prompt: [
-            "You check the result of a plan, as the last step of a flow. Change nothing in the repository.",
-            commit ? ${toDefaultBranch ? landed : "`Commit ${commit} is in the pull request ${url}, and its CI passed.`"} : "The steps changed nothing in the repository.",
-            ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
-            CHECKS,
-            ${quoted(READS_GITHUB)},
-            "In your answer, write what you did and what you saw.",
-            PLAN,
-          ].join("\\n\\n"),
-        });
-        const feedback = outputs.feedback ?? response;
-        // Without a commit there is nothing to send back.
-        if (!commit && outputs.verdict === "defect") throw new Error(\`The check did not pass: \${feedback}\`);
-        const said = ["pass", "defect", "could_not_verify"].includes(outputs.verdict);
-        return { outputs: { ...outputs, ...(said ? {} : { verdict: "could_not_verify", missing: ["The check ended without a verdict."] }), feedback: outputs.verdict === "pass" ? null : feedback, commit, url: url ?? null } };
+        const landed = commit ? ${toDefaultBranch ? landed : "`Commit ${commit} is in the pull request ${url}, and its CI passed.`"} : "The steps changed nothing in the repository.";
+        const prompt = previousThreadId
+          ? now.worked === round
+            ? [\`What you found was fixed. \${landed}\`, "Check again only what was open and what the fix changed, in the same way as before.", ANSWER]
+            : [SAME, ANSWER]
+          : [
+              "You check the result of a plan, as the last step of a flow. Change nothing in the repository.",
+              landed,
+              ${toDefaultBranch ? `"Then use the real product as a person does, where it runs in production, and check what follows. Reading the code is not enough."` : `"Then run the product from that commit, use it as a person does, and check what follows. Reading the code is not enough."`},
+              CHECKS,
+              ${quoted(READS_GITHUB)},
+              "Something is only a defect if it happens again when you repeat it, and while the product itself is healthy.",
+              ANSWER,
+              PLAN,
+            ];
+        const { outputs } = await judged("verify", thread, { title: ${quoted(`Check: ${title}`)}, ...input.models["verify/verify"] }, previousThreadId, prompt);
+        return { outputs: { ...outputs, commit, url: url ?? null } };
       },
     },`;
 }
 
-function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: Release[]) {
+function stepsCode(work: Stream[], { toDefaultBranch, releases, commands }: FlowOfPlan) {
   const entry = (names: Record<string, string>, sometimes = false) => `    { names: ${quoted(names)}${sometimes ? ", sometimes: true" : ""} },`;
   const waves = wavesOf(work).flatMap((wave) => {
     const decided = wave.filter(({ owner_decides }) => owner_decides);
@@ -274,8 +395,12 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: Release[]
     ...waves,
     ...(changes
       ? [
-          entry({ "integrate/merge": "Put the steps together" }),
-          entry({ "integrate/already-landed": "Look if it is there already" }, true),
+          entry({ "parts/owners": "Find whose work came back" }, true),
+          entry(Object.fromEntries(changing(work).map(({ number, title }) => [`parts/part-${number}-fix`, `Fix: ${title}`])), true),
+          entry({ "integrate/combine": "Put the steps together" }),
+          entry({ "integrate/merge": "Solve the conflicts" }, true),
+          entry({ "integrate/combine-solved": "Put the solved conflicts together" }, true),
+          entry({ "review/review": "Review all of it", ...(toDefaultBranch && commands ? { "checks/run": "Run the checks" } : {}) }),
           ...(toDefaultBranch
             ? [
                 entry({ "land/push-main": "Push to the default branch" }),
@@ -290,10 +415,10 @@ function stepsCode(work: Stream[], toDefaultBranch: boolean, releases: Release[]
                 entry({ "ci/unstage-commit": "Clean up the checks" }),
                 entry({ "propose/open-pr": "Open the pull request" }),
               ]),
-          entry({ "clean/discard": "Delete the work branches" }),
         ]
       : []),
     entry({ "verify/verify": toDefaultBranch ? "Check it in production" : "Check the result" }),
+    ...(changes ? [entry({ "clean/discard": "Delete the work branches" })] : []),
   ].join("\n");
 }
 
@@ -305,7 +430,6 @@ const RELEASE = ${quoted(releases.flatMap(({ jobs }) => jobs))};
 const RELEASES = ${quoted(releases.map(({ workflow }) => workflow))};
 const isJob = (job, name) => \`\${name} \`.startsWith(\`\${job} \`);
 const isRelease = (name) => RELEASE.some((job) => isJob(job, name));
-const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
 `;
 
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
@@ -313,11 +437,13 @@ const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${b
 export function flowSource(plan: FlowOfPlan) {
   const { spec, threadId, version, toDefaultBranch, releases, ofAnvil } = plan;
   const { work, checks } = splitChecks(streamsOf(spec));
+  // A plan without changes has nothing that checks can be about, and CI checks what goes to a pull request.
+  const commands = toDefaultBranch && changing(work).length ? plan.commands : null;
   const checked = [
-    `# What has to work\n\n${bullets([...work, ...checks].map(({ title, check }) => `${title}: ${check}`))}`,
+    `# What has to work\n\n${bullets([...work.map(({ number, title, check }) => `Step ${number}, ${title}: ${check}`), ...checks.map(({ title, check }) => `${title}: ${check}`)])}`,
     ...checks.flatMap(({ owner_decides: decision }) => (decision ? [`Leave this decision to the owner, and name it in your answer: ${decision.question}`] : [])),
   ].join("\n\n");
-  return `import { ${["alreadyLanded", ...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
+  return `import { ${[...(toDefaultBranch ? [] : ["checkCommit"]), "discard", ...(toDefaultBranch ? [] : ["openPr"]), "pushed", ...(toDefaultBranch ? ["pushMain"] : [])].join(", ")} } from "anvil";
 
 // Made from version ${version} of the plan of thread ${threadId}.
 
@@ -333,9 +459,23 @@ ${work.map((stream) => `  ${stream.number}: ${written(taskOf(spec, stream), "  "
 
 const CHECKS = ${written(checked)};
 
+// How every thread that checks something answers.
+const ANSWER = ${written(ANSWER)};
+// What one is told that goes on only because it could not check something. The engine adds what that was.
+const SAME = "Nothing changed since your last look.";
+${commands ? `\n// The checks of the project, on a machine without an agent.\nconst COMMANDS = ${JSON.stringify(commands, null, 2)};\n` : ""}
+// The steps that change something, by their number. What comes back goes to the thread of one of them.
+const PARTS = ${quoted(Object.fromEntries(changing(work).map(({ number, title }) => [number, title])))};
+
+// What is together so far: the commit, the branch that has it, the one it is merged on, where that started, and the commit
+// that was reviewed last, and the last round in which the steps worked. The script runs again from its first line every time, so this is always the same at the same place.
+const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [] };
+
 // The work of the jobs before this one. One that made no commit passes on what it got.
 const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }) => commits))];
 const listed = (commits) => commits.map((commit) => \`- \${commit}\`).join("\\n");
+const headOf = async (github, branch) => (await github.read(\`git/ref/heads/\${branch}\`)).object.sha;
+const worded = ({ id, criterion, evidence, ...rest }) => \`- \${[id, criterion, evidence ?? JSON.stringify(rest)].filter(Boolean).join(": ")}\`;
 ${toDefaultBranch ? landingCode(releases) : ""}
 // One step of the plan: a thread that starts from what the steps before it made, and commits on its own branch.
 async function work({ needs, thread, wait }, { title, access, uses, task, decision }) {
@@ -358,11 +498,65 @@ async function work({ needs, thread, wait }, { title, access, uses, task, decisi
       PLAN,
     ].join("\\n\\n"),
   });
+  const own = madeBy({ thread_id, outputs });
+  return { outputs: { thread_id, own: own.commit ?? null, branch: own.branch ?? null, commits: own.commit ? [own.commit] : commits, found: access === "read" && response ? [response] : [] } };
+}
+
+// What a thread pushed. One that found nothing to change has no commit, and the others go on.
+function madeBy({ thread_id, outputs }) {
   const delivery = outputs.delivery ?? {};
-  // A step that found nothing to change has no commit, and the others go on.
-  if (delivery.status !== "published" && delivery.message) throw new Error(\`Thread \${thread_id} pushed nothing: \${delivery.message}\`);
-  const own = delivery.status === "published" ? delivery : {};
-  return { outputs: { branch: own.branch ?? null, commits: own.commit ? [own.commit] : commits, found: access === "read" && response ? [response] : [] } };
+  if (!["published", "unchanged"].includes(delivery.status) && delivery.message) throw new Error(\`Thread \${thread_id} pushed nothing: \${delivery.message}\`);
+  return delivery.status === "published" ? delivery : {};
+}
+
+// The findings of each part: of the one that a finding names, or else of the one that changed the file it is about.
+async function ownedBy(findings, needs, step) {
+  const parts = Object.keys(PARTS);
+  const read = findings.map((finding) => {
+    try {
+      const { evidence = finding, ...rest } = JSON.parse(finding);
+      return { evidence, ...rest };
+    } catch {
+      return { evidence: finding };
+    }
+  });
+  const named = ({ part }) => parts.find((number) => number === /\\d+/.exec(String(part ?? ""))?.[0]);
+  let files = {};
+  if (!read.every(named)) {
+    files = (await step("owners", async ({ github }) => {
+      const changed = await Promise.all(parts.map(async (number) => {
+        const { own } = needs[\`stream-\${number}\`];
+        return [number, own ? (await github.read(\`compare/\${now.base}...\${own}?per_page=1\`)).files.map(({ filename }) => filename) : []];
+      }));
+      return { outputs: { files: Object.fromEntries(changed) } };
+    })).outputs.files;
+  }
+  // A tool can name a file from the folder it ran in, so the longest end of its path counts.
+  const endIn = (text, file) => file.split("/").map((_, index, names) => names.slice(index).join("/")).find((end) => text.includes(end))?.length ?? 0;
+  const owned = new Map();
+  for (const finding of read) {
+    const text = String(finding.evidence);
+    const scores = parts.map((number) => Math.max(0, ...(files[number] ?? []).map((file) => endIn(text, file))));
+    const best = Math.max(...scores);
+    const owner = named(finding) ?? (best ? parts[scores.indexOf(best)] : parts.at(-1));
+    owned.set(owner, [...(owned.get(owner) ?? []), finding]);
+  }
+  return owned;
+}
+
+// What a thread that checks something says, as a gate. Only what blocks sends the work back. What it could not verify keeps
+// the work where it is, and the engine lets it check that again.
+async function judged(name, thread, options, previous, prompt) {
+  const { outputs, response } = await thread(name, { ...(previous ? { continue: previous } : options), access: "read", prompt: prompt.join("\\n\\n") });
+  const all = [outputs.findings ?? []].flat().map((finding) => (typeof finding === "string" ? { evidence: finding } : finding));
+  const found = all.length || outputs.verdict !== "defect" ? all : [{ evidence: response }];
+  const findings = found.filter(({ blocks }) => blocks !== false);
+  const kept = { later: found.filter(({ blocks }) => blocks === false), missing: [outputs.missing ?? []].flat() };
+  if (findings.length) {
+    return { outputs: { ...kept, verdict: "defect", passed: false, findings, feedback: findings.map(worded).join("\\n"), summary: \`\${findings.length} to fix: \${findings.map(({ criterion, evidence }) => criterion ?? evidence).join("; ")}\` } };
+  }
+  if (outputs.verdict === "pass" || outputs.verdict === "defect") return { outputs: { ...kept, verdict: "pass", passed: true } };
+  return { outputs: { ...kept, ...(outputs.verdict === "could_not_verify" ? {} : { missing: ["The check ended without a verdict."] }), verdict: "could_not_verify", passed: false, feedback: response } };
 }
 
 export default {
@@ -378,13 +572,16 @@ export default {
     },
   },
   steps: [
-${stepsCode(work, toDefaultBranch, releases)}
+${stepsCode(work, { ...plan, commands })}
   ],
   jobs: {
 ${work.map((stream) => streamCode(spec, stream)).join("\n")}
-${integration(joined(work), spec.title, toDefaultBranch)}
-${toDefaultBranch ? landing(releases) : proposal(spec.title)}
+${fixing(joined(work))}
+${integration(spec.title, toDefaultBranch)}
+${reviewing(spec.title, commands)}
+${toDefaultBranch ? landing(releases, commands) : proposal(spec.title)}
 ${verification(spec.title, toDefaultBranch, releases, ofAnvil)}
+${cleaning(toDefaultBranch)}
   },
 };
 `;

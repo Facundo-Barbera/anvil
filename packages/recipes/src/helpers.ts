@@ -438,7 +438,8 @@ async function runJobs(recipe: Recipe, input: Outputs, event: RecipeEvent | null
     const said = (threadsOf.get(job) ?? []).flatMap((thread) => (thread.round === round && thread.outputs ? [thread.outputs] : []));
     const unsure = said.some((its) => answerOf(its) === "defect") ? [] : said.filter((its) => answerOf(its) === "could_not_verify");
     const own = answerOf(outputs);
-    const ended = own === "defect" && unsure.length ? "could_not_verify" : own;
+    // A job that names a defect itself has read its threads.
+    const ended = own === "defect" && outputs.verdict !== "defect" && unsure.length ? "could_not_verify" : own;
     const passed = ended === "pass";
     const findings = Array.isArray(outputs.findings) ? outputs.findings.map((finding) => (typeof finding === "string" ? finding : JSON.stringify(finding))) : [];
     const summary = written(outputs.summary);

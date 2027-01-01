@@ -1,6 +1,6 @@
 import "server-only";
 import { chooseModel, type WantedModel } from "@anvil/protocol";
-import type { Definition } from "@anvil/recipes";
+import { checksOf, type Definition } from "@anvil/recipes";
 import { parseDocument } from "yaml";
 import { z } from "zod";
 import { accountOf } from "@/lib/claude/account-of";
@@ -82,6 +82,15 @@ async function releasesOf(ownerId: string, repository: string): Promise<Release[
     });
 }
 
+// What checks a commit that is put together, from what the default branch has. The script fills in which commit it is.
+async function commandsOf(ownerId: string, repository: string) {
+  const repositories = connection()?.repositories;
+  if (!repositories) return null;
+  const { default_branch: branch } = (await repositories.read(ownerId, repository, "")) as { default_branch: string };
+  const read = (path: string) => repositories.read(ownerId, repository, `/${path}`);
+  return checksOf({ read }, branch, { commit: "${{ needs.integrate.commit }}", holder: "${{ needs.integrate.branch }}" });
+}
+
 const planOf = ({ latest }: StoredRecipe) => latest.definition.inputs.plan?.default as { thread_id?: string; version?: number } | undefined;
 
 const stepModels = z.record(z.string(), z.strictObject(wantedModel));
@@ -131,6 +140,7 @@ export async function prepareFlow(
         toDefaultBranch,
         releases: toDefaultBranch ? await releasesOf(owner.id, project.repository) : [],
         ofAnvil: isAnvil(project.repository),
+        commands: toDefaultBranch ? await commandsOf(owner.id, project.repository) : null,
       });
   const definition = stored?.latest.definition ?? (await describe(written));
   const models = modelsIn(definition);

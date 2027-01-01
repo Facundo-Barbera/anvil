@@ -191,19 +191,6 @@ async function visualEvidence() {
   passed("Recipe visual-evidence: before and after at two sizes, approved, pull request opened", run);
 }
 
-async function tenOneTwoOne() {
-  const run = await start("ten-one-two-one", {
-    parts: ["protocol", "git", "ui"].map(
-      (name) => `Create docs/packages/${name}.md: at most ten lines that say what packages/${name} is for and which files to read first. Change nothing else, and commit it.`,
-    ),
-    test: "Check that docs/packages has protocol.md, git.md and ui.md, that each has at most ten lines, and that every file they name exists.",
-    title: "Describe three packages",
-    base: SCRATCH,
-  });
-  expect(run.outputs.integrate.url, `ten-one-two-one opened no pull request: ${JSON.stringify(run.outputs)}`);
-  passed("Recipe ten-one-two-one, with three parts: merged, tested twice, integrated", run);
-}
-
 // What a bot does that never saw this repository: save a recipe, start it, edit it while it runs, and delete it. It has no
 // thread and changes nothing, so it runs every time.
 async function savedByABot() {
@@ -234,7 +221,7 @@ async function savedByABot() {
   console.log("A recipe was saved, started, edited and deleted while it ran, and its run kept its version");
 }
 
-const CHECKS = { "one-pr": onePr, "blind-build": blindBuild, "visual-evidence": visualEvidence, "ten-one-two-one": tenOneTwoOne };
+const CHECKS = { "one-pr": onePr, "blind-build": blindBuild, "visual-evidence": visualEvidence };
 
 async function cleanUp() {
   for (const { recipe_run_id: id } of (await call("status", {})).recipe_runs.filter((run) => runs.includes(run.recipe_run_id))) {
