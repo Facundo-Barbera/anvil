@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { threads } from "@/lib/delegation/sources";
 import { answer } from "@anvil/server/http";
-import { MARK, threadsMark } from "@/lib/look";
+import { MARK } from "@/lib/look";
 import { launchThread } from "@/lib/machines/owner";
 import { requireAccess } from "@/lib/session";
 import { draft, perform } from "@/lib/threads/requests";
@@ -11,8 +11,8 @@ export const GET = (request: Request) =>
   withTimes(async () => {
     const { id } = await requireAccess("passkey");
     const rehearsals = new URL(request.url).searchParams.has("rehearsals");
-    const mark = await threadsMark(id, rehearsals);
-    return answer(await threads.list(id, rehearsals), 200, { [MARK]: mark });
+    const { mark, list } = await threads.list(id, rehearsals);
+    return answer(list, 200, { [MARK]: mark });
   });
 
 const start = draft.extend({ id: z.string().regex(/^thr_[0-9a-f]{32}$/), projectId: z.uuid().optional(), planFirst: z.boolean().optional(), claudeAccountId: z.uuid().optional() });

@@ -2,6 +2,7 @@ import "server-only";
 import type { StoredChoice, StoredSetup } from "@anvil/protocol";
 import { cache } from "react";
 import { ARTIFACT_COLUMNS, type StoredArtifact } from "@anvil/server/artifacts";
+import { threadsMark } from "@/lib/look";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
 import { COST_COLUMNS, totalCost, type CostRow } from "@anvil/server/machines/cost";
 import { adminClient } from "@anvil/server/supabase/admin";
@@ -141,37 +142,58 @@ export type ThreadSummary = ReturnType<typeof summary>;
 
 const creators: Partial<Record<Actor["kind"], string>> = { owner: "you", system: "the thread" };
 
+// What is not settled comes first. Rehearsals are left out unless they are asked for. What belongs to a thread that works is asked
+// only for those.
+async function listThreads(ownerId: string, rehearsals: boolean) {
+  const [all, working] = await Promise.all([
+    adminClient()
+      .from("threads")
+      .select(SUMMARY)
+      .eq("owner_id", ownerId)
+      .in("is_rehearsal", rehearsals ? [true, false] : [false])
+      .order("settled_at", { ascending: false, nullsFirst: true })
+      .order("updated_at", { ascending: false })
+      .returns<Omit<SummaryRow, keyof Work>[]>(),
+    adminClient()
+      .from("threads")
+      .select(`id, ${WORK}, thread_history(${STEP})`)
+      .eq("owner_id", ownerId)
+      .is("hidden", false)
+      .in("state", ["queued", "running", "waiting"])
+      // The last step says how long it has been running. A thread has all of them.
+      .order("state_version", { referencedTable: "thread_history", ascending: false })
+      .limit(1, { referencedTable: "thread_history" })
+      .returns<(Work & { id: string })[]>(),
+  ]);
+  const error = all.error ?? working.error;
+  if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
+  const workOf = new Map(working.data!.map((row) => [row.id, row]));
+  // What "hidden" says, which the database would look up for each thread again although its project is already here.
+  const shown = all.data!.filter(({ project }) => !project?.access_lost_at);
+  return shown.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }));
+}
+
+type Listed = { mark: string; list: Promise<ThreadSummary[]> };
+// The last list of each person. It is most of what the database sends, and its server has little memory, so it is only asked for
+// again when its mark is another one.
+const listed = new Map<string, Listed>();
+const MOST_LISTS = 10;
+
 export const threads = {
-  // What is not settled comes first. Rehearsals are left out unless they are asked for.
-  // Every open page reads this again and again, so what belongs to a thread that works is asked only for those.
-  list: cache(async (ownerId: string, rehearsals = false) => {
-    const [all, working] = await Promise.all([
-      adminClient()
-        .from("threads")
-        .select(SUMMARY)
-        .eq("owner_id", ownerId)
-        .in("is_rehearsal", rehearsals ? [true, false] : [false])
-        .order("settled_at", { ascending: false, nullsFirst: true })
-        .order("updated_at", { ascending: false })
-        .returns<Omit<SummaryRow, keyof Work>[]>(),
-      adminClient()
-        .from("threads")
-        .select(`id, ${WORK}, thread_history(${STEP})`)
-        .eq("owner_id", ownerId)
-        .is("hidden", false)
-        .in("state", ["queued", "running", "waiting"])
-        // The last step says how long it has been running. A thread has all of them.
-        .order("state_version", { referencedTable: "thread_history", ascending: false })
-        .limit(1, { referencedTable: "thread_history" })
-        .returns<(Work & { id: string })[]>(),
-    ]);
-    const error = all.error ?? working.error;
-    if (error) throw new Error(`Threads could not be loaded: ${error.code}`);
-    const workOf = new Map(working.data!.map((row) => [row.id, row]));
-    // What "hidden" says, which the database would look up for each thread again although its project is already here.
-    const shown = all.data!.filter(({ project }) => !project?.access_lost_at);
-    return shown.map((row) => summary({ ...over, ...row, ...workOf.get(row.id) }));
-  }),
+  // The mark has to be read before the list, see lib/look.ts.
+  async list(ownerId: string, rehearsals = false): Promise<{ mark: string; list: ThreadSummary[] }> {
+    const mark = await threadsMark(ownerId, rehearsals);
+    const key = `${ownerId} ${rehearsals}`;
+    let known = listed.get(key);
+    if (known?.mark !== mark) {
+      const asked: Listed = { mark, list: listThreads(ownerId, rehearsals) };
+      asked.list.catch(() => listed.get(key) === asked && listed.delete(key));
+      if (listed.size >= MOST_LISTS) listed.clear();
+      listed.set(key, asked);
+      known = asked;
+    }
+    return { mark, list: await known.list };
+  },
 
   // All of a thread in one question. Every page that opens asks it for several threads.
   async get(ownerId: string, threadId: string) {
