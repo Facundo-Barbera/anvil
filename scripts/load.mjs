@@ -51,7 +51,7 @@ async function makeMachines() {
     machines.map(({ key, machine, works }) => `begin;
 select id from public.create_thread(p_prompt => '${TITLE}', p_title => '${TITLE}', p_profile => 'code', p_owner_id => ${E2E_ID}) \\gset
 select state_version as version from public.transition_thread(:'id', 'start', 'system') \\gset
-${works ? "" : `update public.threads set state = 'done' where id = :'id';`}
+${works ? "" : `update public.threads set state = 'done', response = 'ready' where id = :'id';`}
 insert into public.thread_runs (thread_id, state_version, heartbeat_at) values (:'id', :version, now()) on conflict (thread_id) do update set state_version = excluded.state_version, heartbeat_at = now();
 insert into public.machines (id, thread_id, runs_on, state, created_at, started_at, observed_at, seen_at) values ('${machine}', :'id', 'ec2-small', 'running', now(), now(), now(), now());
 select public.issue_direct_key('${key}', :'id') \\gset none_
