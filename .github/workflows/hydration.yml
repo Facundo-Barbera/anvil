@@ -1,0 +1,29 @@
+name: Hydration
+
+# When the pages of production take a click. It goes away once that is known.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --global --ignore-scripts --no-audit --no-fund playwright@1.66.1
+          playwright install --with-deps chromium-headless-shell
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-e2e
+          aws-region: us-east-1
+      - run: NODE_PATH="$(npm root --global)" node scripts/cutover-hydration.mjs
