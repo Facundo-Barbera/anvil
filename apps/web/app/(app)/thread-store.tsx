@@ -22,7 +22,7 @@ type Store = {
   // What could not be loaded, as long as it is not there.
   stale: Record<string, true>;
   // Begins a thread. It is there at once, and what is asked of it meanwhile follows when anvil has it.
-  start: (id: string, written: Written, choices: Pick<Starting, "projectId" | "projectName" | "planFirst" | "claudeAccountId">) => void;
+  start: (id: string, written: Written, choices: Pick<Starting, "projectId" | "projectName" | "planFirst" | "accountId">) => void;
   // Why a thread could not begin, and how to try it again or take back what was written.
   refused: Record<string, { error: string; again: () => void; takeBack: () => string }>;
   // `anew` does not wait for the question that is under way.

@@ -13,6 +13,7 @@ import type {
   ModelCalls,
   NewArtifact,
   NextReply,
+  OfferedModels,
   PlanCheck,
   Progress,
   StorageReply,
@@ -100,6 +101,9 @@ export function anvilClient(address: string) {
     },
     async artifact(workerToken: string, artifact: NewArtifact) {
       await surely(() => post(endpoint("artifact"), workerToken, artifact));
+    },
+    async models(workerToken: string, offered: OfferedModels) {
+      await post(endpoint("models"), workerToken, offered);
     },
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);

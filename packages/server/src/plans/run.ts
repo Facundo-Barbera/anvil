@@ -3,8 +3,8 @@ import { chooseModel, type WantedModel } from "@anvil/protocol";
 import { checksOf, type Definition } from "@anvil/recipes";
 import { parseDocument } from "yaml";
 import { z } from "zod";
-import { accountOf } from "../claude/account-of";
-import { listClaudeAccounts } from "../claude/accounts";
+import { accountOf } from "../accounts/account-of";
+import { loadAccounts } from "../accounts/accounts";
 import { connection } from "../router/server";
 import { wake } from "../later";
 import { RecipeError } from "../recipes/runs";
@@ -130,7 +130,7 @@ export async function prepareFlow(
   // Without another choice it works with the one of the thread, which is what was chosen when the plan was approved.
   const choice = chooseModel(choiceOf(thread), asked);
   // The flow works with the account of the project, which can be another one than that of the thread.
-  const noCredits = accountOf(await listClaudeAccounts(owner.id), project.name)?.no_usage_credits === true;
+  const noCredits = accountOf((await loadAccounts(owner.id)).accounts, choice.agent, project.name)?.no_usage_credits === true;
   if (noCredits) choice.fast = false;
   const recipes = (await recipesOf(owner.id)).filter(({ project_id }) => project_id === project.id);
   const mine = recipes.find((recipe) => planOf(recipe)?.thread_id === threadId);
@@ -143,7 +143,7 @@ export async function prepareFlow(
   const written = stored
     ? (await versionOf(stored.id, stored.latest_version)).source
     : flowSource({
-        threadId, version, spec: plan.spec,
+        threadId, version, spec: plan.spec, agent: choice.agent,
         note: note ?? (await readApproval(threadId))?.note ?? null,
         rules: await rulesOf(owner.id, project.repository),
         toDefaultBranch,

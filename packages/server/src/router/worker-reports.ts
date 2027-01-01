@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { efforts, type LostJournal, type ModelCalls, type Vitals, type WorkerEnd } from "@anvil/protocol";
+import { efforts, openCodeModel, type AgentModel, type LostJournal, type ModelCalls, type Vitals, type WorkerEnd } from "@anvil/protocol";
 
 const amount = z.number().nonnegative();
 const program = z.string().regex(/^[\w.:/+-]{1,32}$/);
@@ -28,7 +28,7 @@ const modelCalls: z.ZodType<ModelCalls> = z.object({
     .array(
       z.object({
         kind: z.enum(["call", "compaction", "retry"]),
-        model: z.string().regex(/^[\w.:<>[\]-]{1,80}$/).nullable(),
+        model: z.string().regex(/^[\w.:/@<>[\]-]{1,120}$/).nullable(),
         inputTokens: count,
         cachedTokens: count,
         cacheWriteTokens: count.optional(),
@@ -36,6 +36,7 @@ const modelCalls: z.ZodType<ModelCalls> = z.object({
         effort: z.enum(efforts).nullable().optional(),
         fast: z.boolean().optional(),
         fastRefused: z.string().max(80).nullable().optional(),
+        costUsd: amount.optional(),
         outputTokens: count,
         thinkingTokens: count,
         waitMs: count,
@@ -46,9 +47,13 @@ const modelCalls: z.ZodType<ModelCalls> = z.object({
     .max(200),
 });
 
+// The name can be anything that a provider calls its model.
+const offeredModels: z.ZodType<AgentModel[]> = z.array(z.object({ id: z.string().regex(openCodeModel).max(120), name: z.string().trim().min(1).max(120) })).max(500);
+
 const workerEnd: z.ZodType<WorkerEnd> = z.enum(["out_of_memory", "crashed", "killed"]);
 
 export const readVitals = (value: unknown) => vitals.safeParse(value).data;
 export const readModelCalls = (value: unknown) => modelCalls.safeParse(value).data;
+export const readOfferedModels = (value: unknown) => z.object({ models: offeredModels }).safeParse(value).data?.models;
 export const readJournal = (value: unknown) => journal.safeParse(value).data ?? null;
 export const readWorkerEnd = (value: unknown) => workerEnd.safeParse(value).data;

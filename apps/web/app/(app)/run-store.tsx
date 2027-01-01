@@ -13,7 +13,7 @@ import { useLook } from "./look";
 export type Tab = "needs-you" | "runs" | "start";
 export type Values = Record<string, unknown>;
 type Answer = { wait: string; choice: string; note?: string; shown?: string };
-type Starting = { recipe: Offered; projectId: string; projectName: string; inputs: Values; asked: string; claudeAccountId?: string; choice?: ModelChoice };
+type Starting = { recipe: Offered; projectId: string; projectName: string; inputs: Values; asked: string; accountId?: string; choice?: ModelChoice };
 
 type Store = {
   // Null until they were loaded once.
@@ -170,12 +170,12 @@ export function RunStore({ children }: { children: ReactNode }) {
   const start = useCallback<Store["start"]>(
     (what) => {
       const id = `run_${crypto.randomUUID().replaceAll("-", "")}`;
-      const { recipe, projectId, inputs, claudeAccountId, choice } = what;
+      const { recipe, projectId, inputs, accountId, choice } = what;
       unstored.current.add(id);
       setStarting((current) => ({ ...current, [id]: viewOf(id, what) }));
       // A recipe that was turned on a moment ago has to be on before it can start.
       void turning.current.then(async () => {
-        const { error } = errorOf(await post("/api/recipes", { action: "start", id, projectId, recipe: recipe.name, inputs, claudeAccountId, ...choice }));
+        const { error } = errorOf(await post("/api/recipes", { action: "start", id, projectId, recipe: recipe.name, inputs, accountId, ...choice }));
         if (error) return setRefused((current) => ({ ...current, [id]: error }));
         unstored.current.delete(id);
         setForms((current) => without(current, `${projectId} ${recipe.name}`));

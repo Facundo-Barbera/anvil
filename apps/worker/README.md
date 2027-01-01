@@ -1,6 +1,6 @@
 # anvil worker
 
-Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
+Runs one thread on one ARM machine: gets its work from anvil, runs its agent, Claude Code or OpenCode, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
 Between turns it asks the database every 2 seconds whether there is something for it (`worker_beat`), and takes a follow-up from `/api/worker/next` as soon as it arrives. Heartbeats and what the agent writes also go to the database (`worker_progress`), with a key that opens only those functions and only for this thread, and that ends when another machine starts for it. Web, whose computing time is limited, is asked only for what it alone can do, and whenever the database has no good answer. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
 
@@ -82,6 +82,17 @@ Whoever wrote a message can want it back (`remove_message`). One that no worker 
 If the worker or its machine is lost in between, the next turn gets the same messages again and first looks for their ids in the conversation, so the agent gets each one once.
 
 A part `data-message` in the progress marks where the agent read a message, and the website shows it there.
+
+## Agents
+
+`src/agent.ts` has what every agent does here: it takes a turn, streams what happens, gets messages in the middle of it, stops when somebody cancels, and says what it used. `AgentRuntime` is what each one brings:
+
+- **Claude Code**, `src/claude.ts`, through the Agent SDK. It is what a thread runs without a choice.
+- **OpenCode**, `src/opencode.ts`, as `opencode acp`. They speak the Agent Client Protocol over stdio (`src/acp.ts`), and `src/opencode-events.ts` turns its updates into the same parts that Claude gives, so a conversation looks the same.
+
+The tools of anvil (`src/tools.ts`) are an MCP server named `anvil` on `127.0.0.1`, with a password of its turn. Both agents use that one.
+
+OpenCode starts without saved logins. Without an account it has only its free models, and with one it gets the API key in its environment, which its commands do not see. It names its models itself, and anvil stores that list for the next choice. A message in the middle of a turn goes in with `_session/steering`; if OpenCode refuses it, its prompt is canceled and the message goes in the next one. Its conversation is a SQLite database: at each save the worker makes a copy with the backup of SQLite (`src/opencode-data.ts`), which is whole also while OpenCode writes, and the next machine starts from that copy. The cost of a turn is what OpenCode says. `scripts/opencode.sh` puts a fixed version in the image.
 
 ## What the model took
 

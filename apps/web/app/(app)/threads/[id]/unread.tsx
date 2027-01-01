@@ -54,7 +54,7 @@ export function Unread({ thread: { id: threadId, sent }, messages, about }: Prop
     <>
       {error && <Notice kind="error" title={error} />}
       {late.map(({ id, message }) => (
-        <Notice key={id} kind="warning" title="Claude already read this message, so it was not removed">
+        <Notice key={id} kind="warning" title="The agent already read this message, so it was not removed">
           <p className="line-clamp-2 wrap-anywhere">{message}</p>
           <Button onClick={() => forget(id)}>Close</Button>
         </Notice>

@@ -3,6 +3,7 @@ import { DiffLegend } from "@anvil/ui/diff-view";
 import { Notice } from "@anvil/ui/notice";
 import { FileText, GitCompare } from "lucide-react";
 import Link from "next/link";
+import { loadAccounts } from "@anvil/server/accounts/accounts";
 import { comparePlans } from "@/lib/plans/compare";
 import { readPlan, type StoredPlan } from "@anvil/server/plans/store";
 import { flowInWords } from "@anvil/server/plans/streams";
@@ -10,15 +11,16 @@ import { readRemarks, type PlannedThread } from "@anvil/server/plans/threads";
 import { serverClient } from "@/lib/supabase/server";
 import { choiceOf } from "@anvil/server/threads/choice";
 import { botLabel } from "@anvil/server/tokens/bot-name";
+import { offeredBy } from "../account-choice";
 import { ReviewForm } from "./review-form";
 
-type Props = { thread: PlannedThread; plan: StoredPlan; older: number[]; from?: string };
+type Props = { ownerId: string; thread: PlannedThread; plan: StoredPlan; older: number[]; from?: string };
 
-export async function PlanReview({ thread, plan, older, from }: Props) {
+export async function PlanReview({ ownerId, thread, plan, older, from }: Props) {
   const { id } = thread;
   const client = await serverClient();
   const base = from === undefined ? older[0] : older.find((version) => version === Number(from));
-  const [old, asked] = base ? await Promise.all([readPlan(client, id, base), readRemarks(thread, base)]) : [null, []];
+  const [old, asked, accounts] = await Promise.all([base ? readPlan(client, id, base) : null, base ? readRemarks(thread, base) : [], loadAccounts(ownerId)]);
 
   const sections = comparePlans(plan.spec, old?.spec);
   const count = (status: string) => sections.filter((section) => section.status === status).length;
@@ -73,6 +75,7 @@ export async function PlanReview({ thread, plan, older, from }: Props) {
         sections={sections}
         choice={choiceOf(thread)}
         noCredits={Boolean(thread.claude?.no_usage_credits)}
+        offered={offeredBy(accounts, accounts.accounts.find((account) => account.id === thread.claude?.id))}
         // A flow that is waiting for this thread needs its work, so that one cannot go to another flow.
         flow={thread.project?.repository && !thread.recipe_run_id ? flowInWords(plan.spec) : null}
         before={old?.version}

@@ -11,7 +11,8 @@ export type Commands = { env: Record<string, string>; clean: (text: string) => s
 // If memory runs out, the kernel ends what the agent runs before the worker.
 export const FIRST_TO_END = ["-n", "500", "--"];
 
-const SANDBOX = [
+// Everything in it ends with its first process, and sees no process outside.
+export const SANDBOX = [
   "--bind", "/", "/",
   "--dev-bind", "/dev", "/dev",
   "--proc", "/proc",

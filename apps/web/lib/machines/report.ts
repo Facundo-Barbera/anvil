@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
+import { addressHourlyUsd, agents, computeTypes, diskGiBMonthUsd, fileGiBMonthUsd, models, type Vitals } from "@anvil/protocol";
 import { environmentCost, serverCost, type ServerHours } from "./cost";
 import type { Loss } from "./losses";
 
@@ -19,8 +19,8 @@ const states = {
 export const machineView = z.object({
   month: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/).optional(),
   by: z.string().max(40).default("mine"),
-  // The id of a Claude account.
-  account: z.union([z.literal("all"), z.uuid()]).default("all"),
+  // The id of an account, or the agent of the work that had none.
+  account: z.union([z.literal("all"), z.enum(agents), z.uuid()]).default("all"),
   state: z.enum(Object.keys(states) as (keyof typeof states)[]).default("all"),
   search: z.string().trim().max(100).default(""),
   sort: z.enum(["name", "by", "type", "state", "memory", "disk", "load", "started", "stopped", "hours", "cost"]).default("state"),
@@ -66,7 +66,7 @@ type AccountUse = {
   input_tokens: number;
   cached_tokens: number;
   output_tokens: number;
-  // What its calls would cost at the API. This and the rest of the money for Claude is an estimate.
+  // What its calls would cost at the API. It is an estimate, except for what OpenCode says itself.
   model_usd: number;
 };
 

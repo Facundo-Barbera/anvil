@@ -63,6 +63,7 @@ const answers = {
   "/auth/v1/.well-known/jwks.json": { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stand-in", alg: "ES256", use: "sig", key_ops: ["verify"] }] },
   "/rest/v1/rpc/claim_sign_in_attempt": true,
   "/rest/v1/rpc/me": [{ is_test: true }],
+  "/rest/v1/rpc/accounts_of": { accounts: [], free_models: [] },
   "/rest/v1/rpc/threads_mark": "1",
   "/rest/v1/rpc/runs_mark": "1",
   "/rest/v1/rpc/new_machine_seconds": 60,
@@ -146,7 +147,7 @@ async function serve() {
 
 // Each page with a question that only it asks, so that the layout loads and the page does not. Those without one ask nothing.
 const PAGES = {
-  threads: { at: "/threads", shows: "textarea", own: /claude_accounts_of/ },
+  threads: { at: "/threads", shows: "textarea", own: /accounts_of/ },
   plans: { at: "/plans", shows: "h1:has-text('Plans')", own: /list_plans/ },
   "new-plan": { at: "/plans/new", shows: "h1:has-text('New plan')" },
   plan: { at: `/plans/${THREAD}`, shows: "h2:has-text('Page not found')", own: /plan_versions|\/plans$|decisions/ },

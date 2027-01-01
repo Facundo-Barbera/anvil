@@ -13,6 +13,7 @@ const decisionErrors = [
   "not_found",
   "invalid_state",
   "stale_plan",
+  "other_agent",
 ] as const;
 
 export type DecisionError = (typeof decisionErrors)[number] | "unknown_section";

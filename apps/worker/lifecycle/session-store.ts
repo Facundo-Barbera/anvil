@@ -5,6 +5,7 @@ import type {
   SessionStore,
   SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { Conversation, ConversationPlace } from "./conversation.js";
 import type { ObjectStore } from "./object-store.js";
 
 type Batch = { key: string; body: string };
@@ -157,4 +158,39 @@ export class SpooledSessionStore implements SessionStore {
       ? `${session}sub/${encodeURIComponent(key.subpath)}/`
       : `${session}main/`;
   }
+}
+
+// Claude Code writes to its queue when it takes a message, which is before the agent reads it.
+function idsIn(entries: SessionStoreEntry[], ids: string[]) {
+  const text = JSON.stringify(entries.filter(({ type }) => type !== "queue-operation"));
+  return ids.filter((id) => text.includes(id));
+}
+
+// The conversation of Claude Code. The Agent SDK writes it to the store as it grows, and reads it from there.
+export class ClaudeConversation implements Conversation {
+  readonly store: SpooledSessionStore;
+  // Hears of every new piece of the conversation, and can ask which messages are in it.
+  onRead?: (holds: (ids: string[]) => string[]) => void;
+
+  constructor({ objects, prefix, stateDir }: ConversationPlace) {
+    this.store = new SpooledSessionStore(objects, `${prefix}transcripts/`, join(stateDir, "spool"));
+    this.store.onStored = (entries) => this.onRead?.((ids) => idsIn(entries, ids));
+  }
+
+  async holds(sessionId: string, ids: string[]) {
+    return idsIn((await this.store.conversation(sessionId)) ?? [], ids);
+  }
+
+  async check(sessionId: string) {
+    if (!(await this.store.has(sessionId))) {
+      throw new Error("the session was never mirrored; set CLAUDE_CONFIG_DIR for the agent");
+    }
+  }
+
+  save() {
+    return this.store.flush();
+  }
+
+  // Claude Code gets it from the store when it starts.
+  async restore() {}
 }

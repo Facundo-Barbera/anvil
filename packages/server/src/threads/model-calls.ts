@@ -34,6 +34,7 @@ export async function saveModelCalls(threadId: string, stateVersion: number, { f
     effort: call.effort ?? null,
     fast: call.fast ?? null,
     fast_refused: call.fastRefused ?? null,
+    cost_usd: call.costUsd ?? null,
     output_tokens: call.outputTokens,
     thinking_tokens: call.thinkingTokens,
     wait_ms: call.waitMs,

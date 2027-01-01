@@ -6,3 +6,12 @@ export function readSetupToken(text: string | undefined) {
   const token = text?.replace(/\s+/g, "") ?? "";
   return /^sk-ant-oat[\w-]+$/.test(token) ? token : null;
 }
+
+// The keys of the OpenCode accounts.
+export const openCodeAccountSecrets = "anvil/opencode-accounts/";
+
+// An API key of OpenCode, as its console shows it. A token of Claude pasted here by mistake is none.
+export function readOpenCodeKey(text: string | undefined) {
+  const key = text?.trim() ?? "";
+  return /^[\w.~+/=-]{16,500}$/.test(key) && !key.startsWith("sk-ant-") ? key : null;
+}

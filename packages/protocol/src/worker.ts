@@ -1,6 +1,6 @@
 import type { Direct } from "./direct.js";
 import type { Environment } from "./environment.js";
-import type { Effort, Model } from "./models.js";
+import type { Agent, AgentModel, Effort } from "./models.js";
 
 // The address of the GitHub proxy of anvil, and the ticket of the worker as its token. An earlier website sends the address
 // at GitHub and a token that reads there.
@@ -27,11 +27,12 @@ export type Attachment = { id: string; name: string; type: string; size: number 
 export type AttachedFile = Pick<Attachment, "id" | "name"> & { url: string };
 
 // A message for the agent. offered says that a worker had it before, so the conversation may already hold it. The model
-// is the one to go on with from here, or null to keep the one there is.
+// is the one to go on with from here, or null to keep the one there is. agent is that of the thread, and missing for Claude.
 export type TurnMessage = {
   id: string;
   text: string;
-  model: Model | null;
+  agent?: Agent;
+  model: string | null;
   effort?: Effort | null;
   fast?: boolean | null;
   attachments: AttachedFile[];
@@ -61,8 +62,13 @@ type Grant = {
   threadId: string;
   turnId: string;
   workerToken: string;
+  // Missing from an earlier website, whose threads are all of Claude.
+  agent?: Agent;
   storage: { bucket: string; region: string };
 };
+
+// The secret that an agent signs in with, and access to it alone.
+export type AccountGrant = { secretId: string; region: string; credentials: SecretCredentials };
 
 export type TurnGrant = Grant & {
   purpose: "turn";
@@ -74,14 +80,16 @@ export type TurnGrant = Grant & {
   artifacts: string[];
   attachments: AttachedFile[];
   messages: TurnMessage[];
-  model: Model;
-  effort?: Effort;
+  model: string | null;
+  effort?: Effort | null;
   fast?: boolean;
   plan: { schema: Record<string, unknown> } | null;
   repository: RepositoryGrant | null;
   // Whose thread it is, for the folder of the turbo cache. An earlier website does not say.
   ownerId?: string;
-  claude: { secretId: string; region: string; credentials: SecretCredentials };
+  claude?: AccountGrant;
+  // Null without an account, for the free models.
+  opencode?: AccountGrant | null;
   // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
   secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
   // What anvil itself gives the commands of this turn, hidden like a secret. An earlier website sends none.
@@ -129,6 +137,8 @@ export interface ModelCall {
   waitMs: number;
   totalMs: number;
   endedAt: string;
+  // What the agent says that it cost. Null when it does not say, as Claude: then the price of its model counts.
+  costUsd?: number | null;
 }
 
 export type ModelCalls = { from: number; calls: ModelCall[] };
@@ -171,7 +181,7 @@ export type Failure = {
   code: FailureCode;
   message: string;
   resetsAt?: string;
-  // The Claude account that is out of limit or whose session failed, and what Claude said.
+  // The account of the agent that is out of limit or whose session failed, and what the agent said.
   account?: string;
   detail?: string;
   workerEnd?: WorkerEnd;
@@ -206,6 +216,9 @@ export type FinishReport =
   | { outcome: "done"; response: string; outputs?: Record<string, unknown>; delivery?: Delivery; artifacts?: SavedArtifacts }
   | { outcome: "planned"; plan: Record<string, unknown> }
   | { outcome: "failed"; failure: Failure };
+
+// The models that an agent offered in its session, with the account of the turn.
+export type OfferedModels = { models: AgentModel[] };
 
 export type HeartbeatReply = MachineState & { continue: boolean; messages: TurnMessage[]; workerToken: string };
 

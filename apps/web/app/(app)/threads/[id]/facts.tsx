@@ -1,3 +1,4 @@
+import { agentNames } from "@anvil/protocol";
 import { CopyText } from "@anvil/ui/copy-text";
 import { Facts } from "@anvil/ui/facts";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -12,7 +13,8 @@ import { Elapsed } from "../../elapsed";
 import { LossCard } from "../losses";
 import { settledBecause, until } from "../place";
 import { When } from "../when";
-import { AccountFacts } from "./claude-account";
+import { offeredBy } from "../../account-choice";
+import { AccountFacts } from "./account";
 import type { ThreadView } from "./load";
 import { duration, fileSize, inWords, tokens, totalMs, usd, usedInWords } from "../format";
 
@@ -54,7 +56,7 @@ function whereItIs({ settledAt, settledBecause: because, snoozedUntil, pinned }:
 
 const seconds = (ms: number | null) => `${((ms ?? 0) / 1000).toFixed(1)} s`;
 
-// What the last turn that asked Claude something really used.
+// What the last turn that asked a model something really used.
 function usedFacts({ used }: ThreadDetail) {
   const last = used.filter(({ turn }) => turn === used.at(-1)?.turn);
   if (!last.length) return [];
@@ -64,6 +66,7 @@ function usedFacts({ used }: ThreadDetail) {
       value: last.map((use) => (
         <p key={`${use.model} ${use.effort} ${use.fast} ${use.fast_refused}`}>
           {usedInWords(use)}
+          {use.cost_usd !== null && `, ${usd(use.cost_usd)} by what it says`}
           {use.fast_refused && <span className="block text-muted-foreground">{refusedInWords(use.fast_refused)}</span>}
         </p>
       )),
@@ -118,8 +121,9 @@ export function Details({ thread, cost, pace, accounts }: DetailsProps) {
           ...whereItIs(thread),
           { label: "Project", value: thread.projectName ?? "No project" },
           ...(repository ? [{ label: "Repository", value: `${repository}, ${access[thread.access]}` }] : []),
-          { label: "Claude account", value: <AccountFacts thread={thread} accounts={accounts} /> },
-          { label: "Next model", value: inWords(thread.choice) },
+          { label: "Agent", value: agentNames[thread.choice.agent] },
+          { label: `${agentNames[thread.choice.agent]} account`, value: <AccountFacts thread={thread} accounts={accounts} /> },
+          { label: "Next model", value: inWords(thread.choice, offeredBy(accounts, accounts.accounts.find((account) => account.id === thread.claude?.id))) },
           ...usedFacts(thread),
           ...(pace ? paceFacts(pace) : []),
           { label: "Machine", value: thread.runsOn ?? "Chosen when it starts" },

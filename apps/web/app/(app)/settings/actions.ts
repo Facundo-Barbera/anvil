@@ -1,16 +1,16 @@
 "use server";
 
-import { chooseModel, defaultChoice, ModelChoiceError, type ModelChoice } from "@anvil/protocol";
+import { agentNames, agents, chooseModel, defaultChoice, ModelChoiceError, type Agent, type ModelChoice } from "@anvil/protocol";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
-  addClaudeAccount,
-  chooseClaudeAccount,
-  ClaudeAccountError,
-  removeClaudeAccount,
-  renameClaudeAccount,
-  replaceClaudeToken,
-} from "@anvil/server/claude/accounts";
+  AccountError,
+  addAccount,
+  chooseForProject as chooseAccount,
+  removeAccount,
+  renameAccount,
+  replaceToken,
+} from "@anvil/server/accounts/accounts";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
 import { PersonError, setNoticeEmail } from "@/lib/people";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
@@ -58,7 +58,7 @@ async function change(name: string, work: (owner: Owner) => Promise<ActionResult
     if (!result.error) revalidatePath("/settings", "layout");
     return result;
   } catch (error) {
-    const known = [ClaudeAccountError, SecretError, ModelChoiceError, ProjectError, PersonError, ServerError].some((kind) => error instanceof kind);
+    const known = [AccountError, SecretError, ModelChoiceError, ProjectError, PersonError, ServerError].some((kind) => error instanceof kind);
     if (known) return { error: (error as Error).message };
     console.error(`${name} failed`, error instanceof Error ? error.message : "unknown");
     return { error: NOT_SAVED };
@@ -93,37 +93,39 @@ export async function saveNoticeEmail(form: FormData) {
 
 const written = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 
-export async function addClaude(form: FormData) {
-  return change("Adding a Claude account", async ({ id }) => {
-    await addClaudeAccount(id, written(form, "name"), written(form, "token"));
+const agentGiven = z.enum(agents);
+
+export async function addAccountOf(agent: Agent, form: FormData) {
+  return change(`Adding an account of ${agentNames[agent]}`, async ({ id }) => {
+    await addAccount(id, agentGiven.parse(agent), written(form, "name"), written(form, "token"));
     return {};
   });
 }
 
-export async function renameClaude(accountId: string, form: FormData) {
-  return change("Renaming a Claude account", async ({ id }) => {
-    await renameClaudeAccount(id, accountId, written(form, "name"));
+export async function renameAccountOf(accountId: string, form: FormData) {
+  return change("Renaming an account", async ({ id }) => {
+    await renameAccount(id, accountId, written(form, "name"));
     return {};
   });
 }
 
-export async function replaceClaude(accountId: string, form: FormData) {
-  return change("Replacing the token of a Claude account", async ({ id, isTest }) => {
-    await replaceClaudeToken(id, accountId, written(form, "token"), !isTest);
+export async function replaceTokenOf(accountId: string, form: FormData) {
+  return change("Replacing the token of an account", async ({ id, isTest }) => {
+    await replaceToken(id, accountId, written(form, "token"), !isTest);
     return {};
   });
 }
 
-export async function removeClaude(accountId: string) {
-  return change("Removing a Claude account", async ({ id }) => {
-    await removeClaudeAccount(id, accountId);
+export async function removeAccountOf(accountId: string) {
+  return change("Removing an account", async ({ id }) => {
+    await removeAccount(id, accountId);
     return {};
   });
 }
 
-export async function chooseClaude(projectId: string, accountId: string | null) {
-  return change("Choosing the Claude account of a project", async ({ id }) => {
-    await chooseClaudeAccount(id, { project: projectId }, accountId);
+export async function chooseAccountOf(projectId: string, agent: Agent, accountId: string | null) {
+  return change("Choosing the account of a project", async ({ id }) => {
+    await chooseAccount(id, projectId, agentGiven.parse(agent), accountId);
     return {};
   });
 }

@@ -3,11 +3,12 @@ import type { StoredChoice } from "@anvil/protocol";
 import type { InputProblem, Outputs, RecipeEvent, StoredRecord, WaitOptions } from "@anvil/recipes";
 import { adminClient } from "../supabase/admin";
 import type { ThreadState } from "../threads/types";
+import { CHOICE } from "../threads/choice";
 import type { JoinedRecord } from "./steps";
 
 export class RecipeError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan" | "owner_decides" | "version_conflict" | "write_not_granted",
+    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan" | "owner_decides" | "version_conflict" | "write_not_granted" | "other_agent",
     message: string,
     // The step it happened at, as job/name.
     readonly step: string | null = null,
@@ -67,6 +68,7 @@ type Rule = { code: string; message: string; details: string | null };
 
 const refusals: Record<string, string> = {
   not_found: "There is no such recipe or version for this project. It may have been deleted.",
+  other_agent: "An account or a model belongs to one agent, and a thread that goes on keeps the one that it began with.",
   write_not_granted: "This needs write access to the project. The bot that started the run needs it, and so does the bot that saved this version of the recipe.",
   invalid_state: "The recipe run has already ended, or something it needs is in use.",
   idempotency_conflict: "This idempotency_key was already used for a different run.",
@@ -109,7 +111,7 @@ export async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
   const { data, error } = await adminClient()
     .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
+    .select(`*, thread:threads(state, waiting_for, ${CHOICE})`)
     .in("run_id", runIds)
     .order("created_at")
     .returns<JoinedRecord[]>();

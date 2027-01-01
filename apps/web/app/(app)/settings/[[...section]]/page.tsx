@@ -22,9 +22,9 @@ import { AddProject } from "../../add-project";
 import { Revalidate } from "../../revalidate";
 import { AuditList } from "../../threads/audit-list";
 import { addBot, delegate } from "../actions";
+import { Accounts } from "../accounts";
 import { Approvals } from "../approvals";
 import { BotCard } from "../bot-card";
-import { ClaudeAccounts } from "../claude-accounts";
 import { Environments } from "../environments";
 import { General } from "../general";
 import { NamedTokens } from "../named-tokens";
@@ -235,7 +235,7 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
       <Revalidate at={now()} />
       <div className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
-        {current.id === "claude" && <ClaudeAccounts ownerId={id} replacesShared={!owner.isTest} />}
+        {(current.id === "claude" || current.id === "opencode") && <Accounts agent={current.id} ownerId={id} replacesShared={!owner.isTest} />}
         {current.id === "secrets" && <Secrets ownerId={id} />}
         {current.id === "tokens" && <BotTokens ownerId={id} />}
         {current.id === "write" && <Write ownerId={id} />}

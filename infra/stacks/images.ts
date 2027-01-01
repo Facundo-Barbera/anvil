@@ -27,6 +27,7 @@ const document = JSON.stringify({
             commands: [
               `set -euo pipefail\nmkdir -p /run/anvil\n${installRelease({ url: "{{ url }}", sha256: "{{ sha256 }}" })}
 /opt/anvil/scripts/tools.sh
+/opt/anvil/scripts/opencode.sh
 /opt/anvil/scripts/npm-cache.sh || echo "The npm cache was not filled. Machines work without it." >&2`,
             ],
           },
@@ -39,7 +40,7 @@ const document = JSON.stringify({
 // What a base image has installed, without the worker. A change of it makes the image of every environment anew, because
 // their keys have it. Also the script that applies a template, because it decides what comes out.
 const installed = createHash("sha256");
-for (const name of ["packages.txt", "tools.sh", "browser.sh", "apply-environment.sh", "build-container.sh"]) {
+for (const name of ["packages.txt", "tools.sh", "browser.sh", "opencode.sh", "apply-environment.sh", "build-container.sh"]) {
   installed.update(readFileSync(new URL(`../../apps/worker/scripts/${name}`, import.meta.url)));
 }
 const base = installed.digest("hex").slice(0, 16);

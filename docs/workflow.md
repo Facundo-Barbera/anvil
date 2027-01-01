@@ -4,7 +4,7 @@ This file says what one thread runs on its machine. To run several threads in or
 
 What the machine has installed is in another file, [.anvil/environment.yml](environment.md).
 
-Every machine has the worker, Git, Node.js and Claude. What it runs comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
+Every machine has the worker, Git, Node.js, Claude and OpenCode. What it runs comes from this file, on the default branch of the project's repository, read once, when the first machine of a thread starts. Every key is optional. Without the file, or without access to the repository, a thread is one agent step on `ec2-small`.
 
 ```yaml
 runs-on: ec2-large

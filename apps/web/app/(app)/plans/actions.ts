@@ -24,6 +24,7 @@ const messages: Record<DecisionError, string> = {
   invalid_input: "Write at least one comment, or change an answer, before requesting changes.",
   not_found: "This thread no longer exists.",
   invalid_state: "This thread is no longer waiting for approval. Reload the page.",
+  other_agent: "A plan keeps the agent of its thread. Choose one of its models.",
   stale_plan: "The plan changed after you opened it. Reload the page and read the new version.",
   unknown_section: "A comment names a section that this version does not have. Reload the page.",
 };

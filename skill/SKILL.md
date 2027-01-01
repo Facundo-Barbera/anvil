@@ -29,10 +29,11 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 - `create_thread`, `reply`, `approve` and `start_recipe` take the same three, and all are optional. Without them a thread uses what its flow or project has, else Opus in medium. A thread goes on with what it has.
 - `model`: `opus` for most work, `sonnet` for simple tasks. `fable` or `mythos` (for Claude accounts that Anthropic verified) only when the owner asked for it: never choose it yourself.
+- `agent`: `claude` (default) or `opencode`, another agent with models of its own. Choose OpenCode only when the owner asked for it. Its `model` has a name such as `opencode/big-pickle`, and `list_opencode_accounts` shows those it has. It has no effort or fast mode, and a thread keeps its agent.
 - `effort`: `low`, `medium` (default), `high`, `xhigh` or `max`. Another model starts in medium again.
 - `fast`: only `fable` and `mythos` have it, and only when the owner asked for it. It is paid with usage credits, also when the plan has usage left. With another model the call is refused, and anvil never changes the model for you.
 - With `approve` they are for the work, instead of the model that wrote the plan. With `reply` they count from the next step on.
-- `status` shows `model`, for the next turn, and `model_used`, what Claude really used in the last one. `fast_refused` there says why fast mode was not given.
+- `status` shows `model`, for the next turn, and `model_used`, what the agent really used in the last one. `fast_refused` there says why fast mode was not given.
 
 # Projects
 

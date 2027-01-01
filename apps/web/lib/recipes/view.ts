@@ -1,5 +1,6 @@
 import "server-only";
-import { listClaudeAccounts } from "@anvil/server/claude/accounts";
+import { loadAccounts } from "@anvil/server/accounts/accounts";
+import { CHOICE } from "@anvil/server/threads/choice";
 import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
@@ -21,7 +22,7 @@ type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; 
 const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
-    .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
+    .select(`*, project:projects(name, repository, ${CHOICE}), client:clients(name)${more}`)
     .eq("owner_id", id)
     .is("hidden", false);
 
@@ -299,7 +300,7 @@ export async function startOptions({ id, isTest }: Owner) {
   const [projects, recipes, accounts, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
-    listClaudeAccounts(id),
+    loadAccounts(id),
     adminClient()
       .from("threads")
       .select("id, title, project_id, delivery:outputs->delivery")
@@ -344,11 +345,11 @@ export async function turn(owner: Owner, projectId: string, recipe: string, on: 
   await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string } & WantedModel) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, accountId, agent, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; accountId?: string } & WantedModel) {
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, follow: false, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, accountId, wanted: { agent, model, effort, fast }, follow: false, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

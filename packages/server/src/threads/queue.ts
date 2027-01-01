@@ -1,5 +1,5 @@
 import "server-only";
-import type { Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
+import type { AgentModel, Attachment, Environment, Failure, GrantedStep, LossEvidence, LostJournal, ModelChoice, StoredChoice, Vitals } from "@anvil/protocol";
 import { adminClient } from "../supabase/admin";
 import { readPlan } from "../plans/store";
 import { DEFAULT_WORKFLOW, type Workflow } from "../workflow/declaration";
@@ -18,8 +18,8 @@ export type QueuedThread = {
   rehearsedAwsError: string | null;
 };
 
-// The Claude account of a turn. Without a secret of its own it is the default one.
-export type ClaudeOfTurn = { name: string; secret_arn: string | null };
+// The account of a turn. Without a secret of its own it is the one of Claude that comes with anvil.
+export type AccountOfTurn = { name: string; secret_arn: string | null };
 
 export type RunningThread = QueuedThread & {
   workflow: Workflow;
@@ -30,7 +30,8 @@ export type RunningThread = QueuedThread & {
   choice: ModelChoice;
   attachments: Attachment[];
   messages: SentMessage[];
-  claude: ClaudeOfTurn;
+  // Only OpenCode works without one.
+  account: AccountOfTurn | null;
 };
 
 type Beat = { working: boolean; desktop: boolean; controlled: boolean; crash?: "worker" | "machine" | null };
@@ -102,15 +103,15 @@ export function threadQueue(changed: () => void) {
     return data;
   }
 
-  async function claudeOf(threadId: string, stateVersion: number) {
+  async function accountOf(threadId: string, stateVersion: number) {
     const { data, error } = await admin
       .from("claude_turns")
       .select("account:claude_accounts(name, secret_arn)")
       .eq("thread_id", threadId)
       .eq("state_version", stateVersion)
-      .single<{ account: ClaudeOfTurn }>();
-    if (error) throw new Error(`Loading the Claude account of the turn failed: ${error.code}`);
-    return data.account;
+      .maybeSingle<{ account: AccountOfTurn }>();
+    if (error) throw new Error(`Loading the account of the turn failed: ${error.code}`);
+    return data?.account ?? null;
   }
 
   const exchangeMessages = (threadId: string, stateVersion: number, delivered: string[] = []) =>
@@ -177,10 +178,10 @@ export function threadQueue(changed: () => void) {
     adoptEnvironment: (threadId: string, environment: Environment) =>
       call<void>("set_environment", { p_thread_id: threadId, p_environment: environment }),
 
-    claudeOf,
+    accountOf,
 
     // What the turn found out about its account. One that is out of limit holds back the threads that use it, and no others.
-    reportClaude: (threadId: string, stateVersion: number, state: "connected" | "session_failed" | "out_of_limit", problem?: string, until?: Date) =>
+    reportAccount: (threadId: string, stateVersion: number, state: "connected" | "session_failed" | "out_of_limit", problem?: string, until?: Date) =>
       call<void>("report_claude_account", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
@@ -189,13 +190,17 @@ export function threadQueue(changed: () => void) {
         p_problem: problem ?? null,
       }),
 
+    // What the agent of the turn said that it has, which the next choices of a model show.
+    offerModels: (threadId: string, stateVersion: number, models: AgentModel[]) =>
+      call<void>("offer_models", { p_thread_id: threadId, p_state_version: stateVersion, p_models: models }),
+
     async start(threadId: string, stateVersion: number, by: "boot" | "waiting"): Promise<RunningThread | null> {
       const [thread] = await call<Thread[]>(by === "boot" ? "start_turn" : "take_turn", {
         p_thread_id: threadId,
         p_state_version: stateVersion,
       });
       if (!thread) return null;
-      const [history, sent, claude] = await Promise.all([historyOf(thread), messagesOf(thread.id), claudeOf(thread.id, thread.state_version)]);
+      const [history, sent, account] = await Promise.all([historyOf(thread), messagesOf(thread.id), accountOf(thread.id, thread.state_version)]);
       const steps = await stepsOf(thread, history);
       // The conversation of a turn that lost its machine may be gone, and its messages with it.
       const lastTurn = versionOfLastTurn(history);
@@ -210,7 +215,7 @@ export function threadQueue(changed: () => void) {
         steps,
         choice: choiceOf(thread),
         attachments: [...history.flatMap(attachmentsOf), ...sent.flatMap(({ attachments, removed_at }) => (removed_at ? [] : attachments))],
-        claude,
+        account,
         messages: [...inDoubt, ...(await exchangeMessages(thread.id, thread.state_version))],
       };
     },

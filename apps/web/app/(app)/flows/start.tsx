@@ -1,6 +1,6 @@
 "use client";
 
-import type { ModelChoice as Chosen } from "@anvil/protocol";
+import { agentNames, type ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
@@ -13,10 +13,10 @@ import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { accountOf } from "@anvil/server/claude/account-of";
+import { accountOf } from "@anvil/server/accounts/account-of";
 import type { InputField, Offered, StartOptions } from "@/lib/recipes/view";
 import { AddProject } from "../add-project";
-import { ClaudeChoice } from "../claude-choice";
+import { AccountChoice, offeredBy } from "../account-choice";
 import { ModelChoice, usable } from "../model-choice";
 import { every } from "../ask";
 import { useGoing } from "../going";
@@ -117,7 +117,7 @@ const ANOTHER = "";
 type StartFormProps = { recipe: Offered; project: Project } & Pick<StartOptions, "pushed" | "accounts">;
 
 function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
-  const [claudeAccountId, setAccount] = useState<string>();
+  const [accountId, setAccount] = useState<string>();
   const [choice, setChoice] = useState<Chosen>();
   const { start, forms, write } = useRuns();
   const { go } = useGoing();
@@ -140,7 +140,11 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
   const byHand = picked ? [] : taken.filter(({ required }) => required);
   const needed = [...byHand, ...shown.filter(({ required }) => required)];
   const extra = shown.filter(({ required }) => !required);
-  const account = accounts.find(({ id }) => id === claudeAccountId) ?? accountOf(accounts, project.name);
+  const runs = choice ?? project.choice;
+  const { agent } = runs;
+  // One that was chosen for the other agent is not for this one.
+  const own = accounts.accounts.find((account) => account.id === accountId && account.agent === agent);
+  const account = own ?? accountOf(accounts.accounts, agent, project.name);
   const noCredits = account?.no_usage_credits;
   const control = (field: InputField) => <Control key={field.name} field={field} value={valueOf(field)} onChange={(value) => change({ [field.name]: value })} />;
 
@@ -150,7 +154,7 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
     const [first] = needed.length ? needed.filter(({ from }) => !from || from === "title") : [];
     const said = first && inputs[first.name];
     const asked = Array.isArray(said) ? said.join("\n") : String(said ?? recipe.title);
-    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, claudeAccountId, choice: noCredits && (choice ?? project.choice).fast ? usable(choice ?? project.choice, noCredits) : choice })}`);
+    go(`/flows/${start({ recipe, projectId: project.id, projectName: project.name, inputs, asked, accountId: own?.id, choice: noCredits && runs.fast ? usable(runs, noCredits) : choice })}`);
   }
 
   return (
@@ -170,13 +174,13 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
       {needed.map(control)}
       <div className="grid justify-items-start gap-1.5 text-sm font-medium">
         <span>Model</span>
-        <ModelChoice value={choice ?? project.choice} onChange={setChoice} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+        <ModelChoice value={runs} onChange={setChoice} noCredits={noCredits} offered={offeredBy(accounts, account)} anyAgent className="max-w-full bg-tint text-foreground" />
         <p className="font-normal text-muted-foreground">For every step whose script names no other one.</p>
       </div>
-      {accounts.length > 1 && (
+      {accounts.accounts.filter((account) => account.agent === agent).length > 1 && (
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
-          <span>Claude account</span>
-          <ClaudeChoice accounts={accounts} project={project.name} value={claudeAccountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
+          <span>{agentNames[agent]} account</span>
+          <AccountChoice agent={agent} accounts={accounts.accounts} project={project.name} value={accountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
         </div>
       )}
       {extra.length > 0 && <Disclosure title="More choices">{extra.map(control)}</Disclosure>}

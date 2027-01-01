@@ -1,6 +1,6 @@
 "use client";
 
-import type { Attachment, ModelChoice } from "@anvil/protocol";
+import type { AgentModel, Attachment, ModelChoice } from "@anvil/protocol";
 import { Composer } from "@anvil/ui/composer";
 import { Button } from "@anvil/ui/button";
 import { Archive, Undo2 } from "lucide-react";
@@ -68,12 +68,16 @@ type Props = {
   choice: ModelChoice;
   // The Claude account that will do the work has no usage credits.
   noCredits?: boolean;
+  // The models that OpenCode has for the account that will do the work.
+  offered: AgentModel[];
+  // Gets what is chosen here, where the agent can be chosen too.
+  onChoice?: (choice: ModelChoice) => void;
   onSend: (written: Written) => Promise<ActionResult>;
   onStop?: () => void;
   children?: ReactNode;
 };
 
-export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, noCredits, onSend, onStop, children }: Props) {
+export function ThreadComposer({ place, label, placeholder, autoFocus, disabled, choice, noCredits, offered, onChoice, onSend, onStop, children }: Props) {
   const [chosen, setChosen] = useState<ModelChoice>();
   const value = chosen ?? choice;
   const [text, setText] = useDraft(place);
@@ -141,7 +145,16 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
       <Composer
         label={label}
         placeholder={placeholder}
-        model={modelChoices({ value, onChange: setChosen, noCredits })}
+        model={modelChoices({
+          value,
+          onChange: (next) => {
+            setChosen(next);
+            onChoice?.(next);
+          },
+          noCredits,
+          offered,
+          anyAgent: onChoice !== undefined,
+        })}
         autoFocus={autoFocus}
         disabled={disabled}
         text={text}
