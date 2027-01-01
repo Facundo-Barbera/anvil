@@ -58,7 +58,17 @@ function surely<T>(ask: () => Promise<T | null>, lostAfter = LOST_MS, ends = fal
 }
 
 // Always ends, so that a page never waits for a question that nobody asks any more.
-export const readSurely = <T>(path: string, lostAfter = LOST_MS) => surely(() => read<T>(path), lostAfter, true);
+// `missed` hears of each time that did not work, while it still goes on.
+export const readSurely = <T>(path: string, lostAfter = LOST_MS, missed?: () => void) =>
+  surely(
+    async () => {
+      const answer = await read<T>(path);
+      if (!answer) missed?.();
+      return answer;
+    },
+    lostAfter,
+    true,
+  );
 
 // Asks while somebody looks at the page. A slow answer is waited for, so that questions do not pile up behind it, but
 // one that was lost does not end the asking. After a slow answer it rests for as long as that took, so that all open pages
