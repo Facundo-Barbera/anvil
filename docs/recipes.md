@@ -90,7 +90,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - The threads that were canceled because the run failed start again too.
 - A step that passed but made its job fail later gives the same result in every replay. Name that step if the cause is there and not at `failed_step`.
 - A canceled thread cannot be continued. If a later round of a loop continued one, relaunch the step that started it.
-- The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh, `advance.ts` puts the sentence of new plans (`READS_GITHUB` in `flow.ts`) before it.
+- The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh and how to sign in as the [test account](e2e.md#in-the-last-step-of-a-plan), `advance.ts` puts that part of new plans (`READS_GITHUB` in `flow.ts`) before it.
 - `recipe_runs.relaunches` counts them. This is in `apps/web/lib/recipes/relaunch.ts` and the database function `relaunch_recipe_steps`.
 
 ## Events

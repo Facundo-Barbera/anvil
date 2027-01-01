@@ -84,6 +84,8 @@ export type TurnGrant = Grant & {
   claude: { secretId: string; region: string; credentials: SecretCredentials };
   // Where the secrets of the person and of the project are, for commands. Null without any. An earlier website sends none.
   secrets?: { paths: string[]; region: string; credentials: SecretCredentials } | null;
+  // What anvil itself gives the commands of this turn, hidden like a secret. An earlier website sends none.
+  variables?: Record<string, string> | null;
 };
 
 export type SaveGrant = Grant & { purpose: "save" };

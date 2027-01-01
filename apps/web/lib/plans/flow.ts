@@ -1,4 +1,6 @@
 import type { WantedModel } from "@anvil/protocol";
+import { TEST_SESSION } from "@/lib/access";
+import { ORIGIN } from "@/lib/mcp/links";
 import type { PlanSpec } from "./spec";
 import { isSmall, namesStep, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
@@ -252,9 +254,15 @@ const proposal = (title: string) => `    ci: {
       },
     },`;
 
-// How the last check reads GitHub. A relaunch also says it to one that was written before this was part of it.
-export const READS_GITHUB =
-  "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.";
+// How the last check reads GitHub, and signs in when it checks anvil itself. A relaunch also says it to one that was
+// written before this was part of it.
+export const READS_GITHUB = [
+  "Read GitHub Actions runs and their logs with gh, such as gh run list and gh run view --log. On the machine it goes through the git and gh proxy of anvil. Never look for, ask for or expect a GitHub token: no token is on the machine.",
+  `If the variable ${TEST_SESSION} is set, it opens signed-in sessions of the test account of anvil while you work. Do every check that needs somebody signed in with it, and do not look for an AWS profile or the e2e token. It is hidden like a secret: never print it or the cookies, and never pass it as an argument of a command. Without the variable, this project has no such account.`,
+  `In the code of browse, sign in first: await context.request.post("${ORIGIN}/api/e2e/session", { headers: { Authorization: "Bearer " + process.env.${TEST_SESSION} } }); then page.goto opens any page signed in. Each call of browse is a new browser, so each one signs in.`,
+  `With curl: umask 077; printf 'header = "Authorization: Bearer %s"\\n' "$${TEST_SESSION}" | curl --config - -sS -o /dev/null -w '%{http_code}\\n' -c "$TMPDIR/session.cookies" -X POST ${ORIGIN}/api/e2e/session. It prints 200, and curl -b "$TMPDIR/session.cookies" is then signed in. Delete that file at the end.`,
+  "That address with ?person=2 signs in the second test account, which has to see nothing of the first. Delete the secrets and stop the threads and flows that you make in these accounts.",
+].join("\n");
 
 // Whether the product does what the plan says needs judgment. What GitHub says about it is known by now.
 function verification(title: string, toDefaultBranch: boolean, releases: string[]) {

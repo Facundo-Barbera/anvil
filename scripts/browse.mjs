@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { useAccess } from "./browse-access.mjs";
 import { useFlows } from "./browse-flows.mjs";
 import { finishing, make, usePlaces } from "./browse-places.mjs";
 import { useTokens } from "./browse-tokens.mjs";
@@ -71,9 +72,9 @@ const newThreads = [];
 const flowThreads = new Set();
 mkdirSync(FOLDER, { recursive: true });
 
-async function open(viewport, address = "/threads", device = {}, inside = browser) {
+async function open(viewport, address = "/threads", device = {}, inside = browser, person = cookies) {
   const context = await inside.newContext({ viewport, ...device });
-  await context.addCookies(cookies);
+  await context.addCookies(person);
   const page = await context.newPage();
   page.on("pageerror", (error) => crashes.push(`${new URL(page.url()).pathname}: ${error.message}`));
   await page.goto(`${SITE}${address}`, { waitUntil: "commit" });
@@ -85,13 +86,26 @@ function check(name, passed, found = "") {
   console.log(`${passed ? "Passed" : "FAILED"}: ${name}${found === "" ? "" : ` (${found})`}`);
 }
 
+const token = execFileSync(
+  "aws",
+  ["secretsmanager", "get-secret-value", "--region", "us-east-1", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"],
+  { encoding: "utf8" },
+).trim();
+
+const cookiesOf = (pairs) =>
+  pairs.map((pair) => {
+    const at = pair.indexOf("=");
+    return { name: pair.slice(0, at), value: pair.slice(at + 1), url: SITE };
+  });
+
+async function sessionOf(person) {
+  const response = await fetch(`${SITE}/api/e2e/session?person=${person}`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`Signing in as test person ${person} answered ${response.status}`);
+  return cookiesOf(response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]));
+}
+
 // Playwright writes the headers of a failed request into its error, so the token goes through fetch.
 async function signIn() {
-  const token = execFileSync(
-    "aws",
-    ["secretsmanager", "get-secret-value", "--region", "us-east-1", "--secret-id", "anvil/e2e-token", "--query", "SecretString", "--output", "text"],
-    { encoding: "utf8" },
-  ).trim();
   const sessions = await Promise.all(
     Array.from({ length: SIGN_INS }, async () => {
       const from = performance.now();
@@ -109,10 +123,7 @@ async function signIn() {
   );
   const good = sessions.find(({ used }) => used === 200);
   if (!good) throw new Error("No sign-in worked");
-  return good.pairs.map((pair) => {
-    const at = pair.indexOf("=");
-    return { name: pair.slice(0, at), value: pair.slice(at + 1), url: SITE };
-  });
+  return cookiesOf(good.pairs);
 }
 
 const cookies = await signIn();
@@ -1021,6 +1032,7 @@ try {
   // A failure here does not keep the phones from being looked at.
   const times = (await attempt("Measuring", () => measure(first, second))) ?? [];
   await attempt("Tokens issued by bots", () => useTokens({ open, check, shoot, wide: WIDE }));
+  await attempt("What a thread can reach", () => useAccess({ site: SITE, open, check, wide: WIDE, nonce, sessionOf }));
   await attempt("Signing in", openSignIn);
   await attempt("New threads", beginOnAPhone);
   await attempt("Before a thread exists", useBeforeItExists);

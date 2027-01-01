@@ -33,10 +33,19 @@ await page.goto("https://anvil.bixku.dev/threads");
 
 Without an AWS profile, `Verify` can do it: `scripts/browse.mjs` signs in from GitHub Actions. See [deploy.md](deploy.md#verify).
 
+### In the last step of a plan
+
+The thread that checks the result of a plan for `Facundo-Barbera/anvil` needs neither AWS nor the token. Its commands have a ticket in `ANVIL_TEST_SESSION`, which the same address takes as the bearer, also with `?person=2`. Its prompt says how (`READS_GITHUB` in `apps/web/lib/plans/flow.ts`).
+
+- **Who gets it:** only the step `verify/verify` of a run that waits for it, made from an approved plan of the same person (`apps/web/lib/plans/last-check.ts`).
+- **How long it works:** while that turn runs, and at most 3 hours. Sessions that it opened last as long as all others.
+- **What it opens:** only the two test people, and nothing else of anvil. Deleting `anvil/e2e-token` turns it off too.
+- **Where it shows:** nowhere. The worker hides it like a [secret](../apps/worker/README.md#secrets).
+
 | Status | Meaning |
 | --- | --- |
 | 200 | Signed in |
-| 401 | Wrong token |
+| 401 | Wrong token, or a ticket whose turn ended |
 | 404 | The secret does not exist or is deleted, so this access is off |
 
 It can revoke a token that a bot issued. It cannot do what asks for a fresh passkey: issue bot tokens, give write access or let a bot approve. Those would outlive the token.
