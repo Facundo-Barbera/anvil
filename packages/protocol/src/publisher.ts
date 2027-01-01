@@ -24,6 +24,19 @@ type GitHubAnswer = { status: number; headers: Pick<Headers, "get">; message?: s
 export const isUnavailable = ({ status, headers, message = "" }: GitHubAnswer) =>
   status >= 500 || status === 429 || headers.get("retry-after") !== null || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message);
 
+type OfService = { code?: unknown; cause?: { code?: unknown }; $fault?: string; $metadata?: { httpStatusCode?: number } };
+
+// What kept AWS, or a connection to any service, from an answer now. Null for an error that would only come again.
+export function outageOf(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const { code, cause, $fault, $metadata } = error as OfService;
+  const ofConnection = String(code ?? cause?.code ?? "");
+  const status = $metadata?.httpStatusCode ?? 0;
+  const passes = $fault === "server" || status === 429 || status >= 500 || /Throttl|TooManyRequests|^TimeoutError$/.test(error.name) ||
+    /^(ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|EHOSTUNREACH|ENETUNREACH|UND_ERR_\w+)$/.test(ofConnection);
+  return passes ? ofConnection || error.name : null;
+}
+
 export class RepositoryError extends Error {
   constructor(
     readonly code: RepositoryErrorCode,

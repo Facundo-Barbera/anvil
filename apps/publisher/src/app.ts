@@ -46,8 +46,9 @@ export function gitHubApp(config: AppConfig) {
       signal: AbortSignal.timeout(20_000),
     });
     const text = await response.text();
-    // An outage answers with a page.
-    return { status: response.status, headers: response.headers, data: text && response.status < 500 ? JSON.parse(text) : null };
+    // An outage or a limit can answer with a page.
+    const isJson = response.headers.get("content-type")?.includes("json") && response.status < 500;
+    return { status: response.status, headers: response.headers, data: text && isJson ? JSON.parse(text) : null };
   }
 
   async function request(method: string, path: string, token: string, body?: unknown) {

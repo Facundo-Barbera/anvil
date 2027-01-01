@@ -8,18 +8,21 @@ import type { ReadableStream } from "node:stream/web";
 import { COMMITTER } from "@anvil/git";
 import { RepositoryError, type Published, type PublishRequest } from "@anvil/protocol";
 import type { GitHubApp } from "./app";
-import { git } from "./git";
+import { git, gitFailure } from "./git";
 
 const HEADER_LIMIT = 64 * 1024;
-const REASON_LIMIT = 500;
-// What git says when GitHub did not decide about the push.
-const NO_DECISION = /returned error: (408|429|5\d\d)|HTTP (408|429|5\d\d)|Could not resolve host|Failed to connect|Connection (timed out|reset)|Internal Server Error/i;
+// What S3 says about this moment with a status that is otherwise a refusal.
+const PASSING_IN_S3 = /^(SlowDown|RequestTimeout|OperationAborted|Throttling\w*|RequestLimitExceeded|TooManyRequests\w*)$/;
 const LATEST = "refs/latest/default";
 
 async function download(url: string, file: string) {
   const response = await fetch(url);
   if (!response.ok || !response.body) {
-    throw new RepositoryError("invalid_input", "The saved commits could not be read");
+    const { status } = response;
+    const code = /<Code>(\w+)<\/Code>/.exec(await response.text())?.[1] ?? "";
+    // 501 is about the request.
+    const passes = (status >= 500 && status !== 501) || status === 408 || status === 429 || PASSING_IN_S3.test(code);
+    throw new RepositoryError(passes ? "unavailable" : "invalid_input", `The saved commits could not be read: S3 answered ${`${status} ${code}`.trim()}`);
   }
   await pipeline(Readable.fromWeb(response.body as ReadableStream), createWriteStream(file));
 }
@@ -82,10 +85,9 @@ async function withCommits<T>(
   }
 }
 
-function refusal({ stderr = "" }: { stderr?: string }) {
-  const lines = stderr.split("\n").filter((line) => !/^(To |hint:|error: failed to push)/.test(line));
-  const reason = lines.join(" ").replace(/(\s|remote:)+/g, " ").trim();
-  return new RepositoryError(NO_DECISION.test(reason) ? "unavailable" : "push_rejected", `The push failed: ${reason.slice(0, REASON_LIMIT) || "git gave no reason"}`);
+function refusal(error: { stderr?: string }) {
+  const { reason, passes } = gitFailure(error);
+  return new RepositoryError(passes ? "unavailable" : "push_rejected", `The push failed: ${reason}`);
 }
 
 const pushCommit = (repository: string, remote: string, commit: string, ref: string, token: string, force = false) =>

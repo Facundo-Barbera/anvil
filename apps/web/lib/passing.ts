@@ -1,4 +1,4 @@
-import { RepositoryError } from "@anvil/protocol";
+import { outageOf, RepositoryError } from "@anvil/protocol";
 
 // About this moment and not about what was asked: the same question can work later.
 export class PassingError extends Error {}
@@ -14,19 +14,6 @@ export function databaseError(what: string, { code }: { code?: string }) {
   return PASSING_IN_DATABASE.test(code) ? new PassingError(message) : new Error(message);
 }
 
-type OfService = { code?: unknown; cause?: { code?: unknown }; $fault?: string; $metadata?: { httpStatusCode?: number } };
-
-// Of a connection that failed.
-const codeOf = ({ code, cause }: OfService) => String(code ?? cause?.code ?? "");
-
-// AWS, or the way to it.
-function passesAtService(error: Error) {
-  const { $fault, $metadata } = error as OfService;
-  const status = $metadata?.httpStatusCode ?? 0;
-  return $fault === "server" || status === 429 || status >= 500 || /Throttl|TooManyRequests|^TimeoutError$/.test(error.name) ||
-    /^(ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|EHOSTUNREACH|ENETUNREACH|UND_ERR_\w+)$/.test(codeOf(error as OfService));
-}
-
 // Why it did not work now, or null for a failure that would only come again.
 export function passingReason(error: unknown): string | null {
   if (error instanceof PassingError) return error.message;
@@ -34,6 +21,6 @@ export function passingReason(error: unknown): string | null {
     const passes = error.code === "unavailable" || error.code === "token_expired";
     return passes ? error.message : null;
   }
-  if (!(error instanceof Error) || !passesAtService(error)) return null;
-  return `A service that anvil needs did not answer: ${codeOf(error as OfService) || error.name}`;
+  const outage = outageOf(error);
+  return outage && `A service that anvil needs did not answer: ${outage}`;
 }

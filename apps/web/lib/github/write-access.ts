@@ -6,7 +6,8 @@ export type BundleStore = { downloadUrl(threadId: string, commit: string): Promi
 export type InvokeAction = (request: ActionRequest) => Promise<unknown>;
 
 export type WriteLog = {
-  start(threadId: string, branch: string): Promise<number>;
+  // The same commit again in the same turn is the same write.
+  start(threadId: string, branch: string, commit: string): Promise<number>;
   finish(writeId: number, published: Published): Promise<void>;
 };
 
@@ -58,7 +59,7 @@ export function grantedWriteAccess(access: WriteAccess, log: WriteLog): WriteAcc
   return {
     ...access,
     async publish(input) {
-      const writeId = await log.start(input.threadId, input.branch);
+      const writeId = await log.start(input.threadId, input.branch, input.commit);
       const published = await access.publish(input);
       // Nothing was pushed. The agent solves the conflict and it is tried again.
       if (published.code === "rebase_conflict" && input.toDefault?.fallbackBranch === null) return published;
