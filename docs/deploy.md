@@ -35,6 +35,24 @@ A failure stops the rest, and nothing is rolled back: a migration stays applied 
 
 `Verify` (`.github/workflows/verify.yml`) uses anvil in production, with real threads. It starts **once a day, at 09:00 UTC, and by hand** with "Run workflow", and never after a `Release`: start it by hand after a change that needs it. It runs the scripts at the head of `main`, once production has that commit: the job `release` (`scripts/wait-release.sh`) waits for the release that deployed it, and fails if CI or that release did not pass. It blocks nothing, and only one runs at a time.
 
+By hand it takes the names of the checks to run, separated by spaces, and starts only their machines. Without names it runs all, as the daily run does, and a name that no check has fails at once. A job that fails says at its end, and in the summary, the command for each check that failed:
+
+```
+gh workflow run verify.yml -f checks="late-message"
+```
+
+| Job | Names (`scripts/checks.mjs`) |
+| --- | --- |
+| `measure` | `measure` |
+| `setup` | `setup` |
+| `browser` | `conversation` (the thread with the machine, places and the phones), `pages` (without a machine), `access`, `flows` |
+| `verify`, thread of the bot | `hot-follow-up`, `kept-file`, `full-check`, `settling` |
+| `verify`, without an agent | `no-room`, `killed-worker`, `full-memory`, `machine-off` |
+| `verify`, with an agent | `plan-first`, `sonnet`, `dev-server`, `messages`, `refused-account`, `late-message`, `kept-conversation` |
+| `verify`, the rest | `composer`, `models`, `recipes`, `earlier-saves`, `marks` |
+
+Checks of one thread share its machine, and each works without the others. The list of the owner is compared in every run of `verify`.
+
 It costs machines and computing time of the website, so what can share a thread does, and so a machine: a machine costs its hours on. The machine of a test goes as soon as its turn ends and its work is saved, unless the check keeps it to write again (`KEEP_MACHINE` in `scripts/production.mjs`). A thread that is only read is made in the database, already ended. One that is only stored, shown and stopped is told that AWS has no room, so no machine starts for it. While it waits it asks the database and not the website, and then reads what it waited for the way a bot does.
 
 ### Timings and locks
@@ -45,7 +63,7 @@ It costs machines and computing time of the website, so what can share a thread 
 - **MCP:** a session cannot call it, so the job makes a bot `measure-…` of the e2e user whose token lasts an hour, and deletes both at the end. The bot of a job that was killed is deleted by the next one.
 - **Locks:** during those 5 minutes it looks 3 or 4 times a second at who waits for a lock of whom, and compares `pg_stat_statements` and `pg_stat_database` before and after. It changes no lock and no statistics.
 
-It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines, if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
+It fails if it cannot sign in, if a call was not answered as the e2e user, if the window had no heartbeat or no review of the machines (alone, as `measure`, it starts no machine, so without a heartbeat within 2 minutes it only warns that it did not look at the locks), if a heartbeat waited for a review, if there was a deadlock, or if a heartbeat or review ran for so long that `statement_timeout` may have canceled it. The summary then starts with what is missing.
 
 ### The setup of machines
 

@@ -1,12 +1,18 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { CHECKS, isChosen, markFailed, runsAll, sayHowToRepeat } from "./checks.mjs";
 import { BOT, call, E2E, E2E_ID, expect, FINAL, issue, KEEP_MACHINE, LET_MACHINE_GO, LOOK_MS, pause, publish, REPOSITORY, revoke, show, sql, stateOf, TEST_PEOPLE, viaMcp } from "./production.mjs";
 import { checkModels, expectUsed, usedBy as modelsOf } from "./verify-models.mjs";
 import { checkRecipes, PICTURES } from "./verify-recipes.mjs";
 
 const PROMPT = "List the top-level folders of this repository. Change nothing.";
+const READY = "Answer only with: ready. Use no tools.";
 const PATIENCE_MS = 20 * 60_000;
 const HOT_LIMIT_S = 10;
+
+sayHowToRepeat("verify");
+// What failed, with the names of the checks that have to run again.
+const failures = [];
 
 async function finished(id, look) {
   const started = Date.now();
@@ -54,16 +60,15 @@ async function followUp(id, name) {
 
 // Checks that share a thread, and so its machine. Each one has its turn, also after one that failed. What that one left
 // running ends first. If it does not, the thread is canceled, and the rest fails at once instead of waiting for it.
-async function oneAfterAnother(id, ...checks) {
-  const failed = [];
-  for (const check of checks) {
-    await check(id).catch(async ({ message }) => {
-      failed.push(message);
+async function oneAfterAnother(id, checks) {
+  for (const [name, check] of checks.filter(([name]) => isChosen(name))) {
+    const fail = ({ message }) => failures.push({ names: [name], message });
+    await check(id).catch(async (error) => {
+      fail(error);
       await finished(id, viaMcp).catch(() => {});
-      if (!FINAL.includes(stateOf(id))) await call("cancel", { thread_id: id, reason: "A rehearsal did not end" }).catch((error) => failed.push(error.message));
+      if (!FINAL.includes(stateOf(id))) await call("cancel", { thread_id: id, reason: "A rehearsal did not end" }).catch(fail);
     });
   }
-  if (failed.length) throw new Error(failed.join("\n"));
 }
 
 // What a check of a shared thread reads back begins after this.
@@ -143,7 +148,7 @@ async function bot() {
   try {
     show(`Bot thread ${id}`, await finished(id, viaMcp));
     showStart(id);
-    await oneAfterAnother(id, hotFollowUp, keptFile, pace, settling);
+    await oneAfterAnother(id, OF_BOT);
   } finally {
     letGo(id);
   }
@@ -434,7 +439,7 @@ async function saveEarlier() {
     ids.map(async (id) => {
       const at = await savedByItself(id);
       await machineIs(id, "destroyed");
-      await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools.", model: "sonnet" });
+      await call("reply", { thread_id: id, message: READY, model: "sonnet" });
       await finished(id, viaMcp);
       await savedAndGone(id);
       return `saved by itself at ${at}, and again after one more turn`;
@@ -524,7 +529,8 @@ async function listAsBefore(before) {
     `And in any other account: ${said(ofOthers)}`,
     `Threads that somebody else started meanwhile: ${others}`,
   ].join("\n"));
-  expect(ofE2e[0] > 0 && ofOthers.every((count) => count === 0), "What Verify made is not all in the account of the e2e user");
+  // Some checks start no thread.
+  expect((!runsAll || ofE2e[0] > 0) && ofOthers.every((count) => count === 0), "What Verify made is not all in the account of the e2e user");
   expect(shown === "0" && after.all === before.all + Number(others), "Running Verify changed the list of the owner");
 }
 
@@ -616,19 +622,28 @@ async function pace(id) {
 
 // The real account is never filled: the machines function fails where AWS would, with the name AWS gives the error.
 // Everything after that is real. The error is set with the thread, before anything can start it. Then the same machine is
-// broken in each way, the one that turns it off last.
+// broken in each way.
 async function withoutAgent() {
+  const waits = isChosen("no-room");
   const title = "Rehearsal: AWS has no room, and then the machine breaks, without an agent";
   const id = sql(
     `begin;
 select id from public.create_thread(p_prompt => 'Run the commands of each check.', p_profile => 'code', p_title => :'title', p_client_id => (
     select id from public.clients where name = :'bot' and owner_id = ${E2E_ID})) \\gset
-update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity', workflow = :'workflow'::jsonb where id = :'id';
+update public.threads set rehearsed_aws_error = nullif(:'error', ''), workflow = :'workflow'::jsonb where id = :'id';
 select :'id';
 commit;`,
-    { title, bot: BOT, e2e: E2E, workflow: JSON.stringify(withCommands("started.txt", "echo started > started.txt")) },
+    { title, bot: BOT, e2e: E2E, error: waits ? "InsufficientInstanceCapacity" : "", workflow: JSON.stringify(withCommands("started.txt", "echo started > started.txt")) },
   );
-  await watch(title, id, () => oneAfterAnother(id, fullAccount, startedByItself, lostWorker, outOfMemory, lostMachine));
+  await watch(title, id, async () => {
+    if (!waits) await finished(id, viaMcp);
+    await oneAfterAnother(id, WITHOUT_AGENT);
+  });
+}
+
+async function noRoom(id) {
+  await fullAccount(id);
+  await startedByItself(id);
 }
 
 async function fullAccount(id) {
@@ -739,7 +754,7 @@ async function afterTurn(id) {
     sql("update public.threads set workflow = :'workflow'::jsonb where id = :'id';", { id, workflow: JSON.stringify(workflow) });
   const since = versionOf(id);
   setWorkflow(TAIL);
-  await ask(id, "Answer only with: ready. Use no tools.");
+  await ask(id, READY);
   for (const started = Date.now(); ; await pause(2_000)) {
     // The answer is stored while the agent still writes it, and until the agent ends it would read a message. So without
     // the number of the step, the answer has to be some seconds old.
@@ -844,8 +859,9 @@ async function devServer(id) {
   ].join("\n"));
 }
 
-// After the idle machine was deleted with the server running, which the check before this one waited for.
+// After the idle machine was deleted with the server running, which the check of messages before this one waits for.
 async function serverAfterStop(id) {
+  if (!isChosen("messages")) await machineIs(id, "destroyed");
   const since = versionOf(id);
   const first = serverNamed(id, "first");
   await ask(id, AGAIN);
@@ -865,7 +881,6 @@ async function serverAfterStop(id) {
 // Claude Code says are real, and the thread has to name the account.
 async function refusedAccount(id) {
   const name = "Rehearsal";
-  const message = "Answer only with: ready. Use no tools.";
   const accounts = async () => (await call("list_claude_accounts", {})).claude_accounts;
   const remove = () => call("remove_claude_account", { claude_account: name });
   const listed = await accounts();
@@ -873,12 +888,12 @@ async function refusedAccount(id) {
   if (listed.some(({ claude_account }) => claude_account === name)) await remove();
   await call("add_claude_account", { name, token: `sk-ant-oat01-${randomBytes(48).toString("hex")}` });
   try {
-    await ask(id, message, { claude_account: name });
+    await ask(id, READY, { claude_account: name });
     const refusal = await finished(id, viaMcp).then(() => "It ended without a failure", ({ message: said }) => said);
     expect(refusal.includes(`Claude account "${name}"`), `${id}: the failure does not name the account: ${refusal}`);
     const { state } = (await accounts()).find(({ claude_account }) => claude_account === name);
     expect(state === "session_failed", `${id}: the account shows as ${state}`);
-    await ask(id, message, { claude_account: standard });
+    await ask(id, READY, { claude_account: standard });
     const answer = await finished(id, viaMcp);
     publish("A Claude account with a refused token was named, and its thread went on with another account", `${refusal}\nThen: ${answer}`);
   } finally {
@@ -928,12 +943,42 @@ async function planFirst(id) {
   publish("A bot asked for a plan first, and the work started after its approval, with the effort chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
 }
 
+// What each shared thread checks, in this order.
+const OF_BOT = [["hot-follow-up", hotFollowUp], ["kept-file", keptFile], ["full-check", pace], ["settling", settling]];
+// The one that turns the machine off comes last.
+const WITHOUT_AGENT = [["no-room", noRoom], ["killed-worker", lostWorker], ["full-memory", outOfMemory], ["machine-off", lostMachine]];
 // Everything that needs an agent and neither a project nor a machine of its own. A plan has to be asked for with the
 // thread, so it comes first, and what breaks the machine comes last.
-const withAgent = () =>
-  rehearse("Rehearsal: a plan before the work, and then every check that shares an agent", PLANNED, (id) =>
-    oneAfterAnother(id, planFirst, askedForSonnet, devServer, midTurn, serverAfterStop, refusedAccount, afterTurn, keptConversation),
-  { plan_first: true });
+const WITH_AGENT = [
+  ["plan-first", planFirst],
+  ["sonnet", askedForSonnet],
+  ["dev-server", devServer],
+  ["messages", midTurn],
+  ["dev-server", serverAfterStop],
+  ["refused-account", refusedAccount],
+  ["late-message", afterTurn],
+  ["kept-conversation", keptConversation],
+];
+
+const withAgent = () => {
+  const plans = isChosen("plan-first");
+  return rehearse("Rehearsal: every check that shares an agent, a plan before the work first", plans ? PLANNED : READY, async (id) => {
+    if (!plans) await finished(id, viaMcp);
+    await oneAfterAnother(id, WITH_AGENT);
+  }, { plan_first: plans });
+};
+
+// Starts what these checks need, unless none of them was asked for. A failure that is not of one of them alone is of all.
+async function part(checks, work) {
+  const names = [...new Set(checks)].filter(isChosen);
+  if (!names.length) return;
+  try {
+    for (const message of (await work()) ?? []) failures.push({ names, message });
+  } catch ({ message }) {
+    failures.push({ names, message });
+  }
+}
+const namesOf = (checks) => checks.map(([name]) => name);
 
 const before = ownersList();
 issue();
@@ -946,20 +991,21 @@ try {
   const after = (await call("list_available_repos", {})).repositories;
   console.log(`${after.filter(({ project }) => project).length} of them are projects`);
   console.log(`::notice::New machines before this run: work started after ${newMachines()} s, the median of the last 3`);
-  const results = await Promise.allSettled([
-    bot(),
-    composer(),
-    withoutAgent(),
-    withAgent(),
-    checkModels({ rehearse, finished, look: viaMcp }),
-    checkRecipes(),
-    saveEarlier(),
+  await Promise.all([
+    part(namesOf(OF_BOT), bot),
+    part(["composer"], composer),
+    part(namesOf(WITHOUT_AGENT), withoutAgent),
+    part(namesOf(WITH_AGENT), withAgent),
+    part(["models"], () => checkModels({ rehearse, finished, look: viaMcp })),
+    part(["recipes"], checkRecipes),
+    part(["earlier-saves"], saveEarlier),
   ]);
-  results.push(...(await Promise.allSettled([marks(), listAsBefore(before)])));
+  await part(["marks"], marks);
+  await part(CHECKS.verify, () => listAsBefore(before));
   console.log(`::notice::New machines now: work started after ${newMachines()} s, the median of the last 3`);
-  const problems = results.flatMap(({ reason, value }) => (reason ? [reason.message] : (value ?? [])));
-  for (const problem of problems) {
-    console.log(`::error::${problem.replaceAll("\n", " | ")}`);
+  for (const { names, message } of failures) {
+    markFailed(...names);
+    console.log(`::error::${names.join(", ")}: ${message.replaceAll("\n", " | ")}`);
     process.exitCode = 1;
   }
 } finally {
