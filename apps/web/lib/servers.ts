@@ -7,11 +7,14 @@ import {
   serverPaths,
   type Boot,
   type BuiltContainer,
+  type Direct,
   type ObservedServer,
   type ServerGrant,
   type ServerReport,
   type ServersReply,
   type ServersRequest,
+  type SetupReports,
+  type TaskTimes,
 } from "@anvil/protocol";
 import type { EnvironmentStore } from "@/lib/environments";
 import type { RepositoryAccess } from "@/lib/github/service";
@@ -19,6 +22,7 @@ import { answer, bearer, isRecord } from "@/lib/http";
 import type { TurnSecretAccess } from "@/lib/router/aws";
 import { ticketOffice } from "@/lib/router/tickets";
 import { secretPaths } from "@/lib/secrets";
+import { beginSetup } from "@/lib/setups";
 import { adminClient } from "@/lib/supabase/admin";
 import { ENVIRONMENT_FILE, readEnvironment } from "@/lib/workflow/environment";
 import { WorkflowError } from "@/lib/workflow/read";
@@ -29,6 +33,8 @@ const BOOT_WINDOW = 30 * MINUTE;
 // It only works while that run is on, and one that is used can be on for long.
 const TOKEN_LIFE = 365 * 24 * 60 * MINUTE;
 const OPEN_WINDOW = MINUTE;
+// Each one ends when something changed, or after most of a minute.
+const WATCH_ROUNDS = 5;
 const LONGEST_LOG = 4000;
 const BRANCH = /^(?!.*(\.\.|\/\/|@\{))[A-Za-z0-9_][\w./@+-]{0,199}(?<![./])$/;
 
@@ -122,11 +128,13 @@ type Options = {
   environments: EnvironmentStore;
   secrets: TurnSecretAccess;
   repositories: RepositoryAccess | null;
+  // Goes on after the answer, so that nobody waits for it.
+  later: (work: () => Promise<void>) => void;
 };
 
 // The dev servers of projects on Fargate. The machines function starts and stops them, and each one says itself when it is
 // ready and when nobody uses it.
-export function devServers({ ticketKey, url, release, invoke, environments, secrets, repositories }: Options) {
+export function devServers({ ticketKey, url, release, invoke, environments, secrets, repositories, later }: Options) {
   const tickets = ticketOffice(ticketKey);
   const issue = (kind: "server-boot" | "server", { project, run }: Run, life: number) =>
     tickets.issue(kind, { threadId: project, stateVersion: run }, new Date(Date.now() + life));
@@ -160,7 +168,26 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
 
   type Declared = Awaited<ReturnType<typeof declaredBy>>;
 
-  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared) {
+  // ECS knows the times of a task, and its container speaks for itself once it runs.
+  async function followTask(task: string, setup: SetupReports) {
+    let known: TaskTimes | null = null;
+    for (let round = 0; round < WATCH_ROUNDS; round++) {
+      const reply: ServersReply = await ask({ action: "watch-server", task, known });
+      if (reply.outcome !== "watched") return;
+      if (!reply.times) continue;
+      known = reply.times;
+      const times = [known.created_at, known.pull_started_at, known.pull_stopped_at, known.started_at].map((time) => (time ? Date.parse(time) : null));
+      for (const [index, step] of (["provision", "pull", "start"] as const).entries()) {
+        const [began, ended] = [times[index], times[index + 1]];
+        if (began) setup.set(step, ended ? { state: "done", began, ended } : { state: "running", began });
+      }
+      if (known.stopped_at && !known.started_at) setup.fail(known.reason ?? "AWS stopped it and did not say why");
+      await setup.sent();
+      if (known.started_at || known.stopped_at) return;
+    }
+  }
+
+  async function launch(at: Run, { owner_id: owner, branch }: Pick<Row, "owner_id" | "branch">, { environment, template, dev }: Declared, { key: reportsTo, setup, isNew }: { key: Direct; setup: SetupReports; isNew: boolean }) {
     const key = environment.template?.key;
     if (key && template) await environments.keep(key, template);
     const reply = await ask({
@@ -171,13 +198,20 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
         branch,
         cpu: dev.cpu,
         services: environment.services,
-        boot: { url, code: issue("server-boot", at, BOOT_WINDOW), release },
+        boot: { url, code: issue("server-boot", at, BOOT_WINDOW), release, setup: reportsTo },
         template: key ? { key, url: await environments.url(key) } : null,
         resultUrl: await environments.containerResultUrl(key),
       },
     });
     if (reply.outcome !== "started" && reply.outcome !== "building") return;
     const { container, address, address_ready } = reply;
+    setup.end("request");
+    if (reply.outcome === "building") setup.begin("container", "Once for each version of its environment");
+    else {
+      if (isNew) setup.skip("container", "It is already made");
+      setup.begin("provision");
+      later(() => followTask(reply.task, setup));
+    }
     // The new server may already have said that it is ready.
     if (reply.outcome === "building") await record(at, { state: "building", container, address, address_ready });
     else {
@@ -191,12 +225,22 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
   const known = (error: unknown) => error instanceof ServerError || error instanceof WorkflowError || error instanceof RepositoryError;
 
   async function launchOrFail(at: Run, row: Pick<Row, "owner_id" | "branch">, declared: () => Promise<Declared>) {
+    const { key, reports: setup, isNew: begun } = beginSetup({ project: at.project }, at.run);
+    const isNew = await begun;
+    if (isNew) setup.begin("request");
+    else {
+      setup.end("container");
+      setup.begin("provision");
+    }
     try {
-      await launch(at, row, await declared());
+      await launch(at, row, await declared(), { key, setup, isNew });
     } catch (error) {
       const log = known(error) ? (error as Error).message : "anvil could not start it.";
+      setup.fail(log);
       await record(at, { state: "failed", log });
       throw known(error) ? new ServerError(log) : error;
+    } finally {
+      later(setup.sent);
     }
   }
 
