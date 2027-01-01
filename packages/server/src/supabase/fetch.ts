@@ -80,9 +80,10 @@ function renew(input: RequestInfo | URL, init: RequestInit, token: string) {
 
 // Each question that the database has at the same moment as others takes a process of its own there, and with more than about 15
 // the server has no memory left and stands still: on 2027-01-01 it did with 18. So a page or a flow that asks many things at
-// once asks two at a time, and the next one as soon as one is answered, which takes some 50 ms. One that waited for a second is asked
-// anyway, so that nothing hangs behind a question without an answer.
-const AT_ONCE = 2;
+// once asks two at a time, and the next one as soon as one is answered, which takes some 50 ms. AWS has an instance of its own for
+// each call, so there it is one. One that waited for a second is asked anyway, so that nothing hangs behind a question without an
+// answer.
+const AT_ONCE = process.env.AWS_LAMBDA_FUNCTION_NAME ? 1 : 2;
 const TURN_MS = 1_000;
 let asking = 0;
 const queue = new Set<() => void>();
