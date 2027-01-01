@@ -1,0 +1,41 @@
+name: Machine ends
+
+# Only reads numbers and ids, while machines change from being stopped to being deleted. It goes away with the last commit of that
+# work.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    env:
+      PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+      PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+      PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PGDATABASE: postgres
+      PGSSLMODE: require
+    steps:
+      - name: Threads that waited, and what the statistics already have
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+          \echo Queued now
+          select id, updated_at::timestamp(0) as since, public.waits_for_claude(t) is not null as waits_for_claude from public.threads t where state = 'queued';
+          \echo Started since 18:54
+          select h.thread_id, t.is_test, t.state, b.action as queued_by, b.created_at::timestamp(0) as queued, h.created_at::timestamp(0) as started,
+            round(extract(epoch from h.created_at - b.created_at)) as waited_s,
+            (select string_agg(m.id || ' ' || m.state, ', ' order by m.started_at) from public.machines m where m.thread_id = h.thread_id) as machines
+          from public.thread_history h join public.thread_history b on b.thread_id = h.thread_id and b.state_version = h.state_version - 1
+          join public.threads t on t.id = h.thread_id
+          where h.action = 'start' and h.created_at > '2027-01-01 18:54+00' order by h.created_at;
+          \echo Failed since 18:54
+          select id, is_test, failure ->> 'code' as code, left(failure ->> 'message', 120) as message, updated_at::timestamp(0) from public.threads where state = 'failed' and updated_at > '2027-01-01 18:54+00';
+          \echo Tables
+          select relname, n_live_tup as rows, pg_size_pretty(pg_total_relation_size(relid)) as size from pg_stat_user_tables where schemaname = 'public' order by pg_total_relation_size(relid) desc limit 25;
+          SQL
