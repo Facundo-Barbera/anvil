@@ -8,6 +8,10 @@ on:
       minutes:
         description: How far back to look
         default: "28"
+      thread:
+        description: Also start one real thread
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -15,7 +19,7 @@ jobs:
   look:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment: production
     permissions:
       contents: read
@@ -89,3 +93,13 @@ jobs:
         run: |
           SITE=https://anvil.bixku.dev node scripts/cutover.mjs
           [ -z "${SITE#None}" ] || { echo "== straight to AWS"; node scripts/cutover.mjs; }
+      - name: One real thread
+        if: inputs.thread
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+          SITE: https://anvil.bixku.dev
+        run: node scripts/cutover-thread.mjs 18374315562 39643496
