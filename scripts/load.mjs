@@ -71,16 +71,25 @@ const removeAll = () =>
 create temp table gone on commit drop as
   select 'recipe_runs' as what, id::text from public.recipe_runs where owner_id = ${E2E_ID} and recipe like :'recipe' || '%'
   union all select 'threads', id from public.threads where owner_id = ${E2E_ID} and title = '${TITLE}';
-delete from public.thread_events where thread_id in (select id from gone where what = 'threads');
 do $$
 declare
   parent text;
   child record;
+  again boolean;
 begin
   foreach parent in array array['recipe_runs', 'threads'] loop
-    for child in select c.conrelid::regclass as name, a.attname as field from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
-      where c.contype = 'f' and c.confrelid = format('public.%I', parent)::regclass loop
-      execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent);
+    -- What belongs to one of these can belong to another one too, and then goes in a later round.
+    for round in 1..5 loop
+      again := false;
+      for child in select c.conrelid::regclass as name, a.attname as field from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+        where c.contype = 'f' and c.confrelid = format('public.%I', parent)::regclass loop
+        begin
+          execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent);
+        exception when foreign_key_violation then
+          again := true;
+        end;
+      end loop;
+      exit when not again;
     end loop;
     execute format('delete from public.%I where id::text in (select id from gone where what = %L)', parent, parent);
   end loop;
