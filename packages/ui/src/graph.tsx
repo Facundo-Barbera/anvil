@@ -1,10 +1,10 @@
 "use client";
 
-import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, Repeat, RotateCw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, Repeat, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "./button";
 import { cn } from "./cn";
-import { LABEL, layout, READABLE, type Box, type Item, type Line } from "./graph-layout";
+import { layout, READABLE, type Box, type Item, type Line } from "./graph-layout";
 
 export type { Line };
 
@@ -45,8 +45,6 @@ const LEAST_HEIGHT = 200;
 // page is what moves up and down, so there the graph has all the height it opens with.
 const SHARE = 0.6;
 const WHOLE = "(pointer: coarse), (width < 40rem)";
-// A label with less room than this is only its words, so that the number of the round fits.
-const ICON = 96;
 const EDGE = 12;
 const DRAG = 5;
 // What has nothing to do with the chosen node. It is still there to be read and pressed.
@@ -86,21 +84,20 @@ function rowsOf(node: Node, slim: boolean) {
   return more.filter(Boolean).length;
 }
 
-// A node with everything it comes after and everything that comes after it. A loop goes back, so it is not followed.
+// A node with everything it comes after and everything that comes after it.
 function relatedTo(id: string, lines: Line[]) {
-  const flow = lines.filter(({ kind }) => kind !== "loop");
   const reach = (next: (at: string) => string[]) => {
     const found = new Set([id]);
     for (const at of found) for (const other of next(at)) found.add(other);
     return found;
   };
-  const before = reach((at) => flow.flatMap(({ from, to }) => (to === at ? from : [])));
-  const after = reach((at) => flow.flatMap(({ from, to }) => (from === at ? to : [])));
+  const before = reach((at) => lines.flatMap(({ from, to }) => (to === at ? from : [])));
+  const after = reach((at) => lines.flatMap(({ from, to }) => (from === at ? to : [])));
   return new Set([...before, ...after]);
 }
 
 function afterWords(id: string, nodes: Node[], lines: Line[]) {
-  const before = lines.flatMap(({ from, to, kind }) => (to === id && kind !== "loop" ? (nodes.find((node) => node.id === from)?.name ?? []) : []));
+  const before = lines.flatMap(({ from, to }) => (to === id ? (nodes.find((node) => node.id === from)?.name ?? []) : []));
   if (!before.length) return "";
   return `, after ${before.length > 3 ? `${before.length} steps` : before.join(" and ")}`;
 }
@@ -167,8 +164,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const narrow = room !== undefined && room.width < NARROW;
   const [across, down] = [room?.width ?? Infinity, room?.most ?? Infinity];
   const shape = JSON.stringify([nodes.map((node) => ({ id: node.id, rows: rowsOf(node, false), slimRows: rowsOf(node, true) })), lines]);
-  const { boxes, heads, edges, loops, slim, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), { width: across, height: down }, narrow), [shape, across, down, narrow]);
-  const nameOf = (id: string) => nodes.find((node) => node.id === id)?.name;
+  const { boxes, heads, edges, slim, ...graph } = useMemo(() => layout(...(JSON.parse(shape) as [Item[], Line[]]), { width: across, height: down }, narrow), [shape, across, down, narrow]);
   const size = { width: room?.width ?? 0, height: Math.max(LEAST_HEIGHT, Math.min(graph.height, room?.most ?? Infinity)) };
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
@@ -278,17 +274,12 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const related = chosen !== undefined && boxes.has(chosen) ? relatedTo(chosen, lines) : null;
   // What did not run yet stays in the background, as a preview, and its own look is faint enough.
   const ahead = new Set(nodes.flatMap(({ id, quiet }) => (quiet ? id : [])));
-  const isLit = ({ from, to }: Pick<Line, "from" | "to">) => related !== null && related.has(from) && related.has(to) && !ahead.has(to);
+  const isLit = ({ from, to }: Line) => related !== null && related.has(from) && related.has(to) && !ahead.has(to);
   const [lit, others] = [edges.filter((edge) => edge.lines.some(isLit)), edges.filter((edge) => !edge.lines.some(isLit))];
   const reached = new Set(lit.flatMap((edge) => edge.lines.filter(isLit).map(({ to }) => to)));
   const faded = related && FADED;
 
   const seen = { x: Math.max(0, -view.x / view.scale), y: Math.max(0, -view.y / view.scale) };
-  // The label of a long loop stays in the part of it that is in sight, as long as there is room for it.
-  const inSight = ({ x, width }: { x: number; width: number }) => {
-    const [first, last] = [Math.max(x - width / 2, seen.x), Math.min(x + width / 2, seen.x + size.width / view.scale)];
-    return !narrow && last - first >= ICON ? { left: first, width: last - first } : { left: x - width / 2, width };
-  };
   const small = Math.min(MAP.width / graph.width, MAP.height / graph.height);
   return (
     <div role="group" aria-label={`${label}, as a graph`} onKeyDown={press} className="overflow-clip rounded-lg border">
@@ -322,22 +313,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                 <path d={lit.map(({ d }) => d).join("")} fill="none" stroke="currentColor" strokeWidth="2.5" />
                 <path d={heads.flatMap(({ id, d }) => (reached.has(id) ? d : [])).join("")} fill="currentColor" />
               </g>
-              {loops.map(({ from, to, d, head }) => (
-                <g key={`${from} ${to}`} className={cn("text-foreground", !isLit({ from, to }) && faded)}>
-                  <path d={d} fill="none" stroke="currentColor" strokeWidth={isLit({ from, to }) ? 2.5 : 1.5} strokeDasharray="6 4" />
-                  <path d={head} fill="currentColor" />
-                </g>
-              ))}
             </svg>
-            {loops.map(({ from, to, label: words, x, y, width }) => (
-              // The list below the canvas says the same to a screen reader.
-              <div key={`${from} ${to}`} aria-hidden className={cn("absolute flex", !narrow && "justify-center", !isLit({ from, to }) && faded)} style={{ ...inSight({ x, width }), top: y - LABEL / 2, height: LABEL }}>
-                <span title={words} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--line) bg-card px-2 font-mono text-sm font-medium">
-                  {width >= ICON && <RotateCw className="size-3.5 shrink-0" />}
-                  <span className="truncate">{words}</span>
-                </span>
-              </div>
-            ))}
             {/* Its steps are placed by hand, so without a size of its own the list would be an empty box for a screen reader. */}
             <ul ref={list} aria-label={label} className="size-full">
               {nodes.map((node) => {
@@ -428,20 +404,6 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
           </div>
         )}
       </div>
-      {loops.length > 0 && (
-        // In a narrow window the graph shows only the start of a long label, so there all of it is below.
-        <ul aria-label="Loops" className={cn("grid gap-2 border-t px-3 py-2 text-base", !narrow && "sr-only")}>
-          {loops.map(({ from, to, label: words }) => (
-            <li key={`${from} ${to}`} className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2">
-              <RotateCw aria-hidden className="mt-0.5 size-4" />
-              <span className="font-medium wrap-anywhere">{words}</span>
-              <span className="col-start-2 text-muted-foreground wrap-anywhere">
-                From “{nameOf(from)}” back to “{nameOf(to)}”
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
       <div className="flex min-h-12 items-center gap-1 border-t px-2 py-1">
         <Button variant="ghost" aria-label="Zoom out" aria-keyshortcuts="-" title="Zoom out (-)" className="touch:min-w-11" onClick={() => zoom(1 / ZOOM)}>
           <ZoomOut aria-hidden />

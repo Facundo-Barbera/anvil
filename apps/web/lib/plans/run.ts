@@ -162,8 +162,8 @@ export async function prepareFlow(
 // What that recipe is going to do, for who decides it.
 export async function previewFlow(owner: Pick<Owner, "id">, plan: Pick<FlowWanted, "threadId" | "version">) {
   const { name, definition, models, noCredits, version, changedVersion, stored } = await prepareFlow(owner, plan);
-  const { steps, lines, loops } = graphOf({ recipe: { ...definition, version } });
-  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label, kind }) => ({ id, label, kind })), lines: [...lines, ...loops] };
+  const { steps, lines } = graphOf({ recipe: { ...definition, version } });
+  return { name, version, changedVersion, stored, models, noCredits, steps: steps.map(({ id, label, kind, repeats }) => ({ id, label, kind, repeats })), lines };
 }
 
 export type FlowPreview = Awaited<ReturnType<typeof previewFlow>>;

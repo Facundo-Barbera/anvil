@@ -304,9 +304,8 @@ function direct(lines: Line[]) {
 // The graph of a run as it happened: every step, and a line to each one from what it comes after. Inside a job, a group of
 // steps comes after the group before it. The first group of a job comes after the last one of every job it needs. Each
 // round of a loop has steps of its own, after all of the round before it, so no line goes back. What the recipe declares
-// and did not happen yet follows at the end, in the round it is going to be. Without a run it is what the recipe declares,
-// and `loops` has a line from each gate back to where it sends the work.
-export function graphOf({ recipe: declares, run, records: stored = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[]; loops: Line[] } {
+// and did not happen yet follows at the end, in the round it is going to be. Without a run it is what the recipe declares.
+export function graphOf({ recipe: declares, run, records: stored = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[] } {
   const open = !run || isOpen(run);
   const recipe = declares && asRecorded(declares);
   // A recipe that changed since says nothing about the order of an old run, so that one is a single row in time.
@@ -532,9 +531,5 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
   return {
     steps: places.flatMap(({ job, round }) => chainOf(job, round).flat()),
     lines: direct(lines),
-    loops: run ? [] : loops.flatMap(({ review, goto }): Line[] => {
-      const [from, to] = [chainOf(review, 1).at(-1)?.[0], chainOf(goto, 1)[0]?.[0]];
-      return from && to ? [{ from: from.id, to: to.id, kind: "loop", label: "On fail" }] : [];
-    }),
   };
 }

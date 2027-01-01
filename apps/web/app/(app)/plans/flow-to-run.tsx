@@ -23,8 +23,8 @@ export type ChangedModels = Record<string, Chosen>;
 export const versionToRun = ({ version, changedVersion }: FlowPreview, changed: ChangedModels) =>
   Object.keys(changed).length ? (changedVersion ?? version) : version;
 
-// What a step comes after. A loop goes back to it, so it does not wait for that one.
-const linesTo = ({ lines }: FlowPreview, id: string) => lines.filter(({ to, kind }) => to === id && kind !== "loop");
+// What a step comes after.
+const linesTo = ({ lines }: FlowPreview, id: string) => lines.filter(({ to }) => to === id);
 
 // The steps in the order they can start. Those of one group can run at the same time.
 function groupsOf(flow: FlowPreview) {
@@ -105,7 +105,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
         }}
         nodes={flow.steps.map((step) => {
           const { icon, words } = kindOf(step);
-          return { id: step.id, name: step.label, icon, state: words, time: step.kind === "agent" ? modelWords(step.id) : undefined };
+          return { id: step.id, name: step.label, icon, state: words, repeats: step.repeats, time: step.kind === "agent" ? modelWords(step.id) : undefined };
         })}
       />
       {groups.length > 0 && (
