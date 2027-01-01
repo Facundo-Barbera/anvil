@@ -14,7 +14,7 @@ const threads = await (async () => {
   return [...new Set(text.match(/thr_[0-9a-f]{32}/g))].slice(0, 2).map((id) => `/threads/${id}`);
 })();
 console.log(`threads to open: ${threads.length}`);
-const ways = [["/threads", threads[0]], [threads[0], threads[1]], [threads[0], "/settings"]];
+const ways = [["/threads", "/settings"], [threads[0], "/threads"], [threads[1], "/flows"], ["/flows", "/threads"], ["/settings", "/threads"]];
 const counts = { clicks: 0, reloads: 0, missing: 0 };
 async function once(from, to, idle) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -44,6 +44,6 @@ async function once(from, to, idle) {
   }
   await context.close();
 }
-for (let round = 0; round < 14; round += 1) await Promise.all(ways.map(([from, to]) => once(from, to, round % 2 === 1)));
+for (let round = 0; round < 10; round += 1) await Promise.all(ways.map(([from, to]) => once(from, to, round % 2 === 1)));
 console.log(JSON.stringify(counts));
 await browser.close();
