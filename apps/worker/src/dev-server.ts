@@ -80,24 +80,26 @@ async function devUser(): Promise<AgentUser> {
   return user;
 }
 
-// The files of the last run stay. They only move on to what the branch has now if nothing in them is in the way.
+// The files of the last run stay. They only move on to what the branch has now if nothing in them is in the way. Returns
+// what became of them, or null if there were none and the repository was cloned.
 async function getCode(user: AgentUser, repository: string, branch: string) {
   const { workspace } = user;
   const from = [`${relayAddress(repository)}.git`, `refs/heads/${branch}`];
   if (await lstat(path.join(workspace, ".git")).catch(() => null)) {
-    try {
-      await git(workspace, ["fetch", "--quiet", ...from], user);
-      await git(workspace, ["merge", "--quiet", "--ff-only", "FETCH_HEAD"], user);
-      say(`The files of the last run are here, with the latest commits of ${branch}`);
-    } catch {
-      say(`The files of the last run are here. The latest commits of ${branch} did not fit on top of them`);
-    }
-    return;
+    const works = (args: string[]) => git(workspace, args, user).then(() => true, () => false);
+    const kept = !(await works(["fetch", "--quiet", ...from]))
+      ? `The files of the last run are here. The latest commits of ${branch} could not be fetched`
+      : (await works(["merge", "--quiet", "--ff-only", "FETCH_HEAD"]))
+        ? `The files of the last run are here, with the latest commits of ${branch}`
+        : `The files of the last run are here. The latest commits of ${branch} did not fit on top of them`;
+    say(kept);
+    return kept;
   }
   await checkout(repository, workspace, user);
   await git(workspace, ["fetch", "--quiet", ...from], user);
   await git(workspace, ["checkout", "--quiet", "-B", branch, "FETCH_HEAD"], user);
   say(`Got ${repository}, branch ${branch}, at ${await git(workspace, ["rev-parse", "--short", "HEAD"], user)}`);
+  return null;
 }
 
 // Without a path that says it, an answer of any kind is enough.
@@ -125,8 +127,9 @@ async function serve({ repository: grant, branch, install: declared, dev, secret
   setup.begin("code");
   await installIdentity();
   await gitHubRelayOf(user, () => token).use(grant);
-  await getCode(user, repository, branch);
-  setup.end("code");
+  const kept = await getCode(user, repository, branch);
+  if (kept) setup.skip("code", kept);
+  else setup.end("code");
 
   const install = declared ?? (await automaticInstall(user.workspace))?.join(" ");
   if (!install) setup.skip("dependencies", "There is nothing to install");

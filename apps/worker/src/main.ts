@@ -299,6 +299,8 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   const prepareDependencies = async (again: boolean) => {
     setup.begin("dependencies");
     const installed = install ? await installDeclared(user, install, commands, abort.signal, again) : await installDependencies(user, commands, abort.signal);
+    // Who stopped the thread also ended the install, which did not fail then.
+    abort.signal.throwIfAborted();
     if (installed === "nothing") return setup.skip("dependencies", "There is nothing to install");
     if (installed === "done") return setup.end("dependencies");
     const { output } = installed;
