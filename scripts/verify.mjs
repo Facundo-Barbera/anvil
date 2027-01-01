@@ -132,7 +132,7 @@ async function handledNotice(id) {
 }
 
 async function bot() {
-  const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT });
+  const { thread_id: id } = await call("create_thread", { project: REPOSITORY, prompt: PROMPT, model: "sonnet" });
   keep(id);
   try {
     show(`Bot thread ${id}`, await finished(id, viaMcp));
@@ -245,9 +245,10 @@ const deliveryOf = (id) =>
     ),
   );
 
-// A thread on a machine of its own that no other rehearsal uses, and without a project unless one is given.
+// A thread on a machine of its own that no other rehearsal uses, and without a project unless one is given. It uses Sonnet,
+// which costs half of the default: only what tests a model names another one in `more`.
 async function rehearse(title, prompt, check, more = {}) {
-  const { thread_id: id } = await call("create_thread", { title, prompt, ...more });
+  const { thread_id: id } = await call("create_thread", { title, prompt, model: "sonnet", ...more });
   await watch(title, id, check);
 }
 
@@ -382,7 +383,7 @@ async function saveEarlier() {
     ids.map(async (id) => {
       const at = await savedByItself(id);
       await machineStopped(id);
-      await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools." });
+      await call("reply", { thread_id: id, message: "Answer only with: ready. Use no tools.", model: "sonnet" });
       await finished(id, viaMcp);
       await savedAndOff(id);
       return `saved by itself at ${at}, and again after one more turn`;
@@ -560,14 +561,14 @@ const pace = () =>
     publish("A thread passed the full check in the background, without the cache, sleep, EBUSY or an install of its own", [
       `Thread ${id}`, `Lockfiles: ${printed.match(/^ *\d+ \S*lock\S*$/gm)?.map((line) => line.trim()).join(", ")}`, `Pace: ${JSON.stringify(measured)}`, `Tools: ${used.map(({ tool }) => tool).join(", ")}`, `Answer: ${answer}`,
     ].join("\n"));
-  }, { project: REPOSITORY, model: "opus" });
+  }, { project: REPOSITORY });
 
 // The real account is never filled: the machines function fails where AWS would, with the name AWS gives the error.
 // Everything after that is real. The error is set with the thread, before anything can start it.
 async function noRoomThenMessages() {
   const id = sql(
     `begin;
-select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code',
+select id from public.create_thread(p_prompt => :'prompt', p_profile => 'code', p_model => 'sonnet',
   p_title => 'Rehearsal: AWS has no room, and then messages arrive', p_client_id => (
     select id from public.clients where name = :'bot' and owner_id = ${E2E_ID})) \\gset
 update public.threads set rehearsed_aws_error = 'InsufficientInstanceCapacity' where id = :'id';
@@ -829,7 +830,7 @@ const PLANNED = `Write the file planned.txt with the word planned in your worksp
 Your proposal has one entry in details, with a Mermaid flowchart of the two steps.`;
 
 // The same decision as the button of the page Plans, in the name of the e2e user, whose bot asked for the plan. It
-// chooses another model for the work.
+// chooses less effort for the work, which the database stores together with the model.
 const approve = (id) =>
   sql(
     `select public.decide_plan(null, null, t.id, t.latest_plan_version, t.latest_plan_sha256, 'approved', null, null, null, 'sonnet', 'low', false)
@@ -855,8 +856,8 @@ const planFirst = () =>
       const { actions, printed } = recordOf(id);
       expect(actions === "create start propose approve start finish", `${id}: it did not plan once and then work: ${actions}`);
       expect(printed.some((text) => text.trim() === "planned"), `${id}: it did not do the work: ${printed.join("\n")}`);
-      const used = expectUsed(id, "1 claude-opus-5-6 medium, 2 claude-sonnet-5-6 low");
-      publish("A bot asked for a plan first, and the work started after its approval, with the model chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
+      const used = expectUsed(id, "1 claude-sonnet-5-6 medium, 2 claude-sonnet-5-6 low");
+      publish("A bot asked for a plan first, and the work started after its approval, with the effort chosen for it", [`Thread ${id}, plan version ${version}: ${actions}`, used, `Answer: ${answer}`].join("\n"));
     },
     { plan_first: true },
   );

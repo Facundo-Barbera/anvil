@@ -1,6 +1,7 @@
 // Starts work with a model of its own in each way a bot can, and reads what every call used back from the database.
 // Fast mode is only refused here, because it is paid with usage credits.
-import { call, expect, FINAL, LOOK_MS, pause, publish, sql } from "./production.mjs";
+import { execFileSync } from "node:child_process";
+import { BOT, call, E2E, E2E_ID, expect, FINAL, LOOK_MS, pause, publish, sql } from "./production.mjs";
 
 const READY = "Answer only with: ready. Use no tools.";
 const PATIENCE_MS = 20 * 60_000;
@@ -49,6 +50,25 @@ async function ownStep() {
   }
 }
 
+// Fable costs the most, so it runs again only after the models or the worker changed. Git names their content, and the
+// package.json of the worker has the exact version of the SDK. The thread that passed keeps the name as its key. Says
+// which one it was when nothing runs.
+async function fableOnce(one) {
+  const content = execFileSync("git", ["rev-parse", "HEAD:packages/protocol/src/models.ts", "HEAD:apps/worker"], { encoding: "utf8" });
+  const key = `passed:fable:${content.trim().replace("\n", ":")}`;
+  const earlier = sql(
+    `select t.id from public.threads t join public.clients c on c.id = t.client_id
+     where c.name = :'bot' and c.owner_id = ${E2E_ID} and t.idempotency_key = :'key';`,
+    { bot: BOT, e2e: E2E, key },
+  );
+  if (earlier) return `Fable did not run: ${earlier} passed with the same models, worker and SDK`;
+  return one("Fable", { model: "fable", effort: "low" }, (id) => {
+    const used = expectUsed(id, "1 claude-fable-5-2 low");
+    sql("update public.threads set idempotency_key = :'key' where id = :'id';", { id, key });
+    return used;
+  });
+}
+
 export async function checkModels({ rehearse, finished, look }) {
   const refusal = await call("create_thread", { prompt: READY, model: "opus", fast: true }).then(() => "nothing refused", ({ code }) => code);
   expect(refusal === "invalid_input", `Fast mode on Opus got ${refusal}`);
@@ -60,14 +80,15 @@ export async function checkModels({ rehearse, finished, look }) {
       lines.push(await then(id));
     }, more);
   const results = await Promise.allSettled([
-    one("nobody chose a model, and then a message did", {}, async (id) => {
+    // The one thread of Verify without a model, because it tests the default.
+    one("nobody chose a model, and then a message did", { model: undefined }, async (id) => {
       expectUsed(id, "1 claude-opus-5-6 medium");
       await call("reply", { thread_id: id, message: READY, effort: "high" });
       await finished(id, look);
       return expectUsed(id, "1 claude-opus-5-6 medium, 2 claude-opus-5-6 high");
     }),
     one("Sonnet", { model: "sonnet" }, (id) => expectUsed(id, "1 claude-sonnet-5-6 medium")),
-    one("Fable", { model: "fable", effort: "low" }, (id) => expectUsed(id, "1 claude-fable-5-2 low")),
+    fableOnce(one).then((skipped) => skipped && lines.push(skipped)),
     ownStep().then((said) => lines.push(...said)),
   ]);
   const problems = results.flatMap(({ reason }) => (reason ? [reason.message] : []));
