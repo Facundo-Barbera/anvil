@@ -1,6 +1,7 @@
 import type { Writable } from "node:stream";
 import type { FlowsRequest } from "@anvil/protocol";
 import { finishLater, hostOnAws } from "@anvil/server/later";
+import { tellIncident } from "@anvil/server/webhooks/incident";
 import { streamifyResponse } from "./http";
 import { settle } from "./settings";
 import { onTick } from "./tick";
@@ -10,13 +11,14 @@ hostOnAws(onWake);
 
 async function onCall(request: FlowsRequest) {
   await settle();
+  if ("alarmData" in request) return tellIncident(request);
   if ("tick" in request) return onTick(request.tick);
   await onWake(request.wake);
   return { ok: true };
 }
 
-// What goes on by itself: the flows, the threads that wait for a machine, the webhooks and the job of every minute. It has
-// no address. It streams so that the machines function has its answer before what goes on after it.
+// What goes on by itself: the flows, the threads that wait for a machine, the webhooks, the job of every minute and the alarm
+// of the database. It has no address. It streams so that the machines function has its answer before what goes on after it.
 export const handler = streamifyResponse(async (event: FlowsRequest, stream: Writable) => {
   try {
     stream.end(JSON.stringify(await onCall(event)));

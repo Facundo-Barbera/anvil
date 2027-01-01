@@ -37,7 +37,8 @@ export type ServersRequest =
   | { action: "start-server"; server: WantedServer }
   // Sends the address of the project to the task that runs now.
   | { action: "route-server"; project: string }
-  | { action: "stop-server"; project: string }
+  // Only if it is of this person. AWS knows that too, so it stops also while the database does not answer.
+  | { action: "stop-server"; project: string; owner: string }
   // Answers once something about the task is not as in known any more, or after most of a minute.
   | { action: "watch-server"; task: string; known: TaskTimes | null };
 
@@ -60,7 +61,9 @@ export type ServersReply =
   | ({ ok: true; outcome: "started"; container: string; task: string } & ServerAddress)
   | ({ ok: true; outcome: "building"; container: string } & ServerAddress)
   | { ok: true; outcome: "watched"; times: TaskTimes | null }
-  | { ok: true; outcome: "routed" | "stopped" }
+  | { ok: true; outcome: "routed" }
+  // How many were on.
+  | { ok: true; outcome: "stopped"; tasks: number }
   | { ok: false; message: string };
 
 export type ObservedServer = {

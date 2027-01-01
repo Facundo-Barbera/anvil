@@ -92,7 +92,7 @@ async function listTasks(desiredStatus: "RUNNING" | "STOPPED") {
   for await (const { taskArns = [] } of paginateListTasks({ client: ecs }, { cluster: settings.cluster, desiredStatus })) arns.push(...taskArns);
   const tasks: Task[] = [];
   for (let at = 0; at < arns.length; at += DESCRIBED_AT_ONCE) {
-    const found = await ecs.send(new DescribeTasksCommand({ cluster: settings.cluster, tasks: arns.slice(at, at + DESCRIBED_AT_ONCE) }));
+    const found = await ecs.send(new DescribeTasksCommand({ cluster: settings.cluster, tasks: arns.slice(at, at + DESCRIBED_AT_ONCE), include: ["TAGS"] }));
     tasks.push(...(found.tasks ?? []));
   }
   return tasks.filter((task) => /^[0-9a-f-]{36}\/\d+$/.test(task.startedBy ?? ""));
@@ -265,9 +265,13 @@ async function routeServer(project: string): Promise<ServersReply> {
   return { ok: true, outcome: "routed" };
 }
 
-async function stopServer(project: string): Promise<ServersReply> {
-  await Promise.all([forgetAddress(project), ...(await tasksOf(project)).map((task) => stop(task, "anvil stopped it"))]);
-  return { ok: true, outcome: "stopped" };
+async function stopServer(project: string, owner: string): Promise<ServersReply> {
+  const tasks = await tasksOf(project);
+  if (tasks.some(({ tags = [] }) => tags.find(({ key }) => key === machineTags.owner)?.value !== owner)) {
+    return { ok: false, message: "There is no such dev server." };
+  }
+  await Promise.all([forgetAddress(project), ...tasks.map((task) => stop(task, "anvil stopped it"))]);
+  return { ok: true, outcome: "stopped", tasks: tasks.length };
 }
 
 export async function answerServers(request: ServersRequest): Promise<ServersReply> {
@@ -278,7 +282,7 @@ export async function answerServers(request: ServersRequest): Promise<ServersRep
       case "route-server":
         return await routeServer(request.project);
       case "stop-server":
-        return await stopServer(request.project);
+        return await stopServer(request.project, request.owner);
       case "watch-server":
         return await watchServer(request.task, request.known);
     }

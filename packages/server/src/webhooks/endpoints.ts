@@ -1,8 +1,40 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { changeSettings, readSettings } from "../settings";
 import { adminClient } from "../supabase/admin";
 import { seal } from "./seal";
 import { createSecret } from "./sign";
+
+// The endpoint of the admin that hears when the database does not answer. Its row is also in the settings of the backend, sealed as it
+// is in the database, because nobody can read it there at that moment.
+const ALERTED = "delta";
+const STORED = "alerted_endpoint";
+
+type Alerted = { bot_id: string; url: string; routine_key_sealed: string | null; signing_secret_sealed: string };
+
+export async function keepAlertedEndpoint() {
+  const admin = adminClient();
+  const people = await admin.from("people").select("user_id").eq("is_admin", true).returns<{ user_id: string }[]>();
+  if (people.error) throw new Error(`Loading the admin failed: ${people.error.code}`);
+  const { data, error } = await admin
+    .from("webhook_endpoints")
+    .select("bot_id, url, routine_key_sealed, signing_secret_sealed, bot:clients!inner(owner_id)")
+    .eq("name", ALERTED)
+    .in("bot.owner_id", people.data.map(({ user_id }) => user_id))
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .returns<Alerted[]>();
+  if (error) throw new Error(`Loading the alerted endpoint failed: ${error.code}`);
+  const stored = data.map(({ bot_id, url, routine_key_sealed, signing_secret_sealed }) =>
+    JSON.stringify({ bot_id, url, routine_key_sealed, signing_secret_sealed } satisfies Alerted),
+  );
+  await changeSettings({ [STORED]: stored[0] ?? "" });
+}
+
+export async function alertedEndpoint() {
+  const stored = (await readSettings())?.[STORED];
+  return stored ? (JSON.parse(stored) as Alerted) : null;
+}
 
 export const allowedHosts = () =>
   (process.env.ANVIL_WEBHOOK_HOSTS ?? "")
@@ -52,6 +84,7 @@ export async function saveEndpoint(botId: string, { url, name, authHeader }: { u
     });
   if (error?.code === "23505") return null;
   if (error) throw new Error(`Saving the webhook endpoint failed: ${error.code}`);
+  await keepAlertedEndpoint();
   return { ...saved, signing_secret: secret };
 }
 
@@ -63,6 +96,7 @@ export async function replaceSecret(botId: string, endpointId: string) {
     .eq("id", endpointId)
     .select("id");
   if (error) throw new Error(`Replacing the webhook secret failed: ${error.code}`);
+  await keepAlertedEndpoint();
   return data.length ? secret : null;
 }
 
@@ -74,5 +108,6 @@ export async function removeEndpoint(botId: string, endpointId: string) {
     .eq("id", endpointId)
     .select("id");
   if (error) throw new Error(`Removing the webhook endpoint failed: ${error.code}`);
+  await keepAlertedEndpoint();
   return data.length > 0;
 }

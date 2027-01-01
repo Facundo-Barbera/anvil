@@ -1,10 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
+import { Alarm, Metric, TreatMissingData } from "aws-cdk-lib/aws-cloudwatch";
+import { LambdaAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import { PolicyStatement, type IGrantable, type Role } from "aws-cdk-lib/aws-iam";
 import { Architecture, Code, Function as Lambda, FunctionUrlAuthType, InvokeMode, Runtime, type FunctionUrl } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { backendName, backendSettings, flowsName } from "@anvil/protocol";
+import { backendName, backendSettings, flowsName, troubleMetric } from "@anvil/protocol";
 
 const tokenParameter = "/anvil/sweeper-token";
 
@@ -44,7 +46,25 @@ export class Backend extends Construct {
       });
     };
     const handler = create("", backendName, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
-    create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
+    const flows = create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
+    // One alarm for each time that the database fails or is slow: it goes on at once, and ends after 5 minutes without trouble.
+    const trouble = new Alarm(this, "DatabaseTrouble", {
+      alarmDescription: "The database of anvil fails or is slow. anvil-flows tells a bot, also when it is over",
+      metric: new Metric({ ...troubleMetric, statistic: "Sum", period: Duration.minutes(1) }),
+      threshold: 3,
+      evaluationPeriods: 5,
+      datapointsToAlarm: 1,
+      treatMissingData: TreatMissingData.NOT_BREACHING,
+    });
+    trouble.addAlarmAction(new LambdaAction(flows));
+    trouble.addOkAction(new LambdaAction(flows));
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["cloudwatch:PutMetricData"],
+        resources: ["*"],
+        conditions: { StringEquals: { "cloudwatch:namespace": troubleMetric.namespace } },
+      }),
+    );
     // Anybody reaches the address, like that of the website, and every route asks who it is.
     this.url = handler.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
 

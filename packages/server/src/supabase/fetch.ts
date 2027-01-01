@@ -1,5 +1,6 @@
 import "server-only";
 import { timed } from "../timing";
+import { tellTrouble } from "../trouble";
 
 // The library waits 1, 2 and 4 s before it repeats a read that failed. A connection that broke while nothing was
 // asked works again at once, so this repeats it first, without a person noticing.
@@ -12,6 +13,9 @@ const LOST_MS = 10_000;
 const LOST_TRIES = 2;
 // A sign-in is not repeated either: its code works once.
 const SIGN_IN_MS = 20_000;
+
+// A question takes well under a second. One this slow is something that a person notices.
+const SLOW_MS = 3_000;
 
 const isSignIn = (input: RequestInfo | URL) => pathOf(input).startsWith("/auth/");
 
@@ -74,14 +78,23 @@ function renew(input: RequestInfo | URL, init: RequestInit, token: string) {
   return asked.then((response) => response.clone());
 }
 
+async function asked(input: RequestInfo | URL, init?: RequestInit) {
+  if (["GET", "HEAD"].includes(init?.method ?? "GET")) return read(input, init);
+  if (init && typeof init.body === "string" && String(input).includes("grant_type=refresh_token")) return renew(input, init, init.body);
+  if (isSignIn(input)) return (await begun(input, init, SIGN_IN_MS)) ?? noAnswer(input);
+  return fetch(input, init);
+}
+
 export async function supabaseFetch(input: RequestInfo | URL, init?: RequestInit) {
   const from = performance.now();
+  let failed = true;
   try {
-    if (["GET", "HEAD"].includes(init?.method ?? "GET")) return await read(input, init);
-    if (init && typeof init.body === "string" && String(input).includes("grant_type=refresh_token")) return await renew(input, init, init.body);
-    if (isSignIn(input)) return (await begun(input, init, SIGN_IN_MS)) ?? noAnswer(input);
-    return await fetch(input, init);
+    const response = await asked(input, init);
+    failed = response.status >= 500;
+    return response;
   } finally {
-    timed.call(performance.now() - from);
+    const ms = performance.now() - from;
+    timed.call(ms);
+    if (!init?.signal?.aborted && (failed || ms > SLOW_MS)) tellTrouble();
   }
 }

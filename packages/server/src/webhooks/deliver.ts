@@ -138,7 +138,9 @@ async function bodyOf(event: ClaimedEvent) {
   return eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
 }
 
-async function send(event: ClaimedEvent, written: Promise<string>): Promise<Attempt> {
+type Addressed = Pick<ClaimedEvent, "id" | "bot_id" | "url" | "routine_key_sealed" | "signing_secret_sealed">;
+
+export async function send(event: Addressed, written: Promise<string>): Promise<Attempt> {
   if (!isAllowedUrl(event.url)) return { accepted: false, status: null, failure: "url_not_allowed" };
   const addresses = await publicAddresses(event.url);
   if (!addresses.length) return { accepted: false, status: null, failure: "no_public_address" };

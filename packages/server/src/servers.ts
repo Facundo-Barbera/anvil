@@ -227,7 +227,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
       await record(at, { state: "starting" }, ["building"]);
     }
     // Somebody stopped it while AWS started it.
-    if (!ON.includes((await load(at.project))?.state ?? "stopped")) await ask({ action: "stop-server", project: at.project });
+    if (!ON.includes((await load(at.project))?.state ?? "stopped")) await ask({ action: "stop-server", project: at.project, owner });
   }
 
   const known = (error: unknown) => error instanceof ServerError || error instanceof WorkflowError || error instanceof RepositoryError;
@@ -279,9 +279,18 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     }
   }
 
-  async function stop(project: string, run: number) {
-    await ask({ action: "stop-server", project });
-    await record({ project, run }, { state: "stopped", log: null }, [...ON, "failed"]);
+  // AWS first, because a server costs money while it is on and the database may not answer. Then the machines function says within
+  // a minute that it is off.
+  async function stop(owner: string, project: string) {
+    const reply = await ask({ action: "stop-server", project, owner });
+    try {
+      const row = await load(project);
+      if (row?.owner_id !== owner) throw new ServerError("There is no such dev server.");
+      await record({ project, run: row.run }, { state: "stopped", log: null }, [...ON, "failed"]);
+    } catch (error) {
+      if (error instanceof ServerError || reply.outcome !== "stopped" || !reply.tasks) throw error;
+      console.error("A dev server stopped and was not recorded", error instanceof Error ? error.message : "unknown");
+    }
   }
 
   // The first question of a container, with the code that started it. It asks again until it gets an answer.
@@ -332,7 +341,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     }
     const row = await load(at.project);
     if (row?.run !== at.run || !ON.includes(row.state)) return answer({ ok: true });
-    await ask({ action: "stop-server", project: at.project });
+    await ask({ action: "stop-server", project: at.project, owner: row.owner_id });
     await record(at, said.state === "idle" ? { state: "stopped", log: null } : { state: "failed", log: said.log });
     return answer({ ok: true });
   }
@@ -341,12 +350,7 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
     start,
     boot,
     report,
-
-    async stop(owner: string, project: string) {
-      const row = await load(project);
-      if (row?.owner_id !== owner) throw new ServerError("There is no such dev server.");
-      await stop(project, row.run);
-    },
+    stop,
 
     async switch(person: string, on: boolean) {
       const done = checked("Changing the switch", await adminClient().rpc("switch_dev_servers", { p_person: person, p_on: on }));
@@ -354,9 +358,9 @@ export function devServers({ ticketKey, url, release, invoke, environments, secr
       if (on) return;
       const running = checked(
         "Loading the dev servers",
-        await adminClient().from("dev_servers").select("project_id, run").in("state", ON).returns<{ project_id: string; run: number }[]>(),
+        await adminClient().from("dev_servers").select("project_id, owner_id").in("state", ON).returns<{ project_id: string; owner_id: string }[]>(),
       );
-      const stopped = await Promise.allSettled((running ?? []).map(({ project_id, run }) => stop(project_id, run)));
+      const stopped = await Promise.allSettled((running ?? []).map(({ project_id, owner_id }) => stop(owner_id, project_id)));
       if (stopped.some(({ status }) => status === "rejected")) {
         throw new ServerError("It is off, but AWS did not stop every dev server. The rest stop when nobody used them for 10 minutes.");
       }
