@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import { RepositoryError, type AvailableRepository, type Caller, type GitHubUser, type RepositoryChange, type RepositoryChanged } from "@anvil/protocol";
-import { authorization, isIn, onlyOf, reachOf, type Installation } from "./authorize";
+import { answered, authorization, isIn, onlyOf, reachOf, type Installation } from "./authorize";
 import { userTokens } from "./user-tokens";
 
 export interface AppConfig {
@@ -18,6 +18,9 @@ export interface InstallationToken {
 type Repository = { id: number; full_name: string; private: boolean; archived: boolean };
 
 export type Permissions = Record<string, "read" | "write">;
+
+// The branches whose pull requests anvil opens only to run CI. See stageCommit in helpers.ts of packages/recipes.
+export const isTemporary = (branch: string) => /^anvil-(check|staging)\//.test(branch);
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
@@ -46,15 +49,15 @@ export function gitHubApp(config: AppConfig) {
       signal: AbortSignal.timeout(20_000),
     });
     const text = await response.text();
-    return { status: response.status, headers: response.headers, data: text ? JSON.parse(text) : null };
+    // An outage or a limit can answer with a page.
+    const isJson = response.headers.get("content-type")?.includes("json") && response.status < 500;
+    return { status: response.status, headers: response.headers, data: text && isJson ? JSON.parse(text) : null };
   }
 
   async function request(method: string, path: string, token: string, body?: unknown) {
-    const { status, data } = await api(method, path, token, body);
-    if (status < 200 || status > 299) {
-      throw new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
-    }
-    return data;
+    const answer = await api(method, path, token, body);
+    if (answer.status < 200 || answer.status > 299) throw answered(answer);
+    return answer.data;
   }
 
   async function pages<Item>(path: string, token: string, key?: string) {
@@ -66,9 +69,6 @@ export function gitHubApp(config: AppConfig) {
       if (found.length < 100) return items;
     }
   }
-
-  const answered = ({ status, data }: { status: number; data: { message?: string } | null }) =>
-    new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
 
   // ref is heads/<branch> or tags/<tag>. It can be repeated: a ref that is already at the commit is fine.
   async function createRef(repository: string, token: string, ref: string, commit: string) {
@@ -105,6 +105,12 @@ export function gitHubApp(config: AppConfig) {
         throw answered(moved);
       }
       case "delete-branch": {
+        // GitHub can leave a pull request open after its branch is gone. This also finds the one of a branch that was deleted.
+        if (isTemporary(wanted.branch)) {
+          const query = new URLSearchParams({ state: "open", head: `${repository.split("/")[0]}:${wanted.branch}` });
+          const open: { number: number }[] = await request("GET", `${repo}/pulls?${query}`, token);
+          for (const { number } of open) await request("PATCH", `${repo}/pulls/${number}`, token, { state: "closed" });
+        }
         const deleted = await api("DELETE", `${repo}/git/refs/heads/${wanted.branch}`, token);
         if ([204, 404, 422].includes(deleted.status)) return nothing;
         throw answered(deleted);
@@ -112,6 +118,10 @@ export function gitHubApp(config: AppConfig) {
       case "open-pull-request": {
         const { branch: head, base, title, body } = wanted;
         return { ...nothing, pullRequestUrl: await openPullRequest(repository, token, { head, base, title, body, draft: false }) };
+      }
+      case "close-pull-request": {
+        const closed = await request("PATCH", `${repo}/pulls/${wanted.number}`, token, { state: "closed" });
+        return { ...nothing, pullRequestUrl: closed.html_url, refused: closed.merged ? "It was already merged" : null };
       }
       case "merge-pull-request": {
         const path = `${repo}/pulls/${wanted.number}`;
@@ -144,9 +154,7 @@ export function gitHubApp(config: AppConfig) {
     if (installation.status === 404) {
       throw new RepositoryError("repository_not_installed", "The GitHub App is not installed on this repository");
     }
-    if (installation.status !== 200) {
-      throw new RepositoryError("internal", `GitHub answered ${installation.status}`);
-    }
+    if (installation.status !== 200) throw answered(installation);
     return installation.data;
   }
 

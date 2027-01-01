@@ -656,20 +656,38 @@ async function midTurn(id) {
   ].join("\n"));
 }
 
-// Its last step is a command, so no agent is left to read what arrives then.
-const TAIL = { runsOn: "ec2-small", setup: [], desktop: false, steps: [{ agent: "" }, { run: "sleep 40" }], artifacts: [] };
+// Its last step is a command, so no agent is left to read what arrives then. All rehearsals share this process, which once
+// stood still for over two minutes, so the step lasts longer than that.
+const ALONE = { runsOn: "ec2-small", setup: [], desktop: false, steps: [{ agent: "" }], artifacts: [] };
+const TAIL = { ...ALONE, steps: [...ALONE.steps, { run: "sleep 300" }] };
 
 const afterTurn = () =>
   rehearse("Rehearsal: the turn ends before a message is read", "Answer only with: ready. Use no tools.", async (id) => {
-    sql("update public.threads set workflow = :'workflow'::jsonb where id = :'id';", { id, workflow: JSON.stringify(TAIL) });
-    const started = Date.now();
-    while (sql("select state = 'running' and workflow_step = 1 from public.threads where id = :'id';", { id }) !== "t") {
-      expect(Date.now() - started < PATIENCE_MS, `${id}: its last step never ran`);
-      await pause(2_000);
+    const setWorkflow = (workflow) =>
+      sql("update public.threads set workflow = :'workflow'::jsonb where id = :'id';", { id, workflow: JSON.stringify(workflow) });
+    setWorkflow(TAIL);
+    for (const started = Date.now(); ; await pause(2_000)) {
+      // The answer is stored while the agent still writes it, and until the agent ends it would read a message. So without
+      // the number of the step, the answer has to be some seconds old.
+      const { state, step, answered } = JSON.parse(
+        sql(
+          `select json_build_object('state', state, 'step', workflow_step, 'answered', exists (
+             select 1 from public.thread_parts p
+             where p.thread_id = t.id and p.state_version = t.state_version and p.part ->> 'type' = 'text'
+               and p.created_at < clock_timestamp() - interval '10 seconds'))
+           from public.threads t where id = :'id';`,
+          { id },
+        ),
+      );
+      if (state === "running" && (step === 1 || answered)) break;
+      expect(!FINAL.includes(state), `${id}: it ended before the message was sent: state ${state}, workflow_step ${step}`);
+      expect(Date.now() - started < PATIENCE_MS, `${id}: its last step was not seen in time: state ${state}, workflow_step ${step}`);
     }
     const { message, result } = extraCommand();
     const sent = await call("reply", { thread_id: id, message });
-    expect(sent.message_state === "waiting", `${id}: a message was read with no agent at work: ${JSON.stringify(sent)}`);
+    expect(sent.state === "running" && sent.message_state === "waiting", `${id}: the message did not wait for the turn to end: ${JSON.stringify(sent)}`);
+    // The turn at work already has its steps. The next one has nothing to wait for.
+    setWorkflow(ALONE);
     const answer = await finished(id, viaMcp);
     const { actions } = recordOf(id);
     const { version, times } = deliveryOf(sent.message_id);

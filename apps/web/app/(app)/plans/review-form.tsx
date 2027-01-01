@@ -7,7 +7,7 @@ import { Field, Textarea } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { ArrowLeft, Check, Play, Send, Workflow } from "lucide-react";
 import { useActionState, useState } from "react";
-import type { FlowPreview } from "@/lib/plans/run";
+import type { FlowPreview } from "@anvil/server/plans/run";
 import { addQuote, reviewOf, useAwaited, useDraft, useSectionTexts, writeIn } from "../drafts";
 import { ModelChoice, usable } from "../model-choice";
 import { FlowToRun, versionToRun, type ChangedModels } from "./flow-to-run";

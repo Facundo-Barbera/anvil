@@ -35,18 +35,9 @@ const RUNS = {
     asked: "On the page for an address that does not exist, apps/web/app/not-found.tsx, add one short sentence that says the address may have a mistake. Use what packages/ui already has. Change nothing else, and commit it.",
   },
   pictures: { recipe: "visual-evidence", title: "Before and after pictures", ends: "done", asked: "Say what anvil is on the sign-in page" },
-  parts: {
-    recipe: "ten-one-two-one",
-    title: "Many parts at once",
-    ends: "done",
-    asked: "Create docs/packages/protocol.md",
-  },
   plan: { recipe: `plan-${PLAN.toLowerCase().replaceAll(",", "").replaceAll(" ", "-")}`, title: PLAN, ends: "done", asked: PLAN },
   fails: { recipe: "one-pr", title: "One pull request", ends: "failed", asked: "Reply only with the word hello. Change nothing in the repository and commit nothing." },
 };
-const PARTS = ["protocol", "git", "ui"].map(
-  (name) => `Create docs/packages/${name}.md: at most ten lines that say what packages/${name} is for and which files to read first. Change nothing else, and commit it.`,
-);
 const SENT_BACK = "Make that sentence shorter: at most eight words. Commit it.";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -384,19 +375,6 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const run = ended(await follow(page, "pictures", id, [{ choice: "open" }]), "done");
       check("Before and after pictures: the pull request was opened", run.steps.some(({ pullRequest }) => pullRequest));
     },
-    async parts(page, { base }) {
-      const id = await start(page, RUNS.parts, async (card) => {
-        for (const [index, part] of PARTS.entries()) {
-          if (index) await card.getByRole("button", { name: "Add another" }).click();
-          await card.getByRole("textbox", { name: `Part ${index + 1}` }).fill(part);
-        }
-        await more(card);
-        await card.getByLabel("How should it be tested?").fill("Check that docs/packages has protocol.md, git.md and ui.md, that each has at most ten lines, and that every file they name exists.");
-        await card.getByLabel("Title of the pull request").fill("Describe three packages");
-        await card.getByLabel("Branch it goes to").fill(base);
-      });
-      ended(await follow(page, "parts", id), "done");
-    },
     // The plan is written in the database, so no machine starts for it. Everything after that is real.
     async plan(page) {
       const direct = await query("select p.deliver_to_default from public.projects p join auth.users u on u.id = p.owner_id where u.email = :'e2e' and p.repository = :'repository';", { e2e: E2E, repository: REPOSITORY });
@@ -429,6 +407,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const run = ended(await follow(page, "plan", id), "done");
       const from = (step) => run.lines.filter((line) => line.to === step).map((line) => line.from).sort().join();
       check("The flow of a plan has its steps in the order of the plan", from("stream-1/work") === "" && from("stream-2/work") === "" && from("stream-3/work") === "stream-1/work,stream-2/work", JSON.stringify(run.lines));
+      check("The flow of a plan was reviewed before its pull request", from("propose/open-pr").includes("review/review"), from("propose/open-pr"));
+      check("The steps of a plan were put together without an agent", run.steps.some(({ id, threadId }) => id === "integrate/combine" && !threadId) && !run.steps.some(({ id, threadId }) => id === "integrate/merge" && threadId));
       check("The flow of a plan opened its pull request", run.steps.some(({ pullRequest }) => pullRequest));
       check("The thread of a plan that runs as a flow is done", (await viewOf(`/threads/${thread}`)).thread.state === "done");
       const linked = (other) => main(other).locator(`a[href="/flows/${id}"]`).waitFor().then(() => true, () => false);
@@ -492,12 +472,11 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       check("The step that failed is chosen when the page opens", (await node(page, "change/implement").getAttribute("aria-pressed")) === "true");
       check("A failed run names its step and says why in plain words", text.includes("It failed at “Make the change”") && !/thr_|Error:|undefined/.test(run.failure?.reason ?? "thr_"), `${said} ${run.failure?.reason}`);
     }
-    if (name === "parts") {
-      const from = (id) => run.lines.filter((line) => line.to === id).map((line) => line.from);
-      const [merge, integrate] = ["merge/merge", "integrate/integrate"].map(from);
-      check("A step that waits for several has a line from each", merge.length === 3 && ["test/test-a", "test/test-b"].every((id) => integrate.includes(id)), `${merge.join(" + ")}; ${integrate.join(" + ")}`);
+    if (name === "plan") {
+      const from = run.lines.filter((line) => line.to === "stream-3/work").map((line) => line.from);
+      check("A step that waits for several has a line from each", ["stream-1/work", "stream-2/work"].every((id) => from.includes(id)), from.join(" + "));
       const leftOf = async (id) => (await node(page, id).boundingBox()).x;
-      const [one, other, after] = await Promise.all(["test/test-a", "test/test-b", "integrate/integrate"].map(leftOf));
+      const [one, other, after] = await Promise.all(["stream-1/work", "stream-2/work", "stream-3/work"].map(leftOf));
       check("Steps that ran at the same time share a column, and what comes after them is to its right", Math.abs(one - other) < 1 && after > one, [one, other, after].map(Math.round).join(", "));
       await main(page).getByRole("radio", { name: "Code", exact: true }).click();
       const code = await main(page).getByRole("figure").innerText();
@@ -520,7 +499,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     for (const { id, threadId } of steps) {
       if (!threadId) continue;
       await pressStep(page, id);
-      links.push(await main(page).getByRole("link", { name: "Open thread" }).getAttribute("href"));
+      links.push(await main(page).getByRole("link", { name: "Open thread", exact: true }).getAttribute("href"));
     }
     check(`${run.flow}, ${run.state}: each step with a thread opens it`, own.join() === links.join(), `${links.length} links for ${own.length} steps`);
     await page.context().close();
@@ -639,7 +618,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     const left = present
       .split("\n")
       .map((line) => line.split("refs/heads/")[1])
-      .filter((name) => branches.has(name) || (name?.startsWith("anvil-staging/") && commits.some((commit) => commit.startsWith(name.split("/")[1]))));
+      .filter((name) => branches.has(name) || (/^anvil-(staging|work)\//.test(name ?? "") && commits.some((commit) => commit.startsWith(name.split("/")[1].slice(0, 12)))));
     if (left.length) {
       const id = `run_${randomUUID().replaceAll("-", "")}`;
       // With the same id it starts once, however often it is asked. Only 200 and 409 are final, as for the pages of anvil.

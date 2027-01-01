@@ -1,15 +1,21 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { readAccess, type Access } from "@/lib/access";
-import { claimsOf } from "@/lib/claims";
-import { supabaseConfig } from "@/lib/supabase/config";
-import { supabaseFetch } from "@/lib/supabase/fetch";
+import { claimsOf, type Claims } from "@/lib/claims";
+import { notAnswering } from "@/lib/not-answering";
+import { supabaseConfig } from "@anvil/server/supabase/config";
+import { supabaseFetch } from "@anvil/server/supabase/fetch";
 
 function redirectFor(pathname: string, access: Access) {
   if (pathname === "/sign-in") return access === "passkey" ? "/" : null;
   if (access === "passkey") return null;
   if (access === "code") return pathname === "/passkey" ? null : "/passkey";
   return "/sign-in";
+}
+
+function withCookies(answer: NextResponse, { cookies }: NextResponse) {
+  cookies.getAll().forEach((cookie) => answer.cookies.set(cookie));
+  return answer;
 }
 
 export async function proxy(request: NextRequest) {
@@ -31,13 +37,21 @@ export async function proxy(request: NextRequest) {
     });
   };
 
-  const target = redirectFor(request.nextUrl.pathname, readAccess(await claimsOf(request.cookies.getAll(), connect)));
+  let claims: Claims | undefined;
+  try {
+    claims = await claimsOf(request.cookies.getAll(), connect);
+  } catch (error) {
+    // Whatever it was, an error that leaves here is a plain text to the person.
+    console.error(error instanceof Error ? error.message : "The session could not be checked");
+    // A session that was renewed on the way goes with it. The one before it is no longer good.
+    return withCookies(notAnswering(), response);
+  }
+  const target = redirectFor(request.nextUrl.pathname, readAccess(claims));
   if (!target) return response;
 
   const refusal = NextResponse.redirect(new URL(target, request.url), 303);
-  response.cookies.getAll().forEach((cookie) => refusal.cookies.set(cookie));
   refusal.headers.set("Cache-Control", "private, no-store");
-  return refusal;
+  return withCookies(refusal, response);
 }
 
 // Every route under /api asks who calls by itself, so this would only do the same work twice.

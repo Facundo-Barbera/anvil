@@ -6,7 +6,7 @@ import { quotable } from "@anvil/ui/quote";
 import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ComparedSection } from "@/lib/plans/compare";
-import type { Remark } from "@/lib/plans/threads";
+import type { Remark } from "@anvil/server/plans/threads";
 import { CommentButton, SectionComment, type Comments } from "./section-comment";
 import { SectionBody } from "./section-body";
 import { SectionStatus } from "./section-status";

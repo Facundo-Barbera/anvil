@@ -1,19 +1,20 @@
 import "server-only";
-import { listClaudeAccounts } from "@/lib/claude/accounts";
+import { listClaudeAccounts } from "@anvil/server/claude/accounts";
 import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
 import { threadCosts } from "@/lib/machines/cost";
-import { connection } from "@/lib/router/server";
+import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
-import { shortTitle } from "@/lib/threads/title";
-import { botLabel } from "@/lib/tokens/bot-name";
-import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
-import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
-import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { shortTitle } from "@anvil/server/threads/title";
+import { botLabel } from "@anvil/server/tokens/bot-name";
+import { wake } from "@anvil/server/later";
+import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "@anvil/server/recipes/runs";
+import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "@anvil/server/recipes/steps";
+import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "@anvil/server/recipes/stored";
 
 type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
 
@@ -23,18 +24,6 @@ const runsOf = ({ id }: Owner, more = "") =>
     .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
     .eq("owner_id", id)
     .is("hidden", false);
-
-async function joinedRecords(runIds: string[]) {
-  if (!runIds.length) return [];
-  const { data, error } = await adminClient()
-    .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
-    .in("run_id", runIds)
-    .order("created_at")
-    .returns<JoinedRecord[]>();
-  if (error) throw new Error(`Loading the records of the runs failed: ${error.code}`);
-  return data;
-}
 
 const starterOf = (run: Row) => (run.client_id === null ? "you" : (run.client ? botLabel(run.client.name) : "an unknown bot"));
 
@@ -102,6 +91,22 @@ const EXPLANATIONS: [RegExp, string | ((...found: string[]) => string)][] = [
 const explained = (failure: string) =>
   EXPLANATIONS.reduce((words, [error, plain]) => words.replace(error, plain as string), plainFailure(failure));
 
+// What kept a run from going on, in words. Others are shown as they are.
+const HELD_UP: [RegExp, string][] = [
+  // What the database and the library that asks it say without an answer in time, or without a connection.
+  [/failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|the database did not answer|$)/, "the database did not answer"],
+  [/^GitHub answered (?:403|404|429)\b/, "GitHub takes no more questions for now, because anvil asked too much"],
+  [/^GitHub answered \d+/, "GitHub has a problem and did not answer"],
+  [/^The GitHub action (?:failed|did not answer)$/, "the part of anvil that works with GitHub did not answer"],
+  // What fetch says by itself, about GitHub or AWS.
+  [/^(?:fetch failed|The operation was aborted due to timeout)$/, "a service outside of anvil did not answer"],
+];
+
+function heldUpOf({ advance_error: error, advance_failed_at: at }: Row) {
+  if (!error || !at) return null;
+  return { reason: HELD_UP.find(([said]) => said.test(error))?.[1] ?? plainFailure(error), at };
+}
+
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
 
 function present(run: Row, declares: Declared, records: JoinedRecord[], files: FilesToView) {
@@ -122,11 +127,15 @@ function present(run: Row, declares: Declared, records: JoinedRecord[], files: F
     by: starterOf(run),
     createdAt: run.created_at,
     updatedAt: run.updated_at,
+    // Nothing of it goes on, and a wait for GitHub cannot end.
+    stuck: now.length > 0 && now.every(({ stuck }) => stuck),
     now: now.map((record) => titleOf(recipe, stepId(record), now.length)),
     failure: run.failure && {
       step: failedStep && titleOf(recipe, failedStep, 1),
       reason: explained(run.failure),
     },
+    // Why it stands still although nobody has to do anything.
+    heldUp: isOpen(run) ? heldUpOf(run) : null,
     asks: asksOf(run, records, files),
     // Threads of the run that wait for a decision about their plan. They are answered where plans are.
     plans: now.flatMap(({ thread, thread_id }) => (thread?.waiting_for === "approval" && thread_id ? [thread_id] : [])),
@@ -245,7 +254,9 @@ export async function answerRun(owner: Owner, id: string, { wait, choice, note, 
 export async function cancelRun(owner: Owner, id: string) {
   const run = await ownRun(owner, id);
   if (!run) throw new RecipeError("not_found", "There is no such recipe run.");
-  if (run.state !== "canceled") await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
+  if (run.state === "canceled") return;
+  await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
+  wake({ kind: "discard", run: { id: run.id, owner_id: run.owner_id, project_id: run.project_id } });
 }
 
 // The fields of a recipe come from its inputs. One without a title is not for people and keeps its default, and so does
@@ -337,7 +348,7 @@ export async function startForPerson(owner: Owner, { id, projectId, recipe: name
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, follow: false, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

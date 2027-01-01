@@ -1,6 +1,6 @@
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Check, CircleStop, Clock, Pencil } from "lucide-react";
-import type { PlannedThread } from "@/lib/plans/threads";
+import type { PlannedThread } from "@anvil/server/plans/threads";
 
 type Props = { thread: PlannedThread; version?: number };
 

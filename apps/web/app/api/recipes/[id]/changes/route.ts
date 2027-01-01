@@ -1,4 +1,4 @@
-import { answer } from "@/lib/http";
+import { answer } from "@anvil/server/http";
 import { changesOf } from "@/lib/recipes/view";
 import { requireAccess } from "@/lib/session";
 

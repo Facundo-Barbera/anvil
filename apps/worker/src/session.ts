@@ -44,12 +44,14 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
   const client = new S3Client({ region: storage.region, credentials: storage.credentials });
   const objects = new S3ObjectStore(client, storage.bucket);
 
+  let cloned = false;
   const repository = {
     base: await readBase(),
     async clone(directory: string, base = "") {
       if (!name) throw new Error("This turn has no access to its repository");
       repository.base = await checkout(name, directory, user, base);
       await writeFile(BASE_FILE, repository.base, { flush: true, mode: 0o600 });
+      cloned = true;
     },
   };
   const workspace = new ThreadWorkspace({
@@ -75,6 +77,8 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
   await removeLeftovers();
 
   return {
+    source: opened.source,
+    cloned,
     get sessionId() {
       return sessionId;
     },

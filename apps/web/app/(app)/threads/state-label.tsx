@@ -1,4 +1,4 @@
-import { Activity, AlarmClock, Archive, Ban, Check, Clock, GitMerge, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, Archive, Ban, Check, CircleSlash, Clock, GitMerge, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { Elapsed } from "../elapsed";
 import { until } from "./place";
@@ -19,9 +19,10 @@ const looks: Record<ThreadSummary["state"], Look> = {
 // How many files of a conflict have room next to a thread. Its page says all of them.
 const NAMED = 3;
 
-export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, conflict, startSeconds, noRoom, outOfLimit }: ThreadSummary): Look {
+export function lookOf({ state, stopped, waitingFor, silentMs, notAchieved, notPushed, conflict, noRoom, outOfLimit }: ThreadSummary): Look {
   if (stopped) return { icon: Square, word: "Stopped", short: "Stopped" };
   if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
+  if (notAchieved) return { icon: CircleSlash, word: "Ended, not achieved", short: "Not achieved" };
   if (notPushed) return { icon: TriangleAlert, word: "Done, not pushed", short: "Not pushed" };
   if (state === "failed" && conflict) {
     const more = conflict.length - NAMED;
@@ -31,7 +32,6 @@ export function lookOf({ state, stopped, waitingFor, silentMs, notPushed, confli
   if (state === "running") return looks.running;
   if (outOfLimit) return { icon: Hourglass, word: `Waiting, ${outOfLimit.name} is out of limit`, short: "Out of limit" };
   if (noRoom) return { icon: Hourglass, word: "Waiting for room in AWS", short: "No room" };
-  if (startSeconds !== null) return { ...looks.queued, word: `Starting, about ${startSeconds} s` };
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }
 

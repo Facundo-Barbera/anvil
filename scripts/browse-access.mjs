@@ -24,6 +24,9 @@ const commandsFor = ({ mine, theirs }) => [
   'git -C "$TMPDIR/clone" fetch --quiet --depth 2 origin main; echo "fetch $? $(git -C "$TMPDIR/clone" rev-parse FETCH_HEAD)"',
   `RUN="$(gh run list -R ${REPOSITORY} --workflow ci.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')"; echo "run $RUN"; echo "log $(gh run view -R ${REPOSITORY} "$RUN" --log | wc -l)"`,
   'git -C "$TMPDIR/clone" push --dry-run origin HEAD:refs/heads/anvil-check-refused > "$TMPDIR/push" 2>&1; echo "push $? $(head -1 "$TMPDIR/push")"',
+  `echo "pull $(gh api "repos/${REPOSITORY}/pulls?state=all&per_page=1" --jq '.[0].number')"`,
+  // No pull request has this number, so nothing could change even if it got through.
+  `gh api -X PATCH repos/${REPOSITORY}/pulls/0 -f state=closed > "$TMPDIR/close" 2>&1; echo "close $? $(tail -1 "$TMPDIR/close")"`,
   `gh api repos/${PRIVATE}/commits > "$TMPDIR/other" 2>&1; echo "other-gh $? $(tail -1 "$TMPDIR/other")"`,
   `GIT_TERMINAL_PROMPT=0 git ls-remote https://github.com/${PRIVATE}.git > /dev/null 2>&1; echo "other-git $?"`,
   `echo "in-variables $(env | grep -cE '${TOKEN}|^(GH|GITHUB)_TOKEN=')"; echo "in-files $(grep -rlIsE '${TOKEN}' "$HOME" /etc /run /tmp /var/lib /opt --exclude-dir=node_modules | wc -l)"; echo "gh-knows $(gh auth token | grep -cvx anvil)"`,
@@ -76,6 +79,8 @@ function checkProxy(check, { said }) {
   const got = address.startsWith("http://127.0.0.1:") && /^0 [0-9a-f]{40}$/.test(clone) && /^0 [0-9a-f]{40}$/.test(fetched);
   check("A thread clones and fetches through the proxy", got, `address ${address}, clone ${clone}, fetch ${fetched}`);
   check("A thread lists a run and reads its log with gh", /^\d+$/.test(run) && Number(log) > 10, `run ${run}, ${log} lines`);
+  check("A thread reads the pull requests with gh", /^\d+$/.test(said("pull")), said("pull"));
+  check("The proxy refuses to close a pull request", /^[1-9].*HTTP 403/.test(said("close")), said("close"));
   const push = said("push");
   check("The proxy refuses a push", /^[1-9]/.test(push) && push.includes("It cannot push"), push);
   const [gh, git] = [said("other-gh"), said("other-git")];

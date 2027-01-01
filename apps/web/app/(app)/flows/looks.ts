@@ -1,5 +1,5 @@
-import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, type LucideIcon } from "lucide-react";
-import { forYou, type StepState } from "@/lib/recipes/steps";
+import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, Unplug, type LucideIcon } from "lucide-react";
+import { forYou, type StepState } from "@anvil/server/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 
 // Each state has a shape and words of its own. Colors are not for everyone.
@@ -10,6 +10,7 @@ const looks: Record<StepState, Look> = {
   starting: { icon: Clock, word: "Starting" },
   running: { icon: LoaderCircle, word: "Running", busy: true },
   waiting: { icon: Hourglass, word: "Waiting for GitHub" },
+  stuck: { icon: Unplug, word: "Stuck" },
   yours: { icon: MessageCircleQuestion, word: "Needs you" },
   bot: { icon: Bot, word: "Waiting for a bot" },
   done: { icon: Check, word: "Done" },
@@ -22,8 +23,9 @@ const looks: Record<StepState, Look> = {
 export const stepLook = (state: StepState, waitsFor?: string | null): Look =>
   state === "bot" && waitsFor ? { ...looks.bot, word: `Waiting for ${waitsFor}` } : looks[state];
 
-export function runLook({ state, asks, plans }: Pick<RunSummary, "state" | "asks" | "plans">): Look {
+export function runLook({ state, asks, plans, stuck }: Pick<RunSummary, "state" | "asks" | "plans" | "stuck">): Look {
   if (asks.some(forYou) || plans.length) return looks.yours;
   if (asks.length) return stepLook("bot", asks[0].waitsFor);
+  if (stuck) return looks.stuck;
   return state === "queued" ? { ...looks.starting, word: "Queued" } : looks[state];
 }

@@ -1,6 +1,7 @@
 import { Duration, Stack } from "aws-cdk-lib";
 import {
   ArnPrincipal,
+  CompositePrincipal,
   OidcProviderNative,
   PolicyStatement,
   Role,
@@ -11,7 +12,7 @@ import {
 import type { IBucket } from "aws-cdk-lib/aws-s3";
 import type { CfnSecret } from "aws-cdk-lib/aws-secretsmanager";
 import { Construct } from "constructs";
-import { claudeAccountSecrets, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
+import { claudeAccountSecrets, passingFiles, personSecrets, projectSecrets, threadSessionTag } from "@anvil/protocol";
 
 interface AccessProps {
   readonly vercelTeam: string;
@@ -143,14 +144,17 @@ export class Access extends Construct {
       clientIds: [`https://vercel.com/${vercelTeam}`],
     });
     const role = new Role(this, "AppRole", {
-      description: "anvil on Vercel, production only",
+      description: "anvil on Vercel, production only, and its backend on AWS",
       maxSessionDuration: Duration.hours(1),
-      assumedBy: new WebIdentityPrincipal(provider.oidcProviderArn, {
-        StringEquals: {
-          [`${issuer}:aud`]: `https://vercel.com/${vercelTeam}`,
-          [`${issuer}:sub`]: `owner:${vercelTeam}:project:${vercelProject}:environment:production`,
-        },
-      }),
+      assumedBy: new CompositePrincipal(
+        new WebIdentityPrincipal(provider.oidcProviderArn, {
+          StringEquals: {
+            [`${issuer}:aud`]: `https://vercel.com/${vercelTeam}`,
+            [`${issuer}:sub`]: `owner:${vercelTeam}:project:${vercelProject}:environment:production`,
+          },
+        }),
+        new ServicePrincipal("lambda.amazonaws.com"),
+      ),
     });
     role.addToPrincipalPolicy(
       new PolicyStatement({
@@ -160,6 +164,12 @@ export class Access extends Construct {
     );
     role.addToPrincipalPolicy(
       new PolicyStatement({ actions: ["s3:GetObject"], resources: [bucket.arnForObjects("artifacts/*")] }),
+    );
+    role.addToPrincipalPolicy(
+      new PolicyStatement({
+        actions: ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"],
+        resources: [bucket.arnForObjects(`${passingFiles}*`)],
+      }),
     );
     role.addToPrincipalPolicy(
       new PolicyStatement({

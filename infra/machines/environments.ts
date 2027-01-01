@@ -1,7 +1,7 @@
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3";
 import { machineTags, templateResultKey, type EnvironmentBuild, type TemplateResult } from "@anvil/protocol";
 import { createImage, deleteImage, destroy, imageName, listBuilders, listImages, tagOf, type Machine } from "./fleet";
-import { tellWeb } from "./web";
+import { tellBackend } from "./backend";
 
 const s3 = new S3Client();
 const minute = 60_000;
@@ -33,10 +33,10 @@ export async function resultOf(key: string, startedAt: string) {
   }
 }
 
-// Web hears of the end before the machine goes, so that a message that did not arrive is sent again a minute later.
+// The backend hears of the end before the machine goes, so that a message that did not arrive is sent again a minute later.
 async function tend(builder: Machine, now: number) {
   const fail = async (log: string) => {
-    await tellWeb({ kind: "build", build: buildOf(builder, "failed", log) });
+    await tellBackend({ kind: "build", build: buildOf(builder, "failed", log) });
     await destroy(builder.id);
   };
   if (builder.state !== "stopped") {
@@ -50,7 +50,7 @@ async function tend(builder: Machine, now: number) {
     if (result?.ok) await createImage(builder);
     else await fail(result?.log ?? "The machine went off before it could say how it went.");
   } else if (image.State === "available") {
-    await tellWeb({ kind: "build", build: buildOf(builder, "ready") });
+    await tellBackend({ kind: "build", build: buildOf(builder, "ready") });
     const others = await listImages({ Name: `tag:${machineTags.repository}`, Values: [builder.tags[machineTags.repository]!] });
     await Promise.all(others.filter(({ CreationDate }) => CreationDate! < image.CreationDate!).map(deleteImage));
     await destroy(builder.id);
@@ -66,7 +66,7 @@ async function deleteUnused() {
   const repositoryOf = (image: (typeof images)[number]) => tagOf(image, machineTags.repository)!;
   const repositories = [...new Set(images.map(repositoryOf))];
   if (!repositories.length) return;
-  const unused = new Set((await tellWeb({ kind: "environments", repositories })) as string[]);
+  const unused = new Set((await tellBackend({ kind: "environments", repositories })) as string[]);
   await Promise.all(images.filter((image) => unused.has(repositoryOf(image))).map(deleteImage));
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ThreadPart } from "@anvil/protocol";
+import type { StoredSetup, ThreadPart } from "@anvil/protocol";
 import { ChatFoot } from "@anvil/ui/chat-page";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
@@ -8,10 +8,12 @@ import { QuoteButton } from "@anvil/ui/quote";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
+import type { ShownSetup } from "@anvil/server/setup";
 import { errand } from "../../ask";
 import { composer, quoteInto, remember, reviewOf, writeIn, writeNextIn } from "../../drafts";
 import { useGoing } from "../../going";
 import { useLook } from "../../look";
+import { SetupProgress, SetupSummary } from "../../setup-progress";
 import { useThreads } from "../../thread-store";
 import { duration } from "../format";
 import { changeOf } from "../place";
@@ -52,10 +54,10 @@ const settledUntil = (parts: ThreadPart[]) => {
   return Math.max(0, Math.min(open === -1 ? Infinity : open, parts.length - 1));
 };
 
-type ConversationProps = { view: ThreadView; error?: string; onStop: () => void; children?: ReactNode };
+type ConversationProps = { view: ThreadView; setup: ShownSetup | null; onSetup: (setup: StoredSetup) => void; error?: string; onStop: () => void; children?: ReactNode };
 
-export function Conversation({ view, error: refusal, onStop, children }: ConversationProps) {
-  const { id: threadId, state_version: version, state, startSeconds, choice } = view.thread;
+export function Conversation({ view, setup, onSetup, error: refusal, onStop, children }: ConversationProps) {
+  const { id: threadId, state_version: version, state, noRoom, outOfLimit, choice } = view.thread;
   const { refused, load, act, moved } = useThreads();
   const { go } = useGoing();
   const [live, setLive] = useState<Live>({ version: 0, parts: [] });
@@ -78,7 +80,8 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
             streams.current = Boolean(look?.parts?.length);
             if (!look || asked.thread !== threadId || asked.turn !== version) return;
             if (look.version !== version) void load(threadId);
-            else if (look.parts?.length) {
+            if (look.setup) onSetup(look.setup);
+            if (look.version === version && look.parts?.length) {
               const before = got.current.version === version ? got.current.parts : [];
               got.current = { version, parts: [...before.slice(0, asked.from), ...look.parts], seen: look.seen };
               setLive(got.current);
@@ -98,6 +101,12 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
   const unread = [...(canceled ? [] : left), ...sending.map((written) => outgoing(written.key, written))];
   const messages = canceled ? [...placed, ...left] : placed;
   const answering = state === "running" && placed.at(-1)?.role === "assistant";
+
+  // A start belongs to the turn it was for, whose answer has the next version as its id. Until there is an answer it is at the end.
+  const answerId = view.thread.setup && String(view.thread.setup.version + 1);
+  const isOver = !setup || setup.state === "done" || !(state === "queued" || (state === "running" && setup.state === "running"));
+  const summary = setup && isOver && <SetupSummary setup={setup} />;
+  const isAbove = placed.some(({ id, role }) => role === "assistant" && id === answerId);
 
   async function send(written: Written) {
     const key = crypto.randomUUID();
@@ -142,11 +151,18 @@ export function Conversation({ view, error: refusal, onStop, children }: Convers
       {!canceled && <QuoteButton onQuote={quote} />}
       <MessageList
         assistant="Claude"
-        waiting={!stored ? "Starting the thread" : startSeconds === null ? undefined : `Starting the machine, about ${startSeconds} s`}
+        waiting={!stored ? "Starting the thread" : state === "queued" ? "Waiting for a machine to take it" : undefined}
+        progress={
+          setup && !isOver && !outOfLimit ? (
+            <SetupProgress setup={setup} again={setup.state === "failed" && !noRoom ? "It starts again within about a minute, 3 times at most." : undefined} />
+          ) : undefined
+        }
+        above={({ id }) => id === answerId && summary}
         messages={messages}
         footer={about}
         status={answering ? "streaming" : (working || sending.length) && !refused[threadId] ? "submitted" : "ready"}
       >
+        {!isAbove && summary}
         {children}
       </MessageList>
       <ChatFoot>

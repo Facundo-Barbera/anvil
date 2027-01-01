@@ -3,7 +3,7 @@
 import { Button } from "@anvil/ui/button";
 import { Field, Textarea } from "@anvil/ui/field";
 import { MessageSquarePlus, MessageSquareText, X } from "lucide-react";
-import type { Remark } from "@/lib/plans/threads";
+import type { Remark } from "@anvil/server/plans/threads";
 
 // The comments of a review that is being written, by section. A comment without text is one that was just opened.
 export type Comments = {

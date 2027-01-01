@@ -28,7 +28,6 @@ export const machineTags = {
 
 export const threadSessionTag = "thread_id";
 
-export const tickPath = "/api/internal/tick";
 export const desktopPort = 5901;
 
 // On-demand Linux prices of us-east-1, from the price list of AWS.
@@ -45,7 +44,8 @@ export const fileGiBMonthUsd = 0.023;
 
 export type RunsOn = keyof typeof computeTypes;
 
-export type Boot = { url: string; code: string; release: { url: string; sha256: string } };
+// With setup the machine reports how its start goes, from its first second. One that only saves has none.
+export type Boot = { url: string; code: string; release: { url: string; sha256: string }; setup?: Direct };
 
 export interface ObservedMachine {
   id: string;
@@ -70,6 +70,9 @@ export interface LossEvidence {
   console: string | null;
 }
 
+// And about one that starts.
+export type MachineStanding = Omit<LossEvidence, "console">;
+
 // An earlier website does not say whose thread it is.
 export type MachinesRequest =
   | {
@@ -84,6 +87,8 @@ export type MachinesRequest =
     }
   | { action: "stop"; threadId: string; lost: boolean }
   | { action: "delete" | "desktop"; threadId: string }
+  // Answers once the machine is on or has ended, or after most of a minute.
+  | { action: "watch"; threadId: string; machineId: string }
   | { action: "clean" };
 
 export type MachinesReply =
@@ -93,6 +98,7 @@ export type MachinesReply =
       machine: ObservedMachine | null;
       desktop?: { url: string; token: string };
       evidence?: LossEvidence;
+      standing?: MachineStanding;
       // Set when this start also began an image of its environment.
       build?: EnvironmentBuild;
       observedAt: string;

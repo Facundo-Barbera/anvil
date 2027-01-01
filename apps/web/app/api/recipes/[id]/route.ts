@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { answer } from "@/lib/http";
-import { recipesChanged } from "@/lib/recipes/advance";
+import { answer } from "@anvil/server/http";
+import { wake } from "@anvil/server/later";
 import { answerRun, cancelRun, getRun } from "@/lib/recipes/view";
 import { requireAccess } from "@/lib/session";
 import { perform } from "@/lib/threads/requests";
-import { withTimes } from "@/lib/timing";
+import { withTimes } from "@anvil/server/timing";
 
 export const maxDuration = 300;
 
@@ -25,6 +25,6 @@ export async function POST(request: Request, { params }: Context) {
   const { id } = await params;
   return perform(request, change, async (owner, input) => {
     await (input.action === "answer" ? answerRun(owner, id, input) : cancelRun(owner, id));
-    recipesChanged();
+    wake({ kind: "recipes" });
   });
 }

@@ -27,6 +27,7 @@ import {
   type Boot,
   type EndedMachine,
   type LossEvidence,
+  type MachineStanding,
   type ObservedMachine,
   type RunsOn,
   type WantedTemplate,
@@ -129,16 +130,16 @@ async function consoleOf(id: string) {
   return Output ? kernelLines(Buffer.from(Output, "base64").toString()) || null : null;
 }
 
-export async function examine(id: string): Promise<LossEvidence> {
-  const known = async <T>(what: string, work: Promise<T>) =>
-    work.catch((error: unknown) => {
-      console.error(`The ${what} of ${id} could not be read`, error instanceof Error ? error.name : "unknown");
-      return null;
-    });
-  const [described, status, output] = await Promise.all([
-    known("state", ec2.send(new DescribeInstancesCommand({ InstanceIds: [id] }))),
-    known("checks", ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: [id], IncludeAllInstances: true }))),
-    known("console", consoleOf(id)),
+const known = async <T>(id: string, what: string, work: Promise<T>) =>
+  work.catch((error: unknown) => {
+    console.error(`The ${what} of ${id} could not be read`, error instanceof Error ? error.name : "unknown");
+    return null;
+  });
+
+async function standingOf(id: string): Promise<MachineStanding> {
+  const [described, status] = await Promise.all([
+    known(id, "state", ec2.send(new DescribeInstancesCommand({ InstanceIds: [id] }))),
+    known(id, "checks", ec2.send(new DescribeInstanceStatusCommand({ InstanceIds: [id], IncludeAllInstances: true }))),
   ]);
   const instance = described?.Reservations?.[0]?.Instances?.[0];
   const checks = status?.InstanceStatuses?.[0];
@@ -147,8 +148,29 @@ export async function examine(id: string): Promise<LossEvidence> {
     reason: instance ? endOf(instance).reason : null,
     host_check: checks?.SystemStatus?.Status ?? null,
     system_check: checks?.InstanceStatus?.Status ?? null,
-    console: output,
   };
+}
+
+export async function examine(id: string): Promise<LossEvidence> {
+  const [standing, output] = await Promise.all([standingOf(id), known(id, "console", consoleOf(id))]);
+  return { ...standing, console: output };
+}
+
+const WATCH_FOR = 50_000;
+const WATCH_EVERY = 1_500;
+
+// How a start went. EC2 may not know a machine yet that it just accepted, and for a moment can still say that one it starts
+// again is off, with the reason of back then. So off only counts once this start was seen, or if it is all EC2 ever says.
+export async function watch(id: string) {
+  let begun = false;
+  for (const until = Date.now() + WATCH_FOR; ; ) {
+    const standing = await standingOf(id);
+    const { state } = standing;
+    begun ||= state === "pending";
+    const unsure = state === null || state === "pending" || (!begun && (state === "stopping" || state === "stopped"));
+    if (!unsure || Date.now() >= until) return standing;
+    await new Promise((resolve) => setTimeout(resolve, WATCH_EVERY));
+  }
 }
 
 // Newest first.

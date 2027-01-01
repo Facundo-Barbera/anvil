@@ -12,7 +12,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isOpen, type Step } from "@/lib/recipes/steps";
+import { isOpen, type Step } from "@anvil/server/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { every } from "../ask";
 import { Elapsed } from "../elapsed";
@@ -23,7 +23,7 @@ import { usd } from "../threads/format";
 import { When } from "../threads/when";
 import { runLook, stepLook } from "./looks";
 import { Asked } from "./question";
-import { Stale } from "./stale";
+import { Stale } from "../stale";
 import { Loaded, useLoaded, type Script } from "./script";
 import { StepDetails } from "./step-details";
 
@@ -65,6 +65,7 @@ function Everything({ view }: { view: RunView }) {
   const chosen =
     kept ||
     urgent ||
+    steps.find(({ state }) => state === "stuck") ||
     steps.find(({ state }) => ["running", "starting", "waiting", "bot"].includes(state)) ||
     steps.findLast(({ state }) => state === "done") ||
     steps[0];
@@ -130,7 +131,7 @@ function Everything({ view }: { view: RunView }) {
                 name: label,
                 state: word,
                 quiet: state === "pending" || state === "skipped",
-                strong: state === "failed" || state === "yours",
+                strong: state === "failed" || state === "stuck" || state === "yours",
                 time: startedAt && <Elapsed from={startedAt} to={endedAt} />,
               };
             })}
@@ -224,7 +225,7 @@ export function RunScreen({ id }: { id: string }) {
         actions={
           <>
             <span className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground touch:min-h-11">
-              <StatusBadge icon={icon} busy={busy} tone={word === "Needs you" ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
+              <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck"].includes(word) ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
                 {word}
               </StatusBadge>
               <span>
@@ -250,6 +251,11 @@ export function RunScreen({ id }: { id: string }) {
       {known.failure && view && !view.steps.some(({ state }) => state === "failed") && (
         <Notice kind="error" title={known.failure.step ? `It failed at “${known.failure.step}”` : "It failed"}>
           <p className="whitespace-pre-wrap">{known.failure.reason}</p>
+        </Notice>
+      )}
+      {open && known.heldUp && (
+        <Notice kind="warning" title={`Could not go on: ${known.heldUp.reason} at ${new Date(known.heldUp.at).toISOString().slice(11, 16)} UTC`}>
+          <p>It tries again by itself.</p>
         </Notice>
       )}
       <Asked>{known.asked}</Asked>

@@ -1,9 +1,9 @@
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { CircleCheck, FileText, Gavel, Pencil, Workflow } from "lucide-react";
-import { WHOLE_PLAN, type PlanSection } from "@/lib/plans/outline";
-import type { PlanDecision } from "@/lib/plans/threads";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { WHOLE_PLAN, type PlanSection } from "@anvil/server/plans/outline";
+import type { PlanDecision } from "@anvil/server/plans/threads";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 import { When } from "../threads/when";
 
 type Props = {

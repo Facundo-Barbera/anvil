@@ -1,5 +1,5 @@
 import "server-only";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 
 const OUTDONE = "otp_expired";

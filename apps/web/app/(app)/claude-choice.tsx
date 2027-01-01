@@ -1,9 +1,9 @@
 import { Choice } from "@anvil/ui/choice";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { CircleCheck, CircleX, Hourglass } from "lucide-react";
-import { accountOf } from "@/lib/claude/account-of";
-import type { ClaudeAccount } from "@/lib/claude/accounts";
-import type { ClaudeState } from "@/lib/threads/types";
+import { accountOf } from "@anvil/server/claude/account-of";
+import type { ClaudeAccount } from "@anvil/server/claude/accounts";
+import type { ClaudeState } from "@anvil/server/threads/types";
 import { until } from "./threads/place";
 
 export function ClaudeBadge({ account }: { account: Pick<ClaudeState, "state" | "until"> }) {

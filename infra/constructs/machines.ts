@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
+import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import type { IVpc, LaunchTemplate, SecurityGroup } from "aws-cdk-lib/aws-ec2";
 import { PolicyStatement, type Role } from "aws-cdk-lib/aws-iam";
 import { Architecture, Runtime } from "aws-cdk-lib/aws-lambda";
@@ -9,15 +9,13 @@ import type { IBucket } from "aws-cdk-lib/aws-s3";
 import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/aws-scheduler";
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Construct } from "constructs";
-import { computeTypes, machineTags, templateResultKey, tickPath } from "@anvil/protocol";
+import { backendName, computeTypes, machineTags, templateResultKey } from "@anvil/protocol";
 import type { DevServers } from "./dev-servers";
 import { createWorkerTemplate } from "./worker-template";
 
-const tokenParameter = "/anvil/sweeper-token";
 const desktopDocument = "AWS-StartSSHSession";
 
 interface MachinesProps {
-  readonly appUrl: string;
   readonly vpc: IVpc;
   readonly securityGroup: SecurityGroup;
   readonly machineRole: Role;
@@ -63,8 +61,6 @@ export class Machines extends Construct {
       // With the SDK, because the one of Lambda does not have everything that the addresses of dev servers need.
       bundling: { format: OutputFormat.ESM, minify: true, bundleAwsSDK: true, banner: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" },
       environment: {
-        TICK_URL: new URL(tickPath, props.appUrl).toString(),
-        TOKEN_PARAMETER: tokenParameter,
         DESKTOP_DOCUMENT: desktopDocument,
         BUCKET: props.bucket.bucketName,
         SERVERS: Stack.of(this).toJsonString(props.servers.settings),
@@ -197,8 +193,8 @@ export class Machines extends Construct {
       }),
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }),
       new PolicyStatement({
-        actions: ["ssm:GetParameter"],
-        resources: [this.arn("ssm", "parameter", tokenParameter.slice(1))],
+        actions: ["lambda:InvokeFunction"],
+        resources: [Stack.of(this).formatArn({ service: "lambda", resource: "function", resourceName: backendName, arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
       }),
     ];
     for (const statement of statements) this.handler.addToRolePolicy(statement);

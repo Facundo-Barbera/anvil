@@ -10,7 +10,7 @@ import { useState, type ComponentProps } from "react";
 import { ActionDialog, type ActionResult } from "../action-dialog";
 import { PageTurner } from "../page-turner";
 import { Pick } from "../pick";
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import { duration, usd } from "../threads/format";
 import { Figures, gb, LossCard } from "../threads/losses";
 import { When } from "../threads/when";

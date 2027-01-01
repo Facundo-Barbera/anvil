@@ -1,13 +1,13 @@
 import "server-only";
 import { projectOf } from "@/lib/machines/owner";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
-import { ThreadError } from "@/lib/threads/core";
-import { threadCore } from "@/lib/threads/server";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { ThreadError } from "@anvil/server/threads/core";
+import { threadCore } from "@anvil/server/threads/server";
 import { comparePlans, type ComparedSection } from "./compare";
-import { withDiagram } from "./drawn";
-import { buildPlan, planDraft, type PlanContent, type PlanError } from "./index";
-import { createPlan, readPlan, submitPlan } from "./store";
+import { withDiagram } from "@anvil/server/plans/drawn";
+import { buildPlan, planDraft, type PlanContent, type PlanError } from "@anvil/server/plans/index";
+import { createPlan, readPlan, submitPlan } from "@anvil/server/plans/store";
 
 type Written = { ok: true; content: PlanContent } | { ok: false; errors: PlanError[] };
 

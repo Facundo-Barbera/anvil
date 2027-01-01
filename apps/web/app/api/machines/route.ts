@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { answer, isOwnPage } from "@/lib/http";
-import { MachineRefused } from "@/lib/machines/control";
+import { answer, isOwnPage } from "@anvil/server/http";
+import { MachineRefused } from "@anvil/server/machines/control";
 import {
   deleteMachine,
   OwnerError,

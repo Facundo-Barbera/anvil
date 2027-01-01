@@ -4,7 +4,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Box, CircleCheck, Circle, CircleX, FolderGit2, LoaderCircle } from "lucide-react";
 import type { Project } from "@/lib/delegation/sources";
-import type { ProjectEnvironment } from "@/lib/environments";
+import type { ProjectEnvironment } from "@anvil/server/environments";
 import { When } from "../threads/when";
 
 type Shown = { icon: LucideIcon; tone?: "problem" | "closed"; label: string; about: string };

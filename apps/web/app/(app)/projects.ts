@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { availableRepositories, ProjectError, registerProject } from "@/lib/projects";
+import { availableRepositories, ProjectError, registerProject } from "@anvil/server/projects";
 import { requireAccess, type Owner } from "@/lib/session";
 
 type Failure = { error: string };

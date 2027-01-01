@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import { useGoing } from "./going";
 import { askAsMe } from "./look";
 

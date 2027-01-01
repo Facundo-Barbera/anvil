@@ -1,5 +1,5 @@
-import { answer } from "@/lib/http";
-import { connection } from "@/lib/router/server";
+import { answer } from "@anvil/server/http";
+import { connection } from "@anvil/server/router/server";
 
 export const maxDuration = 300;
 

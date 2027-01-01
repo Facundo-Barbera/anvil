@@ -35,3 +35,19 @@ export function toolServers(tools: WorkerTool[]): Record<string, McpServerConfig
     }),
   };
 }
+
+// The website answers it with the ticket of the worker, so the machine needs no access to the database.
+export const historyTool = (ask: (wanted: unknown) => Promise<string>): WorkerTool => ({
+  name: "flow_history",
+  description:
+    "Read how long the flows of this project took. Without runs it lists the newest flows, 20 at a time. With runs it gives for each one, in minutes:seconds: total, from its first step to the last one that ended; gaps, while no step ran; for each step, took in all its rounds and alone, while nothing else ran; and every round of every step with its times, its thread and what its review said. Steps at the same time overlap, so they can add up to more than total. It only reads, and a run that is missing in the answer is not one of this project.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      runs: { type: "array", items: { type: "string" }, description: "Ids of flows, such as run_..." },
+      before: { type: "string", description: "For older ones in the list: the started_at of the last one you got" },
+    },
+    additionalProperties: false,
+  },
+  run: async (input) => answer(await ask(input)),
+});

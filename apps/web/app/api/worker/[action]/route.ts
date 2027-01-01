@@ -1,9 +1,9 @@
-import { recipesChanged } from "@/lib/recipes/advance";
-import { connection } from "@/lib/router/server";
+import { wake } from "@anvil/server/later";
+import { connection } from "@anvil/server/router/server";
 
 export const maxDuration = 300;
 
-const ACTIONS = ["boot", "next", "storage", "heartbeat", "artifact", "plan", "progress", "finish", "leave", "journal"] as const;
+const ACTIONS = ["boot", "next", "storage", "heartbeat", "artifact", "plan", "progress", "finish", "leave", "journal", "history"] as const;
 
 export async function POST(request: Request, { params }: RouteContext<"/api/worker/[action]">) {
   const { action: name } = await params;
@@ -12,6 +12,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/work
 
   const connected = connection();
   if (!connected) return Response.json({ code: "not_connected" }, { status: 503 });
-  if (action === "finish" || action === "leave") recipesChanged();
+  if (action === "finish" || action === "leave") wake({ kind: "recipes" });
   return connected.router[action](request);
 }

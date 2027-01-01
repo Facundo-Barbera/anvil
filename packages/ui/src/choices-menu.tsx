@@ -49,7 +49,7 @@ export function ChoicesMenu({ label, shown, groups, toggle, note, trigger, class
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} className={cn(menuContent, "w-88")}>
+        <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} className={cn(menuContent, "w-100")}>
           {action && (
             <>
               <DropdownMenu.Item onSelect={action.onSelect} className={menuItem}>

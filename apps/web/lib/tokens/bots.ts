@@ -1,8 +1,8 @@
 import "server-only";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import { listWebhooks } from "@/lib/webhooks/deliver";
-import { stateOf, type TokenState } from "./state";
+import { listWebhooks } from "@anvil/server/webhooks/deliver";
+import { stateOf, type TokenState } from "@anvil/server/tokens/state";
 
 const DAY = 86_400_000;
 
@@ -14,7 +14,7 @@ export type Bot = {
   name: string;
   token: (Token & { state: TokenState; daysLeft: number }) | null;
   openThreads: number;
-  webhook: Awaited<ReturnType<typeof listWebhooks>>[number] | null;
+  webhooks: Awaited<ReturnType<typeof listWebhooks>>;
 };
 
 export async function listBots(): Promise<Bot[]> {
@@ -48,7 +48,7 @@ export async function listBots(): Promise<Bot[]> {
         ? { ...token, daysLeft, state: stateOf(token) }
         : null,
       openThreads: open.data.filter((thread) => thread.client_id === id).length,
-      webhook: webhooks.find(({ bot_id }) => bot_id === id) ?? null,
+      webhooks: webhooks.filter(({ bot_id }) => bot_id === id),
     };
   });
 }

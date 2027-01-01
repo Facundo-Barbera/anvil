@@ -90,17 +90,18 @@ You can issue a token for another bot, or for a program that uses this MCP, with
 
 # After creating a thread
 
-After creating a thread, tell the owner its title and url, then stop. An event wakes you when something needs you. Do not poll. If `list_webhooks` returns no endpoint, nothing wakes you: register one, or tell the owner to ask you for news.
+After creating a thread, tell the owner its title and url, then stop. An event wakes you when something needs you and when the thread finishes. Send `follow` false in `create_thread`, `approve` or `reply` if you do not have to act on its end. Each of them sets it again, and it is true unless you send false. `status` shows it. Do not poll. If `list_webhooks` returns no endpoint, nothing wakes you: register one, or tell the owner to ask you for news.
 
 # Registering your webhook
 
-Do this once. You have one endpoint for all your threads, and registering again replaces it.
+Do this once for each place that has to hear about your threads. Each endpoint gets every event, with the same `id` and body, and has its own tries, `auth_header` and `signing_secret`. Look at `list_webhooks` first, and do not remove an endpoint that you did not add.
 
-- `register_webhook` with `url` (https) and, if the endpoint needs one, `auth_header`, the value of the `Authorization` header: `{"url": "https://<host>/<path>", "auth_header": "Bearer <key>"}`. A value without a space is sent as `Bearer <value>`. It returns `url` and `signing_secret`, which you see only this once.
+- `register_webhook` with `url` (https) and, if the endpoint needs one, `auth_header`, the value of the `Authorization` header: `{"url": "https://<host>/<path>", "auth_header": "Bearer <key>"}`. A value without a space is sent as `Bearer <value>`. An optional `name` tells it from the others. It returns `name`, `url` and `signing_secret`, which you see only this once.
+- A new `url` adds an endpoint. The same `url` updates it, and a `name` you already use with a new `url` moves that endpoint there, with its waiting events. Both replace `auth_header` and `signing_secret`, so send `auth_header` again.
 - Save `signing_secret` directly to a secret store, where whatever receives the events can read it. Never log it, and never put it in a message, a prompt or your notes.
-- `rotate_webhook_secret` takes no arguments and returns a new `signing_secret`. Use it if the secret was lost or may have leaked. The url and the `auth_header` stay the same. The old secret stops at once, also for events that are sent again, so store the new one right away. `not_found` means you have no endpoint.
-- `list_webhooks` takes no arguments. It returns `webhooks`, empty or with your endpoint: `url`, `has_auth_header`, `updated_at` and `undelivered`, the events that failed 5 times.
-- `remove_webhook` takes no arguments and returns `removed`.
+- `rotate_webhook_secret` takes `webhook`, the name or url of the endpoint, which you can leave out if you have only one, and returns a new `signing_secret`. Use it if the secret was lost or may have leaked. The url and the `auth_header` stay the same. The old secret stops at once, also for events that are sent again, so store the new one right away. `not_found` means you have no such endpoint.
+- `list_webhooks` takes no arguments. It returns `webhooks`, with each of your endpoints: `name`, `url`, `has_auth_header`, `updated_at` and `undelivered`, the events that failed 5 times.
+- `remove_webhook` takes `webhook` in the same way and returns `removed`. The other endpoints go on.
 - `invalid_input` says what is wrong with the url: a host anvil may not call, or one with an internal address. Redirects are not followed, so give the final address. `webhooks_not_ready` means anvil is not set up to send events. Tell the owner in both cases.
 - Only changes after you register send an event. Call `status` once for threads that were already open.
 
@@ -110,6 +111,7 @@ anvil sends a `POST` with this JSON:
 {
   "type": "thread.finished",
   "id": "evt_...",
+  "wake": true,
   "occurred_at": "2026-12-29T12:00:00Z",
   "thread": {
     "id": "thr_...",
@@ -119,14 +121,18 @@ anvil sends a `POST` with this JSON:
     "state": "done",
     "waiting_for": null,
     "state_version": 3,
+    "result": "achieved",
     "summary": "The login page works again.",
-    "delivery": { "status": "published", "branch": "main", "commit": "...", "pull_request_url": null }
+    "delivery": { "status": "published", "branch": "main", "commit": "...", "pull_request_url": null },
+    "follow": true
   },
   "next": { "tool": "status", "args": { "thread_id": "thr_..." } }
 }
 ```
 
+- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, for `recipe.finished` of a run and `thread.finished` of a thread with `follow` true, and for `thread.finished` with `result` "not_achieved" unless a run started the thread. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
+- `result` says how a done thread ended, and is null for any other state. "not_achieved" means that it said that it did not do what it was asked, or that its commits were not pushed. `summary` then says why.
 - `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why. When it is `conflict`, the event is `thread.failed` and `files` are the ones in conflict with the default branch.
 - Any 2xx answer within 10 seconds counts as delivered. Otherwise anvil tries again after about 5 minutes, 15 minutes, 1 hour and 6 hours.
 - `webhook-id`, `webhook-timestamp` and `webhook-signature` follow Standard Webhooks, signed with `signing_secret`. Checking them is optional.
@@ -144,14 +150,14 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | --- | --- |
 | `plan.ready` | A thread you launched has a proposal waiting. Review and decide it, see When a thread is waiting |
 | `approval.needed` | The same, from before you could decide it. Review and decide |
-| `thread.finished` | The thread is done. Report it, and say so if `delivery.status` is `failed` |
+| `thread.finished` | The thread is done. Report it. If `result` is "not_achieved", say so with the reason, and decide whether to `reply` with what was missing |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
 | `input.needed` | A recipe run asks something. Review and answer the waits with `for` "bot" yourself. Leave those with `for` "owner" to the owner. See Recipes |
 | `recipe.finished` | A recipe run is done. Report its `outputs` |
 | `recipe.failed` | A recipe run failed. Report its `failure`, and the thread it names |
 
-The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
+The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. `recipe_run.follow` is the `follow` of the run. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
 
 # Writing to a thread
 
@@ -233,10 +239,23 @@ A plan does not need a thread that writes it. Use `create_plan` when you already
 
 # Recipes
 
-A recipe runs several threads, code and waits in order, such as "change it, wait for CI, ask, merge". Use one when the owner asks for it by name or for that whole sequence. For anything else, one thread is enough.
+A recipe runs several threads, code and waits in order, such as "change it, wait for CI, ask, merge". Choose the smallest form that fits:
+
+| Work | Form | What it has |
+| --- | --- | --- |
+| Look into something, answer, report | One thread | No review, CI, release or check in production |
+| One clear change | The recipe `minimal-flow`, if `list_recipes` has it | Build, review, land, CI and release. It looks in production only at what the review could not see |
+| Several layers or parts | A plan that runs as a flow: `create_plan`, then `approve` with `as_flow` | A thread for each step, side by side where `after` allows it |
+
+Use another recipe when the owner asks for it by name or for its sequence.
+
+Write the criteria before the work starts, as the input `criteria` of the recipe or the `check` of each step of the plan. They are what has to be true at the end, each one something that a person can see or run, such as "a canceled run shows Canceled in the list and on its page". The review answers each of them in every round and adds none, so what you leave out is not asked for later. Do not repeat the base list, which a recipe has itself: the request works, failures say why, canceling and retrying are safe, what is shown is true, screens agree, leftovers are cleaned up, and `AGENTS.md` is kept.
+
+When a run ends, read `for_later` in the outputs of its review: what was found and did not block. Start other work for what is worth it, and tell the owner about the rest.
 
 - `list_recipes` with `project` shows what that project can use, with the inputs of each one. Look there first.
 - `start_recipe` with `project`, `recipe`, `inputs` and an `idempotency_key` starts a run and returns its `recipe_run_id`. `invalid_input` says which inputs are wrong. `version` starts an earlier one.
+- `follow` says whether you want to be woken when the run finishes: `recipe.finished` then has `wake` true. It is true unless you send false, in `start_recipe`, in `approve` with `as_flow` and in `relaunch_step`, which sets it again. Send false for a run whose end you do not have to act on. A question or a failure wakes you in any case. `status` shows the stored `follow`. A run that starts by itself after another one has false, and the flow of your plan has true when the owner starts it.
 - `activate_recipe` is only for default `inputs` of a project, and for a recipe with `starts_after`: once on, it starts by itself after that one. Every recipe can be started without it.
 - `status` with `recipe_run_id` shows the run: `state`, `waits`, `records` (each thread, step and wait, with its thread and outputs), `outputs` and `failure`.
 - A run writes to GitHub only if you have write access to the project, and the bot that saved that version has it too. What the owner saves needs nothing more.
@@ -264,7 +283,7 @@ What a script has:
 | `permissions` | `{ github: ["contents:write"] }` for branches and commits, and `"pull_requests:write"` for pull requests. Merging needs both. Only for `github` in the steps of that job, and for helpers that use it |
 | Side by side in one job | `await Promise.all([thread("a", ...), thread("b", ...)])`. What comes after it is where they join |
 | Outputs of a thread | What its agent passed to `set_outputs`, so its prompt has to ask for each one by name. Check them: an agent can leave one out |
-| Commits | A thread with `access: "write"` pushes its commits to a branch of its own. `pushed(result)` gives its `branch` and `commit`, and fails if there is none. Later threads have that commit in their clone: name it in their prompt |
+| Commits | A thread with `access: "write"` pushes its commits to a branch of its own. `pushed(result)` gives its `branch` and `commit`. If it had nothing to add, that is the work it continued or the one commit of the jobs in `needs`, and without either it fails. Later threads have that commit in their clone: name it in their prompt |
 | `on: { recipe: "name", state: "done" }` | Starts after that recipe, where it is turned on. `event.outputs` has what that run returned |
 | `concurrency: { group: "name", limit: 1 }` | Only if runs must not overlap |
 
@@ -274,11 +293,12 @@ Helpers to import from "anvil". All but the first two are steps or waits with na
 - `openPr({ step }, { branch, base, title, body })`: opens a pull request. Its outputs are `url`, `number`, `branch` and `base`.
 - `mergePr({ step }, { pr, commit })`: merges what `openPr` returned, if it is still at that commit, and deletes its branch.
 - `checkCommit({ step, wait }, { commit, base })`: runs CI on a commit without a pull request of its own, and fails if CI does.
-- `pushMain({ step }, { commit })`: moves the default branch to a commit, if the project allows it.
+- `pushMain({ step }, { commit })`: moves the default branch to a commit, if the project allows it. If the branch moved, anvil brings both together and checks the result before it lands, in this and in any other step that lands something.
+- `alreadyLanded({ step }, { commits })`: the newest commit of the default branch if it has all of them, else null. Landing a commit that is already there needs no check: it succeeds.
 - `discard({ step }, { branches, name })`: deletes branches. Give a `name` to use it twice.
 - `enqueue({ step }, { commit, target })` and `mergeQueue({ step, wait }, { target, max })`: a queue of commits that land together.
 
-`github` in a step: `read("compare/main...<commit>")` reads any path of the repository in the API of GitHub. `change` takes `{ kind, ... }`: `create-branch`, `merge-into-branch` and `forward-branch` with `branch` and `commit`, `delete-branch` with `branch`, `open-pull-request` with `branch`, `base`, `title` and `body`, `merge-pull-request` with `number` and `commit`. `refused` in its answer says why GitHub did not do it. A step can run twice if the server stops in the middle, so make it safe to repeat.
+`github` in a step: `read("compare/main...<commit>")` reads any path of the repository in the API of GitHub. `change` takes `{ kind, ... }`: `create-branch`, `merge-into-branch` and `forward-branch` with `branch` and `commit`, `delete-branch` with `branch`, `open-pull-request` with `branch`, `base`, `title` and `body`, `close-pull-request` with `number`, `merge-pull-request` with `number` and `commit`. `refused` in its answer says why GitHub did not do it. A step can run twice if the server stops in the middle, so make it safe to repeat.
 
 Mistakes that cost a run:
 
@@ -286,6 +306,9 @@ Mistakes that cost a run:
 - There is no `fetch`, `require`, `process`, `setTimeout` or `console`. Work belongs in a thread, or in commands on a machine.
 - A name that repeats in a loop fails: use `fix-${round}`. In `steps` it is `job/fix`, without the number.
 - A wait for `github.checks` in a repository without checks never ends.
+- After landing, `github.checks` waits for every check of the commit, also those of workflows that follow the release, such as one that builds images. Name the workflow: `anvil/wait-ci` with `workflow`, then `anvil/wait-release`. Or keep every other check and leave those workflows out: `match: { sha, without: "Release\nImages" }`, one name on each line. Wait for images only if the change is about them. The flow of a plan does this by itself: it waits for images only if the work changed a file with that name in its path.
+- A review without fixed criteria finds something new each round. Give it the criteria, ask for everything in round 1, and let only a criterion that fails, a regression, lost data or security block. `docs/recipes.md` of anvil and the source of `minimal-flow` have the shape: each answer is `pass`, `defect` or `could_not_verify`, and each finding has `id`, `criterion`, `part`, `blocks` and `evidence`.
+- A build that rebases what it delivered cannot be delivered again. Tell it to commit on top, and not to merge the default branch because it moved: landing does that.
 
 ## When a run asks something
 
@@ -293,6 +316,8 @@ The run is yours, so you answer what it asks. Each of its `waits`, in the event 
 
 - "bot": it is yours. Review and answer it yourself. Do not ask the owner.
 - "owner": the recipe asks for the owner's decision. Do not answer it: `reply` returns `owner_decides` with a `review_url`. Tell the owner once what it asks, with the link `https://anvil.bixku.dev/flows/<recipe_run_id>`. The run goes on by itself after the answer.
+
+A wait named `missing-round-<n>` means that a check could not verify something and trying again did not help. Give it what it names and answer `check-again`, which runs only that check again. If it is a defect after all, answer `send-back` with a note, which in a flow made from a plan can name the step, such as "step 2". If you cannot, tell the owner what is missing.
 
 To review a wait that is yours:
 

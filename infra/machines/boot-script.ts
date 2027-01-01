@@ -14,7 +14,21 @@ export const installRelease = (release: Boot["release"]) => `${fetchRelease(rele
 /opt/anvil/scripts/install.sh
 echo ${quote(release.sha256)} > /opt/anvil/.release`;
 
-export function bootScript({ url, code, release }: Boot) {
+// Without a setup to report about it says nothing. It never stops the script, and the key is no argument of a command.
+function reporting(setup: Boot["setup"]) {
+  if (!setup) return "report() { :; }";
+  const address = new URL("/rest/v1/rpc/report_setup", setup.url);
+  if (address.protocol !== "https:") throw new Error("Machines only use HTTPS");
+  return `report() {
+  printf '{"p_key":"%s","p_steps":[%s],"p_over":%s}' ${quote(setup.key)} "$1" "\${2:-false}" | curl -sS --retry 3 --max-time 10 -o /dev/null \\
+    -H 'Content-Type: application/json' -H ${quote(`apikey: ${setup.apikey}`)} --data-binary @- ${quote(address.href)} > /dev/null 2>&1 || true
+}`;
+}
+
+const reportFailure = `report "{\\"step\\":\\"worker\\",\\"state\\":\\"failed\\",\\"began\\":0,\\"ended\\":0,\\"note\\":\\"Could not $doing (exit code $status)\\"}" true`;
+const loading = (note: string) => `{"step":"worker","state":"running","began":0,"note":"${note}"}`;
+
+export function bootScript({ url, code, release, setup }: Boot) {
   if (!/^[0-9a-f]{64}$/.test(release.sha256)) throw new Error("The worker release needs a SHA-256");
   if (![url, release.url].every((address) => new URL(address).protocol === "https:")) {
     throw new Error("Machines only use HTTPS");
@@ -23,17 +37,28 @@ export function bootScript({ url, code, release }: Boot) {
   return `#!/bin/bash
 set -euo pipefail
 umask 077
+${reporting(setup)}
 leave() {
+  local status=$?
+  ${reportFailure}
   printf 'header = "Authorization: Bearer %s"\\n' ${quote(code)} | curl --config - -sS --retry 3 --max-time 30 \\
     -H 'Content-Type: application/json' -d '{"message":"The machine could not be prepared"}' \\
     ${quote(new URL("/api/worker/leave", url).href)} || true
 }
+doing='prepare the machine'
 trap leave ERR
+# The seconds since the kernel started, as milliseconds.
+read -r up _ < /proc/uptime
+up="\${up/./}0"
+booted="{\\"step\\":\\"start\\",\\"state\\":\\"done\\",\\"began\\":$up,\\"ended\\":$up},{\\"step\\":\\"boot\\",\\"state\\":\\"done\\",\\"began\\":$up,\\"ended\\":0}"
 mkdir -p /run/anvil
-printf '%s' ${quote(JSON.stringify({ url, code }))} > /run/anvil/boot.json
+printf '%s' ${quote(JSON.stringify({ url, code, setup }))} > /run/anvil/boot.json
 if [ "$(cat /opt/anvil/.release 2> /dev/null)" != ${quote(release.sha256)} ]; then
+report "$booted,"${quote(loading("This release was not on the machine yet, so it is installed now"))} &
+doing='install the worker'
 ${installRelease(release)}
 else
+  report "$booted,"${quote(loading("Already on the machine, so nothing is installed"))} &
   /opt/anvil/scripts/warm.sh &
 fi
 if findmnt -n -t tmpfs /tmp > /dev/null; then
@@ -89,8 +114,16 @@ curl -fsS --proto '=https' --retry 3 --max-time 60 -o /dev/null -T /run/anvil/re
 
 // What a dev server runs first: the worker release has its program, so the container does not have to be made again for
 // a new one.
-export const serverScript = (release: Boot["release"]) => `set -euo pipefail
+export const serverScript = ({ release, setup }: Boot) => `set -euo pipefail
 umask 077
+${reporting(setup)}
+leave() {
+  local status=$?
+  ${reportFailure}
+}
+doing='download the worker'
+trap leave ERR
+report ${quote(loading("Downloaded for each start, because the container does not have it"))} &
 mkdir -p /run/anvil
 ${fetchRelease(release)}
 exec node /opt/anvil/dist/src/dev-server.js`;

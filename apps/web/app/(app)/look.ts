@@ -2,7 +2,7 @@ import { askDatabase } from "@anvil/protocol";
 import { useEffect, useRef } from "react";
 import type { Look } from "@/lib/look";
 import { openSession, sessionIn } from "@/lib/session-cookie";
-import { supabaseConfig } from "@/lib/supabase/config";
+import { supabaseConfig } from "@anvil/server/supabase/config";
 import { LOST_READ_MS, read } from "./ask";
 
 // How late a change of state can show up.

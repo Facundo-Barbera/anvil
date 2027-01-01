@@ -4,6 +4,8 @@ import { gzipSync } from "node:zlib";
 
 const LINES = {
   "apps/web": 10540,
+  "apps/backend": 260,
+  "packages/server": 5600,
   "apps/worker": 2430,
   "apps/publisher": 490,
   "packages/protocol": 250,

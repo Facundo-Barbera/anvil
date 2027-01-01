@@ -1,8 +1,8 @@
 import "server-only";
 import { z } from "zod";
-import { adminClient } from "@/lib/supabase/admin";
-import type { RecipeRun } from "@/lib/recipes/runs";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { adminClient } from "@anvil/server/supabase/admin";
+import type { RecipeRun } from "@anvil/server/recipes/runs";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 
 const planStates = ["draft", "waiting", "approved", "running", "finished"] as const;
 export type PlanState = (typeof planStates)[number];

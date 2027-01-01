@@ -3,8 +3,8 @@
 import type { ModelChoice } from "@anvil/protocol";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Offered, RunSummary, RunView, StartOptions } from "@/lib/recipes/view";
-import { forYou, isOpen } from "@/lib/recipes/steps";
-import { shortTitle } from "@/lib/threads/title";
+import { forYou, isOpen } from "@anvil/server/recipes/steps";
+import { shortTitle } from "@anvil/server/threads/title";
 import type { ActionResult } from "./action-dialog";
 import { LOST_READ_MS, post, read, readSurely } from "./ask";
 import { useGoing } from "./going";
@@ -70,8 +70,10 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     by: "you",
     createdAt: now,
     updatedAt: now,
+    stuck: false,
     now: [],
     failure: null,
+    heldUp: null,
     asks: [],
     plans: [],
     stored: true,

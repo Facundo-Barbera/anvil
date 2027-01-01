@@ -96,20 +96,30 @@ export function SidebarSign({ link: Link, href, label, icon: Icon, count }: Pick
   );
 }
 
+// One thing a summary says, as an icon and words.
+export function SidebarFact({ icon: Icon, busy, strong, children }: Pick<SidebarRowProps, "icon" | "busy" | "strong"> & { children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap", strong && "font-medium text-foreground")}>
+      <Icon aria-hidden className={cn("size-3.5 shrink-0", busy && "motion-safe:animate-spin")} />
+      <span>{children}</span>
+    </span>
+  );
+}
+
 type SidebarGroupProps = {
   name: string;
   icon?: LucideIcon;
   count: number;
   open: boolean;
   onToggle: () => void;
-  // What to know about the group while it is closed.
-  status?: string;
+  // What to know about the group without reading its rows.
+  summary?: ReactNode;
   action?: ReactNode;
   // What shows now, also while it is closed.
   children: ReactNode;
 };
 
-export function SidebarGroup({ name, icon: Icon, count, open, onToggle, status, action, children }: SidebarGroupProps) {
+export function SidebarGroup({ name, icon: Icon, count, open, onToggle, summary, action, children }: SidebarGroupProps) {
   return (
     <section aria-label={name} className="grid gap-px *:min-w-0">
       <div className="flex items-center">
@@ -117,13 +127,15 @@ export function SidebarGroup({ name, icon: Icon, count, open, onToggle, status, 
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs text-muted-foreground hover:text-foreground touch:min-h-11"
+          className="grid min-h-8 min-w-0 flex-1 content-center gap-0.5 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground touch:min-h-11"
         >
-          {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
-          <span className="truncate font-medium">{name}</span>
-          <span>{count}</span>
-          <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
-          {!open && status && <span className="ml-auto truncate">{status}</span>}
+          <span className="flex min-w-0 items-center gap-1.5">
+            {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
+            <span className="truncate font-medium">{name}</span>
+            <span>{count}</span>
+            <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
+          </span>
+          {summary && <span className="flex flex-wrap gap-x-3 gap-y-0.5">{summary}</span>}
         </button>
         {action}
       </div>
