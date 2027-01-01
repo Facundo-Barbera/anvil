@@ -242,7 +242,7 @@ A recipe runs several threads, code and waits in order, such as "change it, wait
 - A run writes to GitHub only if you have write access to the project, and the bot that saved that version has it too. What the owner saves needs nothing more.
 - Its threads send no events of their own unless they need someone. The run sends `input.needed`, `recipe.finished` and `recipe.failed`, with `recipe_run` instead of `thread`.
 - The flow of a plan you launched or wrote with `create_plan` is your run also when the owner approved it: `status` shows it, its events come to you, and you can `reply` to its step threads and answer its waits for "bot". Its step threads also send `thread.finished`, `thread.failed` and `thread.canceled`. No other bot sees it.
-- A failed step is not started again. `reply` to its thread to have it go on; the run itself stays `failed`.
+- A run that `failed` goes on with `relaunch_step` and its `recipe_run_id`: the step where it failed starts again in a new thread, and the steps before it keep their results. Fix the cause first. Name an earlier `step` (`job/name`, as in `records`) if the cause is there. A `reply` to the thread of a failed step continues only that thread, and the run stays `failed`.
 
 ## Writing a recipe
 

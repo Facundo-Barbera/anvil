@@ -49,7 +49,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 - `recipe_activations` keeps the default inputs of a project, and turns on the recipes that start after another one (`on`). Nothing else needs it.
 - A run writes only if whoever started it may write to the project, and the bot that saved its version may too (`recipe_may_write`). What a person starts or saves needs nothing.
 
-Over MCP: `list_recipes`, `get_recipe`, `save_recipe`, `delete_recipe`, `start_recipe` and `activate_recipe`. The description of `save_recipe` is what a bot needs to write one, and `skill/SKILL.md` has more. `status`, `reply` and `cancel` take the `recipe_run_id` of a run.
+Over MCP: `list_recipes`, `get_recipe`, `save_recipe`, `delete_recipe`, `start_recipe` and `activate_recipe`. The description of `save_recipe` is what a bot needs to write one, and `skill/SKILL.md` has more. `status`, `reply`, `cancel` and [`relaunch_step`](#relaunching-a-step) take the `recipe_run_id` of a run.
 
 For the screens, `apps/web/lib/recipes/view.ts` has `startOptions` (what each project can use, with its form), `getRecipe` (one, with its versions and source), `saveForPerson`, `deleteForPerson` and `recipeOfRun` (the source and the shape of the version of a run). They answer at `/api/recipes/start`, `/api/recipes/stored`, `/api/recipes/stored/<id>?version=` and `/api/recipes/<run id>/source`.
 
@@ -81,6 +81,17 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 - A job gets GitHub only for the `permissions` it declares. Every change goes through the publisher, needs the same write access as a thread of that bot, and is in the audit log. The default branch changes only if the project allows it.
 - An error in a job fails the run and cancels its open threads. Their commits stay on their branches.
 - A run that has nothing left to wait for and does not end fails, and says so.
+
+## Relaunching a step
+
+`relaunch_step` takes the `recipe_run_id` of a run that failed, and optionally `step` as `job/name`. Without it, it is the step where the run failed (`failed_step`). The same run goes on and can end `done`. A bot can do it for every run that it sees in `status`.
+
+- anvil deletes the record of that step and of what came after it: in its job, in the jobs that need that one, and in later rounds of a loop. The script then replays, so the steps before it and next to it keep their results, and the step starts again. Its old thread stays as it was, outside of the records.
+- The threads that were canceled because the run failed start again too.
+- A step that passed but made its job fail later gives the same result in every replay. Name that step if the cause is there and not at `failed_step`.
+- A canceled thread cannot be continued. If a later round of a loop continued one, relaunch the step that started it.
+- The run keeps its version, so the step runs the code of that version. The one exception is `verify/verify` of a flow made from a plan: if its prompt does not say how to read GitHub with gh, `advance.ts` puts the sentence of new plans (`READS_GITHUB` in `flow.ts`) before it.
+- `recipe_runs.relaunches` counts them. This is in `apps/web/lib/recipes/relaunch.ts` and the database function `relaunch_recipe_steps`.
 
 ## Events
 
