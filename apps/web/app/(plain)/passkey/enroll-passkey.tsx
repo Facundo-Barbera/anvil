@@ -5,8 +5,7 @@ import { Notice } from "@anvil/ui/notice";
 import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { NOT_ANSWERING, passkeyError } from "@/lib/passkey-error";
-import { browserAuth } from "@/lib/supabase/browser";
+import { addPasskey } from "@/lib/passkeys";
 import { PasskeyButton } from "@/app/passkey-button";
 
 export function EnrollPasskey() {
@@ -17,19 +16,10 @@ export function EnrollPasskey() {
   async function enroll() {
     setStep("pending");
     setError(null);
-    try {
-      const { error: failure } = await browserAuth().registerPasskey();
-      if (failure) {
-        setError(passkeyError(failure));
-        setStep("ready");
-        return;
-      }
-      setStep("saved");
-      router.refresh();
-    } catch {
-      setError(NOT_ANSWERING);
-      setStep("ready");
-    }
+    const failure = await addPasskey();
+    setError(failure);
+    setStep(failure ? "ready" : "saved");
+    if (!failure) router.refresh();
   }
 
   return (

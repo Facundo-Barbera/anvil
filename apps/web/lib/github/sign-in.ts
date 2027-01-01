@@ -4,7 +4,7 @@ import type { GitHubUser } from "@anvil/protocol";
 import { gitHubClient } from "@anvil/server/github/client";
 import { ORIGIN } from "@anvil/server/mcp/links";
 import { connection } from "@anvil/server/router/server";
-import { signInLink, startSession } from "@/lib/start-session";
+import { startSession, userWith } from "@/lib/start-session";
 import { adminClient } from "@anvil/server/supabase/admin";
 
 const CALLBACK = `${ORIGIN}/api/github/callback`;
@@ -29,16 +29,13 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 // People are found only by their number on GitHub. The address of a new one is made from it and gets no email.
 async function findOrMake({ id, login }: GitHubUser) {
   const admin = adminClient();
-  const found = await admin.from("people").select("user_id").eq("github_id", id).maybeSingle<{ user_id: string }>();
+  const found = await admin.from("people").select("user_id, email").eq("github_id", id).maybeSingle<{ user_id: string; email: string | null }>();
   if (found.error) throw new Error(`Looking for the person failed: ${found.error.code}`);
-  let email = `${id}@github.anvil.bixku.dev`;
-  let userId = found.data?.user_id;
-  if (userId) {
-    const known = await admin.auth.admin.getUserById(userId);
-    if (known.error || !known.data.user.email) throw new Error(`Loading the person failed: ${known.error?.code ?? "no address"}`);
-    email = known.data.user.email;
-  } else {
-    ({ userId } = await signInLink(email));
+  const known = found.data;
+  if (known && !known.email) throw new Error("Loading the person failed: no address");
+  const email = known?.email ?? `${id}@github.anvil.bixku.dev`;
+  const userId = known?.user_id ?? (await userWith(email));
+  if (!known) {
     const made = await admin.from("people").upsert({ user_id: userId, github_id: id, github_login: login, email }, { onConflict: "user_id", ignoreDuplicates: true });
     if (made.error) throw new Error(`Storing the person failed: ${made.error.code}`);
   }

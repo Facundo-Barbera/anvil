@@ -1,12 +1,12 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
-// The cookies of a session, by the names that Supabase gives them. A long one is in parts.
+// The cookies of a session, by the names that Supabase gives them, where a long one is in parts, and the one with Cognito.
 function sessionCookies() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!url) return null;
   const name = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
-  return [name, `${name}.0`].map((key) => ({ type: "cookie" as const, key }));
+  return [name, `${name}.0`, "__Host-anvil-renewal"].map((key) => ({ type: "cookie" as const, key }));
 }
 
 const root = path.join(import.meta.dirname, "../..");

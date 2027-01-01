@@ -7,20 +7,26 @@ import Link from "next/link";
 import { When } from "@/app/(app)/threads/when";
 import { PasskeyButton } from "@/app/passkey-button";
 import { SignOut } from "@/app/sign-out";
+import { listPasskeys } from "@/lib/cognito/sign-in";
+import { POOL } from "@/lib/cognito/switch";
 import { requireAccess } from "@/lib/session";
 import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
 
+async function passkeysOfSupabase() {
+  const { data, error } = await (await serverClient()).auth.passkey.list();
+  if (error) throw new Error(`The passkeys could not be loaded: ${error.code ?? error.name}`);
+  return data;
+}
+
 export default async function Passkey() {
   const { access, email, id: userId } = await requireAccess("code", "passkey");
-  const supabase = await serverClient();
-  const [{ data: passkeys, error }, { data: person, error: unknown }] = await Promise.all([
-    supabase.auth.passkey.list(),
+  const [passkeys, { data: person, error: unknown }] = await Promise.all([
+    POOL ? listPasskeys() : passkeysOfSupabase(),
     adminClient().from("people").select("github_login").eq("user_id", userId).maybeSingle<{ github_login: string | null }>(),
   ]);
-  if (error) throw new Error(`The passkeys could not be loaded: ${error.code ?? error.name}`);
   if (unknown) throw new Error(`The person could not be loaded: ${unknown.code}`);
 
   return (

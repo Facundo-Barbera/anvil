@@ -3,6 +3,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { claimAttempt } from "@/lib/attempts";
+import { checkCode, sendCode as askCode } from "@/lib/cognito/sign-in";
+import { POOL } from "@/lib/cognito/switch";
 import { isNotAnswering } from "@/lib/passkey-error";
 import { supabaseConfig } from "@anvil/server/supabase/config";
 import { supabaseFetch } from "@anvil/server/supabase/fetch";
@@ -11,6 +13,8 @@ import { serverClient } from "@/lib/supabase/server";
 export type RecoveryState = {
   step: "email" | "code";
   email: string;
+  // What Cognito needs again with the code.
+  session?: string;
   error?: string;
 };
 
@@ -26,6 +30,7 @@ async function answers() {
 }
 
 async function sendCode(email: string): Promise<RecoveryState> {
+  if (POOL) return { step: "code", email, session: await askCode((await claimAttempt("send", email)) ? email : "") };
   if (!(await answers())) return { step: "email", email, error: NOT_ANSWERING };
 
   if (await claimAttempt("send", email)) {
@@ -44,10 +49,14 @@ async function sendCode(email: string): Promise<RecoveryState> {
   return { step: "code", email };
 }
 
-async function verifyCode(email: string, token: string): Promise<RecoveryState> {
-  const refused: RecoveryState = { step: "code", email, error: REFUSED };
+async function verifyCode(email: string, token: string, session = ""): Promise<RecoveryState> {
+  const refused: RecoveryState = { step: "code", email, session, error: REFUSED };
   if (!/^\d{6,10}$/.test(token) || !(await claimAttempt("verify", email))) return refused;
 
+  if (POOL) {
+    if (!(await checkCode(email, session, token))) return refused;
+    redirect("/passkey");
+  }
   const supabase = await serverClient();
   const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
   if (error) return isNotAnswering(error) ? { ...refused, error: NOT_ANSWERING } : refused;
@@ -63,11 +72,11 @@ export async function recover(state: RecoveryState, form: FormData): Promise<Rec
 
   try {
     if (code === null) return await sendCode(email);
-    return await verifyCode(email, String(code).replaceAll(" ", ""));
+    return await verifyCode(email, String(code).replaceAll(" ", ""), state.session);
   } catch (error) {
     if (error instanceof Error && !("digest" in error)) {
       console.error("Email recovery failed", error.message);
-      return { step: code === null ? "email" : "code", email, error: UNAVAILABLE };
+      return { step: code === null ? "email" : "code", email, session: state.session, error: UNAVAILABLE };
     }
     throw error;
   }

@@ -14,6 +14,7 @@
   "devDependencies": {
     "@anvil/config": "*",
     "@anvil/protocol": "*",
+    "@aws-crypto/client-node": "5.0.2",
     "@aws-sdk/client-cloudfront": "3.1198.0",
     "@aws-sdk/client-cloudfront-keyvaluestore": "3.1198.0",
     "@aws-sdk/client-ec2": "3.1198.0",

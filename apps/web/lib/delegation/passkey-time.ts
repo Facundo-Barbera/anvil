@@ -1,9 +1,10 @@
 import "server-only";
-import { serverClient } from "@/lib/supabase/server";
+import { claimsOf } from "@/lib/claims";
+import { cookieJar } from "@/lib/cookie-jar";
 
 export async function passkeyTime(): Promise<Date | null> {
-  const { data } = await (await serverClient()).auth.getClaims();
-  const times = (data?.claims.amr ?? []).flatMap((entry) =>
+  const claims = await claimsOf(await cookieJar());
+  const times = (claims?.amr ?? []).flatMap((entry) =>
     typeof entry !== "string" && entry.method === "passkey" ? [entry.timestamp] : [],
   );
   return times.length > 0 ? new Date(Math.max(...times) * 1000) : null;

@@ -10,6 +10,7 @@ import { Data } from "../constructs/data";
 import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
+import { SignIn } from "../constructs/sign-in";
 import { TurboCache } from "../constructs/turbo-cache";
 import { Web } from "../constructs/web";
 import { GitHubAction } from "./github";
@@ -53,6 +54,15 @@ export class AnvilStack extends Stack {
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
     const { database } = new Data(this, "Data", { vpc, access });
+    const domain = new URL(props.appUrl).hostname;
+    const signIn = new SignIn(this, "SignIn", { name: "anvil", domain, caller: access.appRole });
+    // The same once more, for the workflow "Sign-in", so that it signs in without touching anybody.
+    const rehearsal = new SignIn(this, "SignInRehearsal", {
+      name: "anvil-rehearsal",
+      domain,
+      caller: access.createWorkflowRole("SignInCheckRole", "Anvil-github-sign-in", "The workflow Sign-in: signs in to the user pool anvil-rehearsal"),
+      codes: "/anvil/rehearsal-codes",
+    });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       vpc,
@@ -80,6 +90,8 @@ export class AnvilStack extends Stack {
     // Tells what belongs to anvil from the rest of the account.
     Tags.of(this).add(machineTags.managed, "true");
 
+    new CfnOutput(this, "SignInPool", { value: signIn.pool.userPoolId });
+    new CfnOutput(this, "SignInRehearsalPool", { value: rehearsal.pool.userPoolId });
     new CfnOutput(this, "FilesBucket", { value: bucket.bucketName });
     new CfnOutput(this, "TurboCacheBucket", { value: turboCache.bucket.bucketName });
     new CfnOutput(this, "ClaudeTokenSecret", { value: claudeToken.ref });

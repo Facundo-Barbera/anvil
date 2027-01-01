@@ -1,14 +1,13 @@
 import "server-only";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { readAccess, type Access } from "./access";
 import { claimsOf } from "./claims";
-import { serverClient } from "./supabase/server";
+import { cookieJar } from "./cookie-jar";
 
 export type { Owner } from "@anvil/server/owner";
 
 export async function requireAccess(...allowed: Access[]) {
-  const claims = await claimsOf((await cookies()).getAll(), serverClient);
+  const claims = await claimsOf(await cookieJar());
   const access = readAccess(claims);
 
   if (!claims || !allowed.includes(access)) redirect("/sign-in");

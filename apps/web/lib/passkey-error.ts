@@ -1,3 +1,4 @@
+export const UNKNOWN_PASSKEY = "anvil does not recognize that passkey. Use an email code to set up a new one.";
 export const NOT_ANSWERING = "The sign-in service is not answering. Your passkey is fine. Try again in a moment.";
 
 // The library gives this name to a failure of the network or of the service, and to an answer that did not come in time.
@@ -18,7 +19,7 @@ export function passkeyError(error: { name?: string; code?: string; message: str
     case "webauthn_challenge_expired":
       return "The passkey request expired. Try again.";
     case "webauthn_credential_not_found":
-      return "anvil does not recognize that passkey. Use an email code to set up a new one.";
+      return UNKNOWN_PASSKEY;
     case "passkey_disabled":
       return "Passkeys are turned off in Supabase.";
     default:

@@ -4,8 +4,7 @@ import { Button } from "@anvil/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@anvil/ui/dialog";
 import { Notice } from "@anvil/ui/notice";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { passkeyError } from "@/lib/passkey-error";
-import { browserAuth } from "@/lib/supabase/browser";
+import { signInWithPasskey } from "@/lib/passkeys";
 
 export type ActionResult = { error?: string; token?: string };
 
@@ -61,8 +60,8 @@ export function ActionDialog({
     setPending(true);
     setResult({});
     try {
-      const check = passkey ? await browserAuth().signInWithPasskey() : null;
-      const next = check?.error ? { error: passkeyError(check.error) } : await action(form);
+      const check = passkey ? await signInWithPasskey() : null;
+      const next = check ? { error: check } : await action(form);
       setResult(next);
       if (!next.error && !next.token) setOpen(false);
     } catch {

@@ -1,4 +1,7 @@
 import { answer, isOwnPage } from "@anvil/server/http";
+import { endSession } from "@/lib/cognito/session";
+import { POOL } from "@/lib/cognito/switch";
+import { cookieJar } from "@/lib/cookie-jar";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 
@@ -11,9 +14,11 @@ export async function GET() {
 // Signs out. The browser forgets everything it kept of anvil too: files, drafts, the service worker and its switch.
 export async function DELETE(request: Request) {
   if (!isOwnPage(request)) return answer({ code: "forbidden" }, 403);
-  const { error } = await (await serverClient()).auth.signOut({ scope: "local" });
+  const error = POOL
+    ? await cookieJar().then(endSession).catch((failure: Error) => failure)
+    : (await (await serverClient()).auth.signOut({ scope: "local" })).error;
   if (error) {
-    console.error("The sign-out failed", error.code);
+    console.error("The sign-out failed", error.name);
     return answer({ code: "internal" }, 500);
   }
   return answer({ ok: true }, 200, { "Clear-Site-Data": '"cache", "storage"' });

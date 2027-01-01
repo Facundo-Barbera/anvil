@@ -5,13 +5,13 @@ import { Notice } from "@anvil/ui/notice";
 import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { NOT_ANSWERING, passkeyError } from "@/lib/passkey-error";
-import { browserAuth } from "@/lib/supabase/browser";
+import { signInWithPasskey } from "@/lib/passkeys";
 
 // By then the first page is there, or anvil does not answer.
 const OPENS_WITHIN_MS = 15_000;
 
-export function PasskeyButton() {
+// Without an address it asks the person who is signed in.
+export function PasskeyButton({ email }: { email?: string }) {
   const router = useRouter();
   const [step, setStep] = useState<"ready" | "pending" | "opening">("ready");
   const [error, setError] = useState<string | null>(null);
@@ -28,23 +28,15 @@ export function PasskeyButton() {
   async function signIn() {
     setStep("pending");
     setError(null);
-    try {
-      const result = await browserAuth().signInWithPasskey();
-      if (!result.error) {
-        setStep("opening");
-        router.replace("/");
-        return;
-      }
-      setError(passkeyError(result.error));
-    } catch {
-      setError(NOT_ANSWERING);
-    }
-    setStep("ready");
+    const failure = await signInWithPasskey(email);
+    setError(failure);
+    setStep(failure ? "ready" : "opening");
+    if (!failure) router.replace("/");
   }
 
   return (
     <>
-      <Button variant="primary" onClick={signIn} disabled={step !== "ready"}>
+      <Button variant="primary" onClick={signIn} disabled={step !== "ready" || email === ""}>
         <KeyRound aria-hidden />
         {step === "pending" ? "Waiting for your passkey" : step === "opening" ? "Opening anvil" : "Sign in with passkey"}
       </Button>

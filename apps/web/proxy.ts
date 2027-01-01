@@ -1,10 +1,8 @@
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { readAccess, type Access } from "@/lib/access";
 import { claimsOf, type Claims } from "@/lib/claims";
+import type { CookieJar } from "@/lib/cookie-jar";
 import { notAnswering } from "@/lib/not-answering";
-import { supabaseConfig } from "@anvil/server/supabase/config";
-import { supabaseFetch } from "@anvil/server/supabase/fetch";
 
 function redirectFor(pathname: string, access: Access) {
   if (access === "passkey") return null;
@@ -20,25 +18,19 @@ function withCookies(answer: NextResponse, { cookies }: NextResponse) {
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
 
-  const connect = () => {
-    const { url, key } = supabaseConfig();
-    return createServerClient(url, key, {
-      global: { fetch: supabaseFetch },
-      cookies: {
-        getAll: () => request.cookies.getAll(),
-        setAll(items, headers) {
-          items.forEach(({ name, value }) => request.cookies.set(name, value));
-          response = NextResponse.next({ request });
-          items.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
-          Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
-        },
-      },
-    });
+  const jar: CookieJar = {
+    getAll: () => request.cookies.getAll(),
+    setAll(items, headers = {}) {
+      items.forEach(({ name, value }) => request.cookies.set(name, value));
+      response = NextResponse.next({ request });
+      items.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+      Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
+    },
   };
 
   let claims: Claims | undefined;
   try {
-    claims = await claimsOf(request.cookies.getAll(), connect);
+    claims = await claimsOf(jar);
   } catch (error) {
     // Whatever it was, an error that leaves here is a plain text to the person.
     console.error(error instanceof Error ? error.message : "The session could not be checked");
