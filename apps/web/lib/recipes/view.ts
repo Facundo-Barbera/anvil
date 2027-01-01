@@ -102,15 +102,20 @@ const EXPLANATIONS: [RegExp, string | ((...found: string[]) => string)][] = [
 const explained = (failure: string) =>
   EXPLANATIONS.reduce((words, [error, plain]) => words.replace(error, plain as string), plainFailure(failure));
 
-// What the database and the library that asks it say when there was no answer in time, or no connection.
-const NO_DATABASE = /failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|$)/;
-
-// What fetch says by itself, about GitHub or AWS.
-const NO_SERVICE = /^(?:fetch failed|The operation was aborted due to timeout)$/;
+// What kept a run from going on, in words. Others are shown as they are.
+const HELD_UP: [RegExp, string][] = [
+  // What the database and the library that asks it say without an answer in time, or without a connection.
+  [/failed: *(?:undefined|57014|57P0\d|08\w{3}|53\w{3}|TypeError: fetch failed|the database did not answer|$)/, "the database did not answer"],
+  [/^GitHub answered (?:403|404|429)\b/, "GitHub takes no more questions for now, because anvil asked too much"],
+  [/^GitHub answered \d+/, "GitHub has a problem and did not answer"],
+  [/^The GitHub action (?:failed|did not answer)$/, "the part of anvil that works with GitHub did not answer"],
+  // What fetch says by itself, about GitHub or AWS.
+  [/^(?:fetch failed|The operation was aborted due to timeout)$/, "a service outside of anvil did not answer"],
+];
 
 function heldUpOf({ advance_error: error, advance_failed_at: at }: Row) {
   if (!error || !at) return null;
-  return { reason: NO_DATABASE.test(error) ? "the database did not answer" : NO_SERVICE.test(error) ? "a service outside of anvil did not answer" : plainFailure(error), at };
+  return { reason: HELD_UP.find(([said]) => said.test(error))?.[1] ?? plainFailure(error), at };
 }
 
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;

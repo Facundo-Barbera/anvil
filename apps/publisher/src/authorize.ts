@@ -1,4 +1,4 @@
-import { RepositoryError, type Caller, type Standing } from "@anvil/protocol";
+import { isUnavailable, RepositoryError, type Caller, type Standing } from "@anvil/protocol";
 import type { UserTokens } from "./user-tokens";
 
 export type Installation = { id: number; account: { login: string } | null };
@@ -28,8 +28,11 @@ const answers = new Map<string, { until: number; asked: Asked | null }>();
 
 const same = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
 
-const isRateLimit = ({ status, headers, data }: Answer) =>
-  status === 429 || headers.has("retry-after") || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(data?.message ?? "");
+const passes = ({ status, headers, data }: Pick<Answer, "status" | "headers"> & { data: { message?: string } | null }) =>
+  isUnavailable({ status, headers, message: data?.message });
+
+export const answered = (answer: Parameters<typeof passes>[0]) =>
+  new RepositoryError(passes(answer) ? "unavailable" : "internal", `GitHub answered ${answer.status}: ${answer.data?.message ?? "no message"}`);
 
 // The repositories that a caller reaches through the App alone: all of some accounts, or only one. Null for a person who
 // signed in with GitHub, whose own token says it.
@@ -57,9 +60,9 @@ export function authorization(
     // By its number, because its name can move to somebody else.
     const answer = await tokens.use(person, (token) => ask(id ? `/repositories/${id}` : `/repos/${repository}`, token));
     const { status, data } = answer;
-    const isLost = (status === 404 || status === 403) && !isRateLimit(answer);
+    const isLost = (status === 404 || status === 403) && !passes(answer);
     if (!isLost && (status !== 200 || !data?.id || !data.full_name)) {
-      throw new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
+      throw answered(answer);
     }
     const asked = isLost ? null : { id: data!.id!, name: data!.full_name!, push: data!.permissions?.push === true };
     answers.set(key, { until: Date.now() + REUSED_MS, asked });

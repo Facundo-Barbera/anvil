@@ -18,6 +18,23 @@ as $$
 declare
   run public.recipe_runs;
 begin
+  if not exists (
+    select 1 from public.recipe_runs r
+    where r.state in ('queued', 'running', 'waiting')
+      and r.id <> all (p_except)
+      and (r.leased_until is null or r.leased_until <= pg_catalog.clock_timestamp())
+      and (
+        r.due
+        or r.leased_until is not null
+        or exists (
+          select 1 from public.recipe_records c join public.threads t on t.id = c.thread_id
+          where c.run_id = r.id and c.state = 'pending'
+            and t.state in ('done', 'failed', 'canceled') and t.state_version > c.thread_version
+        )
+      )
+  ) then
+    return;
+  end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('claim_recipe_run', 0));
 
   select r.* into run

@@ -221,7 +221,7 @@ export async function proxyGitHub(request: Request, load: () => Promise<Reader>,
     return await askGitHub(request, load, mint);
   } catch (error) {
     const path = pathOf(new URL(request.url));
-    if (error instanceof RepositoryError) return refusal(path, error.message, error.code === "internal" ? 502 : 403);
+    if (error instanceof RepositoryError) return refusal(path, error.message, ["internal", "unavailable"].includes(error.code) ? 502 : 403);
     console.error("The GitHub proxy failed", error instanceof Error ? error.message : "unknown");
     return refusal(path, "anvil could not reach GitHub", 502);
   }

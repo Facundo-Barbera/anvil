@@ -13,12 +13,13 @@ import {
   type StoredArtifact,
 } from "@anvil/recipes";
 import { chooseModel, defaultChoice, gitHubProxy, ModelChoiceError, readChoice, RepositoryError, type RepositoryChange, type StoredChoice, type WantedModel } from "@anvil/protocol";
-import type { RepositoryAccess } from "@/lib/github/service";
+import { notRead, type RepositoryAccess } from "@/lib/github/service";
 import { signed } from "@/lib/github/signature";
 import { ToolError } from "@/lib/mcp/errors";
 import { ORIGIN, runUrl } from "@/lib/mcp/links";
 import { botThreads } from "@/lib/mcp/threads";
 import { READS_GITHUB } from "@/lib/plans/flow";
+import { passingReason } from "@/lib/passing";
 import { connection } from "@/lib/router/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { CHOICE, choiceArgs, choiceOfThread, wantsModel } from "@/lib/threads/choice";
@@ -61,8 +62,8 @@ async function readActions(repositories: RepositoryAccess, run: RecipeRun, repos
     signal: AbortSignal.timeout(20_000),
   });
   const response = await repositories.readAs(request, { reader: `recipe run ${run.id}`, person: run.owner_id, repository });
+  if (!response.ok) throw await notRead(response, path);
   const text = await response.text();
-  if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
   return response.headers.get("content-type")?.startsWith("application/json") ? (JSON.parse(text) as unknown) : text;
 }
 
@@ -99,10 +100,12 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
   };
 }
 
-// A script only hears what GitHub or anvil said no to. When nothing answered, the step has no result yet.
+// A script only hears what GitHub or anvil said no to. Without an answer, or with one about this moment, the step has no
+// result yet.
 const answered = <T>(work: Promise<T>) =>
   work.catch((error) => {
-    throw error instanceof RepositoryError || error instanceof RecipeError ? error : new Broken(error);
+    const isAnswer = (error instanceof RepositoryError || error instanceof RecipeError) && !passingReason(error);
+    throw isAnswer ? error : new Broken(error);
   });
 
 function gitHubOfScript(github: GitHub): GitHub {
@@ -151,7 +154,7 @@ async function callTool(run: RecipeRun, savedBy: string | null, id: string, want
     };
     return { outputs: tool.output.parse(await tool.run(input.data, context)) as Outputs };
   } catch (error) {
-    if (error instanceof ToolError) return refused(error.message);
+    if (error instanceof ToolError && !error.details.retryable) return refused(error.message);
     throw error;
   }
 }

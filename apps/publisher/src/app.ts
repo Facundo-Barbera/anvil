@@ -1,6 +1,6 @@
 import { createSign } from "node:crypto";
 import { RepositoryError, type AvailableRepository, type Caller, type GitHubUser, type RepositoryChange, type RepositoryChanged } from "@anvil/protocol";
-import { authorization, isIn, onlyOf, reachOf, type Installation } from "./authorize";
+import { answered, authorization, isIn, onlyOf, reachOf, type Installation } from "./authorize";
 import { userTokens } from "./user-tokens";
 
 export interface AppConfig {
@@ -46,15 +46,14 @@ export function gitHubApp(config: AppConfig) {
       signal: AbortSignal.timeout(20_000),
     });
     const text = await response.text();
-    return { status: response.status, headers: response.headers, data: text ? JSON.parse(text) : null };
+    // An outage answers with a page.
+    return { status: response.status, headers: response.headers, data: text && response.status < 500 ? JSON.parse(text) : null };
   }
 
   async function request(method: string, path: string, token: string, body?: unknown) {
-    const { status, data } = await api(method, path, token, body);
-    if (status < 200 || status > 299) {
-      throw new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
-    }
-    return data;
+    const answer = await api(method, path, token, body);
+    if (answer.status < 200 || answer.status > 299) throw answered(answer);
+    return answer.data;
   }
 
   async function pages<Item>(path: string, token: string, key?: string) {
@@ -66,9 +65,6 @@ export function gitHubApp(config: AppConfig) {
       if (found.length < 100) return items;
     }
   }
-
-  const answered = ({ status, data }: { status: number; data: { message?: string } | null }) =>
-    new RepositoryError("internal", `GitHub answered ${status}: ${data?.message ?? "no message"}`);
 
   // ref is heads/<branch> or tags/<tag>. It can be repeated: a ref that is already at the commit is fine.
   async function createRef(repository: string, token: string, ref: string, commit: string) {
@@ -144,9 +140,7 @@ export function gitHubApp(config: AppConfig) {
     if (installation.status === 404) {
       throw new RepositoryError("repository_not_installed", "The GitHub App is not installed on this repository");
     }
-    if (installation.status !== 200) {
-      throw new RepositoryError("internal", `GitHub answered ${installation.status}`);
-    }
+    if (installation.status !== 200) throw answered(installation);
     return installation.data;
   }
 

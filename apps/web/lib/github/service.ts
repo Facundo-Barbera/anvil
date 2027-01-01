@@ -1,6 +1,6 @@
 import type { ThreadState } from "@/lib/threads/types";
 import type { Published, RepositoryGrant } from "@anvil/protocol";
-import { gitHubProxy, RepositoryError } from "@anvil/protocol";
+import { gitHubProxy, isUnavailable, RepositoryError } from "@anvil/protocol";
 import { ORIGIN, threadUrl } from "@/lib/mcp/links";
 import { effectiveAccess, type ThreadRepository } from "./policy";
 import { askGitHub, proxyGitHub, type Reader } from "./proxy";
@@ -22,6 +22,13 @@ export type DeliveryResult =
 
 type Change = { branch: string; commit: string; endedAt: string };
 type PullRequest = { state: "open" | "closed"; closed_at: string | null; head: { sha: string } };
+
+// Why a read of GitHub gave nothing. A limit says so in its text, with the status of a refusal.
+export async function notRead(response: Response, path: string) {
+  const { status, headers } = response;
+  const code = isUnavailable({ status, headers, message: await response.text() }) ? "unavailable" : "internal";
+  return new RepositoryError(code, `GitHub answered ${status} for ${path}`);
+}
 
 export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: WriteAccess) {
   async function loadThread(threadId: string, states: ThreadState[]) {
@@ -61,7 +68,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         const address = `/contents/${path.split("/").map(encodeURIComponent).join("/")}`;
         const response = await ask(token, repository, address, "application/vnd.github.raw+json");
         if (response.status === 404) return null;
-        if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+        if (!response.ok) throw await notRead(response, path);
         // A folder is a list in JSON.
         if (response.headers.get("content-type")?.startsWith("application/json")) return null;
         return Buffer.from(await response.arrayBuffer());
@@ -88,7 +95,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
     async read(person: string, repository: string, path: string): Promise<unknown> {
       const { token } = await writeAccess.readToken(person, repository);
       const response = await ask(token, repository, path);
-      if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+      if (!response.ok) throw await notRead(response, path);
       return response.json().catch((error) => {
         throw error instanceof SyntaxError ? new RepositoryError("internal", `GitHub answered ${response.status} without JSON for ${path}`) : error;
       });
@@ -105,7 +112,7 @@ export function repositoryAccess(store: ThreadRepositoryStore, writeAccess: Writ
         const response = await ask(token, repository, path);
         // A commit that was only on a deleted branch.
         if (response.status === 404) return null;
-        if (!response.ok) throw new RepositoryError("internal", `GitHub answered ${response.status} for ${path}`);
+        if (!response.ok) throw await notRead(response, path);
         return (await response.json()) as T;
       };
       const main = (await read<{ default_branch: string }>(""))?.default_branch;

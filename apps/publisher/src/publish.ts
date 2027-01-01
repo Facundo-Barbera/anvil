@@ -12,6 +12,8 @@ import { git } from "./git";
 
 const HEADER_LIMIT = 64 * 1024;
 const REASON_LIMIT = 500;
+// What git says when GitHub did not decide about the push.
+const NO_DECISION = /returned error: (408|429|5\d\d)|HTTP (408|429|5\d\d)|Could not resolve host|Failed to connect|Connection (timed out|reset)|Internal Server Error/i;
 const LATEST = "refs/latest/default";
 
 async function download(url: string, file: string) {
@@ -83,7 +85,7 @@ async function withCommits<T>(
 function refusal({ stderr = "" }: { stderr?: string }) {
   const lines = stderr.split("\n").filter((line) => !/^(To |hint:|error: failed to push)/.test(line));
   const reason = lines.join(" ").replace(/(\s|remote:)+/g, " ").trim();
-  return new RepositoryError("push_rejected", `The push failed: ${reason.slice(0, REASON_LIMIT) || "git gave no reason"}`);
+  return new RepositoryError(NO_DECISION.test(reason) ? "unavailable" : "push_rejected", `The push failed: ${reason.slice(0, REASON_LIMIT) || "git gave no reason"}`);
 }
 
 const pushCommit = (repository: string, remote: string, commit: string, ref: string, token: string, force = false) =>

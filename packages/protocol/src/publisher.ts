@@ -14,7 +14,15 @@ export type RepositoryErrorCode =
   | "token_expired"
   | "branch_not_allowed"
   | "push_rejected"
+  // GitHub, or something on the way to it, could not answer now. The same question can work later.
+  | "unavailable"
   | "internal";
+
+type GitHubAnswer = { status: number; headers: Pick<Headers, "get">; message?: string };
+
+// An outage or a limit, and no answer to what was asked.
+export const isUnavailable = ({ status, headers, message = "" }: GitHubAnswer) =>
+  status >= 500 || status === 429 || headers.get("retry-after") !== null || headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message);
 
 export class RepositoryError extends Error {
   constructor(

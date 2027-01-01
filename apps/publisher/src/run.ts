@@ -45,6 +45,7 @@ export async function runAction(
       return { ok: false, code: error.code, message: error.message };
     }
     console.error("GitHub action failed", request.action, error instanceof Error ? error.message : "unknown");
-    return { ok: false, code: "internal", message: "The GitHub action failed" };
+    // No refusal comes here: a connection that broke, a wait that was too long, AWS, or git without an answer of GitHub.
+    return { ok: false, code: "unavailable", message: "The GitHub action failed" };
   }
 }
