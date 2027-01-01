@@ -52,7 +52,7 @@ export class AnvilStack extends Stack {
       claudeToken,
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
-    new Data(this, "Data", { vpc, access });
+    const { database } = new Data(this, "Data", { vpc, access });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       vpc,
@@ -75,6 +75,7 @@ export class AnvilStack extends Stack {
     };
     const backend = new Backend(this, "Backend", { role: access.appRole, callers: [access.appRole, access.releaseRole], environment });
     const web = new Web(this, "Web", { vpc, role: access.appRole, backend: backend.url, environment });
+    database.connections.allowDefaultPortFrom(web.service);
     this.addBudget(props.alertEmail);
     // Tells what belongs to anvil from the rest of the account.
     Tags.of(this).add(machineTags.managed, "true");

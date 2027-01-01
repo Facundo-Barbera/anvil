@@ -34,7 +34,21 @@ took "Rows"
 run --single-transaction -f post-data.sql > /dev/null
 took "Indexes, keys and triggers"
 run -c 'vacuum analyze'
-took "Statistics"
+# Who anvil signs in as, with a token of AWS and no password. It reads and changes rows, and owns nothing. What later
+# migrations make is open to it too.
+run <<'SQL'
+select 'create role anvil_app login' where not exists (select 1 from pg_roles where rolname = 'anvil_app') \gexec
+grant rds_iam to anvil_app;
+grant usage on schema public, private to anvil_app;
+grant select, insert, update, delete on all tables in schema public to anvil_app;
+grant usage, select on all sequences in schema public to anvil_app;
+grant execute on all functions in schema public, private to anvil_app;
+alter default privileges in schema public grant select, insert, update, delete on tables to anvil_app;
+alter default privileges in schema public grant usage, select on sequences to anvil_app;
+alter default privileges in schema public grant execute on functions to anvil_app;
+alter default privileges in schema private grant execute on functions to anvil_app;
+SQL
+took "Statistics and rights"
 
 run > after.txt <<'SQL'
 select format('select %L || count(*) from %I.%I;', n.nspname || '.' || c.relname || ' ', n.nspname, c.relname)

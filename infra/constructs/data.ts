@@ -29,6 +29,8 @@ export class Data extends Construct {
       vpc,
       vpcSubnets: { subnetType: SubnetType.PRIVATE_ISOLATED },
       publiclyAccessible: false,
+      // The website and the backend sign in with their role, so neither needs a password.
+      iamAuthentication: true,
       credentials: Credentials.fromGeneratedSecret("postgres", { secretName: "anvil/database/postgres" }),
       parameterGroup: new ParameterGroup(this, "Parameters", {
         engine,
@@ -48,6 +50,8 @@ export class Data extends Construct {
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+
+    this.database.grantConnect(access.appRole, "anvil_app");
 
     const backups = new Bucket(this, "Backups", {
       bucketName: `anvil-backups-${stack.account}`,

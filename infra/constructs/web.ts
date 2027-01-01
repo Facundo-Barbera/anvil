@@ -45,6 +45,7 @@ interface WebProps {
 // The website: a container that is always on, behind a load balancer that only CloudFront reaches.
 export class Web extends Construct {
   readonly cluster: Cluster;
+  readonly service: FargateService;
   readonly distribution: Distribution;
 
   constructor(scope: Construct, id: string, { vpc, role, backend, environment }: WebProps) {
@@ -76,7 +77,7 @@ export class Web extends Construct {
       allowAllOutbound: false,
     });
     entrance.addIngressRule(Peer.prefixList(CLOUDFRONT), Port.tcp(80), "CloudFront");
-    const service = new FargateService(this, "Service", {
+    this.service = new FargateService(this, "Service", {
       cluster: this.cluster,
       taskDefinition,
       desiredCount: 1,
@@ -101,7 +102,7 @@ export class Web extends Construct {
     listener.addTargets("Web", {
       port: PORT,
       protocol: ApplicationProtocol.HTTP,
-      targets: [service.loadBalancerTarget({ containerName: "web", containerPort: PORT })],
+      targets: [this.service.loadBalancerTarget({ containerName: "web", containerPort: PORT })],
       // A file, so that the database has no say in whether the website is well.
       healthCheck: { path: "/sign-in", interval: Duration.seconds(10), healthyThresholdCount: 2 },
       deregistrationDelay: Duration.seconds(30),
