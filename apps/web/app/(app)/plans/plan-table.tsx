@@ -10,7 +10,7 @@ import { Archive, ArchiveRestore, ArrowDown, ArrowUp, FilterX, MessageSquare, Wo
 import { useRouter } from "next/navigation";
 import { startTransition, useEffect, useOptimistic, useRef, useState, type ComponentProps } from "react";
 import type { ListedPlan, PlanList, PlanState, PlanView } from "@/lib/plans/list";
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import { runLook } from "../flows/looks";
 import { AppLink } from "../going";
 import { PageTurner } from "../page-turner";

@@ -1,6 +1,6 @@
-import type { PlanContent, PlanDraft, PlanError, PlanSpec } from "@/lib/plans";
-import { contentOf, isDrawn } from "@/lib/plans/drawn";
-import { streamsOf } from "@/lib/plans/streams";
+import type { PlanContent, PlanDraft, PlanError, PlanSpec } from "@anvil/server/plans/index";
+import { contentOf, isDrawn } from "@anvil/server/plans/drawn";
+import { streamsOf } from "@anvil/server/plans/streams";
 
 type SpecStep = PlanContent["steps"][number];
 

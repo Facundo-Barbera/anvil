@@ -8,7 +8,7 @@ import { Pictures } from "@anvil/ui/pictures";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Bot, Check, CircleHelp, CircleX, Cog, FileCheck, GitCommitHorizontal, GitPullRequest, MessageCircleQuestion, MessagesSquare, Minus, Repeat, TriangleAlert, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { checksInWords, isBad, type Step, type StepRound } from "@/lib/recipes/steps";
+import { checksInWords, isBad, type Step, type StepRound } from "@anvil/server/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { Elapsed } from "../elapsed";
 import { FileGroup } from "../file-group";

@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { threads } from "@/lib/delegation/sources";
-import { readPlan } from "@/lib/plans/store";
+import { readPlan } from "@anvil/server/plans/store";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 import { formOf } from "../../form";

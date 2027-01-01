@@ -5,7 +5,7 @@ import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { GITHUB_APP_URL } from "@/lib/mcp/links";
+import { GITHUB_APP_URL } from "@anvil/server/mcp/links";
 import { ActionDialog } from "./action-dialog";
 import { addProject, listRepositories } from "./projects";
 

@@ -8,7 +8,7 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Pictures } from "@anvil/ui/pictures";
 import { Bot, GitPullRequest, Pencil, Send, Workflow } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { forYou } from "@/lib/recipes/steps";
+import { forYou } from "@anvil/server/recipes/steps";
 import type { Ask, RunSummary } from "@/lib/recipes/view";
 import { useDraft } from "../drafts";
 import { FileGroup } from "../file-group";

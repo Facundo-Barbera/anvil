@@ -8,7 +8,7 @@ import { QuoteButton } from "@anvil/ui/quote";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import type { ShownSetup } from "@/lib/setup";
+import type { ShownSetup } from "@anvil/server/setup";
 import { errand } from "../../ask";
 import { composer, quoteInto, remember, reviewOf, writeIn, writeNextIn } from "../../drafts";
 import { useGoing } from "../../going";

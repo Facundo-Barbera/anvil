@@ -12,7 +12,7 @@ import { Ban, FileCheck, GitPullRequest, Pencil, RotateCcw, UserRound } from "lu
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
-import { setupOfThread } from "@/lib/setup";
+import { setupOfThread } from "@anvil/server/setup";
 import { ActionDialog, type ActionResult } from "../../action-dialog";
 import { setDetails, useSidebarState } from "../../sidebar-state";
 import { errand } from "../../ask";

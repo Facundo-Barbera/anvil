@@ -1,4 +1,4 @@
-import { answer, isOwnPage } from "@/lib/http";
+import { answer, isOwnPage } from "@anvil/server/http";
 import { requireAccess } from "@/lib/session";
 import { serverClient } from "@/lib/supabase/server";
 

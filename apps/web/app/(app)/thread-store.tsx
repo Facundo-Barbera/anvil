@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
-import type { Placing } from "@/lib/threads/types";
+import type { Placing } from "@anvil/server/threads/types";
 import type { ActionResult } from "./action-dialog";
 import { errand, leftErrands, post, read, readSurely, run, takeBack } from "./ask";
 import { useLook } from "./look";

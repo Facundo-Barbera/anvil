@@ -3,8 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { readAccess, type Access } from "@/lib/access";
 import { claimsOf, type Claims } from "@/lib/claims";
 import { notAnswering } from "@/lib/not-answering";
-import { supabaseConfig } from "@/lib/supabase/config";
-import { supabaseFetch } from "@/lib/supabase/fetch";
+import { supabaseConfig } from "@anvil/server/supabase/config";
+import { supabaseFetch } from "@anvil/server/supabase/fetch";
 
 function redirectFor(pathname: string, access: Access) {
   if (pathname === "/sign-in") return access === "passkey" ? "/" : null;

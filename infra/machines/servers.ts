@@ -40,7 +40,7 @@ import { serverScript } from "./boot-script";
 import { containerFor, imageOf, tendContainers } from "./containers";
 import { idleLimit, offLimit } from "./policy";
 import { settings } from "./settings";
-import { tellWeb } from "./web";
+import { tellBackend } from "./backend";
 
 const ecs = new ECSClient();
 const ec2 = new EC2Client();
@@ -308,7 +308,7 @@ async function tellServers(tasks: Task[]) {
   const now = JSON.stringify(servers);
   if (!servers.length || now === told) return;
   await keepOnlyAddresses(on.map(projectOf));
-  await tellWeb({ kind: "servers", servers });
+  await tellBackend({ kind: "servers", servers });
   told = now;
 }
 

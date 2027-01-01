@@ -3,7 +3,7 @@
 import { Palette, type PaletteGroup } from "@anvil/ui/palette";
 import { FolderGit2, Keyboard, Plus } from "lucide-react";
 import { useEffect } from "react";
-import type { Named } from "@/lib/delegation/sources";
+import type { Named } from "@anvil/server/threads/types";
 import { useGoing } from "./going";
 import { addressOf, pages } from "./pages";
 import { sections } from "./settings/sections";

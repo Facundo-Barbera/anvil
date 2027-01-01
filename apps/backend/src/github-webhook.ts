@@ -1,0 +1,38 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { answer, isRecord } from "@anvil/server/http";
+import { wake } from "@anvil/server/later";
+
+const EVENTS = ["check_suite", "check_run", "workflow_run", "deployment_status", "push"];
+// These also say that something started, which nobody waits for.
+const COMPLETED = ["check_suite", "check_run", "workflow_run"];
+
+// Without a secret nothing can prove that GitHub sent it, so every request is rejected.
+function isGitHub(headers: Headers, body: string) {
+  const secret = process.env.GITHUB_WEBHOOK_SECRET;
+  if (!secret) return false;
+  const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(body).digest("hex")}`);
+  const given = Buffer.from(headers.get("x-hub-signature-256") ?? "");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+function read(body: string): unknown {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
+}
+
+// Something happened in a repository, so the flows that wait for it go on now and not at the next tick.
+export async function onGitHub(request: Request) {
+  const body = await request.text();
+  if (!isGitHub(request.headers, body)) return answer({ code: "unauthorized" }, 401);
+  const payload = read(body);
+  if (!isRecord(payload)) return answer({ code: "invalid_input" }, 400);
+
+  const repository = isRecord(payload.repository) ? payload.repository.full_name : null;
+  const event = request.headers.get("x-github-event") ?? "";
+  const isOver = !COMPLETED.includes(event) || payload.action === "completed";
+  if (EVENTS.includes(event) && isOver && typeof repository === "string") wake({ kind: "recipes", repository });
+  return answer({ ok: true });
+}

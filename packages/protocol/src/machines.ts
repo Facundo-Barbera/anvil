@@ -28,7 +28,6 @@ export const machineTags = {
 
 export const threadSessionTag = "thread_id";
 
-export const tickPath = "/api/internal/tick";
 export const desktopPort = 5901;
 
 // On-demand Linux prices of us-east-1, from the price list of AWS.

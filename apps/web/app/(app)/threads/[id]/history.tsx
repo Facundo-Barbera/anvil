@@ -21,7 +21,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
-import { whereIn, type ShownSetup } from "@/lib/setup";
+import { whereIn, type ShownSetup } from "@anvil/server/setup";
 import { Elapsed } from "../../elapsed";
 import { duration } from "../format";
 import { until } from "../place";

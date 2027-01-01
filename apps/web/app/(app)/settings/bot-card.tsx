@@ -7,7 +7,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot as BotIcon, CircleCheck, CircleX, Clock, KeyRound, Trash2, TriangleAlert, Webhook as WebhookIcon } from "lucide-react";
 import Link from "next/link";
 import type { Bot } from "@/lib/tokens/bots";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
 import { issueToken, removeWebhook, revokeToken } from "./actions";

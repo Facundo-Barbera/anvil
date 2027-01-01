@@ -1,8 +1,8 @@
 import { serverPages } from "@anvil/protocol";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
-import { ORIGIN } from "@/lib/mcp/links";
-import { connection } from "@/lib/router/server";
+import { ORIGIN } from "@anvil/server/mcp/links";
+import { connection } from "@anvil/server/router/server";
 import { notAnswering } from "@/lib/not-answering";
 import { requireAccess } from "@/lib/session";
 

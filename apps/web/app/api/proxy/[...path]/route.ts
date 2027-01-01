@@ -1,4 +1,4 @@
-import { connection } from "@/lib/router/server";
+import { connection } from "@anvil/server/router/server";
 
 export const maxDuration = 300;
 

@@ -1,6 +1,6 @@
 import "server-only";
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, serverDiskGiB, serverMemoryGiB, type RunsOn } from "@anvil/protocol";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 
 export type CostRow = {
   runs_on: string;

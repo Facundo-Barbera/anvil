@@ -6,7 +6,6 @@ import { destroy, examine, forgetCleanup, hasStopped, launch, list, start, start
 import { saveLimit } from "./policy";
 import { noRoomFor } from "./room";
 import { answerServers } from "./servers";
-import { readToken } from "./web";
 
 type Done = Extract<MachinesReply, { ok: true }>;
 
@@ -30,7 +29,7 @@ async function startMachine({
   template,
   ownerId,
 }: Extract<MachinesRequest, { action: "start" }>) {
-  const [[machine]] = await Promise.all([list(threadId), readToken()]);
+  const [machine] = await list(threadId);
   if (!machine) {
     const launched = await launch(threadId, runsOn, boot, rehearsedError, template, ownerId);
     const build = template?.build && launched.missing ? await buildMissing(template, launched.missing) : undefined;

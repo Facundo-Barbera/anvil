@@ -1,32 +1,20 @@
 import "server-only";
 import type { StoredChoice, StoredSetup } from "@anvil/protocol";
 import { cache } from "react";
-import { ARTIFACT_COLUMNS, type StoredArtifact } from "@/lib/artifacts";
+import { ARTIFACT_COLUMNS, type StoredArtifact } from "@anvil/server/artifacts";
 import { LOSS_COLUMNS, type Loss } from "@/lib/machines/losses";
 import { COST_COLUMNS, totalCost, type CostRow } from "@/lib/machines/cost";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import { listParts, PAGE, type Row as PartRow } from "@/lib/threads/parts";
-import type { Pace } from "@/lib/threads/model-calls";
-import { CHOICE, choiceOf } from "@/lib/threads/choice";
-import { shortTitle } from "@/lib/threads/title";
-import type { Actor, ClaudeOfThread, HistoryEntry, ModelUse, SentMessage, Thread } from "@/lib/threads/types";
-import { botLabel } from "@/lib/tokens/bot-name";
-
-export type DeliveryOutput = {
-  status: "kept" | "published" | "failed" | "conflict";
-  commit?: string;
-  branch?: string;
-  code?: string;
-  message?: string;
-  files?: string[];
-  pull_request_url?: string | null;
-};
+import { listParts, PAGE, type Row as PartRow } from "@anvil/server/threads/parts";
+import type { Pace } from "@anvil/server/threads/model-calls";
+import { CHOICE, choiceOf } from "@anvil/server/threads/choice";
+import { shortTitle } from "@anvil/server/threads/title";
+import type { Actor, ClaudeOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 
 // A turn that still goes on has no `ms`: what it took so far is old when it arrives, so the page counts from the start.
 type Turn = { version: number; startedAt: string; ms: number | null };
-
-export type Named = { id: string; name: string };
 
 export type Project = Named & StoredChoice & { repository: string | null; deliver_to_default: boolean };
 
@@ -41,10 +29,6 @@ const WORK = "machines(seen_at), notices(kind, state_version)";
 const SILENT_AFTER = 2 * 60_000;
 
 type Step = Pick<HistoryEntry, "state_version" | "action" | "created_at"> & { never_ran: true | null };
-
-// Where a thread belongs, as the function place of the database says it.
-// One that is only a plan never had a turn, and shows in Plans.
-type Place = "current" | "snoozed" | "settled" | "run" | "plan" | "rehearsal";
 
 type SummaryRow = Pick<
   Thread,
@@ -243,7 +227,7 @@ export const threads = {
 
   async planVersions(threadId: string) {
     // Only the page of a plan needs what reads plans, and every page loads this file.
-    const { listPlanVersions } = await import("@/lib/plans/store");
+    const { listPlanVersions } = await import("@anvil/server/plans/store");
     const versions = await listPlanVersions(await serverClient(), threadId);
     return versions.map((plan) => ({
       version: plan.version,

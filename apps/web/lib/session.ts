@@ -5,7 +5,7 @@ import { readAccess, type Access } from "./access";
 import { claimsOf } from "./claims";
 import { serverClient } from "./supabase/server";
 
-export type Owner = { id: string; email: string; isTest: boolean };
+export type { Owner } from "@anvil/server/owner";
 
 export async function requireAccess(...allowed: Access[]) {
   const claims = await claimsOf((await cookies()).getAll(), serverClient);

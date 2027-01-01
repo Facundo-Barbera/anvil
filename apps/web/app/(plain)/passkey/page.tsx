@@ -8,7 +8,7 @@ import { When } from "@/app/(app)/threads/when";
 import { PasskeyButton } from "@/app/passkey-button";
 import { SignOut } from "@/app/sign-out";
 import { requireAccess } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";

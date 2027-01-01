@@ -1,5 +1,5 @@
 import { Ban, Bot, Check, CircleDashed, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, Unplug, type LucideIcon } from "lucide-react";
-import { forYou, type StepState } from "@/lib/recipes/steps";
+import { forYou, type StepState } from "@anvil/server/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 
 // Each state has a shape and words of its own. Colors are not for everyone.

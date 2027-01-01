@@ -1,12 +1,12 @@
 import "server-only";
-import { after } from "next/server";
-import { chooseClaudeAccount } from "@/lib/claude/accounts";
-import { connection } from "@/lib/router/server";
+import { chooseClaudeAccount } from "@anvil/server/claude/accounts";
+import { wake } from "@anvil/server/later";
+import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
-import { ThreadError } from "@/lib/threads/core";
-import { threadCore } from "@/lib/threads/server";
-import type { NewThread } from "@/lib/threads/types";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { ThreadError } from "@anvil/server/threads/core";
+import { threadCore } from "@anvil/server/threads/server";
+import type { NewThread } from "@anvil/server/threads/types";
 
 const CONTROL_LEASE = 90_000;
 
@@ -21,13 +21,13 @@ function connected() {
 type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "effort" | "fast" | "claude_account_id" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
-  const { router } = connected();
+  connected();
   const repository = task.project_id ? ((await projectOf(ownerId, task.project_id)).repository ?? undefined) : undefined;
   await threadCore().create(
     { ...task, repository, ...(repository ? { access: "write", delivery: {} } : {}) },
     { kind: "owner", id: ownerId },
   );
-  after(() => router.dispatch());
+  wake({ kind: "threads" });
 }
 
 export async function continueThread(
@@ -35,16 +35,16 @@ export async function continueThread(
   threadId: string,
   { prompt: message, ...rest }: Omit<Launch, "project_id" | "ask_first" | "claude_account_id">,
 ) {
-  const { router } = connected();
+  connected();
   await threadCore().send(threadId, { message, ...rest }, { kind: "owner", id: ownerId });
-  after(() => router.dispatch());
+  wake({ kind: "threads" });
 }
 
 // A thread that waits because its account is out of limit starts at once with another one.
 export async function changeAccount(ownerId: string, threadId: string, accountId: string) {
-  const { router } = connected();
+  connected();
   await chooseClaudeAccount(ownerId, { thread: threadId }, accountId);
-  after(() => router.dispatch());
+  wake({ kind: "threads" });
 }
 
 export async function projectOf(ownerId: string, projectId: string) {

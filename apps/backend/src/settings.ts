@@ -1,0 +1,29 @@
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
+import { settingsPath } from "@anvil/protocol";
+import { ORIGIN } from "@anvil/server/mcp/links";
+import { takeSettings } from "@anvil/server/settings";
+
+// So that a new worker or a new key counts soon, also where the function goes on running.
+const KEPT_MS = 60_000;
+let takenAt = 0;
+
+// The website has them, and stores them for the backend.
+async function askWebsite() {
+  const { Parameter } = await new SSMClient().send(new GetParameterCommand({ Name: process.env.TOKEN_PARAMETER, WithDecryption: true }));
+  const response = await fetch(new URL(settingsPath, ORIGIN), {
+    method: "POST",
+    headers: { authorization: `Bearer ${Parameter?.Value ?? ""}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`The website answered ${response.status} when it was asked for the settings`);
+}
+
+export async function settle(renew = false) {
+  if (!renew && Date.now() - takenAt < KEPT_MS) return;
+  if (renew || !(await takeSettings())) {
+    await askWebsite();
+    if (!(await takeSettings())) throw new Error("The website stored no settings");
+  }
+  takenAt = Date.now();
+}

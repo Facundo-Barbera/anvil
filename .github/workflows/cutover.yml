@@ -21,6 +21,9 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -60,3 +63,29 @@ jobs:
               --role-session-name anvil-cutover --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
           export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
           aws lambda get-account-settings --query '[AccountLimit,AccountUsage]'
+          echo "== backend"
+          url="$(aws cloudformation describe-stacks --stack-name Anvil --query "Stacks[0].Outputs[?OutputKey=='BackendUrl'].OutputValue" --output text)"
+          echo "SITE=${url%/}" >> "$GITHUB_ENV"
+          since="$(date -u -d '-30 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+          for function in anvil-backend "$(aws cloudformation describe-stacks --stack-name Anvil --query "Stacks[0].Outputs[?OutputKey=='MachinesName'].OutputValue" --output text)"; do
+            for metric in Invocations Errors Throttles Duration; do
+              echo "$function $metric $(aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name "$metric" \
+                --dimensions "Name=FunctionName,Value=$function" --start-time "$since" --end-time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --period 1800 --statistics Sum Maximum --query 'Datapoints[].[Sum,Maximum]' --output text | tr '\n' ' ')"
+            done
+            group="$(aws lambda get-function-configuration --function-name "$function" --query LoggingConfig.LogGroup --output text)"
+            # Without names and ids, because everybody can read this.
+            aws logs filter-log-events --log-group-name "$group" --start-time "$(date -d '-15 minutes' +%s000)" --filter-pattern '?ERROR ?Error ?failed ?"Task timed out"' \
+              --query 'events[].[message]' --output text | sed -E 's#(thr|run)_[0-9a-f]+#\1_…#g; s#[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#…/…#g' | cut -c1-260 | tail -25
+          done
+      - name: The tools of bots, and the work that goes on
+        if: always()
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: |
+          SITE=https://anvil.bixku.dev node scripts/cutover.mjs
+          [ -z "${SITE#None}" ] || { echo "== straight to AWS"; node scripts/cutover.mjs; }

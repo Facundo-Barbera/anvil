@@ -3,7 +3,7 @@ import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, Bot, CircleCheck, Clock } from "lucide-react";
 import { delegationStatus, type Delegation } from "@/lib/delegation/delegations";
-import { botLabel } from "@/lib/tokens/bot-name";
+import { botLabel } from "@anvil/server/tokens/bot-name";
 import { ActionButton } from "../action-button";
 import { When } from "../threads/when";
 import { revokeApproval } from "./actions";

@@ -1,9 +1,9 @@
 import type { Attachment, ThreadPart } from "@anvil/protocol";
 import type { UIMessage } from "ai/ui";
 import type { ThreadDetail } from "@/lib/delegation/sources";
-import { attachmentsOf } from "@/lib/threads/prompt";
-import type { ModelUse } from "@/lib/threads/types";
-import type { listParts } from "@/lib/threads/parts";
+import { attachmentsOf } from "@anvil/server/threads/prompt";
+import type { ModelUse } from "@anvil/server/threads/types";
+import type { listParts } from "@anvil/server/threads/parts";
 import type { FilesToView } from "@/lib/files";
 import { usedInWords } from "../format";
 

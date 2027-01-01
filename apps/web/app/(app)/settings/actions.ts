@@ -10,26 +10,26 @@ import {
   removeClaudeAccount,
   renameClaudeAccount,
   replaceClaudeToken,
-} from "@/lib/claude/accounts";
+} from "@anvil/server/claude/accounts";
 import { createDelegation, revokeDelegation, type CreateDelegationError } from "@/lib/delegation/delegations";
 import { PersonError, setNoticeEmail } from "@/lib/people";
 import { passkeyTime } from "@/lib/delegation/passkey-time";
 import { directory } from "@/lib/delegation/sources";
-import { grantWrite, revokeWrite, type GrantWriteError } from "@/lib/github/write-grants";
-import { ProjectError } from "@/lib/projects";
+import { grantWrite, revokeWrite, type GrantWriteError } from "@/lib/github/own-write-grants";
+import { ProjectError } from "@anvil/server/projects";
 import { changeRepositoryRule } from "@/lib/repository-rules";
-import { addSecret, removeSecret, replaceSecret, SecretError } from "@/lib/secrets";
-import { connection } from "@/lib/router/server";
-import { ServerError, type DevServers } from "@/lib/servers";
+import { addSecret, removeSecret, replaceSecret, SecretError } from "@anvil/server/secrets";
+import { connection } from "@anvil/server/router/server";
+import { ServerError, type DevServers } from "@anvil/server/servers";
 import { requireAccess, type Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
+import { adminClient } from "@anvil/server/supabase/admin";
 import { serverClient } from "@/lib/supabase/server";
-import { chooseForProject } from "@/lib/threads/choice";
-import { wantedModel } from "@/lib/threads/requests";
-import { setSettleAfterDays } from "@/lib/threads/settling";
-import { botHandle } from "@/lib/tokens/bot-name";
-import { createToken } from "@/lib/tokens/token";
-import { removeEndpoint } from "@/lib/webhooks/endpoints";
+import { chooseForProject } from "@anvil/server/threads/choice";
+import { wantedModel } from "@anvil/server/threads/wanted-model";
+import { setSettleAfterDays } from "@anvil/server/threads/settling";
+import { botHandle } from "@anvil/server/tokens/bot-name";
+import { createToken } from "@anvil/server/tokens/token";
+import { removeEndpoint } from "@anvil/server/webhooks/endpoints";
 import type { ActionResult } from "../action-dialog";
 
 const NOT_SAVED = "anvil could not save that. Try again.";

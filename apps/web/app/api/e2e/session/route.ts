@@ -1,10 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
-import { e2e } from "@/lib/access";
-import { answer, bearer } from "@/lib/http";
-import { connection } from "@/lib/router/server";
+import { e2e } from "@anvil/server/test-people";
+import { answer, bearer } from "@anvil/server/http";
+import { connection } from "@anvil/server/router/server";
 import { startSession } from "@/lib/start-session";
-import { adminClient } from "@/lib/supabase/admin";
-import { hashToken } from "@/lib/tokens/token";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { hashToken } from "@anvil/server/tokens/token";
 
 async function signIn(email: string) {
   const ownerId = await startSession(email);

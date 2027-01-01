@@ -1,6 +1,6 @@
-import { afterText, decisionText, describeDiagram, drawFigure, layoutQuestions, layoutReason } from "./render";
-import type { Diagram, PlanSpec } from "./spec";
-import { isSmall, lanesOf, streamsOf } from "./streams";
+import { afterText, decisionText, describeDiagram, drawFigure, layoutQuestions, layoutReason } from "@anvil/server/plans/render";
+import type { Diagram, PlanSpec } from "@anvil/server/plans/spec";
+import { isSmall, lanesOf, streamsOf } from "@anvil/server/plans/streams";
 
 type Row = { label: string; text: string; onlyChanges?: boolean; before?: string };
 

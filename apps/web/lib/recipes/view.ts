@@ -1,20 +1,20 @@
 import "server-only";
-import { listClaudeAccounts } from "@/lib/claude/accounts";
+import { listClaudeAccounts } from "@anvil/server/claude/accounts";
 import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
 import { filesToView, type FilesToView } from "@/lib/files";
 import { threadCosts } from "@/lib/machines/cost";
-import { connection } from "@/lib/router/server";
+import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
-import { adminClient } from "@/lib/supabase/admin";
-import { shortTitle } from "@/lib/threads/title";
-import { botLabel } from "@/lib/tokens/bot-name";
-import { discardStaged } from "./advance";
-import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "./runs";
-import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
-import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
+import { adminClient } from "@anvil/server/supabase/admin";
+import { shortTitle } from "@anvil/server/threads/title";
+import { botLabel } from "@anvil/server/tokens/bot-name";
+import { wake } from "@anvil/server/later";
+import { activeRecipes, answerWait, call, joinedRecords, RecipeError, stepId, type RecipeRun } from "@anvil/server/recipes/runs";
+import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "@anvil/server/recipes/steps";
+import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "@anvil/server/recipes/stored";
 
 type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
 
@@ -256,7 +256,7 @@ export async function cancelRun(owner: Owner, id: string) {
   if (!run) throw new RecipeError("not_found", "There is no such recipe run.");
   if (run.state === "canceled") return;
   await call("cancel_recipe_run", { p_run_id: id, p_reason: "You canceled the flow" });
-  discardStaged(run);
+  wake({ kind: "discard", run: { id: run.id, owner_id: run.owner_id, project_id: run.project_id } });
 }
 
 // The fields of a recipe come from its inputs. One without a title is not for people and keeps its default, and so does

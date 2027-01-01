@@ -4,7 +4,7 @@ import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
 import { GitPullRequest } from "lucide-react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
-import { setupOfThread } from "@/lib/setup";
+import { setupOfThread } from "@anvil/server/setup";
 import { History } from "../threads/[id]/history";
 import { WorkState } from "./work-state";
 

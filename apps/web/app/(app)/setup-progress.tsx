@@ -3,7 +3,7 @@
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Progress, StepItem, StepList } from "@anvil/ui/progress";
 import { Check, Circle, CircleSlash, LoaderCircle, OctagonX, TriangleAlert, type LucideIcon } from "lucide-react";
-import { stepsOver, whereIn, type ShownSetup, type ShownStep } from "@/lib/setup";
+import { stepsOver, whereIn, type ShownSetup, type ShownStep } from "@anvil/server/setup";
 import { Elapsed, useSecond } from "./elapsed";
 import { duration } from "./threads/format";
 

@@ -12,7 +12,7 @@ import { StatusBadge } from "@anvil/ui/status-badge";
 import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
 import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
-import { isOpen, type Step } from "@/lib/recipes/steps";
+import { isOpen, type Step } from "@anvil/server/recipes/steps";
 import type { RunView } from "@/lib/recipes/view";
 import { every } from "../ask";
 import { Elapsed } from "../elapsed";

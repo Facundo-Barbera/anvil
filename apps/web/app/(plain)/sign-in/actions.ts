@@ -4,8 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { claimAttempt } from "@/lib/attempts";
 import { isNotAnswering } from "@/lib/passkey-error";
-import { supabaseConfig } from "@/lib/supabase/config";
-import { supabaseFetch } from "@/lib/supabase/fetch";
+import { supabaseConfig } from "@anvil/server/supabase/config";
+import { supabaseFetch } from "@anvil/server/supabase/fetch";
 import { serverClient } from "@/lib/supabase/server";
 
 export type RecoveryState = {

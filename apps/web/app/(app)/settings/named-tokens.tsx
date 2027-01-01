@@ -1,9 +1,9 @@
 import { DataTable } from "@anvil/ui/data-table";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Ban, CircleCheck, Clock } from "lucide-react";
-import type { NamedToken } from "@/lib/tokens/named";
-import { botLabel } from "@/lib/tokens/bot-name";
-import type { TokenState } from "@/lib/tokens/state";
+import type { NamedToken } from "@anvil/server/tokens/named";
+import { botLabel } from "@anvil/server/tokens/bot-name";
+import type { TokenState } from "@anvil/server/tokens/state";
 import { ActionDialog } from "../action-dialog";
 import { When } from "../threads/when";
 import { revokeNamedToken } from "./actions";

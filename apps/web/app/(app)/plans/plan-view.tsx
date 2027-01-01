@@ -8,7 +8,7 @@ import { QuoteButton } from "@anvil/ui/quote";
 import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ComparedSection, SectionKind } from "@/lib/plans/compare";
-import type { Remark } from "@/lib/plans/threads";
+import type { Remark } from "@anvil/server/plans/threads";
 import { addQuote, writeIn } from "../drafts";
 import { RiskList, StepList } from "./plan-lists";
 import { PlanQuestions, type Answers } from "./plan-questions";

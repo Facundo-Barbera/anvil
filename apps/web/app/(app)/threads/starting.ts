@@ -1,4 +1,4 @@
-import { shortTitle } from "@/lib/threads/title";
+import { shortTitle } from "@anvil/server/threads/title";
 import type { ThreadView } from "./[id]/load";
 import { outgoing, type Written } from "./thread-composer";
 

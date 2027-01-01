@@ -1,8 +1,8 @@
 import "server-only";
 import { artifactKey, attachmentKey, type Attachment } from "@anvil/protocol";
 import type { ViewerFile } from "@anvil/ui/viewer";
-import { kindOf } from "@/lib/file-kind";
-import { connection } from "@/lib/router/server";
+import { kindOf } from "@anvil/server/file-kind";
+import { connection } from "@anvil/server/router/server";
 
 export type StoredFile = Attachment & { thread_id: string };
 
