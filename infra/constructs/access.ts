@@ -56,7 +56,7 @@ export class Access extends Construct {
   }
 
   // Without a subject it trusts what infra/bootstrap trusts: jobs of main in the production environment.
-  private createWorkflowRole(id: string, roleName: string, description: string, subject = "environment:production") {
+  createWorkflowRole(id: string, roleName: string, description: string, subject = "environment:production") {
     const issuer = "token.actions.githubusercontent.com";
     const { account } = Stack.of(this);
     return new Role(this, id, {

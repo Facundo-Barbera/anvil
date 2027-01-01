@@ -22,6 +22,8 @@ export class Network extends Construct {
       natGateways: 0,
       subnetConfiguration: [
         { name: "worker", subnetType: SubnetType.PUBLIC, cidrMask: 24, mapPublicIpOnLaunch: true },
+        // No way in from the internet, and none out.
+        { name: "private", subnetType: SubnetType.PRIVATE_ISOLATED, cidrMask: 24 },
       ],
       gatewayEndpoints: { S3: { service: GatewayVpcEndpointAwsService.S3 } },
     });

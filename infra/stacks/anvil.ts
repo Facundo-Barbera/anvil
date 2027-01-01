@@ -6,6 +6,7 @@ import type { Construct } from "constructs";
 import { machineTags, passingFiles } from "@anvil/protocol";
 import { Access } from "../constructs/access";
 import { Backend } from "../constructs/backend";
+import { Data } from "../constructs/data";
 import { DevServers } from "../constructs/dev-servers";
 import { Machines } from "../constructs/machines";
 import { Network } from "../constructs/network";
@@ -50,6 +51,7 @@ export class AnvilStack extends Stack {
       claudeToken,
     });
     const turboCache = new TurboCache(this, "TurboCache", access);
+    new Data(this, "Data", { access });
     const servers = new DevServers(this, "DevServers", { appUrl: props.appUrl, vpc });
     const machines = new Machines(this, "Machines", {
       vpc,
