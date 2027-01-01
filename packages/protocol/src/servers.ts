@@ -37,14 +37,29 @@ export type ServersRequest =
   | { action: "start-server"; server: WantedServer }
   // Sends the address of the project to the task that runs now.
   | { action: "route-server"; project: string }
-  | { action: "stop-server"; project: string };
+  | { action: "stop-server"; project: string }
+  // Answers once something about the task is not as in known any more, or after most of a minute.
+  | { action: "watch-server"; task: string; known: TaskTimes | null };
+
+// What ECS says about a task, with its own times.
+export type TaskTimes = {
+  status: string;
+  created_at: string | null;
+  pull_started_at: string | null;
+  pull_stopped_at: string | null;
+  started_at: string | null;
+  stopped_at: string | null;
+  reason: string | null;
+};
 
 // The address of a project stays the same. AWS takes some minutes to spread a new one.
 export type ServerAddress = { address: string; address_ready: boolean };
 
 export type ServersReply =
   // building waits for the container, and the website starts it again when that is ready.
-  | ({ ok: true; outcome: "started" | "building"; container: string } & ServerAddress)
+  | ({ ok: true; outcome: "started"; container: string; task: string } & ServerAddress)
+  | ({ ok: true; outcome: "building"; container: string } & ServerAddress)
+  | { ok: true; outcome: "watched"; times: TaskTimes | null }
   | { ok: true; outcome: "routed" | "stopped" }
   | { ok: false; message: string };
 

@@ -21,7 +21,9 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ThreadDetail } from "@/lib/delegation/sources";
+import type { ShownSetup } from "@/lib/setup";
 import { Elapsed } from "../../elapsed";
+import { whereIn } from "../../setup-progress";
 import { duration } from "../format";
 import { until } from "../place";
 import { When } from "../when";
@@ -76,8 +78,10 @@ function Details({ entry, thread }: { entry: HistoryItem; thread: ThreadDetail }
   return note ? <p className="whitespace-pre-wrap text-muted-foreground">{String(note)}</p> : null;
 }
 
-function Now({ thread: { state, silentMs, startSeconds, noRoom, outOfLimit } }: { thread: ThreadDetail }) {
+function Now({ thread: { state, silentMs, noRoom, outOfLimit }, setup }: { thread: ThreadDetail; setup: ShownSetup | null }) {
+  const starts = setup?.state === "running" && <TimelineItem time="Now" icon={Clock} title={`Setting up the machine. ${whereIn(setup)}`} />;
   if (state === "running") {
+    if (starts && silentMs === null) return starts;
     return silentMs === null ? (
       <TimelineItem time="Now" icon={Play} title="Working" />
     ) : (
@@ -99,17 +103,12 @@ function Now({ thread: { state, silentMs, startSeconds, noRoom, outOfLimit } }: 
       </TimelineItem>
     );
   }
-  if (startSeconds === null) return null;
-  return (
-    <TimelineItem time="Now" icon={Clock} title={`Starting the machine, about ${startSeconds} s`}>
-      <p className="text-sm text-muted-foreground">A start that fails is tried up to 3 times.</p>
-    </TimelineItem>
-  );
+  return starts || null;
 }
 
 type Row = { key: string; at: string; icon: LucideIcon; title: string; children?: ReactNode };
 
-export function History({ thread, pushes, open }: { thread: ThreadDetail; pushes: ThreadView["pushes"]; open?: boolean }) {
+export function History({ thread, setup, pushes, open }: { thread: ThreadDetail; setup: ShownSetup | null; pushes: ThreadView["pushes"]; open?: boolean }) {
   // A turn that ends with a plan, or still owes one, only planned.
   const planned = new Set(
     thread.history.flatMap(({ action, state_version }, index) =>
@@ -141,7 +140,7 @@ export function History({ thread, pushes, open }: { thread: ThreadDetail; pushes
             {children}
           </TimelineItem>
         ))}
-        <Now thread={thread} />
+        <Now thread={thread} setup={setup} />
       </Timeline>
     </Disclosure>
   );
