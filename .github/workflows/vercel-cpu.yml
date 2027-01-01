@@ -7,6 +7,9 @@ on:
       minutes:
         description: How far back to look
         default: "28"
+      until:
+        description: The end, such as 2027-01-01T17:01:00Z, instead of now
+        default: ""
       thread:
         description: Also start one real thread
         type: boolean
@@ -33,6 +36,7 @@ jobs:
       TEAM: ${{ vars.VERCEL_ORG_ID }}
       PROJECT: ${{ vars.VERCEL_PROJECT_ID }}
       MINUTES: ${{ inputs.minutes }}
+      UNTIL: ${{ inputs.until }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +45,7 @@ jobs:
         run: npm install --global --ignore-scripts --no-audit --no-fund --silent vercel@69.10.0
       - name: Measure
         run: |
-          until="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          until="${UNTIL:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
           since="$(date -u -d "-$MINUTES minutes" +%Y-%m-%dT%H:%M:%SZ)"
           echo "From $since to $until"
           ask() {
