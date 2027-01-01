@@ -5,6 +5,7 @@ import { finishLater, hostOnAws } from "@anvil/server/later";
 import { onGitHub } from "./github-webhook";
 import { requestOf, send, streamifyResponse, type HttpEvent } from "./http";
 import { onMcp } from "./mcp";
+import { onRing } from "./ring";
 import { onRelease, settle } from "./settings";
 import { onProxy, onServer, onWorker } from "./worker";
 
@@ -26,6 +27,7 @@ async function onRequest(request: Request): Promise<Response> {
   if (area === "worker" && posted) return onWorker(request, rest);
   if (area === "servers" && posted) return onServer(request, rest);
   if (area === "github" && rest === "ready") return onGitHubReady();
+  if (area === "ring" && !rest && posted) return onRing(request);
   if (area === "webhooks" && rest === "github" && posted) return onGitHub(request);
   return notFound();
 }

@@ -30,11 +30,25 @@ The Vercel project must use the team OIDC issuer. Only its production environmen
 | `anvil-flows` (`flows.ts`) | Goes on by itself: the flows, the threads that wait for a machine, the webhooks of bots, and the ticks of `machines` | `anvil-backend`, `machines` and the website, directly (`FlowsRequest`). It has no address |
 
 - **Why two:** an instance takes one call at a time. What goes on by itself can take seconds or minutes, and whoever asked something in that time found no instance and waited over a second for a new one.
-- **Cold starts:** nothing keeps them warm on purpose. AWS takes an instance away after about 5 to 7 minutes without a call, and calls that arrive together or after a release start new ones, which takes over a second.
+- **Cold starts:** nothing keeps them warm on purpose, and at rest nothing calls them. AWS takes an instance away after about 5 to 7 minutes without a call, and calls that arrive together or after a release start new ones, which takes over a second.
 - **Addresses:** those on `anvil.bixku.dev` are the same as before: `rewrites` in `apps/web/next.config.ts` has Vercel send them on without a function. New machines get the address of the function itself.
-- **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. For a flow, a thread or a webhook it only sends a `wake` to `anvil-flows`, which AWS takes without an answer. A call that fails is not repeated: the next minute does it.
+- **What goes on after an answer:** `later` of `packages/server` keeps it, and the function ends when it is done. For a flow, a thread or a webhook it only sends a `wake` to `anvil-flows`, which AWS takes without an answer. A call that fails is not repeated: the next minute of [the database](#at-rest) does it.
 - **Large answers:** AWS ends an answer at 200 MB and sends all but its first 6 MB slowly. What the GitHub proxy reads over 5 MB therefore goes to `passing/`, and the relay of the worker reads it there with a signed link.
 - **Settings:** see [deploy.md](../docs/deploy.md#the-settings-of-the-backend).
+
+## At rest
+
+With nothing to do, nothing of anvil runs on AWS: no machine, no Lambda, and no schedule. The database decides when that changes. Every piece of work is a row there, such as a queued thread, a flow that can go on, a webhook to send or a machine that is on. Two jobs of `pg_cron` look each minute, inside the database:
+
+| Job | What it does |
+| --- | --- |
+| `anvil-wake` | Asks if something is due (`private.aws_is_due` and `private.work_is_due`). Only then it calls `/api/ring` of `anvil-backend` with `pg_net`, which starts the cleanup of `machines` and, with it, the flows |
+| `anvil-settle` | Settles threads (`settle_by_rules`), which needs nothing of AWS |
+
+- **Nothing stays asleep:** there is nothing to turn on or off. The row that makes work is what wakes anvil, whoever wrote it, and while it is due the call is made again every minute. What is launched also wakes the flows at once, without waiting for the minute.
+- **What does not count as work:** a flow that waits for an answer, a thread that waits for the limit of its Claude account until that ends, and a machine that is off between its looks. Its work is looked at when it stops and 10 and 20 minutes later, and its disk goes after 4 hours.
+- **What waits for somebody to look:** whether the access to a repository was lost, and whether the change of an ended thread landed, are asked of GitHub while its person has anvil open (`people.looked_at`), while the project works, or when GitHub says that somebody pushed.
+- **A release** stores the address of the backend (`set_waking`). The key of the call is made in the database and never leaves it but to call. A new kind of work that AWS has to do needs its line in one of those two functions.
 
 ## Turbo cache
 
@@ -51,7 +65,7 @@ CI never reads what a thread wrote, and no thread what one of another person wro
 
 Each machine has the tags `anvil:thread` and `anvil:owner`, the thread and the user id of its person.
 
-`machines/` is the only code that starts, stops and destroys instances, and the only role that can. The backend and the website invoke it to start, stop or delete the machine of a thread, and to open its desktop. A schedule invokes it every minute to clean up:
+`machines/` is the only code that starts, stops and destroys instances, and the only role that can. The backend and the website invoke it to start, stop or delete the machine of a thread, and to open its desktop. While there is [something to do](#at-rest) it is invoked every minute to clean up:
 
 | Machine | Action |
 | --- | --- |
@@ -129,6 +143,6 @@ The cleanup of each minute works for them too (`machines/servers.ts`), with the 
 | One that does not answer its health check any more | Stop |
 | The disk of a server that is off | Make a snapshot, then delete the disk, because Fargate cannot attach a disk that exists |
 | A snapshot 4 hours old, or replaced by a newer one | Delete |
-| A container that no server used for a week, or any while Fargate is off | Delete, once an hour |
+| A container that no server used for a week, or any while Fargate is off | Delete, at most once an hour |
 
 The distribution of a project stays, and costs nothing. Tasks, disks, snapshots and distributions have the tag `anvil:owner`. The hours of servers and of the machines that make containers are in `dev_server_runs` and `dev_server_builds`, and count for that person on the page of the machines. The snapshots and the registry are not in the estimate.

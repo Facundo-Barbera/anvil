@@ -2,7 +2,7 @@ import type { Tick } from "@anvil/protocol";
 import { checkAccess } from "@anvil/server/github/access-checks";
 import { emailNotices } from "@anvil/server/machines/notice-email";
 import { connection } from "@anvil/server/router/server";
-import { settleThreads } from "@anvil/server/threads/settling";
+import { lookForLandings } from "@anvil/server/threads/settling";
 
 // What the machines function says and asks. After a report it also wakes the flows, in a call of its own.
 export async function onTick(tick: Tick): Promise<unknown> {
@@ -13,7 +13,7 @@ export async function onTick(tick: Tick): Promise<unknown> {
   const results = await Promise.allSettled([
     connected.cleanup(tick),
     emailNotices(),
-    settleThreads(connected.repositories),
+    lookForLandings(connected.repositories),
     checkAccess(connected.repositories),
   ]);
   const failures = results.flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));

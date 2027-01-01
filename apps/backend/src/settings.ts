@@ -3,6 +3,7 @@ import { settingsPath, type ReleaseSettings } from "@anvil/protocol";
 import { ORIGIN } from "@anvil/server/mcp/links";
 import { connection } from "@anvil/server/router/server";
 import { changeSettings, readSettings, takeSettings } from "@anvil/server/settings";
+import { adminClient } from "@anvil/server/supabase/admin";
 
 // So that a new worker or a new key counts soon, also where the function goes on running.
 const KEPT_MS = 60_000;
@@ -32,10 +33,13 @@ export async function settle() {
   takenAt = Date.now();
 }
 
-// After a release. The website costs computing time, so it is only asked when a variable changed in Vercel since then.
+// After a release, which also tells the database where to call. The website costs computing time, so it is only asked when a variable changed in Vercel since then.
 export async function onRelease({ variables, worker }: ReleaseSettings) {
   if ((await readSettings())?.variables !== variables) await askWebsite();
   await changeSettings({ ...worker, variables });
   takenAt = 0;
   await settle();
+  const url = new URL("/api/ring", process.env.ANVIL_AWS_BACKEND_URL);
+  const { error } = await adminClient().rpc("set_waking", { p_url: url.href });
+  if (error) throw new Error(`The database did not take the address of the backend: ${error.code}`);
 }

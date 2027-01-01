@@ -53,7 +53,9 @@ async function tend({ id, state, started_at, tags }: Machine, now: number) {
   await destroy(id);
 }
 
-// Once an hour, the containers that no dev server needs any more go. While Fargate is off that is all of them.
+let cleanedAt = 0;
+
+// Once an hour at most, the containers that no dev server needs any more go. While Fargate is off that is all of them.
 async function deleteUnused() {
   const kept: string[] = [];
   for await (const { imageIds = [] } of paginateListImages({ client: ecr }, { repositoryName: settings.repository, filter: { tagStatus: "TAGGED" } })) {
@@ -70,5 +72,8 @@ type Report = (what: string) => (error: unknown) => void;
 export async function tendContainers(now: number, report: Report) {
   const builders = await listBuilders(machineTags.container);
   await Promise.all(builders.map((builder) => tend(builder, now).catch(report(builder.id))));
-  if (Math.floor(now / minute) % 60 === 30) await deleteUnused();
+  if (now - cleanedAt >= 60 * minute) {
+    cleanedAt = now;
+    await deleteUnused();
+  }
 }

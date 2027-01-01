@@ -287,7 +287,7 @@ The publisher and the website each look for it at most once a minute, so the but
 
 ## Access to a repository
 
-The publisher is the only holder of the App key, and `authorize` in `apps/publisher/src/authorize.ts` is its only door to a token of a repository. It asks GitHub for the repository with the token of the person: reading needs access and writing needs `push`. It reuses an answer for one minute. The website also asks every 15 minutes about the projects of who has a token of their own.
+The publisher is the only holder of the App key, and `authorize` in `apps/publisher/src/authorize.ts` is its only door to a token of a repository. It asks GitHub for the repository with the token of the person: reading needs access and writing needs `push`. It reuses an answer for one minute. The backend also asks every 15 minutes about the projects of who has a token of their own, while that person has anvil open or the project works.
 
 A clear 404 or 403 means that the access is lost. The turns of the project that run or wait in the queue stop, and its threads, flows, plans and files are hidden from that person. Nothing is deleted, and everything shows again when the access returns. A limit or an outage of GitHub changes nothing. A repository that moved keeps its project, because anvil knows its number.
 

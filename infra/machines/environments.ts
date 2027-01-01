@@ -60,7 +60,9 @@ async function tend(builder: Machine, now: number) {
   }
 }
 
-// Once an hour, the images that nobody needs any more go.
+let cleanedAt = 0;
+
+// The images that nobody needs any more go.
 async function deleteUnused() {
   const images = await listImages({ Name: "tag-key", Values: [machineTags.environment] });
   const repositoryOf = (image: (typeof images)[number]) => tagOf(image, machineTags.repository)!;
@@ -81,6 +83,10 @@ export async function tendEnvironments(now: number) {
     return [];
   });
   await Promise.all(builders.map((builder) => tend(builder, now).catch(report(builder.id))));
-  if (Math.floor(now / minute) % 60 === 0) await deleteUnused().catch(report("images of environments"));
+  // Once an hour at most, by the clock of this instance: nobody calls it at a fixed time.
+  if (now - cleanedAt >= 60 * minute) {
+    cleanedAt = now;
+    await deleteUnused().catch(report("images of environments"));
+  }
   return problems;
 }

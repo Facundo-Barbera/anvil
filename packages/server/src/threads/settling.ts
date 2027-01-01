@@ -2,9 +2,6 @@ import "server-only";
 import type { RepositoryAccess } from "../github/service";
 import { adminClient } from "../supabase/admin";
 
-// GitHub is asked about each open change this often.
-const LOOK_AGAIN = 5 * 60_000;
-
 type Delivered = {
   id: string;
   owner_id: string;
@@ -21,22 +18,15 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   return data;
 }
 
-async function lookForLandings(repositories: RepositoryAccess) {
+// The database says which changes may have landed by now, and settles the threads whose change did.
+export async function lookForLandings(repositories: RepositoryAccess | null) {
+  if (!repositories) return;
   const { data, error } = await adminClient()
-    .from("threads")
-    .select("id, owner_id, state_version, updated_at, repository, landing_checked_at, delivered:outputs->delivery")
-    .eq("state", "done")
-    .eq("outputs->delivery->>status", "published")
-    .is("settled_at", null)
-    .is("landed_at", null)
-    .is("pinned_at", null)
-    .is("recipe_run_id", null)
-    .not("repository", "is", null)
-    .or(`landing_checked_at.is.null,landing_checked_at.lt."${new Date(Date.now() - LOOK_AGAIN).toISOString()}"`)
-    .returns<Delivered[]>();
+    .rpc("landings_due")
+    .select("id, owner_id, state_version, updated_at, repository, landing_checked_at, delivered:outputs->delivery");
   if (error) throw new Error(`Loading the changes to look for failed: ${error.code}`);
   await Promise.all(
-    [...Map.groupBy(data, ({ owner_id, repository }) => `${owner_id} ${repository}`).values()].map(async (threads) => {
+    [...Map.groupBy(data as unknown as Delivered[], ({ owner_id, repository }) => `${owner_id} ${repository}`).values()].map(async (threads) => {
       const { owner_id, repository } = threads[0];
       try {
         const landings = await repositories.landings(owner_id, repository, threads.map(({ delivered, updated_at }) => ({ ...delivered, endedAt: updated_at })));
@@ -53,12 +43,6 @@ async function lookForLandings(repositories: RepositoryAccess) {
       }
     }),
   );
-}
-
-// Runs every minute, also when nobody has anvil open.
-export async function settleThreads(repositories: RepositoryAccess | null) {
-  if (repositories) await lookForLandings(repositories);
-  await call("settle_by_rules");
 }
 
 export const settleAfterDays = (ownerId: string): Promise<number | null> => call("settle_after_days", { p_owner_id: ownerId });
