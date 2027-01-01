@@ -1,8 +1,13 @@
-// Uses anvil in production as the e2e user with as much at once as on the worst minute of 2027-01-01: machines that wait and that
+// Uses anvil, never the one in production, as the e2e user with as much at once as on the worst minute of 2027-01-01: machines that wait and that
 // work, open pages, requests of pages, bots and flows. It starts no machine and costs nothing. Everything it makes is its own and goes at
 // the end. It fails if something did not answer, or was slow. Its log is public, so it prints only numbers.
 import { randomBytes } from "node:crypto";
 import { call, E2E, E2E_ID, e2eToken, issue, ORIGIN, pause, publish, query, revoke, signInAs } from "./production.mjs";
+
+// It took the database down twice on 2027-01-01, for everybody. So it only goes where nobody works.
+if (new URL(ORIGIN).hostname === "anvil.bixku.dev" || process.env.PGHOST?.endsWith(".supabase.com")) {
+  throw new Error("This check never runs against production. Give it SITE and PGHOST of another place");
+}
 
 const number = (name, otherwise) => Number(process.env[name] ?? otherwise);
 const SECONDS = number("DURATION_S", 120);

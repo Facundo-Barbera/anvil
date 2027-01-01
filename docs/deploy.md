@@ -137,7 +137,7 @@ The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-
 
 ## Load
 
-`Load` (`.github/workflows/load.yml`), by hand, uses anvil as the [e2e user](e2e.md) with as much at once as on its worst minute of 2027-01-01: 10 machines that wait, 5 that work and write, 3 open pages that also load lists and a thread, a bot that asks `status`, and 3 flows, for 2 minutes. `scripts/load.mjs` asks what a worker and a page ask, at their pace, so it starts no machine and costs nothing. It fails if anything did not answer or if a p95 is over its limit in `MOST`, and deletes the threads, runs, recipe and bot that it made.
+`scripts/load.mjs` uses anvil with as much at once as on its worst minute of 2027-01-01. It **never runs against production**, and refuses to: on that day it took the database down twice for everybody.
 
 ### When the database does not answer
 
