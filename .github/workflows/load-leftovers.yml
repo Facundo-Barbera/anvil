@@ -1,0 +1,56 @@
+name: Load leftovers
+
+# One delete of what the canceled load check left in the account of the e2e user. It goes away right after.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  remove:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    env:
+      PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+      PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+      PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PGDATABASE: postgres
+      PGSSLMODE: require
+    steps:
+      - run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          create temp table gone on commit drop as
+            select 'recipe_runs' as what, id::text from public.recipe_runs where owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev') and recipe like 'load check%'
+            union all select 'threads', id from public.threads where owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev') and title = 'Load: a thread without a machine';
+          select what, count(*) from gone group by 1;
+          do $$
+          declare
+            parent text;
+            child record;
+            again boolean;
+          begin
+            foreach parent in array array['recipe_runs', 'threads'] loop
+              -- What belongs to one of these can belong to another one too, and then goes in a later round.
+              for round in 1..5 loop
+                again := false;
+                for child in select a.attrelid::regclass as name, a.attname as field from pg_attribute a join pg_class c on c.oid = a.attrelid
+                  where c.relkind = 'r' and c.relnamespace = 'public'::regnamespace and not a.attisdropped
+                    and a.attname = any(case parent when 'threads' then array['thread_id'] else array['run_id', 'recipe_run_id'] end) loop
+                  begin
+                    execute format('delete from %s where %I::text in (select id from gone where what = %L)', child.name, child.field, parent);
+                  exception when foreign_key_violation then
+                    again := true;
+                  end;
+                end loop;
+                exit when not again;
+              end loop;
+              execute format('delete from public.%I where id::text in (select id from gone where what = %L)', parent, parent);
+            end loop;
+          end $$;
+          commit;
+          select (select count(*) from public.threads where owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev') and title = 'Load: a thread without a machine') + (select count(*) from public.recipe_runs where owner_id = (select id from auth.users where email = 'e2e@anvil.bixku.dev') and recipe like 'load check%')
+            + (select count(*) from public.machines where id like 'i-%' and thread_id in (select id from public.threads where title = 'Load: a thread without a machine'));
+          SQL

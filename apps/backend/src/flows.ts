@@ -4,6 +4,7 @@ import { finishLater, hostOnAws } from "@anvil/server/later";
 import { tellIncident } from "@anvil/server/webhooks/incident";
 import { streamifyResponse } from "./http";
 import { settle } from "./settings";
+import { confirmRecovery } from "@anvil/server/webhooks/recovery";
 import { onTick } from "./tick";
 import { onWake } from "./wake";
 
@@ -11,7 +12,8 @@ hostOnAws(onWake);
 
 async function onCall(request: FlowsRequest) {
   await settle();
-  if ("alarmData" in request) return tellIncident(request);
+  if ("confirm" in request) return confirmRecovery(request.confirm.answered);
+  if ("alarmData" in request) return tellIncident(request).finally(() => confirmRecovery());
   if ("tick" in request) return onTick(request.tick);
   await onWake(request.wake);
   return { ok: true };

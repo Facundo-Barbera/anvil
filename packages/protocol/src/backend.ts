@@ -25,9 +25,11 @@ export type ReleaseSettings = { variables: string; worker?: { ANVIL_WORKER_RELEA
 
 // What a release asks backend directly. Everybody else comes over its address, and every route there asks who it is.
 export type BackendRequest = { release: ReleaseSettings };
-export type FlowsRequest = { wake: Wake } | { tick: Tick } | AlarmChange;
+export type FlowsRequest = { wake: Wake } | { tick: Tick } | AlarmChange | { confirm: { answered: number } };
 
-// Each question to the database that failed or took too long, and what the alarm of CloudWatch on it says when it changes.
+// Each question to the database that failed or took too long. As many as threshold in a minute turn the alarm of CloudWatch on, and it
+// says so when it changes.
 export const troubleMetric = { namespace: "anvil/database", metricName: "Trouble" };
+export const troubleAlarm = { name: "anvil-database", threshold: 3 };
 type AlarmState = { value: "OK" | "ALARM" | "INSUFFICIENT_DATA"; reason: string; timestamp: string };
 export type AlarmChange = { alarmData: { state: AlarmState; previousState?: AlarmState } };

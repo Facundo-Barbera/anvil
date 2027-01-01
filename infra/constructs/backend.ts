@@ -3,10 +3,10 @@ import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import { Alarm, Metric, TreatMissingData } from "aws-cdk-lib/aws-cloudwatch";
 import { LambdaAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import { PolicyStatement, type IGrantable, type Role } from "aws-cdk-lib/aws-iam";
-import { Architecture, Code, Function as Lambda, FunctionUrlAuthType, InvokeMode, Runtime, type FunctionUrl } from "aws-cdk-lib/aws-lambda";
+import { Architecture, Code, Function as Lambda, RecursiveLoop, FunctionUrlAuthType, InvokeMode, Runtime, type FunctionUrl } from "aws-cdk-lib/aws-lambda";
 import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
-import { backendName, backendSettings, flowsName, troubleMetric } from "@anvil/protocol";
+import { backendName, backendSettings, flowsName, troubleAlarm, troubleMetric } from "@anvil/protocol";
 
 const tokenParameter = "/anvil/sweeper-token";
 
@@ -41,20 +41,24 @@ export class Backend extends Construct {
         timeout: Duration.minutes(5),
         // The next minute does what a failed call left.
         retryAttempts: 0,
+        // flows calls itself while the database does not answer, and ends with that. See recovery.ts of packages/server.
+        recursiveLoop: RecursiveLoop.ALLOW,
         environment: { ...environment, TOKEN_PARAMETER: tokenParameter },
         logGroup,
       });
     };
     const handler = create("", backendName, "index", "The MCP server, the API of machines, the GitHub proxy and the webhook of GitHub of anvil");
     const flows = create("Flows", flowsName, "flows", "The flows of anvil, its threads that wait, its webhooks and its job of every minute");
-    // One alarm for each time that the database fails or is slow: it goes on at once, and ends some 10 minutes after the last trouble.
+    // One alarm for each time that the database fails or is slow: it goes on at once. Silence keeps it as it is, and it
+    // ends after minutes in which flows asked the database and got an answer.
     const trouble = new Alarm(this, "DatabaseTrouble", {
       alarmDescription: "The database of anvil fails or is slow. anvil-flows tells a bot, also when it is over",
+      alarmName: troubleAlarm.name,
       metric: new Metric({ ...troubleMetric, statistic: "Sum", period: Duration.minutes(1) }),
-      threshold: 3,
+      threshold: troubleAlarm.threshold,
       evaluationPeriods: 5,
       datapointsToAlarm: 1,
-      treatMissingData: TreatMissingData.NOT_BREACHING,
+      treatMissingData: TreatMissingData.IGNORE,
     });
     trouble.addAlarmAction(new LambdaAction(flows));
     trouble.addOkAction(new LambdaAction(flows));
@@ -65,6 +69,7 @@ export class Backend extends Construct {
         conditions: { StringEquals: { "cloudwatch:namespace": troubleMetric.namespace } },
       }),
     );
+    role.addToPrincipalPolicy(new PolicyStatement({ actions: ["cloudwatch:DescribeAlarms"], resources: ["*"] }));
     // Anybody reaches the address, like that of the website, and every route asks who it is.
     this.url = handler.addFunctionUrl({ authType: FunctionUrlAuthType.NONE, invokeMode: InvokeMode.RESPONSE_STREAM });
 

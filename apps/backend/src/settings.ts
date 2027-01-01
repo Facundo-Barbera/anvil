@@ -5,6 +5,7 @@ import { connection } from "@anvil/server/router/server";
 import { changeSettings, readSettings, takeSettings } from "@anvil/server/settings";
 import { adminClient } from "@anvil/server/supabase/admin";
 import { keepAlertedEndpoint } from "@anvil/server/webhooks/endpoints";
+import { askRecovery } from "@anvil/server/webhooks/recovery";
 
 // So that a new worker or a new key counts soon, also where the function goes on running.
 const KEPT_MS = 60_000;
@@ -41,6 +42,8 @@ export async function onRelease({ variables, worker }: ReleaseSettings) {
   takenAt = 0;
   await settle();
   await keepAlertedEndpoint();
+  // An incident that lost who looks for its end gets another one.
+  await askRecovery();
   const url = new URL("/api/ring", process.env.ANVIL_AWS_BACKEND_URL);
   const { error } = await adminClient().rpc("set_waking", { p_url: url.href });
   if (error) throw new Error(`The database did not take the address of the backend: ${error.code}`);
