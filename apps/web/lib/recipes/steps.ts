@@ -1,7 +1,8 @@
-import { models, readChoice } from "@anvil/protocol";
-import type { Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
+import { models, readChoice, type StoredChoice } from "@anvil/protocol";
+import type { Action, Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { Line as GraphLine } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
+import { choiceOf } from "@/lib/threads/choice";
 import type { ThreadState } from "@/lib/threads/types";
 import type { RecipeRecord, RecipeRun } from "./runs";
 
@@ -9,8 +10,8 @@ export type StepState = "pending" | "starting" | "running" | "waiting" | "yours"
 
 type PullRequest = { url: string; number: number };
 
-// What the review of a round said about it. Nothing is known until its gate decided.
-type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null };
+// What the review of a round said about it, and the same in a few words as short. Nothing is known until its gate decided.
+type Verdict = Pick<GateResult, "feedback" | "summary" | "stalled" | "escalated"> & { passed: boolean | null; short: string | null };
 export type StepRound = Verdict & { round: number; state: StepState; threadId: string | null; startedAt: string | null; endedAt: string | null };
 
 // Who does a step: a thread with a model, code, a machine or a wait for GitHub, or a person who is asked.
@@ -51,7 +52,7 @@ export type Step = {
 export type Line = GraphLine & { round?: number; feedback?: string };
 
 // A record with the thread it runs, as the database joins them.
-export type JoinedRecord = RecipeRecord & { thread: { state: ThreadState; waiting_for: string | null } | null };
+export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null }) | null };
 
 type Named = Pick<Definition, "steps">;
 // What a recipe declares about its order.
@@ -78,7 +79,7 @@ export function pullRequestOf(outputs: Outputs = {}): PullRequest | null {
 
 export const commitOf = (outputs: Outputs = {}) => text(part(outputs.delivery).commit) ?? text(outputs.commit);
 
-export const isBad = ({ conclusion }: Step["checks"][number]) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion);
+export const isBad = ({ conclusion }: Pick<Step["checks"][number], "conclusion">) => conclusion !== null && !["success", "neutral", "skipped"].includes(conclusion);
 
 export function checksInWords(checks: Step["checks"]) {
   const bad = checks.filter(isBad).length;
@@ -99,8 +100,26 @@ const isGate = ({ name }: RecipeRecord) => GATE.test(name);
 // What it asks when a round found the same as an earlier one. See judge in helpers.ts of packages/recipes.
 const STALL = /^stall-round-(\d+)$/;
 
-const noVerdict: Verdict = { feedback: null, summary: null, passed: null, stalled: false, escalated: false };
+const noVerdict: Verdict = { feedback: null, summary: null, short: null, passed: null, stalled: false, escalated: false };
 const firstLine = (value: string | null) => value?.split("\n").find((line) => line.trim())?.trim() ?? null;
+
+// A check as the summary of an event about checks has it, one in each line. See events.ts of packages/recipes.
+const CHECK = /^(.+): (success|neutral|skipped|failure|error|inactive|cancelled|timed_out|action_required|startup_failure|stale|null)(?: \((.+)\))?(?: https?:\/\/\S+)?$/;
+
+// A summary for a place with little room, without addresses. The details of the step have all of it.
+function inShort(summary: string | null) {
+  const lines = (summary ?? "").split("\n").flatMap((line) => line.trim() || []);
+  const checks = lines.flatMap((line) => {
+    const [, name, conclusion = null, why] = CHECK.exec(line) ?? [];
+    return name ? [{ conclusion, words: why ? `${name} (${why})` : name }] : [];
+  });
+  if (lines.length && checks.length === lines.length) {
+    const [first, ...more] = checks.filter(isBad);
+    return first ? `CI failed: ${first.words}${more.length ? ` and ${more.length} more` : ""}` : "CI passed";
+  }
+  const words = lines.join(" ").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[(<]?https?:\/\/[^\s)>]+[)>]?/g, "");
+  return words.replace(/\s+/g, " ").trim() || null;
+}
 
 function verdictsOf(records: RecipeRecord[], job: string) {
   return new Map(
@@ -108,7 +127,8 @@ function verdictsOf(records: RecipeRecord[], job: string) {
       if (record.job !== job || !isGate(record) || !record.result) return [];
       const { round, passed, findings, stalled, escalated, ...said } = record.result.outputs._loop as GateResult;
       const feedback = said.feedback ?? text(findings.map((finding) => `- ${finding}`).join("\n"));
-      return [[round, { feedback, summary: said.summary ?? firstLine(feedback), passed, stalled, escalated }]];
+      const summary = said.summary ?? firstLine(feedback);
+      return [[round, { feedback, summary, short: inShort(summary), passed, stalled, escalated }]];
     }),
   );
 }
@@ -123,6 +143,7 @@ function joined(reviews: Map<number, Verdict>[]) {
       return [round, {
         feedback: words(verdicts.map(({ feedback }) => feedback), "\n\n"),
         summary: words(verdicts.map(({ summary }) => summary), "; "),
+        short: words(verdicts.map(({ short }) => short), "; "),
         passed: verdicts.every(({ passed }) => passed),
         stalled: verdicts.some(({ stalled }) => stalled),
         escalated: verdicts.some(({ escalated }) => escalated),
@@ -132,6 +153,43 @@ function joined(reviews: Map<number, Verdict>[]) {
 }
 
 const latest = <T>(rounds: Map<number, T>) => rounds.get(Math.max(...rounds.keys()));
+
+// The name of the only record that a job without code of its own makes. See automate in helpers.ts of packages/recipes.
+const RECORDED: Record<Action, string> = {
+  "anvil/command": "run",
+  "anvil/wait-ci": "ci",
+  "anvil/wait-release": "release",
+  "anvil/deploy": "deploy",
+  "anvil/wait-event": "event",
+  "anvil/land": "land",
+  "anvil/merge": "merge",
+  "anvil/mcp": "mcp",
+};
+
+// The recipe with the steps of those jobs named like their records, whatever it calls them. One step for each record: the
+// one that has its name already, or else the first.
+export function asRecorded<T extends Pick<Definition, "jobs" | "steps">>(recipe: T): T {
+  const recordOf = (id: string) => {
+    const [job = "", name = ""] = id.split("/");
+    const { uses, run } = recipe.jobs[job] ?? {};
+    const action = uses ?? (run !== undefined && run !== "function" ? "anvil/command" : null);
+    if (!action || name.replace(ROUND, "") === RECORDED[action] || STALL.test(name)) return id;
+    return `${job}/${RECORDED[action]}`;
+  };
+  const taken = new Set(recipe.steps.flatMap(({ names }) => Object.keys(names)));
+  const steps = recipe.steps.map((step) => ({
+    ...step,
+    names: Object.fromEntries(
+      Object.entries(step.names).flatMap(([id, label]) => {
+        const record = recordOf(id);
+        if (record !== id && taken.has(record)) return [];
+        taken.add(record);
+        return [[record, label]];
+      }),
+    ),
+  }));
+  return { ...recipe, steps };
+}
 
 function labelOf(recipe: Named | undefined, id: string) {
   const plain = id.replace(ROUND, "");
@@ -257,8 +315,9 @@ function direct(all: Line[]) {
 // after the group before it. The first group of a job comes after the last one of every job it needs. What happened has
 // its place by job and time, and what the recipe declares and did not happen yet follows it. The rounds of a loop share
 // their steps, and a line goes back from its review to where the next round starts.
-export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[] } {
+export function graphOf({ recipe: declares, run, records: stored = [], by = "you", nameOf = String, toView }: About): { steps: Step[]; lines: Line[] } {
   const open = !run || isOpen(run);
+  const recipe = declares && asRecorded(declares);
   // A recipe that changed since says nothing about the order of an old run, so that one is a single row in time.
   const shape = recipe && (!run || recipe.version === run.version) ? recipe : null;
   const records = stored.filter((record) => !isGate(record));
@@ -297,7 +356,8 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
   const failedNode = failedStep && nodeOf(failedStep);
 
   // A flow made from a plan names every step that has a thread in its input `models`. Others can have one input `model` for
-  // all of them. A thread for which neither names one has the model of the run. A job without an agent has no thread, and in
+  // all of them. A step for which neither names one is going to have the model of the run. Once there is a thread, its own model
+  // is the one that counts. A job without an agent has no thread, and in
   // one with an agent any step can be code.
   const inputs = run?.inputs ?? Object.fromEntries(Object.entries(recipe?.inputs ?? {}).map(([name, input]) => [name, input.default]));
   const named = typeof inputs.models === "object" && inputs.models !== null ? part(inputs.models) : null;
@@ -310,7 +370,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     };
     const after = ({ kind, options }: JoinedRecord) => (kind === "thread" ? "agent" : "ask" in options ? "decision" : "automation");
     const kind = record ? after(record) : before();
-    const choice = readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
+    const choice = record?.thread ? choiceOf(record.thread) : readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
     return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
   };
 
@@ -334,7 +394,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     if (failedStep && failedNode === nodeOf(idOf(own[0]!)) && !own.some((record) => idOf(record) === failedStep)) {
       rounds.push({ ...noVerdict, round: roundOf(failedStep), state: "failed", threadId: null, startedAt: null, endedAt: null });
     }
-    return { round: rounds.at(-1)!.round, rounds, feedbackSummary: latest(verdicts)?.summary ?? null };
+    return { round: rounds.at(-1)!.round, rounds, feedbackSummary: latest(verdicts)?.short ?? null };
   }
 
   // Every round of a step, which is only one outside of a loop. The last one says how it is.
@@ -427,7 +487,7 @@ export function graphOf({ recipe, run, records: stored = [], by = "you", nameOf 
     if (!from || !to) return [];
     if (!verdict) return [{ from: from.id, to: to.id, kind: "loop", label: "On fail" }];
     const round = Math.max(...verdicts.keys(), ...[...inside].flatMap((job) => chainOf(job).flat().map((step) => step.round ?? 1)));
-    const label = [`Round ${round}`, verdict.summary?.replace(/\s+/g, " ")].filter(Boolean).join(" · ");
+    const label = [`Round ${round}`, verdict.short].filter(Boolean).join(" · ");
     return [{ from: from.id, to: to.id, kind: "loop", round, label, feedback: verdict.feedback ?? undefined }];
   });
   return { steps: jobs.flatMap((job) => chainOf(job).flat()), lines: direct([...lines, ...returns]) };

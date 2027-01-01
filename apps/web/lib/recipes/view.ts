@@ -1,6 +1,6 @@
 import "server-only";
 import { listClaudeAccounts } from "@/lib/claude/accounts";
-import { defaultChoice, readChoice, type WantedModel } from "@anvil/protocol";
+import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
 import { directory } from "@/lib/delegation/sources";
@@ -12,15 +12,15 @@ import { adminClient } from "@/lib/supabase/admin";
 import { shortTitle } from "@/lib/threads/title";
 import { botLabel } from "@/lib/tokens/bot-name";
 import { activeRecipes, answerWait, call, RecipeError, stepId, type RecipeRun } from "./runs";
-import { answererOf, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
+import { answererOf, asRecorded, commitOf, failedStepOf, graphOf, isOpen, picturesOf, plainFailure, pullRequestOf, titleOf, type JoinedRecord } from "./steps";
 import { declaredBy, deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf, type StoredRecipe } from "./stored";
 
-type Row = RecipeRun & { mark?: string; project: { name: string; repository: string | null }; client: { name: string } | null };
+type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; repository: string | null }; client: { name: string } | null };
 
 const runsOf = ({ id }: Owner, more = "") =>
   adminClient()
     .from("recipe_runs")
-    .select(`*, project:projects(name, repository), client:clients(name)${more}`)
+    .select(`*, project:projects(name, repository, model, effort, fast), client:clients(name)${more}`)
     .eq("owner_id", id)
     .is("hidden", false);
 
@@ -28,7 +28,7 @@ async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
   const { data, error } = await adminClient()
     .from("recipe_records")
-    .select("*, thread:threads(state, waiting_for)")
+    .select("*, thread:threads(state, waiting_for, model, effort, fast)")
     .in("run_id", runIds)
     .order("created_at")
     .returns<JoinedRecord[]>();
@@ -104,7 +104,8 @@ const explained = (failure: string) =>
 
 type Declared = ReturnType<Awaited<ReturnType<typeof declaredBy>>>;
 
-function present(run: Row, recipe: Declared, records: JoinedRecord[], files: FilesToView) {
+function present(run: Row, declares: Declared, records: JoinedRecord[], files: FilesToView) {
+  const recipe = declares && asRecorded(declares);
   const asked = run.asked ?? run.recipe;
   const failedStep = failedStepOf(run, records);
   const now = isOpen(run) ? records.filter(({ state }) => state === "pending") : [];
@@ -191,7 +192,9 @@ export async function getRun(owner: Owner, id: string) {
     const bot = bots.find(({ id }) => by === `bot ${id}`);
     return bot ? botLabel(bot.name) : "a bot";
   };
-  const { steps, lines } = graphOf({ run, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
+  // What starts later uses the choice of the run, or else that of the project, as advance.ts has it.
+  const choice = isOpen(run) ? (readChoice(run) ?? readChoice(run.project) ?? defaultChoice) : null;
+  const { steps, lines } = graphOf({ run: { ...run, ...choice }, recipe: recipe && { ...recipe, version: run.version }, records, by: starterOf(run), nameOf, toView: files.artifact });
   // A thread that several steps continue costs once.
   const counted = new Set<string>();
   for (const step of steps) {

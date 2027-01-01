@@ -119,7 +119,7 @@ export function StepDetails({ step, view, onAnswer }: { step: Step; view: RunVie
   const { icon: KindIcon, word: type } = kinds[step.kind ?? "unknown"];
   const facts = [
     { label: "Type", value: <span className="flex items-baseline gap-1.5"><KindIcon aria-hidden className="size-4 shrink-0 self-center" />{type}</span> },
-    ...(step.kind === "agent" ? [{ label: "Model", value: step.model ?? "The one of the project" }] : []),
+    ...(step.model ? [{ label: "Model", value: step.model }] : []),
     ...(startedAt ? [{ label: "Started", value: <When at={startedAt} /> }, { label: endedAt ? "Took" : "Going for", value: <Elapsed from={startedAt} to={endedAt} /> }] : []),
     ...(cost ? [{ label: "Cost", value: `${usd(cost)} estimated` }] : []),
     ...(answer ? [{ label: "Answer", value: `“${answer.choice}”, given by ${answer.by}` }] : []),

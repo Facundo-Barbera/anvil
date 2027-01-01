@@ -124,11 +124,14 @@ function settled(view: View, graph: Size, room: Size, boxes: Map<string, Box>): 
   return { ...view, scale, x: along(view.x, "width", box?.x), y: along(view.y, "height", box?.y) };
 }
 
-const centred = (box: Box, room: Size): View => ({
-  scale: 1,
-  x: room.width / 2 - (box.x + box.width / 2),
-  y: room.height / 2 - (box.y + box.height / 2),
-});
+// The first nodes at their full size: in the middle of the height, or from the top when they are higher than the window.
+function opening(boxes: Map<string, Box>, narrow: boolean, room: Size): View {
+  if (narrow) return { x: 0, y: 0, scale: 1 };
+  const left = Math.min(...[...boxes.values()].map(({ x }) => x));
+  const first = [...boxes.values()].filter(({ x }) => x === left);
+  const [top, bottom] = [Math.min(...first.map(({ y }) => y)), Math.max(...first.map(({ y, height }) => y + height))];
+  return { x: 0, y: Math.max(EDGE - top, (room.height - top - bottom) / 2), scale: 1 };
+}
 
 const nearer = (view: View, by: number, at: Point, graph: Size, room: Size): View => {
   const scale = between(wholeOf(graph, room), view.scale * by, CLOSEST);
@@ -170,10 +173,9 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
   const stop = [held, chosen].find((id) => id && boxes.has(id)) ?? nodes[0]?.id;
 
   const settle = (view: View) => settled(view, graph, size, boxes);
-  // Until somebody moves it, it shows everything, or what matters now if everything would be too small to read.
+  // Until somebody moves it, it shows everything, or where it begins if everything would be too small to read.
   const whole = wholeOf(graph, size);
-  const start = boxes.get(chosen ?? "") ?? [...boxes.values()][0];
-  const view = settle(moved ?? (whole < READABLE && start ? centred(start, size) : { x: 0, y: 0, scale: whole }));
+  const view = settle(moved ?? (whole < READABLE ? opening(boxes, narrow !== null, size) : { x: 0, y: 0, scale: whole }));
   const hidden = graph.width * view.scale > size.width + 1 || graph.height * view.scale > size.height + 1;
 
   // Several moves can come before the next picture, so each one starts from the last.
