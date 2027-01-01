@@ -1,0 +1,39 @@
+name: Machine costs
+
+# Only reads numbers, to choose the disk of a machine and to see what the cleanup does. It goes away with the last commit
+# of that work.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    env:
+      PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+      PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+      PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PGDATABASE: postgres
+      PGSSLMODE: require
+    steps:
+      - name: The last figures of every machine
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+          create temp view used as
+          select m.runs_on, t.is_test or t.is_rehearsal as test, m.created_at, m.ran_seconds, (m.vitals #>> '{disk,totalMb}')::int as disk_total,
+            (m.vitals #>> '{disk,totalMb}')::int - (m.vitals #>> '{disk,freeMb}')::int as disk,
+            (m.vitals #>> '{memory,totalMb}')::int - (m.vitals #>> '{memory,freeMb}')::int as memory,
+            coalesce((m.vitals ->> 'oomKills')::int, 0) as kills
+          from public.machines m join public.threads t on t.id = m.thread_id where m.vitals is not null;
+          select runs_on, test, disk_total, count(*), min(created_at), max(created_at),
+            percentile_cont(array[0.5, 0.95, 0.99, 1]) within group (order by disk) as disk_mb,
+            percentile_cont(array[0.5, 0.95, 0.99, 1]) within group (order by memory) as memory_mb,
+            count(*) filter (where kills > 0) as with_kills
+          from used group by 1, 2, 3 order by 1, 2, 3;
+          select runs_on, test, width_bucket(disk, 0, 24576, 24) - 1 as gib, count(*) from used group by 1, 2, 3 order by 1, 2, 3;
+          select runs_on, test, disk, memory, round(ran_seconds / 60) as minutes, created_at from used order by disk desc limit 12;
+          SQL
