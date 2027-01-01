@@ -47,7 +47,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 - What each step waits for is its `after`. A plan without it uses the arrows of its dependency graph, if every step is one of its parts, and otherwise the steps go one after the other (`streams.ts`). Steps that do not wait for each other run at the same time. A step at the end that changes nothing is part of the last check.
 - Each step gets its part of the plan, the sections of `details` that name it or no step, the note of the approval, and the `AGENTS.md` or `CLAUDE.md` of the repository. Steps run on the model chosen for the work with the approval, else on the one that wrote the plan, and on Sonnet if they are `simple` or change nothing. The last check runs on Sonnet.
 - The input `models` of the recipe has the model, effort and fast mode of each step that has a thread, as `job/name`. The script gives them to its threads. "Approve, run as a flow" first shows the flow, from the same `prepareFlow` that stores and starts it (`run.ts`): its graph, the model of each step, and the name and version of the recipe. A model that is changed there is written into the `models` of the version that is stored.
-- The commits are merged on top of the newest default branch, checked by CI, and pushed there if the project allows it. Otherwise a pull request is opened. If CI fails or the branch moved meanwhile, another round starts from the newest one.
+- The commits are merged on top of the newest default branch, checked by CI, and pushed there if the project allows it. Otherwise a pull request is opened. If CI fails, another round starts from the newest one. If the branch moved meanwhile, the landing [brings both together](#when-the-branch-moved), without another round.
 - Only a step with `owner_decides` asks the owner something.
 - The input `plan` of the recipe has the thread and version of the plan, and is how its page finds the runs. A recipe that was already made from that version is started as it is, so an edit stays. A newer version of the plan is a newer version of the recipe.
 
@@ -114,7 +114,7 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 
 | Event | `match` | When it has happened |
 | --- | --- | --- |
-| `github.checks` | `sha` or `branch` | Every check of the commit ended, and at least one passed or failed |
+| `github.checks` | `sha` or `branch`, and `pull` and `known` | Every check of the commit ended, and at least one passed or failed. With `pull`, the number of a pull request at `sha`, it happens once GitHub no longer holds that one back, or a check failed. With `known: "true"` too, once GitHub knows that it is at `sha` |
 | `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. With `contained: "true"`, a run of a newer commit that contains `sha` counts if `sha` got none of its own, as in a release that takes the newest commit |
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
@@ -249,14 +249,16 @@ There is no limit on rounds. Each has its number in the records of the run, next
 | --- | --- |
 | `<step>-combine-<round>` | The merge, or that it conflicts |
 | `<step>-recheck-<round>` | The machine that checks it |
+| `<step>-noticed-<round>` | The wait until GitHub knows what was put on the branch of a pull request |
+| `<step>-required-<round>` | The wait for the checks that GitHub requires of a pull request |
 | `<step>-resolve-<round>` | The thread |
 
-No server waits for them: the run goes on when the machine or the thread ends, as with any other step. `relaunch_step` starts the landing again without these records. The branches are deleted when it ends.
+No server waits for them: the run goes on when the machine, the thread or the checks end, as with any other step. `relaunch_step` starts the landing again without these records. The branches are deleted when it landed. If it did not, those with the work of a thread stay.
 
 This is in `packages/recipes/src/land.ts`. The server runs it for what a step does, whatever its name is and whatever helpers its version was saved with, so it also works for stored versions and for a step that a bot wrote itself:
 
 - every `forward-branch`, as in `pushMain`, `anvil/land`, `mergeQueue` and the flows of plans
-- every `merge-pull-request`, as in `mergePr`. GitHub merges the pull request itself, right after anvil saw that its base is still where it was checked. One that a thread had to solve lands as the commit of the thread, which closes it as merged
+- every `merge-pull-request`, as in `mergePr`. GitHub merges the pull request itself, right after anvil saw that its base is still where it was checked. If a thread had to solve it, the branch of the pull request is forwarded to the commit that was checked, and GitHub merges it there, so this also works where the base only takes pull requests. If GitHub requires checks of that commit first, the run waits for them, and a thread fixes what fails. If it asks for anything else, such as a review, the run fails and says so. `anvil-land/<commit>-pull` keeps what was put there, so a relaunch goes on from it without another thread. Only if anvil cannot write the branch, such as one in a fork, the base is forwarded to the commit itself, which closes the pull request as merged
 - `merge-into-branch` in `anvil/merge`, and in any step if it is for the default branch
 
 So `refused` no longer says that the branch moved or that it conflicts there, and a landing that GitHub refuses for another reason still fails the run. The outputs name the commit that landed. A version with older helpers can still name the commit it was given, which the branch contains.

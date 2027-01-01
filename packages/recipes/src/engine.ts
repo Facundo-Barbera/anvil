@@ -120,7 +120,11 @@ export async function advance(
           const record = stored.get(`${asked.job}/${name}`);
           if (record?.state === "failed") return { failed: record.error ?? `${asked.job}/${name} has no result` };
           const known = resultOf(part);
-          if (!known) await keep("thread" in start ? host.startThread(part, start.thread) : host.startMachine(part, start.machine));
+          if (!known) {
+            if ("thread" in start) await keep(host.startThread(part, start.thread));
+            else if ("machine" in start) await keep(host.startMachine(part, start.machine));
+            else await keep(host.addWait(part, start.wait));
+          }
           return known === HELD ? null : known;
         },
       });

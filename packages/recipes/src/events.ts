@@ -134,6 +134,17 @@ async function ofNewer(github: GitHub, runs: string, name: string, sha: string) 
   return failed && !open ? ofRun(github, name, failed) : null;
 }
 
+const pullRequest = z.object({ state: z.string(), mergeable_state: z.string(), head: z.object({ sha: z.string(), ref: z.string() }) });
+
+// Whether GitHub holds it back at that commit. It takes a moment until it knows about a new one. open also means that there
+// is nothing to wait for: it was closed, or somebody else moved it.
+async function stateOfPull(github: GitHub, number: number, commit: string): Promise<"blocked" | "unknown" | "open"> {
+  const { state, mergeable_state: mergeable, head } = pullRequest.parse(await github.pullRequest(number));
+  if (state !== "open") return "open";
+  if (head.sha !== commit) return (await headOf(github, head.ref)) === commit ? "unknown" : "open";
+  return mergeable === "unknown" || mergeable === "blocked" ? mergeable : "open";
+}
+
 const text = z.string().trim().min(1);
 const shaOrBranch = { error: "needs sha or branch" };
 
@@ -144,13 +155,19 @@ const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, mat
 });
 
 export const events: Record<string, ReturnType<typeof event>> = {
-  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch }) => {
+  // With pull, the number of a pull request at sha, only the checks that GitHub requires to merge it have to pass. With known: "true" too,
+  // GitHub only has to know that the pull request is at sha.
+  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch, pull, known }) => {
     const commit = sha ?? (await headOf(github, branch!));
     const runs = await pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs");
+    const state = pull ? await stateOfPull(github, Number(pull), commit) : "blocked";
+    if (state === "unknown") return null;
+    const checks = runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" }));
+    if (state === "open" || (pull && known)) return verdictOf(github, commit, checks.filter(passes));
     if (runs.some(({ status }) => status !== "completed")) return null;
     // A check that was skipped says nothing, and others can still be on their way.
     if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
-    return verdictOf(github, commit, runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" })));
+    return verdictOf(github, commit, checks);
   }),
 
   // workflow is its name, or the name of its file. With contained: "true", a run of a newer commit counts too.

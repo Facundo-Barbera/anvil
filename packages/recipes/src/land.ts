@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RepositoryChange, RepositoryChanged } from "@anvil/protocol";
 import type { Result } from "./engine.js";
-import type { MachineCode, Outputs, ThreadOptions } from "./shape.js";
+import type { MachineCode, Outputs, ThreadOptions, WaitOptions } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
 // What a landing leaves in the records of its run next to its step, so that each pass goes on where the last one ended.
@@ -12,13 +12,15 @@ type Parts = {
   // What was stored under that name, or what make returns, which is then stored.
   keep(name: string, make: () => Promise<Outputs>): Promise<Outputs>;
   // Null while it works.
-  run(name: string, start: { thread: ThreadOptions } | { machine: MachineCode }): Promise<Result | { failed: string } | null>;
+  run(name: string, start: { thread: ThreadOptions } | { machine: MachineCode } | { wait: WaitOptions }): Promise<Result | { failed: string } | null>;
 };
 
 type Landing = Extract<RepositoryChange, { kind: "forward-branch" | "merge-into-branch" | "merge-pull-request" }>;
 
 // A commit brought together with the newest head of the branch.
 type Combined = {
+  // What was brought together with it: the commit that lands, or what an earlier round made of it.
+  candidate: string;
   // Where the branch was.
   head: string;
   // The branch that holds commit until it landed.
@@ -30,16 +32,30 @@ type Combined = {
   summary: string;
 };
 
-const PART = /^-(also-\d+-)?(combine|recheck|resolve)-\d+$/;
+const PART = /^-(also-\d+-)?(combine|recheck|noticed|required|resolve)-\d+$/;
 // If a record is a part of the landing of that step. Both are job/name.
 export const isPartOf = (step: string, record: string) => record.startsWith(step) && PART.test(record.slice(step.length));
 
 const hasMoved = ({ refused }: RepositoryChanged) => /not a fast forward|base branch was modified/i.test(refused ?? "");
+// What GitHub says until it has noticed a new head, and then until the checks it requires of that one passed.
+const WAITS: [part: string, says: RegExp, match: Record<string, string>][] = [
+  ["noticed", /head branch was modified|not mergeable/i, { known: "true" }],
+  ["required", /status check|workflow/i, {}],
+];
 
 const short = (commit: string) => commit.slice(0, 12);
 const holderOf = (...commits: string[]) => `anvil-land/${commits.map(short).join("-")}`;
 
-const pull = z.object({ state: z.string(), draft: z.boolean().nullish(), head: z.object({ sha: z.string() }), base: z.object({ ref: z.string() }) });
+const repository = z.object({ full_name: z.string() });
+const pull = z.object({
+  state: z.string(),
+  merged: z.boolean(),
+  draft: z.boolean().nullish(),
+  // Without a repository if its fork was deleted.
+  head: z.object({ sha: z.string(), ref: z.string(), repo: repository.nullable() }),
+  base: z.object({ ref: z.string(), repo: repository }),
+});
+const refs = z.array(z.object({ ref: z.string(), object: z.object({ sha: z.string() }) }));
 const ref = z.object({ object: z.object({ sha: z.string() }) });
 const comparison = z.object({ status: z.string() });
 const tree = z.object({ tree: z.array(z.object({ path: z.string(), sha: z.string() })) });
@@ -91,38 +107,53 @@ const prompt = (branch: string, commit: string, why: string) =>
 // for the recipes that were saved with older ones, whatever they call their step. When the branch moved, the commit is
 // merged with its newest head away from the branch, the result is checked on a machine, and the branch is forwarded to
 // exactly that. This only works while the branch did not move again, and else it starts over. A thread solves conflicts
-// and what fails together, and its commit lands the same way. Returns null while a machine or a thread works.
+// and what fails together, and its commit lands the same way. A pull request is always merged by GitHub, if anvil can write
+// its branch. Returns null while a machine, a thread or a required check works.
 export async function land(github: GitHub, change: Landing, parts: Parts): Promise<RepositoryChanged | null> {
   const { kind, commit } = change;
-  let branch: string;
-  if (kind === "merge-pull-request") {
-    const { state, draft, head, base } = pull.parse(await github.pullRequest(change.number));
-    // GitHub says why not, or that it was merged before.
-    if (state !== "open" || draft || head.sha !== commit) return github.change(change);
-    branch = base.ref;
-  } else branch = change.branch;
+  const request = kind === "merge-pull-request" ? pull.parse(await github.pullRequest(change.number)) : null;
+  const branch = kind === "merge-pull-request" ? request!.base.ref : change.branch;
 
   const headOf = async () => ref.parse(await github.read(`git/ref/heads/${branch}`)).object.sha;
   const compare = async (head: string, other: string) => comparison.parse(await github.read(`compare/${head}...${other}?per_page=1`)).status;
+  const contains = async (head: string, other: string) => ["identical", "behind"].includes(await compare(head, other));
   const moved: RepositoryChanged = { commit: null, pullRequestUrl: null, refused: "Update is not a fast forward" };
 
-  const used = new Set<string>();
-  const clean = async () => {
-    for (const name of used) await github.change({ kind: "delete-branch", branch: name });
+  // Holds what a landing put on the branch of the pull request. A relaunch has no records, and knows it by this.
+  const marker = `${holderOf(commit)}-pull`;
+  const isOurs = async (head: string) => {
+    const found = refs.parse(await github.read(`git/matching-refs/heads/${marker}`)).find((other) => other.ref === `refs/heads/${marker}`);
+    return Boolean(found && (await contains(found.object.sha, head)) && (await contains(head, commit)));
   };
-  const stop = async (why: string): Promise<never> => {
-    await clean();
-    throw new Error(why);
-  };
+  const isNew = !parts.has(`${parts.step}-combine-1`) && !parts.has(`${parts.step}-resolve-1`);
 
   let candidate = commit;
+  if (request) {
+    const { state, merged, draft, head } = request;
+    // A landing that stopped before it was stored can have merged it at another head.
+    const goesOn = head.sha === commit ? state === "open" : merged ? await contains(await headOf(), commit) : state === "open" && (await isOurs(head.sha));
+    // GitHub says why not, or that it was merged before.
+    if (draft || !goesOn) return github.change(change);
+    if (isNew && !merged) candidate = head.sha;
+  }
+
+  const scratch = new Set<string>();
+  // They have the work of threads, which only is somewhere else once it landed.
+  const work = new Set<string>(request ? [marker] : []);
+  const clean = async (landed: boolean) => {
+    for (const name of landed ? [...scratch, ...work] : scratch) await github.change({ kind: "delete-branch", branch: name });
+  };
+  const stop = async (why: string): Promise<never> => {
+    await clean(false);
+    throw new Error(why);
+  };
 
   // Brings it together with the branch, without touching the branch.
   async function combine(): Promise<Combined> {
     const head = await headOf();
     const holder = holderOf(head, candidate);
     const status = await compare(head, candidate);
-    if (status === "identical" || status === "behind") return { head, holder, commit: head, commands: [], summary: `${branch} already has it` };
+    if (status === "identical" || status === "behind") return { candidate, head, holder, commit: head, commands: [], summary: `${branch} already has it` };
     // It has all of the branch, so a merge changes no file.
     const isCurrent = status === "ahead";
     const merges = !isCurrent || kind === "merge-into-branch";
@@ -130,38 +161,69 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     await github.change({ kind: "delete-branch", branch: holder });
     await github.change({ kind: "create-branch", branch: holder, commit: merges ? head : candidate });
     const merged = merges ? await github.change({ kind: "merge-into-branch", branch: holder, commit: candidate }) : null;
-    if (merged?.refused) return { head, holder, commit: null, commands: null, summary: `${branch} moved and conflicts with this work` };
+    if (merged?.refused) return { candidate, head, holder, commit: null, commands: null, summary: `${branch} moved and conflicts with this work` };
     const combined = merged?.commit ?? candidate;
     const at = `${short(combined)}, on top of ${short(head)}`;
-    if (isCurrent && candidate === commit) return { head, holder, commit: combined, commands: [], summary: `Merged as ${at}` };
+    if (isCurrent && candidate === commit) return { candidate, head, holder, commit: combined, commands: [], summary: `Merged as ${at}` };
     const commands = await checksOf(github, combined, holder);
     // If the project names none, the thread that made it ran what there is.
-    return { head, holder, commit: combined, commands: commands ?? (isCurrent ? [] : null), summary: `${branch} moved. Brought together as ${at}` };
+    return { candidate, head, holder, commit: combined, commands: commands ?? (isCurrent ? [] : null), summary: `${branch} moved. Brought together as ${at}` };
   }
 
-  // Only works while the branch is at head, which combined was made from.
-  async function forward(head: string, combined: string) {
-    // GitHub closes a pull request as merged when its commits arrive another way, as with what a thread made of them.
-    if (kind !== "merge-pull-request" || candidate !== commit) return github.change({ kind: "forward-branch", branch, commit: combined });
-    return (await headOf()) === head ? github.change(change) : moved;
+  // Puts what was checked on the branch of the pull request. False if GitHub does not let anvil write it.
+  async function moveHead({ head, base }: NonNullable<typeof request>, checked: string) {
+    if (head.repo?.full_name !== base.repo.full_name) return false;
+    const marked = await github.change({ kind: "forward-branch", branch: marker, commit: checked });
+    if (marked.refused) {
+      await github.change({ kind: "delete-branch", branch: marker });
+      await github.change({ kind: "create-branch", branch: marker, commit: checked });
+    }
+    if ((await github.change({ kind: "forward-branch", branch: head.ref, commit: checked })).refused) return false;
+    head.sha = checked;
+    return true;
+  }
+
+  // Only works while the branch is at head, which checked was made from. Null while GitHub waits for its own checks.
+  async function finish(head: string, checked: string, named: (part: string) => string): Promise<RepositoryChanged | { broken: string } | null> {
+    const forward = () => github.change({ kind: "forward-branch", branch, commit: checked });
+    if (kind !== "merge-pull-request" || !request) return forward();
+    if ((await headOf()) !== head) return moved;
+    // What only needed a merge is merged by GitHub, which makes the same files. What a thread made has to get there first.
+    const isThere = request.head.sha === candidate || request.head.sha === checked;
+    // GitHub closes it as merged when its commits arrive another way.
+    if (!isThere && !(await moveHead(request, checked))) return forward();
+    const { sha } = request.head;
+    const landed = await github.change({ ...change, commit: sha });
+    const wait = WAITS.find(([, says]) => says.test(landed.refused ?? ""));
+    if (sha === commit || hasMoved(landed) || !wait) return landed;
+    const [part, , match] = wait;
+    const waited = await parts.run(named(part), { wait: { event: "github.checks", match: { sha, pull: String(change.number), ...match } } });
+    if (!waited) return null;
+    if ("failed" in waited) return stop(waited.failed);
+    return waited.outputs.passed === false ? { broken: String(waited.outputs.feedback ?? waited.outputs.summary) } : landed;
   }
 
   // Most of the time the branch did not move.
   async function direct() {
     if (kind === "forward-branch") return github.change(change);
-    return kind === "merge-pull-request" && (await compare(await headOf(), commit)) === "ahead" ? github.change(change) : moved;
+    return request?.head.sha === commit && (await compare(await headOf(), commit)) === "ahead" ? github.change(change) : moved;
   }
 
   for (let round = 1; ; round++) {
     const named = (part: string, of = round) => `${parts.step}-${part}-${of}`;
     const wasAsked = parts.has(named("resolve"));
-    if (round === 1 && !wasAsked && !parts.has(named("combine"))) {
+    if (round === 1 && isNew) {
       const landed = await direct();
       if (!hasMoved(landed)) return landed;
     }
     // A round of a run from before there were rechecks only has its thread.
     const combined = !wasAsked || parts.has(named("combine")) ? ((await parts.keep(named("combine"), combine)) as Combined) : null;
-    if (combined) used.add(combined.holder);
+    if (combined) {
+      scratch.add(combined.holder);
+      candidate = combined.candidate;
+    }
+    // Once it is on the branch of the pull request, whatever comes next has to contain it.
+    if (combined?.commit && request?.head.sha === combined.commit) candidate = combined.commit;
 
     let why = "";
     if (combined && !wasAsked) {
@@ -173,19 +235,25 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
       else {
         const checked = commands.length ? await parts.run(named("recheck"), { machine: { runsOn: "ec2-small", setup: [], commands, artifacts: [] } }) : "passed";
         if (!checked) return null;
-        if (checked === "passed" || !("failed" in checked)) {
-          const landed: RepositoryChanged = together === head ? { ...moved, commit: head, refused: null } : await forward(head, together);
-          if (hasMoved(landed)) continue;
-          await clean();
-          return landed;
+        if (checked !== "passed" && "failed" in checked) {
+          const failed = whyNot(checked.failed) ?? (await stop(checked.failed));
+          why = `They merge without a conflict, but the result does not pass the checks:\n\n${failed}`;
+        } else {
+          const landed = together === head ? { ...moved, commit: head, refused: null } : await finish(head, together, named);
+          if (!landed) return null;
+          if (request?.head.sha === together) candidate = together;
+          if (!("broken" in landed)) {
+            if (hasMoved(landed)) continue;
+            await clean(!landed.refused);
+            return landed;
+          }
+          why = `They merge without a conflict, but the result does not pass the checks of the pull request:\n\n${landed.broken}`;
         }
-        const failed = whyNot(checked.failed) ?? (await stop(checked.failed));
-        why = `They merge without a conflict, but the result does not pass the checks:\n\n${failed}`;
       }
       // Keeps the commit in the clone of the thread, whatever happens to the branch it came from.
       await github.change({ kind: "create-branch", branch: holderOf(candidate), commit: candidate });
     }
-    used.add(holderOf(candidate));
+    scratch.add(holderOf(candidate));
 
     const thread = { title: `Bring it together with ${branch}`, access: "write" as const, prompt: prompt(branch, candidate, why) };
     const resolved = await parts.run(named("resolve"), { thread });
@@ -195,7 +263,7 @@ export async function land(github: GitHub, change: Landing, parts: Parts): Promi
     if (delivery.status !== "published" || !delivery.branch || !delivery.commit) {
       return stop(`Thread ${resolved.thread_id} pushed nothing: ${delivery.message ?? resolved.response ?? "it made no commit"}`);
     }
-    used.add(delivery.branch);
+    work.add(delivery.branch);
     candidate = delivery.commit;
   }
 }
