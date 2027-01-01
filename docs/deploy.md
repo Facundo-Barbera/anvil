@@ -118,6 +118,16 @@ The first release that keeps threads in the browser also measures the website it
 
 The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the same secret as `Release`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
 
+## Load
+
+`Load` (`.github/workflows/load.yml`), by hand, uses anvil as the [e2e user](e2e.md) with as much at once as on its worst minute of 2027-01-01: 10 machines that wait, 5 that work and write, 3 open pages that also load lists and a thread, a bot that asks `status`, and 3 flows, for 2 minutes. `scripts/load.mjs` asks what a worker and a page ask, at their pace, so it starts no machine and costs nothing. It fails if anything did not answer or if a p95 is over its limit in `MOST`, and deletes the threads, runs, recipe and bot that it made.
+
+### When the database does not answer
+
+Its server is the smallest of Supabase: 455 MB of memory, and a disk that does 250 operations per second for long. Most of the cache of Postgres is in swap, so Postgres counts a read as a hit although it came from that disk. Look there and not at locks first: `https://<project>.supabase.co/customer/v1/privileged/metrics`, with the user `service_role` and the secret key, has `node_disk_*`, `node_vmstat_pswpin` and `node_pressure_*`. They change once a minute. A migration makes PostgREST read the whole schema again, which took 20 s on 2027-01-01, so none goes out while the database is slow.
+
+A bot hears of it without anybody asking. See [infra](../infra/README.md#when-the-database-does-not-answer).
+
 ## Bot tokens
 
 A bot that administers a project can issue a token for it over MCP, with `issue_bot_token`, and needs neither this workflow nor AWS. One that administers anvil itself can also do it for a bot that already has access to the project. See the [README](../README.md#bot-tokens). The workflow is for the token that reaches every project, or when no bot can issue one yet.

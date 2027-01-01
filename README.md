@@ -135,6 +135,8 @@ anvil tells a bot about its own threads with a webhook, such as a Grok Bot routi
 
 Every body has a top-level `wake`. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, and for `recipe.finished` and `thread.finished` when the run or thread has `follow` true, which the bodies show as `recipe_run.follow` and `thread.follow`. It is also true for `thread.finished` with `thread.result` "not_achieved", unless the thread is a step of a run. It is false for everything else. It only says whether the bot has to wake up: every event is sent either way. See [docs/recipes.md](docs/recipes.md#who-hears-the-end-of-a-run).
 
+When the database of anvil fails or is slow, the endpoint with the name `delta` of the admin also gets `anvil.unwell`, and `anvil.recovered` when it is over, with `incident` in place of `thread`. See [infra](infra/README.md#when-the-database-does-not-answer).
+
 `threads.follow` is true for what a bot starts or writes as a plan, unless it sends `follow` false in `create_thread`, `approve` or `reply`. It is false for the steps of a run and for a plan that was handed to a flow, whose run reports the end. A thread that ends without doing what it was asked says so with the output `not_achieved`, and `result` in `status` and in the webhook is then "not_achieved", as it is when its commits could not be pushed.
 
 `skill/README.md` explains how to install the skill in a bot.
