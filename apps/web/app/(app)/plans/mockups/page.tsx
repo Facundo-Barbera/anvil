@@ -11,13 +11,13 @@ import { looks } from "./looks";
 export const metadata: Metadata = { title: "Mockups - anvil" };
 
 const comparison = [
-  { question: "Where is it", rounds: "Last column, marked", timeline: "At the line on the right", chapters: "First card, open" },
-  { question: "What ran in parallel", rounds: "A bar beside the rows, with the word", timeline: "Bars that overlap, the clearest of the three", chapters: "Side by side in one box" },
-  { question: "What went back, and why", rounds: "At the head of each round", timeline: "Only the sign, the reason after a press", chapters: "A full sentence for each round, the clearest" },
-  { question: "The same stage in each round", rounds: "One row, the clearest of the three", timeline: "One row, short stages are slivers", chapters: "Each round has to be opened" },
-  { question: "Where the time went", rounds: "As numbers", timeline: "Seen at once", chapters: "As numbers" },
-  { question: "On a phone", rounds: "Scrolls sideways, opens at the last round", timeline: "Scrolls sideways, the weakest", chapters: "Fits, the best of the three" },
-  { question: "With 20 rounds", rounds: "Wider, never higher", timeline: "Same size, bars get thin", chapters: "One more card for each" },
+  { question: "Where is it", graph: "At the last badge of a stack", loop: "The round that is open", rounds: "Last column, marked", timeline: "At the line on the right", chapters: "First card, open" },
+  { question: "What ran in parallel", graph: "Side by side, the clearest with Loop", loop: "Side by side", rounds: "A bar beside the rows, with the word", timeline: "Bars that overlap, the clearest of the three", chapters: "Side by side in one box" },
+  { question: "What went back, and why", graph: "A list below, and a press marks both ends", loop: "On the edge of the frame, one at a time", rounds: "At the head of each round", timeline: "Only the sign, the reason after a press", chapters: "A full sentence for each round, the clearest" },
+  { question: "The same stage in each round", graph: "A badge for each round, one below the other", loop: "The frame turns to another round", rounds: "One row, the clearest of the three", timeline: "One row, short stages are slivers", chapters: "Each round has to be opened" },
+  { question: "Where the time went", graph: "After a press", loop: "After a press", rounds: "As numbers", timeline: "Seen at once", chapters: "As numbers" },
+  { question: "On a phone", graph: "Fits, from top to bottom", loop: "Fits, from top to bottom", rounds: "Scrolls sideways, opens at the last round", timeline: "Scrolls sideways, the weakest", chapters: "Fits, the best of the three" },
+  { question: "With 20 rounds", graph: "Same size, the earlier ones are counted", loop: "Same size, more numbers on the frame", rounds: "Wider, never higher", timeline: "Same size, bars get thin", chapters: "One more card for each" },
 ];
 
 const borrowed = [
@@ -30,13 +30,13 @@ const borrowed = [
   { from: "T3 Code", href: "https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/thread-sidebar.md", what: "A folded group shows the state that is most urgent inside it." },
 ];
 
-// Three ways to read a long flow, to choose one. Nothing leads here, and all of it goes away after the choice.
+// Ways to read a long flow, to choose one. Only the list of plans leads here, and all of it goes away after the choice.
 export default async function Mockups() {
   await requireAccess("passkey");
   return (
     <>
       <PageHeader
-        title="Three ways to read a long flow"
+        title="Ways to read a long flow"
         back={
           <Link href="/plans" className="target inline-flex items-center gap-2 text-sm">
             <ArrowLeft aria-hidden className="size-4" />
@@ -45,7 +45,7 @@ export default async function Mockups() {
         }
       />
       <p className="max-w-[72ch]">
-        Each one shows the same real flows, and starts with the same four answers: where it is, what failed or waits, what went back and what ran in
+        Graph and Loop are new, and no line of theirs goes back. The other three were turned down and stay to compare. Each one shows the same real flows, with the same four answers: where it is, what failed or waits, what went back and what ran in
         parallel. Small steps around a check are part of it, so 26 steps are 20 stages in 9 rows.
       </p>
       <ul className="grid gap-4 xl:grid-cols-3">
@@ -70,21 +70,24 @@ export default async function Mockups() {
           </li>
         ))}
       </ul>
-      <Notice kind="info" title="Recommended: Rounds, with Chapters in its place on a phone">
+      <Notice kind="info" title="Recommended: Graph">
         <p>
-          A long flow is the same few stages again and again, so a table of stages and rounds stays small while the graph grows. It is the only one
-          where a stage is compared across rounds without opening anything. Timeline answers another question, where the time went, and can come later as a second tab.
+          A long flow is the same few stages again and again, so each one is drawn once and its rounds are badges on it. The graph keeps its shape
+          however many rounds there are, and all of it is seen at once. Loop is calmer, but shows one round at a time. What both take from others is
+          in <Link href="/plans/mockups/graph-references">How others show loops</Link>.
         </p>
       </Notice>
       <section className="grid gap-3 *:min-w-0">
         <h2>Compared</h2>
         <DataTable
-          label="The three mockups compared"
+          label="The mockups compared"
           stacked
           rows={comparison}
           rowKey={({ question }) => question}
           columns={[
             { header: "Question", onSmall: "title", cell: ({ question }) => <span className="font-medium">{question}</span> },
+            { header: "Graph", onSmall: "row", cell: ({ graph }) => graph },
+            { header: "Loop", onSmall: "row", cell: ({ loop }) => loop },
             { header: "Rounds", onSmall: "row", cell: ({ rounds }) => rounds },
             { header: "Timeline", onSmall: "row", cell: ({ timeline }) => timeline },
             { header: "Chapters", onSmall: "row", cell: ({ chapters }) => chapters },
@@ -103,7 +106,7 @@ export default async function Mockups() {
         </ul>
       </section>
       <p className="max-w-[72ch] text-sm text-muted-foreground">
-        To see a flow of yours, add its id to the address of a mockup: <code className="wrap-anywhere">/plans/mockups/rounds?run=run_…</code>
+        To see a flow of yours, add its id to the address of a mockup: <code className="wrap-anywhere">/plans/mockups/graph?run=run_…</code>
       </p>
     </>
   );

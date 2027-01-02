@@ -1,4 +1,6 @@
 export const looks = {
+  graph: { title: "Graph", words: "The graph with small nodes, each stage once as a stack of its rounds" },
+  loop: { title: "Loop", words: "The graph with what repeats in a frame, one round at a time" },
   rounds: { title: "Rounds", words: "A row for each stage, a column for each round" },
   timeline: { title: "Timeline", words: "A row for each stage, on one axis of time" },
   chapters: { title: "Chapters", words: "The last round open, and a line for each one before it" },

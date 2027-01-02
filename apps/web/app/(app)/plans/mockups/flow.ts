@@ -20,6 +20,8 @@ export type Reading = {
   from: number;
   now: number;
   stages: Stage[];
+  // Which stage comes right after which.
+  links: (readonly [Stage, Stage])[];
   rounds: Round[];
   groups: Group[];
   rows: { base: string; label: string; lead: FlowStep; beside: string[] }[];
@@ -124,7 +126,7 @@ function groupsOf(stages: Stage[], links: (readonly [Stage, Stage])[]) {
   return [...found.values()];
 }
 
-// Everything that the three looks say, so that they only differ in how they show it.
+// Everything that the looks say, so that they only differ in how they show it.
 export function read(flow: Flow, now: number): Reading {
   const { stages, links } = stagesOf(flow);
   const groups = groupsOf(stages, links);
@@ -147,7 +149,7 @@ export function read(flow: Flow, now: number): Reading {
     })),
   }));
   const urgent = stages.filter(({ lead }) => URGENT.includes(lead.state));
-  return { flow, open, from: Date.parse(flow.createdAt), now: open ? now : Date.parse(flow.updatedAt), stages, rounds, groups, rows, current: urgent };
+  return { flow, open, from: Date.parse(flow.createdAt), now: open ? now : Date.parse(flow.updatedAt), stages, links, rounds, groups, rows, current: urgent };
 }
 
 // What a step said, without the marks of Markdown and without the word that its icon already says.

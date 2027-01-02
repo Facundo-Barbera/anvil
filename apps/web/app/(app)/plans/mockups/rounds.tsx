@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { names, reasonOf, type Reading, type Stage } from "./flow";
 import { boxOf, Kind, Mark, tookOf } from "./stage";
 
-export type LookProps = { reading: Reading; chosen: Stage | undefined; onChoose: (stage: Stage) => void };
+export type LookProps = { reading: Reading; chosen: Stage | undefined; onChoose: (stage: Stage | undefined) => void };
 
 function outcomeOf({ flow, open, rounds }: Reading, index: number) {
   const { back, end } = rounds[index]!;

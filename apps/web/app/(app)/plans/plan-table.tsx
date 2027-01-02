@@ -5,10 +5,11 @@ import type { Option } from "@anvil/ui/choice";
 import { DataTable } from "@anvil/ui/data-table";
 import { Input } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
+import { StatusBadge } from "@anvil/ui/status-badge";
 import { UndoBar } from "@anvil/ui/undo";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, FilterX, MessageSquare, Workflow } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, BookOpen, FilterX, Layers, LayoutTemplate, MessageSquare, Workflow } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useEffect, useOptimistic, useRef, useState, type ComponentProps } from "react";
+import { startTransition, useEffect, useOptimistic, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { ListedPlan, PlanList, PlanState, PlanView } from "@/lib/plans/list";
 import { shortTitle } from "@anvil/server/threads/title";
 import { runLook } from "../flows/looks";
@@ -20,6 +21,7 @@ import { useThreads } from "../thread-store";
 import { When } from "../threads/when";
 import { archive } from "./actions";
 import { ListState, stateNames } from "./list-state";
+import type { ListedMockup } from "./mockups/listed";
 
 // A search waits for the next letter.
 const SETTLE_MS = 200;
@@ -86,7 +88,23 @@ function LinkedRun({ plan }: { plan: ListedPlan }) {
   );
 }
 
-export function PlanTable({ list, view: stored }: { list: PlanList; view: PlanView }) {
+// What a mockup says in the columns of the plans. It belongs to a plan, which its row leads to as well.
+const mockupCells: Record<string, (mockup: ListedMockup) => ReactNode> = {
+  Plan: ({ href, title }) => <AppLink href={href} className="inline-flex items-center font-medium touch:min-h-11">{title}</AppLink>,
+  Project: ({ project }) => project ?? none,
+  State: ({ kind }) => <StatusBadge icon={kind === "Mockup" ? LayoutTemplate : BookOpen}>{kind}</StatusBadge>,
+  "Run or flow": ({ plan }) => (
+    <AppLink href={`/plans/${plan.id}`} title={plan.title} className="inline-flex items-start gap-1.5 touch:min-h-11 touch:items-center">
+      <Layers aria-hidden className="mt-0.5 size-4 shrink-0 touch:mt-0" />
+      <span className="line-clamp-2">
+        <span className="desk:hidden">Plan: </span>
+        {plan.title}
+      </span>
+    </AppLink>
+  ),
+};
+
+export function PlanTable({ list, mockups, view: stored }: { list: PlanList; mockups: ListedMockup[]; view: PlanView }) {
   const router = useRouter();
   const [view, setView] = useOptimistic(stored);
   // Plans that were just archived or brought back, until the list says so itself.
@@ -272,16 +290,18 @@ export function PlanTable({ list, view: stored }: { list: PlanList; view: PlanVi
           </Button>
         )}
       </div>
-      <DataTable
+      <DataTable<ListedPlan | ListedMockup, PlanView["sort"]>
         label="Plans"
         fixed
         stacked
-        rows={plans}
-        rowKey={({ id }) => id}
+        rows={[...mockups, ...plans]}
+        rowKey={(row) => ("href" in row ? row.href : row.id)}
         sort={{ by: view.sort, down: view.order === "down", onSort: sortBy }}
         groupOf={
           stored.group === "project"
-            ? ({ project_id }) => {
+            ? (row) => {
+                if ("href" in row) return { key: "mockups", label: "Mockups" };
+                const { project_id } = row;
                 const project = list.projects.find(({ id }) => id === project_id);
                 return {
                   key: project_id ?? "none",
@@ -294,10 +314,10 @@ export function PlanTable({ list, view: stored }: { list: PlanList; view: PlanVi
               }
             : undefined
         }
-        columns={columns}
+        columns={columns.map((column) => ({ ...column, cell: (row) => ("href" in row ? (mockupCells[column.header]?.(row) ?? null) : column.cell(row)) }))}
       />
       <PageTurner page={list.page} size={stored.size} total={list.total} onTurn={change}>
-        {list.total === 0 ? "No plan matches." : `${from + 1} to ${from + list.plans.length} of ${counted(list.total)}.`}
+        {list.total === 0 ? (mockups.length ? "Only mockups match." : "No plan matches.") : `${from + 1} to ${from + list.plans.length} of ${counted(list.total)}.`}
         {stored.kept === "current" && list.archived > 0 && (
           <>
             {" "}

@@ -6,13 +6,14 @@ import Link from "next/link";
 import { listPlans, planView } from "@/lib/plans/list";
 import { requireAccess } from "@/lib/session";
 import { Revalidate } from "../revalidate";
+import { listMockups } from "./mockups/listed";
 import { PlanTable } from "./plan-table";
 import { WatchPlans } from "./watch-plans";
 
 export default async function Plans({ searchParams }: PageProps<"/plans">) {
   const { id } = await requireAccess("passkey");
   const view = planView.parse(await searchParams);
-  const list = await listPlans(id, view);
+  const [list, mockups] = await Promise.all([listPlans(id, view), listMockups(id, view)]);
 
   const newPlan = (
     <Button asChild variant="primary">
@@ -37,7 +38,7 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
           {newPlan}
         </EmptyState>
       ) : (
-        <PlanTable list={list} view={{ ...view, page: list.page }} />
+        <PlanTable list={list} mockups={mockups} view={{ ...view, page: list.page }} />
       )}
     </>
   );
