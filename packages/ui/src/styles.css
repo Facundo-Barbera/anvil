@@ -1,3 +1,4 @@
+@import "@ui-sdk/core/layer.css";
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
@@ -22,6 +23,17 @@
     @slot;
   }
 }
+/* The theme of the page, which a person can choose over the one of the system. */
+@custom-variant dark {
+  :root[data-theme="dark"] & {
+    @slot;
+  }
+  @media not (prefers-color-scheme: light) {
+    :root:not([data-theme="light"]) & {
+      @slot;
+    }
+  }
+}
 /* A phone held sideways with its keyboard open. An iPhone tells this only to the shell, whose height follows what shows. */
 @custom-variant short {
   @media (pointer: coarse) and (width < 64rem) {
@@ -44,14 +56,22 @@
 
   /* Steps between the BiXKU tokens, made from them. Controls at rest have a surface and no border. */
   --sidebar: var(--color-desktop);
-  --tint: color-mix(in srgb, var(--color-text) 6%, transparent);
-  --tint-strong: color-mix(in srgb, var(--color-text) 9%, transparent);
-  --hairline: color-mix(in srgb, var(--color-text) 11%, transparent);
+  --muted: color-mix(in srgb, var(--color-text) 6%, transparent);
+  --accent: color-mix(in srgb, var(--color-text) 9%, transparent);
+  --border: color-mix(in srgb, var(--color-text) 11%, transparent);
+  /* The other names that components of shadcn/ui use. BiXKU has no color for danger, which an icon and words say. */
+  --popover: var(--card);
+  --popover-foreground: var(--card-foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--foreground);
+  --input: var(--color-border);
   /* The lines of a graph, which cross each other, so they are not see-through. */
   --line: color-mix(in srgb, var(--color-text) 55%, var(--color-page));
   --card-hover: color-mix(in srgb, var(--color-text) 6%, var(--color-surface));
-  --raised: 0 0 0 1px var(--hairline), 0 1px 2px rgb(7 12 17 / 5%), 0 8px 24px -16px rgb(7 12 17 / 30%);
-  --floating: 0 0 0 1px var(--hairline), 0 16px 40px -12px rgb(7 12 17 / 35%);
+  --raised: 0 0 0 1px var(--border), 0 1px 2px rgb(7 12 17 / 5%), 0 8px 24px -16px rgb(7 12 17 / 30%);
+  --floating: 0 0 0 1px var(--border), 0 16px 40px -12px rgb(7 12 17 / 35%);
 
   /* The shell sets it to 0 while a keyboard covers that edge. */
   --safe-bottom: env(safe-area-inset-bottom);
@@ -78,9 +98,16 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-muted-foreground: var(--muted-foreground);
   --color-sidebar: var(--sidebar);
-  --color-tint: var(--tint);
-  --color-tint-strong: var(--tint-strong);
-  --color-hairline: var(--hairline);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
   --color-ring: var(--ring);
   --color-link: var(--link);
 
@@ -112,7 +139,7 @@
 
 @layer base {
   * {
-    @apply border-hairline;
+    @apply border-border;
   }
 
   body {

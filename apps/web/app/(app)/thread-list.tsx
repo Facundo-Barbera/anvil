@@ -1,8 +1,8 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Choice } from "@anvil/ui/choice";
-import { Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
 import { SidebarButton, SidebarFact, SidebarGroup, SidebarRow } from "@anvil/ui/sidebar";
 import { UndoBar } from "@anvil/ui/undo";
 import { AlarmClock, Archive, Check, ChevronDown, ChevronUp, ListFilter, LoaderCircle, OctagonX, Pin, Plus, Workflow, type LucideIcon } from "lucide-react";
@@ -155,10 +155,8 @@ export function ThreadList() {
         onToggle={() => setOpen(key, !shown)}
         action={
           project !== undefined && (
-            <Button asChild variant="ghost" aria-label={`New thread in ${name}`} className="touch:min-w-11">
-              <AppLink href={`/threads?project=${project}`}>
-                <Plus aria-hidden />
-              </AppLink>
+            <Button variant="ghost" aria-label={`New thread in ${name}`} className="touch:min-w-11" render={<AppLink href={`/threads?project=${project}`} />}>
+              <Plus aria-hidden />
             </Button>
           )
         }

@@ -7,7 +7,7 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   borders({
-    regex: "^(@radix-ui/|radix-ui(/|$)|@base-ui/|shadcn(/|$)|@/components/ui(/|$))",
+    regex: "^(@radix-ui/|radix-ui(/|$)|@base-ui/|shadcn(/|$)|@ui-sdk/|@/components/ui(/|$))",
     message: "Screens use the components in packages/ui.",
   }),
   globalIgnores([".next/**", "next-env.d.ts"]),

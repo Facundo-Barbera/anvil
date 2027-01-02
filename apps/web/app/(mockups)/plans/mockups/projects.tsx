@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Choice } from "@anvil/ui/choice";
 import { usePhone } from "@anvil/ui/phone";
 import { FolderGit2, Layers, Minus, Plus } from "lucide-react";
@@ -27,7 +27,7 @@ function Row({ item, deck }: { item: Item; deck: Deck }) {
       aria-current={deck.chosen === item ? "true" : undefined}
       onClick={() => deck.choose(item)}
       onFocus={() => deck.chosen && deck.choose(item)}
-      className="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-l-4 border-l-transparent px-3 py-2 text-left hover:bg-tint aria-[current]:border-l-foreground aria-[current]:bg-tint-strong"
+      className="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 border-l-4 border-l-transparent px-3 py-2 text-left hover:bg-muted aria-[current]:border-l-foreground aria-[current]:bg-accent"
     >
       <Sign item={item} className="row-span-2 self-start" />
       <span className={names("truncate phone:line-clamp-2 phone:whitespace-normal", (item.tone === "you" || item.tone === "blocked") && "font-strong", item.tone === "working" && "font-medium")}>{item.title}</span>
@@ -88,7 +88,7 @@ export function Projects({ world }: { world: World }) {
   const active = sorted.filter(({ name }) => loudIn(name) > 0);
   const still = sorted.filter(({ name }) => loudIn(name) === 0);
   const shown = picked === EVERY ? active : sorted.filter(({ name }) => name === picked);
-  const rail = "grid min-h-9 w-full gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-tint aria-pressed:bg-tint-strong aria-pressed:font-medium";
+  const rail = "grid min-h-9 w-full gap-1 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-pressed:bg-accent aria-pressed:font-medium";
   return (
     <div className={names("relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]", chosen ? "desk:grid-cols-[13rem_minmax(0,1fr)_minmax(0,28rem)]" : "desk:grid-cols-[13rem_minmax(0,1fr)]")}>
       <nav aria-label="Projects" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto border-r bg-sidebar p-2 phone:hidden">
@@ -105,7 +105,7 @@ export function Projects({ world }: { world: World }) {
           <>
             <p className="px-2 pt-4 pb-1 text-xs text-muted-foreground">Nothing to say</p>
             {still.map(({ name }) => (
-              <button key={name} type="button" aria-pressed={picked === name} onClick={() => setPicked(name)} className="flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-tint hover:text-foreground aria-pressed:bg-tint-strong aria-pressed:text-foreground">
+              <button key={name} type="button" aria-pressed={picked === name} onClick={() => setPicked(name)} className="flex min-h-7 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground">
                 <Minus aria-hidden className="size-3" /><span className="truncate">{name}</span>
               </button>
             ))}
@@ -124,7 +124,7 @@ export function Projects({ world }: { world: World }) {
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t bg-sidebar px-4 py-2 text-xs text-muted-foreground">
           <span className="touch:hidden"><kbd>Up</kbd> and <kbd>Down</kbd> move, <kbd>Enter</kbd> opens beside, <kbd>Esc</kbd> closes</span>
           <span className="desk:hidden">{tones.working.count(deck.of("working").length)}</span>
-          <Button asChild><Link href="/threads" prefetch={false}><Plus aria-hidden />New thread{picked !== EVERY && ` in ${picked}`}</Link></Button>
+          <Button variant="secondary" render={<Link href="/threads" prefetch={false} />}><Plus aria-hidden />New thread{picked !== EVERY && ` in ${picked}`}</Button>
         </footer>
       </div>
       {chosen && (

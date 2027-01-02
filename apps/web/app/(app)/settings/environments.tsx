@@ -29,7 +29,7 @@ function Environment({ project, environment }: { project: Project; environment?:
       </p>
       {state === "failed" && environment?.log && (
         <Disclosure title="End of the log">
-          <pre className="max-h-60 overflow-auto rounded-md bg-tint px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{environment.log}</pre>
+          <pre className="max-h-60 overflow-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{environment.log}</pre>
         </Disclosure>
       )}
     </Item>

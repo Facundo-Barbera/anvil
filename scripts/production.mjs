@@ -18,6 +18,7 @@ export const LOOK_MS = 10_000;
 
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** @returns {[string, string[]]} */
 const psql = (variables) => [
   "psql",
   ["-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", ...Object.entries(variables).flatMap(([key, value]) => ["-v", `${key}=${value}`])],
@@ -29,7 +30,9 @@ export const sql = (text, variables = {}) => execFileSync(...psql(variables), { 
 // click waits too, and the page goes on without it: an Undo of 10 seconds was gone before the click came.
 export const query = (text, variables = {}) =>
   new Promise((resolve, reject) => {
-    const { stdin } = execFile(...psql(variables), { encoding: "utf8" }, (error, found) => (error ? reject(error) : resolve(found.trim())));
+    const { stdin } = /** @type {import("node:child_process").ChildProcessWithoutNullStreams} */ (
+      execFile(...psql(variables), { encoding: "utf8" }, (error, found) => (error ? reject(error) : resolve(found.trim())))
+    );
     // A psql that ends early closes it, and its exit code already says so.
     stdin.on("error", () => {});
     stdin.end(text);

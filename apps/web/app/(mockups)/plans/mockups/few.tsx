@@ -18,7 +18,7 @@ export function useFew(items: Item[]) {
   return {
     shown: all ? items : items.filter((item) => item.tone !== "done" || kept.has(item)),
     more: (
-      <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-left text-xs text-muted-foreground hover:bg-tint hover:text-foreground touch:min-h-11">
+      <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground touch:min-h-11">
         <Check aria-hidden className="size-3.5 shrink-0" />
         <span className="flex-1">{all ? "Show fewer" : `${hidden} more finished`}</span>
         <ChevronDown aria-hidden className={all ? "size-3 rotate-180" : "size-3"} />

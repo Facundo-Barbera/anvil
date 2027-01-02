@@ -1,15 +1,17 @@
 "use client";
 
 import { agentNames, type ModelChoice as Chosen } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Field, Input, Textarea } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Check, ChevronDown, Code, Minus, Play, Plus, Power, PowerOff, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -56,7 +58,7 @@ function List({ field: { title, long, example, required }, value, onChange }: Co
           </div>
         );
       })}
-      <Button className="justify-self-start" onClick={() => onChange([...items, ""])}>
+      <Button variant="secondary" className="justify-self-start" onClick={() => onChange([...items, ""])}>
         <Plus aria-hidden />
         Add another
       </Button>
@@ -72,7 +74,7 @@ function Control(props: ControlProps) {
     return (
       <div className="grid justify-items-start gap-1.5 text-sm font-medium">
         <span>{title}</span>
-        <Choice label={title} options={options} value={String(value)} onChange={onChange} className="bg-tint text-foreground" />
+        <Choice label={title} options={options} value={String(value)} onChange={onChange} className="bg-muted text-foreground" />
       </div>
     );
   }
@@ -80,7 +82,7 @@ function Control(props: ControlProps) {
     return (
       <div className="grid gap-1.5 text-sm font-medium">
         <span>{title}</span>
-        <ToggleGroup type="single" aria-label={title} value={value ? "yes" : "no"} onValueChange={(next) => next && onChange(next === "yes")}>
+        <ToggleGroup aria-label={title} deselectable={false} value={[value ? "yes" : "no"]} onValueChange={([next]) => onChange(next === "yes")}>
           <ToggleGroupItem value="yes">Yes</ToggleGroupItem>
           <ToggleGroupItem value="no">No</ToggleGroupItem>
         </ToggleGroup>
@@ -167,24 +169,24 @@ function StartForm({ recipe, project, pushed, accounts }: StartFormProps) {
             value={picked?.thread ?? ANOTHER}
             onChange={pick}
             options={[...mine.map(({ thread, title }) => ({ value: thread, label: title })), { value: ANOTHER, label: "Another branch" }]}
-            className="max-w-full bg-tint text-foreground"
+            className="max-w-full bg-muted text-foreground"
           />
         </div>
       )}
       {needed.map(control)}
       <div className="grid justify-items-start gap-1.5 text-sm font-medium">
         <span>Model</span>
-        <ModelChoice value={runs} onChange={setChoice} noCredits={noCredits} offered={offeredBy(accounts, account)} anyAgent className="max-w-full bg-tint text-foreground" />
+        <ModelChoice value={runs} onChange={setChoice} noCredits={noCredits} offered={offeredBy(accounts, account)} anyAgent className="max-w-full bg-muted text-foreground" />
         <p className="font-normal text-muted-foreground">For every step whose script names no other one.</p>
       </div>
       {accounts.accounts.filter((account) => account.agent === agent).length > 1 && (
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>{agentNames[agent]} account</span>
-          <AccountChoice agent={agent} accounts={accounts.accounts} project={project.name} value={accountId} onChange={setAccount} className="max-w-full bg-tint text-foreground" />
+          <AccountChoice agent={agent} accounts={accounts.accounts} project={project.name} value={accountId} onChange={setAccount} className="max-w-full bg-muted text-foreground" />
         </div>
       )}
       {extra.length > 0 && <Disclosure title="More choices">{extra.map(control)}</Disclosure>}
-      <Button type="submit" variant="primary" className="justify-self-start">
+      <Button type="submit" className="justify-self-start">
         <Play aria-hidden />
         Start
       </Button>
@@ -232,7 +234,7 @@ function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted
       {error && <Notice kind="error" title={error} />}
       <div className="flex flex-wrap gap-2">
         <Button
-          variant={open === "start" ? "soft" : "primary"}
+          variant={open === "start" ? "secondary" : "default"}
           aria-expanded={open === "start"}
           aria-label={`${open === "start" ? "Close" : "Set up and start"}: ${recipe.title}`}
           onClick={() => onOpen(open === "start" ? null : "start")}
@@ -240,7 +242,7 @@ function RecipeCard({ recipe, project, pushed, accounts, open, onOpen, onDeleted
           <ChevronDown aria-hidden className={open === "start" ? "rotate-180" : undefined} />
           {open === "start" ? "Close" : "Set up and start"}
         </Button>
-        <Button aria-expanded={open === "script"} aria-label={`${open === "script" ? "Close the script" : "Script"}: ${recipe.title}`} onClick={() => onOpen(open === "script" ? null : "script")}>
+        <Button variant="secondary" aria-expanded={open === "script"} aria-label={`${open === "script" ? "Close the script" : "Script"}: ${recipe.title}`} onClick={() => onOpen(open === "script" ? null : "script")}>
           <Code aria-hidden />
           {open === "script" ? "Close" : "Script"}
         </Button>
@@ -316,9 +318,9 @@ export function Start() {
           onChange={setChosen}
           options={options.projects.map(({ id, name }) => ({ value: id, label: name }))}
           action={{ label: "Add project", icon: Plus, onSelect: () => setAdding(true) }}
-          className="bg-tint text-foreground"
+          className="bg-muted text-foreground"
         />
-        <Button aria-expanded={creating} onClick={() => setCreating(!creating)} className="ml-auto">
+        <Button variant="secondary" aria-expanded={creating} onClick={() => setCreating(!creating)} className="ml-auto">
           <Plus aria-hidden />
           New flow
         </Button>

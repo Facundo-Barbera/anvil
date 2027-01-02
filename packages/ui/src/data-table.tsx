@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import { cn } from "./cn";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 import { SideScroll } from "./side-scroll";
 
 const small = {
@@ -83,17 +84,10 @@ export function DataTable<Row, Key extends string = string>({
                 className={cn("py-2 align-top whitespace-nowrap", gap, numeric && right, line, fixed && "bg-background align-middle", first(index))}
               >
                 {key !== undefined && sort ? (
-                  <button
-                    type="button"
-                    onClick={() => sort.onSort(key)}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-md hover:text-foreground touch:min-h-11",
-                      sorted && "text-foreground",
-                    )}
-                  >
+                  <Button variant="ghost" size="xs" onClick={() => sort.onSort(key)} className={cn("-my-1 min-h-6 px-0 hover:not-disabled:bg-transparent touch:my-0", sorted && "text-foreground")}>
                     {header}
-                    <Arrow aria-hidden className="size-3 shrink-0" />
-                  </button>
+                    <Arrow aria-hidden />
+                  </Button>
                 ) : (
                   header
                 )}
@@ -139,19 +133,20 @@ export function DataTable<Row, Key extends string = string>({
                     >
                       {details && index === 0 ? (
                         <div className="flex items-start gap-0.5">
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             aria-expanded={open}
                             aria-controls={open ? `${id}-details` : undefined}
                             aria-label={`Details of ${details.name(row)}`}
                             onClick={() => details.onToggle(id)}
                             className={cn(
-                              "-my-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-tint hover:text-foreground touch:-my-3 touch:-ml-3 touch:size-11",
+                              "-my-1.5 aria-expanded:bg-transparent touch:-my-3 touch:-ml-3",
                               stacked && "phone:after:absolute phone:after:inset-0",
                             )}
                           >
                             <ChevronRight aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-90")} />
-                          </button>
+                          </Button>
                           <div className="min-w-0 wrap-break-word">{content}</div>
                         </div>
                       ) : (

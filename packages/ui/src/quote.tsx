@@ -3,7 +3,7 @@
 import { MessageSquarePlus, TextQuote } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "./button";
+import { Button } from "./components/ui/button";
 
 // Put these on what can be quoted.
 export const quotable = { "data-quotable": "" };
@@ -74,9 +74,9 @@ export function QuoteButton({ onQuote, comment }: { onQuote: (text: string, from
 
   if (!found) return null;
   return createPortal(
-    <Button
+    <Button variant="secondary"
       style={{ left: found.left, top: found.top }}
-      className="fixed z-30 bg-card shadow-floating hover:not-disabled:bg-tint-strong"
+      className="fixed z-30 bg-card shadow-floating hover:not-disabled:bg-accent"
       // The selection stays while it is pressed.
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {

@@ -37,7 +37,7 @@ function removeUser(name) {
   try {
     ofPool("admin-delete-user", name);
   } catch (error) {
-    if (!String(error.stderr).includes("UserNotFoundException")) throw error;
+    if (!String(/** @type {{ stderr: string }} */ (error).stderr).includes("UserNotFoundException")) throw error;
   }
 }
 
@@ -89,11 +89,11 @@ async function serveMcp(folder) {
   });
   const { onMcp } = await import(pathToFileURL(outfile).href);
   const server = createServer(async (incoming, outgoing) => {
-    const body = ["GET", "HEAD"].includes(incoming.method) ? undefined : await buffer(incoming);
-    const response = await onMcp(new Request(`http://127.0.0.1:${MCP_PORT}${incoming.url}`, { method: incoming.method, headers: incoming.headers, body }));
+    const body = ["GET", "HEAD"].includes(/** @type {string} */ (incoming.method)) ? undefined : await buffer(incoming);
+    const response = await onMcp(new Request(`http://127.0.0.1:${MCP_PORT}${incoming.url}`, { method: incoming.method, headers: /** @type {Record<string, string>} */ (incoming.headers), body }));
     outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));
   });
-  await new Promise((resolve) => server.listen(MCP_PORT, "127.0.0.1", resolve));
+  await /** @type {Promise<void>} */ (new Promise((resolve) => server.listen(MCP_PORT, "127.0.0.1", resolve)));
   return server;
 }
 
@@ -116,7 +116,7 @@ async function servePublisher() {
     outgoing.writeHead(200, { "Content-Type": "application/json" });
     outgoing.end(JSON.stringify(answer ? { ok: true, result: answer(wanted) } : { ok: false, code: "internal", message: `No ${wanted.action} here` }));
   });
-  await new Promise((resolve) => server.listen(LAMBDA_PORT, "127.0.0.1", resolve));
+  await /** @type {Promise<void>} */ (new Promise((resolve) => server.listen(LAMBDA_PORT, "127.0.0.1", resolve)));
   return server;
 }
 
@@ -144,19 +144,19 @@ async function serveSafely(folder) {
   const publicKey = execFileSync("sh", ["-c", `openssl x509 -in "${cert}" -pubkey -noout | openssl pkey -pubin -outform der`]);
   const server = createSafeServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
     if (incoming.headers.host === "github.com") {
-      const asked = new URL(incoming.url, "https://github.com").searchParams;
-      const back = new URLSearchParams({ code: gitHubCode(gitHubFinds), state: asked.get("state") });
+      const asked = new URL(/** @type {string} */ (incoming.url), "https://github.com").searchParams;
+      const back = new URLSearchParams({ code: gitHubCode(gitHubFinds), state: /** @type {string} */ (asked.get("state")) });
       return outgoing.writeHead(302, { Location: `${asked.get("redirect_uri")}?${back}` }).end();
     }
     const headers = { ...incoming.headers, "x-forwarded-proto": "https", "x-forwarded-host": incoming.headers.host };
     const passed = ask(`${SITE}${incoming.url}`, { method: incoming.method, headers }, (answer) => {
-      outgoing.writeHead(answer.statusCode, answer.rawHeaders);
+      outgoing.writeHead(/** @type {number} */ (answer.statusCode), answer.rawHeaders);
       answer.pipe(outgoing);
     });
     passed.on("error", () => outgoing.destroy());
     incoming.pipe(passed);
   });
-  await new Promise((resolve) => server.listen(SAFE_PORT, "127.0.0.1", resolve));
+  await /** @type {Promise<void>} */ (new Promise((resolve) => server.listen(SAFE_PORT, "127.0.0.1", resolve)));
   return { server, key: createHash("sha256").update(publicKey).digest("base64") };
 }
 
@@ -194,7 +194,7 @@ async function checkTestPeople() {
 async function checkGitHub() {
   const signIn = async (user, changed = "") => {
     const begun = await fetch(`${SITE}/api/github/sign-in`, { redirect: "manual" });
-    const state = new URL(begun.headers.get("location")).searchParams.get("state");
+    const state = new URL(/** @type {string} */ (begun.headers.get("location"))).searchParams.get("state");
     const query = new URLSearchParams({ code: gitHubCode(user), state: state + changed });
     const back = await fetch(`${SITE}/api/github/callback?${query}`, { headers: { cookie: cookiesOf(begun) }, redirect: "manual" });
     const session = cookiesOf(back);
@@ -358,7 +358,7 @@ async function checkBrowser(key) {
     await page.goto(`${ORIGIN}/threads`);
     check("Nothing opens after that", await arrives("/sign-in"));
     const email = page.locator("input[name=passkey-email]");
-    await page.waitForFunction((wanted) => document.querySelector("input[name=passkey-email]")?.value === wanted, person.email).catch(() => {});
+    await page.waitForFunction((wanted) => /** @type {HTMLInputElement | null} */ (document.querySelector("input[name=passkey-email]"))?.value === wanted, person.email).catch(() => {});
     check("The sign-in remembers the address", (await email.inputValue()) === person.email);
     await picture("6-sign-in-again");
 
@@ -447,7 +447,7 @@ async function checkBrowser(key) {
     const wide = await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     check("The sign-in fits a phone", !wide);
   } catch (error) {
-    check("The browser got to the end", false, error.message.split("\n")[0]);
+    check("The browser got to the end", false, /** @type {Error} */ (error).message.split("\n")[0]);
     for (const page of browser.contexts().flatMap((context) => context.pages())) await page.screenshot({ path: path.join(FOLDER, "failed.png") }).catch(() => {});
   } finally {
     await browser.close();

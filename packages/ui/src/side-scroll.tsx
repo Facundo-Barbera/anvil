@@ -2,7 +2,7 @@
 
 import { ArrowLeft, ArrowRight, MoveHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
-import { cn } from "./cn";
+import { cn } from "./lib/utils";
 
 const cues = {
   right: { icon: ArrowRight, words: "More to the right" },

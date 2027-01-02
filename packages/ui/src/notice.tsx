@@ -2,9 +2,9 @@ import { CircleX, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
 const kinds = {
-  info: { icon: Info, className: "bg-tint" },
-  warning: { icon: TriangleAlert, className: "bg-tint-strong" },
-  error: { icon: CircleX, className: "bg-tint-strong" },
+  info: { icon: Info, className: "bg-muted" },
+  warning: { icon: TriangleAlert, className: "bg-accent" },
+  error: { icon: CircleX, className: "bg-accent" },
 };
 
 type NoticeProps = { kind: keyof typeof kinds; title: ReactNode; children?: ReactNode };

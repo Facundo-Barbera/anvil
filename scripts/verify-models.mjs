@@ -80,6 +80,7 @@ export async function checkModels({ rehearse, finished, look }) {
       lines.push(await then(id));
     }, more);
   // A thread that asks for Sonnet is the shared one of verify.mjs.
+  /** @type {{ status: string, reason?: Error }[]} */
   const results = await Promise.allSettled([
     // The one thread of Verify without a model, because it tests the default.
     one("nobody chose a model, and then a message did", { model: undefined }, async (id) => {

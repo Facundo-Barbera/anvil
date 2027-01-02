@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card } from "@anvil/ui/card";
 import { Notice } from "@anvil/ui/notice";
 import { Item, ItemList } from "@anvil/ui/item-list";
@@ -51,7 +51,7 @@ export default async function Passkey() {
                 action={
                   <form action={removePasskey}>
                     <input type="hidden" name="id" value={id} />
-                    <Button type="submit" aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}>
+                    <Button variant="secondary" type="submit" aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}>
                       <Trash2 aria-hidden />
                       Remove
                     </Button>
@@ -68,11 +68,9 @@ export default async function Passkey() {
         {access === "code" && passkeys.length > 0 && <PasskeyButton />}
         <EnrollPasskey cameWithCode={access === "code"} />
         {access === "passkey" ? (
-          <Button asChild>
-            <Link href="/">
-              <ArrowLeft aria-hidden />
-              Back to threads
-            </Link>
+          <Button variant="secondary" render={<Link href="/" />}>
+            <ArrowLeft aria-hidden />
+            Back to threads
           </Button>
         ) : (
           <SignOut>Cancel and sign out</SignOut>

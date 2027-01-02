@@ -129,7 +129,8 @@ const inShort = (shown) => shown.steps.filter(({ state }) => !["Pending", "Not r
 
 // Follows a start until `isOver`, and keeps each change with its time. Pictures are taken at the first estimate and once
 // the machine itself speaks.
-async function follow(page, name, { stored, isOver, within, onChange = async () => {} }) {
+async function follow(page, name, { stored, isOver, within, onChange = /** @type {(shown: any) => Promise<void>} */ (async () => {}) }) {
+  /** @type {{ changes: { at: string, title: string, steps: string }[], estimates: Set<string>, pictures: string[] }} */
   const seen = { changes: [], estimates: new Set(), pictures: [] };
   const from = Date.now();
   let last = "";
@@ -399,7 +400,7 @@ try {
   await attempt("The canceled thread", () => watchCancel(browser));
   await attempt("The dev server", () => watchServer(browser));
 } catch (error) {
-  problems.push(reason(error));
+  problems.push(reason(/** @type {Error} */ (error)));
 } finally {
   await attempt("Stopping the dev server", () => stopServer(browser));
   await attempt("Cleaning up", cleanUp);

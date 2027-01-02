@@ -1,11 +1,18 @@
 "use client";
 
-import { Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
+import { ChevronDown, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { Button } from "./button";
-import { cn } from "./cn";
-import { menuContent, menuItem, menuLine } from "./menu";
+import { Button } from "./components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./components/ui/dropdown-menu";
+import { cn } from "./lib/utils";
 
 export type Option = { value: string; label: string; note?: ReactNode };
 
@@ -28,51 +35,37 @@ export function Choice({ label, options, value, onChange, name, trigger, classNa
   const current = value ?? own;
   const chosen = options.find((option) => option.value === current);
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button variant={name ? "soft" : "ghost"} aria-label={`${label}: ${chosen?.label ?? "none"}`} className={cn("min-w-0 shrink", className)}>
-          {trigger ?? <span className="truncate">{chosen?.label}</span>}
-          <ChevronDown aria-hidden className={cn("size-3!", name && "ml-auto")} />
-        </Button>
-      </DropdownMenu.Trigger>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant={name ? "secondary" : "ghost"} aria-label={`${label}: ${chosen?.label ?? "none"}`} className={cn("min-w-0 shrink", className)} />}>
+        {trigger ?? <span className="truncate">{chosen?.label}</span>}
+        <ChevronDown aria-hidden className={cn("size-3", name && "ml-auto")} />
+      </DropdownMenuTrigger>
       {name && <input type="hidden" name={name} value={current} />}
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-          className={menuContent}
+      <DropdownMenuContent>
+        <DropdownMenuRadioGroup
+          value={current}
+          onValueChange={(next) => {
+            setOwn(next);
+            onChange?.(next);
+          }}
         >
-          <DropdownMenu.RadioGroup
-            value={current}
-            onValueChange={(next) => {
-              setOwn(next);
-              onChange?.(next);
-            }}
-          >
-            {options.map((option) => (
-              <DropdownMenu.RadioItem key={option.value} value={option.value} textValue={option.label} className={menuItem}>
-                <span className="size-4 shrink-0">
-                  <DropdownMenu.ItemIndicator>
-                    <Check aria-hidden />
-                  </DropdownMenu.ItemIndicator>
-                </span>
-                <span className="min-w-0 wrap-anywhere">{option.label}</span>
-                {option.note && <span className="ml-auto pl-4 text-xs text-muted-foreground">{option.note}</span>}
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
-          {action && (
-            <>
-              <DropdownMenu.Separator className={menuLine} />
-              <DropdownMenu.Item onSelect={action.onSelect} className={menuItem}>
-                <action.icon aria-hidden />
-                {action.label}
-              </DropdownMenu.Item>
-            </>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+          {options.map((option) => (
+            <DropdownMenuRadioItem key={option.value} value={option.value} label={option.label} closeOnSelect>
+              <span className="min-w-0 wrap-anywhere">{option.label}</span>
+              {option.note && <span className="ml-auto pl-4 text-xs text-muted-foreground">{option.note}</span>}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        {action && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => action.onSelect()}>
+              <action.icon aria-hidden />
+              {action.label}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

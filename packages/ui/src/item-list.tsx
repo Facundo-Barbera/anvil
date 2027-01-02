@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "./cn";
+import { cn } from "./lib/utils";
 
 export function ItemList({ children }: { children: ReactNode }) {
   return <ul className="divide-y">{children}</ul>;

@@ -10,10 +10,10 @@ const goingBack = Boolean(WORKER_VERSION || INFRA_FROM);
 const head = run("git", "rev-parse", "HEAD");
 const superseded = Boolean(CI_COMMIT) && CI_COMMIT !== head;
 
-for (const [tag, pattern] of [
+for (const [tag, pattern] of /** @type {[string, RegExp][]} */ ([
   [WORKER_VERSION, /^worker-v\d{8}-\d+$/],
   [INFRA_FROM, /^release-\d{8}-\d+$/],
-]) {
+])) {
   if (tag && !(pattern.test(tag) && list(tag).length)) throw new Error(`There is no version named ${tag}`);
 }
 if (goingBack && FORCE_ALL === "true") throw new Error("force_all deploys main, so it cannot go back to an earlier version");

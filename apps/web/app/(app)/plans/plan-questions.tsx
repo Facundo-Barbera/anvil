@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
-import { Textarea } from "@anvil/ui/field";
+import { Button } from "@anvil/ui/components/ui/button";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
 import { quotable } from "@anvil/ui/quote";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Check, Pencil, Undo2 } from "lucide-react";

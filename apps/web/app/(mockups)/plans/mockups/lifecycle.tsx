@@ -20,7 +20,7 @@ function Entry({ item, deck, open }: { item: Item; deck: Deck; open: boolean }) 
         aria-current={open ? "true" : undefined}
         onClick={() => deck.choose(item)}
         className={names(
-          "grid w-full gap-2 rounded-md px-3 text-left hover:bg-tint desk:aria-[current]:bg-tint-strong desk:aria-[current]:shadow-[inset_3px_0_0_var(--foreground)]",
+          "grid w-full gap-2 rounded-md px-3 text-left hover:bg-muted desk:aria-[current]:bg-accent desk:aria-[current]:shadow-[inset_3px_0_0_var(--foreground)]",
           small ? "py-2" : "py-3",
           item.tone === "you" && "bg-card shadow-raised",
         )}
@@ -41,7 +41,7 @@ function Entry({ item, deck, open }: { item: Item; deck: Deck; open: boolean }) 
         )}
       </button>
       {small && (
-        <button type="button" aria-label={`Put out of the way: ${item.title}`} title="Put it out of the way" onClick={() => deck.settle(item)} className="absolute top-1 right-1 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-tint-strong hover:text-foreground touch:size-11">
+        <button type="button" aria-label={`Put out of the way: ${item.title}`} title="Put it out of the way" onClick={() => deck.settle(item)} className="absolute top-1 right-1 grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground touch:size-11">
           <Archive aria-hidden className="size-3.5" />
         </button>
       )}

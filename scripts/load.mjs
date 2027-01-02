@@ -34,7 +34,8 @@ async function timed(name, work) {
     const text = response instanceof Response ? await response.text() : "";
     if (response instanceof Response && response.status !== 200) problem = `HTTP ${response.status}`;
     else if (text === "null") problem = "no answer for this key";
-  } catch (error) {
+  } catch (thrown) {
+    const error = /** @type {NodeJS.ErrnoException} */ (thrown);
     problem = error.name === "TimeoutError" ? "no answer in 30 s" : (error.code ?? error.name);
   }
   (took[name] ??= []).push(performance.now() - from);

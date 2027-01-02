@@ -1,6 +1,7 @@
 "use client";
 
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { useState, useSyncExternalStore } from "react";
 import { PasskeyButton } from "@/app/passkey-button";
 import { EMAIL_COOKIE } from "@/lib/cognito/names";

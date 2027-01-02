@@ -2,7 +2,7 @@
 
 import type { AgentModel, Attachment, ModelChoice } from "@anvil/protocol";
 import { Composer } from "@anvil/ui/composer";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Archive, Undo2 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ActionResult } from "../action-dialog";
@@ -130,7 +130,7 @@ export function ThreadComposer({ place, label, placeholder, autoFocus, disabled,
   return (
     <div className="grid gap-2 *:min-w-0">
       {stash.last !== undefined && (
-        <div role="group" aria-label="Text you put away" className="flex min-h-10 items-center gap-2 rounded-lg bg-tint p-1 pl-3 text-sm">
+        <div role="group" aria-label="Text you put away" className="flex min-h-10 items-center gap-2 rounded-lg bg-muted p-1 pl-3 text-sm">
           <Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
             <span className="text-muted-foreground">Put away: </span>

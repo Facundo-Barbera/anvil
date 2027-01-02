@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { useState, useTransition, type ReactNode } from "react";
 import type { ActionResult } from "./action-dialog";
@@ -19,7 +19,7 @@ export function ActionButton({ label, about, icon, action }: Props) {
 
   return (
     <>
-      <Button aria-label={about && `${label}: ${about}`} disabled={pending} onClick={run}>
+      <Button variant="secondary" aria-label={about && `${label}: ${about}`} disabled={pending} onClick={run}>
         {icon}
         {label}
       </Button>

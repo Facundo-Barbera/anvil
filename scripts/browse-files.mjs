@@ -36,6 +36,7 @@ export async function lookAtFiles({ page, check, folder }) {
   const viewer = page.getByRole("dialog");
   const title = (name) => viewer.getByRole("heading", { name });
   await page.getByRole("button", { name: FILES.image }).waitFor();
+  /** @type {[string[], string[]]} */
   const [stored, asked] = [[], []];
   page.on("request", (request) => {
     if (STORAGE.test(request.url())) stored.push(request.resourceType());

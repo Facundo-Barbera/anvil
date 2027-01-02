@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
 import { LayoutGrid, Plus } from "lucide-react";
@@ -16,11 +16,9 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
   const [list, mockups] = await Promise.all([listPlans(id, view), listMockups(id, view)]);
 
   const newPlan = (
-    <Button asChild variant="primary">
-      <Link href="/plans/new">
-        <Plus aria-hidden />
-        New plan
-      </Link>
+    <Button render={<Link href="/plans/new" />}>
+      <Plus aria-hidden />
+      New plan
     </Button>
   );
 
@@ -31,11 +29,9 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
         actions={
           <>
             {list.every > 0 && newPlan}
-            <Button asChild variant="ghost">
-              <Link href="/plans/mockups" prefetch={false}>
-                <LayoutGrid aria-hidden />
-                Mockups
-              </Link>
+            <Button variant="ghost" render={<Link href="/plans/mockups" prefetch={false} />}>
+              <LayoutGrid aria-hidden />
+              Mockups
             </Button>
           </>
         }

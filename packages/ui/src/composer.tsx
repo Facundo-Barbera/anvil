@@ -2,9 +2,11 @@
 
 import { ArrowUp, File as FileIcon, Paperclip, Plus, Square, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Button } from "./button";
+import { Button } from "./components/ui/button";
 import { ChoicesMenu, type Choices } from "./choices-menu";
-import { cn } from "./cn";
+import { Input } from "./components/ui/input";
+import { Textarea } from "./components/ui/textarea";
+import { cn } from "./lib/utils";
 import { Notice } from "./notice";
 
 // Whether a line is longer than the space beside the buttons of a phone held upright. The page is drawn without a draft.
@@ -90,22 +92,17 @@ export function Composer<Held extends { name: string }>({
         {files.length > 0 && (
           <ul className="flex basis-full flex-wrap gap-1 p-1 phone:order-first">
             {files.map((file, index) => (
-              <li key={index} className="flex max-w-full items-center gap-2 rounded-md bg-tint py-1 pr-1 pl-2 text-sm touch:py-0 touch:pr-0">
+              <li key={index} className="flex max-w-full items-center gap-2 rounded-md bg-muted py-1 pr-1 pl-2 text-sm touch:py-0 touch:pr-0">
                 <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate">{file.name}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${file.name}`}
-                  onClick={() => setFiles((now) => now.filter((other) => other !== file))}
-                  className="inline-flex shrink-0 items-center justify-center rounded-md p-0.5 text-muted-foreground hover:bg-tint-strong hover:text-foreground touch:size-11"
-                >
-                  <X aria-hidden className="size-4" />
-                </button>
+                <Button variant="ghost" size="icon-xs" aria-label={`Remove ${file.name}`} onClick={() => setFiles((now) => now.filter((other) => other !== file))}>
+                  <X aria-hidden />
+                </Button>
               </li>
             ))}
           </ul>
         )}
-        <textarea
+        <Textarea
           data-composer
           aria-label={label}
           placeholder={placeholder}
@@ -128,11 +125,11 @@ export function Composer<Held extends { name: string }>({
             void send();
           }}
           className={cn(
-            "field-sizing-content max-h-64 min-h-14 min-w-0 basis-full resize-none bg-transparent px-2 pt-1 text-prose outline-none placeholder:text-muted-foreground touch:text-heading phone:max-h-[30dvh] phone:min-h-11 phone:py-2.5 short:max-h-16",
+            "min-h-14 w-auto basis-full resize-none bg-transparent px-2 pt-1 pb-0 text-prose outline-none phone:max-h-[30dvh] phone:min-h-11 phone:py-2.5 short:max-h-16",
             tall ? "phone:order-first" : "phone:flex-1 phone:basis-0",
           )}
         />
-        <input
+        <Input
           ref={picker}
           type="file"
           multiple
@@ -156,12 +153,12 @@ export function Composer<Held extends { name: string }>({
         <ChoicesMenu label="Model" {...model} className="phone:hidden" />
         <div className="ml-auto flex gap-2 phone:gap-1">
           {onStop && (
-            <Button onClick={onStop} className="bg-tint-strong hover:bg-hairline touch:min-w-11">
+            <Button variant="secondary" onClick={onStop} className="bg-accent hover:bg-border touch:min-w-11">
               <Square aria-hidden />
               <span className="phone:sr-only">Stop</span>
             </Button>
           )}
-          <Button variant="primary" disabled={!ready} onClick={() => void send()} className="touch:min-w-11">
+          <Button disabled={!ready} onClick={() => void send()} className="touch:min-w-11">
             <ArrowUp aria-hidden />
             <span className="phone:sr-only">Send</span>
           </Button>

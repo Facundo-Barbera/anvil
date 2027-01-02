@@ -1,0 +1,15 @@
+{
+  "extends": "@anvil/config/tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    // JavaScript says no types for its parameters. Everything else is strict.
+    "noImplicitAny": false
+  },
+  "include": ["*.mjs"],
+  "exclude": ["eslint.config.mjs"]
+}

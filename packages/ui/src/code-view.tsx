@@ -1,4 +1,4 @@
-import { cn } from "./cn";
+import { cn } from "./lib/utils";
 import { CopyButton } from "./copy-text";
 import { highlight } from "./highlight";
 import { SideScroll } from "./side-scroll";

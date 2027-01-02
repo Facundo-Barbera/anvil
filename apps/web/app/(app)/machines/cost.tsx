@@ -1,5 +1,5 @@
 import { addressHourlyUsd, computeTypes, diskGiBMonthUsd, fargateHourlyUsd, fileGiBMonthUsd } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { DataTable } from "@anvil/ui/data-table";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -136,7 +136,7 @@ export function Cost({ snapshot, onShow }: { snapshot: Snapshot; onShow: (filter
             header: "Machines",
             cell: ({ what, show }) =>
               show ? (
-                <Button aria-label={`Show in the table: ${what}`} onClick={() => onShow(show)}>
+                <Button variant="secondary" aria-label={`Show in the table: ${what}`} onClick={() => onShow(show)}>
                   Show
                 </Button>
               ) : null,

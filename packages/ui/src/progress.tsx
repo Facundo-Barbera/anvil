@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "./cn";
+import { cn } from "./lib/utils";
 
 type ProgressProps = {
   label: string;
@@ -20,7 +20,7 @@ export function Progress({ label, valueText, value, estimated }: ProgressProps) 
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={value === undefined ? undefined : Math.round(value * 100)}
-      className="h-1.5 w-full overflow-hidden rounded-md bg-tint-strong"
+      className="h-1.5 w-full overflow-hidden rounded-md bg-accent"
       suppressHydrationWarning
     >
       <div

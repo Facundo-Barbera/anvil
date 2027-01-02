@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTrigger } from "@anvil/ui/dialog";
+import { Button } from "@anvil/ui/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@anvil/ui/components/ui/dialog";
 import { Notice } from "@anvil/ui/notice";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { signInWithPasskey } from "@/lib/passkeys";
@@ -73,38 +73,35 @@ export function ActionDialog({
   return (
     <Dialog open={open} onOpenChange={change}>
       {opened === undefined && (
-        <DialogTrigger asChild>
-          <Button variant={primary ? "primary" : "soft"} aria-label={about && `${trigger}: ${about}`}>
-            {icon}
-            {trigger}
-          </Button>
+        <DialogTrigger render={<Button variant={primary ? "default" : "secondary"} aria-label={about && `${trigger}: ${about}`} />}>
+          {icon}
+          {trigger}
         </DialogTrigger>
       )}
       {result.token ? (
-        <DialogContent title="Copy the token now">
+        <DialogContent data-agent-hidden>
+          <DialogTitle>Copy the token now</DialogTitle>
           <Notice kind="warning" title="anvil will not show this token again" />
-          <code className="rounded-md bg-tint p-3 wrap-anywhere select-all">
+          <code className="rounded-md bg-muted p-3 wrap-anywhere select-all">
             {result.token}
           </code>
-          <DialogClose asChild>
-            <Button variant="primary" className="justify-self-start">
-              I saved it
-            </Button>
+          <DialogClose render={<Button className="justify-self-start" />}>
+            I saved it
           </DialogClose>
         </DialogContent>
       ) : (
-        <DialogContent title={title} description={description}>
+        <DialogContent data-agent-confirm={title}>
+          <DialogTitle>{title}</DialogTitle>
+          {description && <DialogDescription>{description}</DialogDescription>}
           <form onSubmit={submit} className="grid gap-4">
             {children}
             {result.error && <Notice kind="error" title={result.error} />}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="primary" disabled={pending}>
+              <Button type="submit" disabled={pending}>
                 {icon}
                 {pending ? "Waiting" : passkey ? "Confirm with passkey" : confirm}
               </Button>
-              <DialogClose asChild>
-                <Button disabled={pending}>{cancel}</Button>
-              </DialogClose>
+              <DialogClose render={<Button variant="secondary" disabled={pending} />}>{cancel}</DialogClose>
             </div>
           </form>
         </DialogContent>

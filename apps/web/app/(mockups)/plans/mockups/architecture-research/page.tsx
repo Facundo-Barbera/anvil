@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { DataTable } from "@anvil/ui/data-table";
 import { ArrowRight, Ban, Check } from "lucide-react";
 import type { Metadata } from "next";
@@ -39,7 +39,7 @@ export default async function Research() {
 
             <section id="rules" className="grid scroll-mt-8 gap-4">
               <h2>What anvil takes: six rules that all four proposals follow</h2>
-              <ol className="grid gap-px overflow-clip rounded-lg bg-hairline shadow-raised sm:grid-cols-2 xl:grid-cols-3">
+              <ol className="grid gap-px overflow-clip rounded-lg bg-border shadow-raised sm:grid-cols-2 xl:grid-cols-3">
                 {rules.map(({ rule, why, from }, index) => (
                   <li key={rule} className="grid content-start gap-1 bg-card p-4">
                     <h3 className="flex gap-2"><span className="text-muted-foreground">{index + 1}</span>{rule}</h3>
@@ -92,7 +92,7 @@ export default async function Research() {
                   <li key={slug} className="grid content-start justify-items-start gap-2 rounded-lg bg-card p-4 shadow-raised">
                     <h3><span className="text-muted-foreground">{index + 1}</span> {title}</h3>
                     <p className="text-sm/5">{why}</p>
-                    <Button asChild className="mt-auto"><Link href={`${GALLERY}/${slug}`} prefetch={false}>Open it<ArrowRight aria-hidden /></Link></Button>
+                    <Button variant="secondary" className="mt-auto" render={<Link href={`${GALLERY}/${slug}`} prefetch={false} />}>Open it<ArrowRight aria-hidden /></Button>
                   </li>
                 ))}
               </ol>

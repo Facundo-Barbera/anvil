@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Markdown } from "@anvil/ui/markdown";
 import { Notice } from "@anvil/ui/notice";
@@ -40,11 +40,9 @@ export function PlanWork({ thread, response }: { thread: ThreadDetail; response:
       )}
       {pushed?.pull_request_url && (
         <div>
-          <Button asChild>
-            <a href={pushed.pull_request_url}>
-              <GitPullRequest aria-hidden />
-              Open pull request
-            </a>
+          <Button variant="secondary" render={<a href={pushed.pull_request_url} />}>
+            <GitPullRequest aria-hidden />
+            Open pull request
           </Button>
         </div>
       )}

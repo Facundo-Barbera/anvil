@@ -19,7 +19,9 @@ const START_MS = 5 * 60_000;
 
 const PLAN = "<h1>Plan</h1><p>Nothing to do.</p>";
 const BROKE = { failure: { code: "agent_error", message: "It broke, for this check." } };
+/** @returns {[string, object]} */
 const done = (delivery, response = "Done.") => ["finish", { response, outputs: delivery ? { delivery } : {} }];
+/** @type {[string, object]} */
 const failed = ["fail", BROKE];
 
 const ending = ([action, detail]) =>
@@ -103,7 +105,7 @@ async function whatTheDatabaseDoes() {
        ) select 'The database works on ' || count(*) || ' requests of the website' || coalesce(': ' || string_agg(what || ' for ' || round(extract(epoch from since)::numeric, 1) || ' s' || coalesce(', waits for ' || waits, ''), '; '), '') from asked;`,
     );
   } catch (error) {
-    return `The database did not answer the check: ${error.message.split("\n")[0]}`;
+    return `The database did not answer the check: ${/** @type {Error} */ (error).message.split("\n")[0]}`;
   }
 }
 
@@ -160,8 +162,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     const actionsOf = (id) => listOf(page).locator(`div:has(> a[href="${hrefOf(id)}"]) > button[aria-haspopup=menu]`);
 
     // The answer is held back, so what shows cannot come from anvil.
-    let release;
-    const held = new Promise((resolve) => (release = resolve));
+    const { promise: held, resolve: release } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     const address = `${site}/api${hrefOf(settled)}`;
     await page.route(address, async (route) => {
       if (/"settled"/.test(route.request().postData() ?? "")) await held;
@@ -387,8 +388,8 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     await pause(400);
     const { above, log } = await page.evaluate(() => {
       const range = document.createRange();
-      range.selectNodeContents(document.querySelector("[data-fill] h1"));
-      return { above: Math.round(range.getBoundingClientRect().top), log: document.querySelector("[role=log]").clientHeight };
+      range.selectNodeContents(/** @type {Element} */ (document.querySelector("[data-fill] h1")));
+      return { above: Math.round(range.getBoundingClientRect().top), log: /** @type {Element} */ (document.querySelector("[role=log]")).clientHeight };
     });
     await page.screenshot({ path: path.join(folder, "places-title-beside-keyboard-852x393.png") });
     check("The title does not touch the edge beside a keyboard at 852x393", above >= 4, `${above} px above it, ${log} px of conversation`);
@@ -428,7 +429,7 @@ export async function usePlaces({ open, launch, check, site, headers, folder, no
     try {
       await work(view);
     } catch (error) {
-      problems.push(`${what}: ${error.message}\n${await whatTheDatabaseDoes()}`);
+      problems.push(`${what}: ${/** @type {Error} */ (error).message}\n${await whatTheDatabaseDoes()}`);
     } finally {
       await Promise.all(pages.map((page) => page.context().close().catch(() => {})));
     }

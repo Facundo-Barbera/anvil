@@ -1,9 +1,10 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card } from "@anvil/ui/card";
 import { Disclosure } from "@anvil/ui/disclosure";
-import { Field, Textarea } from "@anvil/ui/field";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { Markdown } from "@anvil/ui/markdown";
 import { Pictures } from "@anvil/ui/pictures";
 import { Bot, GitPullRequest, Pencil, Send, Workflow } from "lucide-react";
@@ -98,32 +99,28 @@ export function Question({ run, ask, place, onAnswer }: Props) {
       {(pullRequest || place) && (
         <div className="flex flex-wrap gap-2">
           {pullRequest && (
-            <Button asChild variant="ghost">
-              <a href={pullRequest.url} target="_blank" rel="noreferrer">
-                <GitPullRequest aria-hidden />
-                Pull request #{pullRequest.number}
-              </a>
+            <Button variant="ghost" render={<a href={pullRequest.url} target="_blank" rel="noreferrer" />}>
+              <GitPullRequest aria-hidden />
+              Pull request #{pullRequest.number}
             </Button>
           )}
           {place && (
-            <Button asChild variant="ghost">
-              <AppLink href={`/flows/${run.id}`}>
-                <Workflow aria-hidden />
-                See the whole flow
-              </AppLink>
+            <Button variant="ghost" render={<AppLink href={`/flows/${run.id}`} />}>
+              <Workflow aria-hidden />
+              See the whole flow
             </Button>
           )}
         </div>
       )}
-      <div role="group" aria-label="Your answer" className="flex flex-wrap gap-2 border-t pt-4">
+      <div role="group" aria-label="Your answer" data-agent-confirm="Answers for you, and the flow goes on" className="flex flex-wrap gap-2 border-t pt-4">
         {choices.map((choice, index) =>
           noteFor.includes(choice) ? (
-            <Button key={choice} aria-expanded={noting === choice} onClick={() => setNoting(noting === choice ? null : choice)}>
+            <Button variant="secondary" key={choice} aria-expanded={noting === choice} onClick={() => setNoting(noting === choice ? null : choice)}>
               <Pencil aria-hidden />
               {capital(choice)}
             </Button>
           ) : (
-            <Button key={choice} variant={yours && index === 0 && !noting ? "primary" : "soft"} onClick={() => void give(choice)}>
+            <Button key={choice} variant={yours && index === 0 && !noting ? "default" : "secondary"} onClick={() => void give(choice)}>
               {capital(choice)}
             </Button>
           ),
@@ -131,6 +128,7 @@ export function Question({ run, ask, place, onAnswer }: Props) {
       </div>
       {noting && (
         <form
+          data-agent-confirm="Answers for you, and the flow goes on"
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
@@ -140,7 +138,7 @@ export function Question({ run, ask, place, onAnswer }: Props) {
           <Field label="What should change?">
             <Textarea autoFocus required value={note} onChange={(event) => setNote(() => event.target.value)} />
           </Field>
-          <Button type="submit" variant="primary" disabled={!note.trim()} className="justify-self-start">
+          <Button type="submit" disabled={!note.trim()} className="justify-self-start">
             <Send aria-hidden />
             Send it back
           </Button>

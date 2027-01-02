@@ -2,20 +2,22 @@
 
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
+import { Button } from "./components/ui/button";
 
 export function CopyButton({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-xs"
         aria-label={`Copy ${label}`}
-        className="-my-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-tint-strong hover:text-foreground touch:size-11"
+        className="-my-1"
         onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
         onBlur={() => setCopied(false)}
       >
-        {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-      </button>
+        {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+      </Button>
       <span role="status" className="sr-only">
         {copied && "Copied"}
       </span>

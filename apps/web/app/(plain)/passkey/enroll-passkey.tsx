@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -33,7 +33,7 @@ export function EnrollPasskey({ cameWithCode }: { cameWithCode: boolean }) {
           {!cameWithCode && <PasskeyButton />}
         </>
       ) : (
-        <Button variant="primary" onClick={enroll} disabled={step === "pending"}>
+        <Button onClick={enroll} disabled={step === "pending"}>
           <KeyRound aria-hidden />
           {step === "pending" ? "Waiting for your passkey" : "Create passkey"}
         </Button>

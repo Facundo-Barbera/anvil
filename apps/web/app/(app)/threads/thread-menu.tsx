@@ -1,7 +1,8 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
-import { Field, Input } from "@anvil/ui/field";
+import { Button } from "@anvil/ui/components/ui/button";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Menu } from "@anvil/ui/menu";
 import { AlarmClock, AlarmClockOff, Archive, ArchiveRestore, CalendarClock, Pin, PinOff } from "lucide-react";
 import { useState } from "react";

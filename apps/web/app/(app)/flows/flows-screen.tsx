@@ -1,7 +1,7 @@
 "use client";
 
 import { PageHeader } from "@anvil/ui/page-header";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { useRuns, type Tab } from "../run-store";
 import { NeedsYou } from "./needs-you";
 import { RunList } from "./run-list";
@@ -23,11 +23,10 @@ export function FlowsScreen() {
         title="Flows"
         actions={
           <ToggleGroup
-            type="single"
             aria-label="Show"
-            value={shown}
+            value={[shown]}
             // Pressing the one that shows chooses it too, so that what loads later does not take its place.
-            onValueChange={(next: Tab | "") => setTab(next || shown)}
+            onValueChange={([next]) => setTab(next ?? shown)}
           >
             {tabs.map(([value, label]) => (
               <ToggleGroupItem key={value} value={value}>

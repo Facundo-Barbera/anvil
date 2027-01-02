@@ -15,7 +15,7 @@ const colors = {
     "textColor titleColor nodeTextColor nodeBorder primaryTextColor secondaryTextColor tertiaryTextColor primaryBorderColor actorTextColor signalTextColor noteTextColor labelTextColor loopTextColor erRowOddTextColor erRowEvenTextColor erEdgeLabelColor flowchartEdgeLabelColor stateEdgeLabelColor classEdgeLabelColor transitionLabelColor taskTextColor taskTextDarkColor critBkgColor critBorderColor activeTaskBorderColor pieTitleTextColor pieLegendTextColor pieSectionTextColor",
   "var(--line)":
     "lineColor secondaryBorderColor tertiaryBorderColor actorBorder actorLineColor signalColor labelBoxBorderColor noteBorderColor activationBorderColor clusterBorder guideLineColor taskBorderColor doneTaskBorderColor pieStrokeColor pieOuterStrokeColor",
-  "var(--hairline)": "gridColor",
+  "var(--border)": "gridColor",
   "1px": "strokeWidth",
   none: "dropShadow",
 };
@@ -79,7 +79,7 @@ export function Diagram({ source }: { source: string }) {
           <div style={{ width: drawing.width }} dangerouslySetInnerHTML={{ __html: drawing.svg }} />
         </SideScroll>
       )}
-      {!drawing && <p className="grid min-h-40 place-items-center rounded-lg bg-tint text-sm text-muted-foreground">Drawing the diagram</p>}
+      {!drawing && <p className="grid min-h-40 place-items-center rounded-lg bg-muted text-sm text-muted-foreground">Drawing the diagram</p>}
       {refused && (
         <p className="flex items-center gap-2 text-sm">
           <TriangleAlert aria-hidden className="size-4 shrink-0" />
@@ -91,7 +91,7 @@ export function Diagram({ source }: { source: string }) {
           <ChevronRight aria-hidden className="size-3.5 shrink-0 group-open/text:rotate-90" />
           Read the diagram as text
         </summary>
-        <pre className="rounded-lg bg-tint p-4 text-sm/5 whitespace-pre-wrap wrap-anywhere">{source}</pre>
+        <pre className="rounded-lg bg-muted p-4 text-sm/5 whitespace-pre-wrap wrap-anywhere">{source}</pre>
       </details>
     </figure>
   );

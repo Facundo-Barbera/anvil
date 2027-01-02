@@ -1,8 +1,9 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card } from "@anvil/ui/card";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { CircleCheck, Mail, RotateCcw } from "lucide-react";
 import { useActionState } from "react";
@@ -23,7 +24,7 @@ export function RecoveryForm() {
             <Field label="Email" note="required">
               <Input name="email" type="email" autoComplete="email" required />
             </Field>
-            <Button type="submit" disabled={pending}>
+            <Button variant="secondary" type="submit" disabled={pending}>
               <Mail aria-hidden />
               {pending ? "Sending" : "Email me a code"}
             </Button>
@@ -46,11 +47,11 @@ export function RecoveryForm() {
                 required
               />
             </Field>
-            <Button type="submit" disabled={pending}>
+            <Button variant="secondary" type="submit" disabled={pending}>
               <CircleCheck aria-hidden />
               {pending ? "Checking" : "Continue"}
             </Button>
-            <Button type="submit" name="intent" value="restart" formNoValidate disabled={pending}>
+            <Button variant="secondary" type="submit" name="intent" value="restart" formNoValidate disabled={pending}>
               <RotateCcw aria-hidden />
               Start again
             </Button>

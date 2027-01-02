@@ -28,6 +28,12 @@ const LIMIT_MS = Number(/^const GIVES_UP_MS = ([\d_]+);$/m.exec(CONNECTION)?.[1]
 
 sayHowToRepeat("measure");
 const problems = [];
+/**
+ * @type {{
+ *   site: string, startedAt: string, endedAt?: string, problems?: string[], known?: any, bot?: string,
+ *   calls?: Awaited<ReturnType<typeof measure>>[], timings?: ReturnType<typeof summarize>[], database?: ReturnType<typeof judge>,
+ * }}
+ */
 const evidence = { site: ORIGIN, startedAt: new Date().toISOString() };
 
 // The first line of a command that failed is the whole command.
@@ -40,7 +46,7 @@ async function attempt(what, work) {
   try {
     return await work();
   } catch (error) {
-    problems.push(`${what}: ${reason(error)}`);
+    problems.push(`${what}: ${reason(/** @type {Error} */ (error))}`);
   }
 }
 
@@ -107,7 +113,7 @@ async function measure({ name, ask, proves }) {
     call.authenticated = response.status === 200 && (await proves(text));
   } catch (error) {
     call.ms ||= took();
-    call.error = reason(error);
+    call.error = reason(/** @type {Error} */ (error));
   }
   return call;
 }
@@ -200,12 +206,13 @@ function watch() {
   psql.stderr.on("data", (data) => (said += data));
   psql.stdout.on("data", (data) => {
     const lines = (rest + data).split("\n");
-    rest = lines.pop();
+    rest = /** @type {string} */ (lines.pop());
     for (const line of lines.filter(Boolean)) {
       take(line);
       setTimeout(ask, SAMPLE_MS);
     }
   });
+  /** @type {Promise<string | void>} */
   const ended = new Promise((resolve) => {
     psql.on("error", (error) => resolve((failure = error.message)));
     psql.on("close", (code) => {
@@ -290,6 +297,10 @@ function judge(known, before, after, seen, machines) {
   return result;
 }
 
+/**
+ * @param {{ name: string, identity: string, proof: string, without?: string }} way
+ * @param {Awaited<ReturnType<typeof measure>>[]} calls
+ */
 function summarize({ name, identity, proof, without }, calls) {
   const own = calls.filter((call) => call.name === name);
   const sorted = own.map(({ ms }) => ms).toSorted((a, b) => a - b);
@@ -303,6 +314,7 @@ function summarize({ name, identity, proof, without }, calls) {
   return { name, identity, proof, calls: own.length, p50, max: sorted.at(-1), statuses, authenticated, without };
 }
 
+/** @param {typeof evidence} found */
 function timingsText({ timings, calls, bot }) {
   if (!timings) return ["None were taken."];
   return [
@@ -319,10 +331,11 @@ function timingsText({ timings, calls, bot }) {
     "",
     "| Call | Started | ms | HTTP | As the e2e user |",
     "| --- | --- | --- | --- | --- |",
-    ...calls.map((call) => `| ${call.name} | ${call.at} | ${call.ms} | ${call.status ?? "no answer"} | ${call.authenticated ? "Yes" : "No"} |`),
+    .../** @type {NonNullable<typeof calls>} */ (calls).map((call) => `| ${call.name} | ${call.at} | ${call.ms} | ${call.status ?? "no answer"} | ${call.authenticated ? "Yes" : "No"} |`),
   ];
 }
 
+/** @param {typeof evidence} found */
 function databaseText({ known, database }) {
   const lines = known
     ? [`- Migration ${MIGRATION}: ${known.migration ? `applied (${known.migration})` : "NOT applied"}. beat_worker skips rows that are locked: ${known.skips ? "yes" : "NO"}.`]

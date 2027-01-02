@@ -3,8 +3,8 @@
 import { PanelRight, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { MenuButton } from "./app-shell";
-import { Button } from "./button";
-import { cn } from "./cn";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 
 type ChatPageProps = {
   title: string;

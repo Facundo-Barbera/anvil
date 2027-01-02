@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Pick } from "./pick";
@@ -28,11 +28,11 @@ export function PageTurner({ page, size, total, onTurn, children }: Props) {
           value={String(size)}
           onChange={(rows) => onTurn({ size: SIZES.find((known) => String(known) === rows), page: 0 })}
         />
-        <Button disabled={page === 0} onClick={() => onTurn({ page: page - 1 })}>
+        <Button variant="secondary" disabled={page === 0} onClick={() => onTurn({ page: page - 1 })}>
           <ChevronLeft aria-hidden />
           Previous
         </Button>
-        <Button disabled={(page + 1) * size >= total} onClick={() => onTurn({ page: page + 1 })}>
+        <Button variant="secondary" disabled={(page + 1) * size >= total} onClick={() => onTurn({ page: page + 1 })}>
           Next
           <ChevronRight aria-hidden />
         </Button>

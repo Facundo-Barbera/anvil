@@ -1,6 +1,7 @@
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Disclosure } from "@anvil/ui/disclosure";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Bot, FolderGit2 } from "lucide-react";
 import Link from "next/link";

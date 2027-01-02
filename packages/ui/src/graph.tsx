@@ -2,8 +2,8 @@
 
 import { Bot, CircleHelp, Cog, Maximize, MessageCircleQuestion, Repeat, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { Button } from "./button";
-import { cn } from "./cn";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 import { layout, READABLE, type Box, type Item, type Line } from "./graph-layout";
 
 export type { Line };
@@ -324,8 +324,8 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                 const box = boxes.get(id)!;
                 return (
                   <li key={id} className={cn("absolute", related && !related.has(id) && quiet === undefined && cn(faded, "focus-within:opacity-100 hover:opacity-100"))} style={{ left: box.x, top: box.y, width: box.width, height: box.height }}>
-                    <button
-                      type="button"
+                    <Button
+                      variant="outline"
                       data-node={id}
                       title={name}
                       aria-pressed={isChosen}
@@ -339,7 +339,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                       }}
                       onKeyDown={(event) => move(event, id)}
                       className={cn(
-                        "grid size-full grid-cols-[1rem_minmax(0,1fr)] scroll-mt-4 scroll-mb-[62cqh] content-center gap-x-2 rounded-lg border border-(--line) bg-card px-2.5 text-left hover:bg-(--card-hover) xl:scroll-mb-4",
+                        "grid size-full grid-cols-[1rem_minmax(0,1fr)] justify-stretch scroll-mt-4 scroll-mb-[62cqh] content-center gap-x-2 gap-y-0 rounded-lg border-(--line) bg-card px-2.5 py-0 text-left font-normal hover:not-disabled:bg-(--card-hover) xl:scroll-mb-4",
                         quiet && "border-dashed bg-background text-muted-foreground",
                         strong && "border-2 border-foreground",
                         isChosen && "border-2 border-solid border-foreground outline-2 outline-foreground focus-visible:outline-offset-4 focus-visible:outline-ring",
@@ -391,7 +391,7 @@ export function Graph({ label, nodes, lines, chosen, onChoose }: GraphProps) {
                         </span>
                       )}
                       <span className="sr-only">{afterWords(id, nodes, lines)}</span>
-                    </button>
+                    </Button>
                     {isChosen && (
                       // On the edge of the node, on the side where no line leaves. A screen reader knows it as pressed.
                       <span aria-hidden className="pointer-events-none absolute -right-2 -bottom-2.5 rounded-full bg-foreground px-1 text-xs font-medium text-background">

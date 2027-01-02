@@ -1,12 +1,21 @@
 "use client";
 
-import { Ban, Check, ChevronDown, type LucideIcon } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
+import { Ban, ChevronDown, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "./button";
+import { Button } from "./components/ui/button";
 import type { Option } from "./choice";
-import { cn } from "./cn";
-import { menuContent, menuItem, menuLine } from "./menu";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./components/ui/dropdown-menu";
+import { cn } from "./lib/utils";
 
 export type Choices = {
   // What is chosen, in words.
@@ -26,74 +35,57 @@ type ChoicesMenuProps = Choices & {
   action?: { label: string; icon: LucideIcon; onSelect: () => void };
 };
 
-const mark = (
-  <span className="size-4 shrink-0">
-    <DropdownMenu.ItemIndicator>
-      <Check aria-hidden />
-    </DropdownMenu.ItemIndicator>
-  </span>
-);
-
-const heading = "px-2 pt-2 pb-1 text-xs text-muted-foreground";
-// Several things are chosen in one visit, so the menu stays open.
-const stay = (event: Event) => event.preventDefault();
-
-// Some choices that belong together, behind one button.
+// Some choices that belong together, behind one button. Several are made in one visit, so the menu stays open.
 export function ChoicesMenu({ label, shown, groups, toggle, note, trigger, className, action }: ChoicesMenuProps) {
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button variant="ghost" aria-label={`${label}: ${shown}`} className={cn("min-w-0 shrink", className)}>
-          {trigger ?? <span className="truncate">{shown}</span>}
-          <ChevronDown aria-hidden className="size-3!" />
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} className={cn(menuContent, "w-100")}>
-          {action && (
-            <>
-              <DropdownMenu.Item onSelect={action.onSelect} className={menuItem}>
-                <action.icon aria-hidden />
-                {action.label}
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className={menuLine} />
-            </>
-          )}
-          {groups.map(({ label: name, value, options, onChange }) => (
-            <DropdownMenu.RadioGroup key={name} value={value} onValueChange={onChange} aria-label={name}>
-              <DropdownMenu.Label className={heading}>{name}</DropdownMenu.Label>
-              {options.map((option) => (
-                <DropdownMenu.RadioItem key={option.value} value={option.value} textValue={option.label} onSelect={stay} className={menuItem}>
-                  {mark}
-                  <span>{option.label}</span>
-                  {option.note && <span className="ml-auto pl-4 text-right text-xs text-muted-foreground">{option.note}</span>}
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
-          ))}
-          {toggle && (
-            <>
-              <DropdownMenu.Separator className={menuLine} />
-              <DropdownMenu.CheckboxItem
-                checked={toggle.on}
-                onCheckedChange={toggle.onChange}
-                disabled={!toggle.onChange}
-                textValue={toggle.label}
-                onSelect={stay}
-                className={cn(menuItem, "items-start data-disabled:cursor-default data-disabled:text-muted-foreground")}
-              >
-                {toggle.onChange ? mark : <Ban aria-hidden className="size-4 shrink-0" />}
-                <span className="grid gap-0.5">
-                  {toggle.label}
-                  <span className="text-xs text-muted-foreground">{toggle.note}</span>
-                </span>
-              </DropdownMenu.CheckboxItem>
-            </>
-          )}
-          <DropdownMenu.Separator className={menuLine} />
-          <p className="px-2 py-1 text-xs text-muted-foreground">{note}</p>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" aria-label={`${label}: ${shown}`} className={cn("min-w-0 shrink", className)} />}>
+        {trigger ?? <span className="truncate">{shown}</span>}
+        <ChevronDown aria-hidden className="size-3" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-100">
+        {action && (
+          <>
+            <DropdownMenuItem onSelect={() => action.onSelect()}>
+              <action.icon aria-hidden />
+              {action.label}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
+        {groups.map(({ label: name, value, options, onChange }) => (
+          <DropdownMenuRadioGroup key={name} name={name} value={value} onValueChange={(next) => onChange(next)}>
+            <DropdownMenuLabel>{name}</DropdownMenuLabel>
+            {options.map((option) => (
+              <DropdownMenuRadioItem key={option.value} value={option.value} label={option.label}>
+                <span>{option.label}</span>
+                {option.note && <span className="ml-auto pl-4 text-right text-xs text-muted-foreground">{option.note}</span>}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        ))}
+        {toggle && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              value={toggle.label}
+              checked={toggle.on}
+              onCheckedChange={(on) => toggle.onChange?.(on)}
+              disabled={!toggle.onChange}
+              label={toggle.label}
+              mark={!toggle.onChange && <Ban aria-hidden />}
+              className="items-start"
+            >
+              <span className="grid gap-0.5">
+                {toggle.label}
+                <span className="text-xs text-muted-foreground">{toggle.note}</span>
+              </span>
+            </DropdownMenuCheckboxItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <p className="px-2 py-1 text-xs text-muted-foreground">{note}</p>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

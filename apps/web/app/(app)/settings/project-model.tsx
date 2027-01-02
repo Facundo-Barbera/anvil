@@ -25,7 +25,7 @@ export function ProjectModel({ id, name, saved, noCredits, offered }: { id: stri
 
   return (
     <div className="grid justify-items-start gap-2">
-      <ModelChoice label={`Agent and model of ${name}`} value={chosen ?? saved} onChange={(next) => void choose(next)} noCredits={noCredits} offered={offered} anyAgent className="max-w-full bg-tint text-foreground" />
+      <ModelChoice label={`Agent and model of ${name}`} value={chosen ?? saved} onChange={(next) => void choose(next)} noCredits={noCredits} offered={offered} anyAgent className="max-w-full bg-muted text-foreground" />
       {error && <Notice kind="error" title={error} />}
     </div>
   );

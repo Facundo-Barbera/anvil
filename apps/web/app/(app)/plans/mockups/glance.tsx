@@ -38,7 +38,7 @@ export function Glance({ reading }: { reading: Reading }) {
   const parallel = together(groups.filter(({ branches }) => branches.every(([first]) => first!.start !== null)));
   const where = open ? list((urgent ? [urgent] : going).map(({ label }) => label)) || "Between two steps" : flow.state === "done" ? "Finished" : flow.state === "failed" ? `Ended at “${(flow.failure && flow.failure.step) || urgent?.label}”` : "Canceled";
   return (
-    <dl className="grid gap-px overflow-clip rounded-lg bg-hairline shadow-raised sm:grid-cols-2 xl:grid-cols-4">
+    <dl className="grid gap-px overflow-clip rounded-lg bg-border shadow-raised sm:grid-cols-2 xl:grid-cols-4">
       <Answer icon={open ? CircleDot : flow.state === "done" ? Check : OctagonX} question="Where is it">
         <p className="font-strong">{where}</p>
         <More>

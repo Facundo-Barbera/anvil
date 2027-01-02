@@ -1,7 +1,7 @@
 "use client";
 
 import type { ModelChoice } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { QuoteButton } from "@anvil/ui/quote";

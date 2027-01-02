@@ -32,7 +32,7 @@ export function ProjectAccount({ id, name, agent, accounts }: { id: string; name
         value={chosen ?? saved?.id}
         onChange={(next) => void choose(next)}
         options={accountOptions(accounts)}
-        className="max-w-full bg-tint text-foreground"
+        className="max-w-full bg-muted text-foreground"
       />
       {error && <Notice kind="error" title={error} />}
     </div>

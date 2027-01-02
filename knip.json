@@ -1,9 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    ".": {
+    ".": {},
+    "scripts": {
       "entry": [
-        "scripts/*.mjs"
+        "*.mjs"
       ],
       "ignoreBinaries": [
         "openssl",

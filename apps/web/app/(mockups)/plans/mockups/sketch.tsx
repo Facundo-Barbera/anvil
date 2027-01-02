@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-const box = (x: number, y: number, width: number, height: number, more = "fill-tint-strong") => <rect key={`${x} ${y}`} x={x} y={y} width={width} height={height} rx="1.5" className={more} />;
+const box = (x: number, y: number, width: number, height: number, more = "fill-accent") => <rect key={`${x} ${y}`} x={x} y={y} width={width} height={height} rx="1.5" className={more} />;
 const ink = "fill-foreground";
 const line = "fill-none stroke-foreground";
 
@@ -11,17 +11,17 @@ const drawings: Record<string, ReactNode> = {
       <path d="M62 20h34l8 8v42H62z M96 20v8h8" className={line} />
       {[36, 44, 52].map((y) => box(67, y, 30, 2))}
       <rect x="67" y="60" width="18" height="6" rx="1.5" className={ink} />
-      {[20, 40, 60].map((y, row) => [0, 1, 2, 3, 4].map((at) => box(116 + at * 12, y, 9, 9, at === 4 - row ? ink : "fill-tint-strong")))}
-      <path d="M57 14v64 M109 14v64" className="stroke-hairline" />
+      {[20, 40, 60].map((y, row) => [0, 1, 2, 3, 4].map((at) => box(116 + at * 12, y, 9, 9, at === 4 - row ? ink : "fill-accent")))}
+      <path d="M57 14v64 M109 14v64" className="stroke-border" />
     </>
   ),
   "arch-projects": (
     <>
       <rect width="38" height="90" className="fill-sidebar" />
-      {[14, 28, 42].map((y, at) => box(6, y, 26, 8, at ? "fill-tint-strong" : ink))}
+      {[14, 28, 42].map((y, at) => box(6, y, 26, 8, at ? "fill-accent" : ink))}
       {[60, 67, 74].map((y) => box(6, y, 20, 2))}
       {[12, 50].map((y) => <rect key={y} x="46" y={y} width="126" height="30" rx="3" className={line} />)}
-      {[18, 26, 34, 56, 64, 72].map((y, at) => [box(51, y, 5, 5, at === 0 ? ink : "fill-tint-strong"), box(60, y + 1, 70 - at * 5, 2.5), box(154, y + 1, 12, 2.5)])}
+      {[18, 26, 34, 56, 64, 72].map((y, at) => [box(51, y, 5, 5, at === 0 ? ink : "fill-accent"), box(60, y + 1, 70 - at * 5, 2.5), box(154, y + 1, 12, 2.5)])}
     </>
   ),
   "arch-lifecycle": (
@@ -29,8 +29,8 @@ const drawings: Record<string, ReactNode> = {
       <rect width="66" height="90" className="fill-sidebar" />
       {[12, 34].map((y, at) => (
         <g key={y}>
-          <rect x="5" y={y} width="56" height="18" rx="2" className={at ? "fill-tint-strong" : "fill-card stroke-foreground"} />
-          {[0, 1, 2].map((stage) => box(10 + stage * 10, y + 9, 7, 5, stage === 2 - at ? ink : "fill-tint-strong stroke-foreground"))}
+          <rect x="5" y={y} width="56" height="18" rx="2" className={at ? "fill-accent" : "fill-card stroke-foreground"} />
+          {[0, 1, 2].map((stage) => box(10 + stage * 10, y + 9, 7, 5, stage === 2 - at ? ink : "fill-accent stroke-foreground"))}
           {box(10, y + 4, 36, 2.5, ink)}
         </g>
       ))}

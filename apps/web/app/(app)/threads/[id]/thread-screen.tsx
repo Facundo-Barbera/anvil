@@ -1,9 +1,10 @@
 "use client";
 
 import { agentNames, type FailureCode, type StoredSetup } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { ChatPage } from "@anvil/ui/chat-page";
-import { Field, Textarea } from "@anvil/ui/field";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { MessageList } from "@anvil/ui/message-list";
 import { Notice } from "@anvil/ui/notice";
 import { usePhone } from "@anvil/ui/phone";
@@ -42,11 +43,9 @@ const COST_MS = 60_000;
 function PullRequest({ url }: { url?: string | null }) {
   if (!url) return null;
   return (
-    <Button asChild aria-label="Open pull request" className="touch:min-w-11">
-      <a href={url}>
-        <GitPullRequest aria-hidden />
-        <span className="phone:hidden">Open pull request</span>
-      </a>
+    <Button variant="secondary" aria-label="Open pull request" className="touch:min-w-11" render={<a href={url} />}>
+      <GitPullRequest aria-hidden />
+      <span className="phone:hidden">Open pull request</span>
     </Button>
   );
 }
@@ -117,11 +116,9 @@ function AccountFailure({ thread, accounts }: NoticesProps) {
       )}
       <div className="flex flex-wrap items-center gap-2 pt-1">
         <ChooseAccount thread={thread} accounts={accounts} />
-        <Button asChild>
-          <Link href={`/settings/${agent}`}>
-            <UserRound aria-hidden />
-            {name} accounts
-          </Link>
+        <Button variant="secondary" render={<Link href={`/settings/${agent}`} />}>
+          <UserRound aria-hidden />
+          {name} accounts
         </Button>
       </div>
     </Notice>
@@ -146,11 +143,9 @@ function Notices({ thread, accounts }: NoticesProps) {
       {waitingFor === "approval" && (
         <Notice kind="warning" title={`Plan version ${latestPlan} waits for your approval`}>
           <p>The work goes on when you approve it. If you ask for changes, {agent} writes a new version.</p>
-          <Button asChild variant="primary">
-            <Link href={`/plans/${id}`}>
-              <FileCheck aria-hidden />
-              Review plan
-            </Link>
+          <Button render={<Link href={`/plans/${id}`} />}>
+            <FileCheck aria-hidden />
+            Review plan
           </Button>
         </Notice>
       )}
@@ -329,11 +324,12 @@ export function ThreadScreen({ id }: { id: string }) {
               <Notice kind="error" title={`The thread did not start. ${refused[id].error}`}>
                 <p>Nothing you wrote is lost.</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="primary" onClick={refused[id].again}>
+                  <Button onClick={refused[id].again}>
                     <RotateCcw aria-hidden />
                     Try again
                   </Button>
                   <Button
+                    variant="secondary"
                     onClick={() => {
                       const written = refused[id].takeBack();
                       setNew((text) => [written, text].filter(Boolean).join("\n\n"));

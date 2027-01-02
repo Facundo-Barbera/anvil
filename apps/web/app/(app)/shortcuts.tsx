@@ -1,6 +1,6 @@
 "use client";
 
-import { Dialog, DialogContent } from "@anvil/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@anvil/ui/components/ui/dialog";
 import { useEffect } from "react";
 import { composer, writeIn } from "./drafts";
 import { useGoing } from "./going";
@@ -52,7 +52,9 @@ export function Shortcuts({ mac }: { mac: boolean }) {
 
   return (
     <Dialog open={layer === "shortcuts"} onOpenChange={(open) => (open ? show("shortcuts") : hide())}>
-      <DialogContent title="Keyboard shortcuts" description="Single letters do nothing while you write.">
+      <DialogContent>
+        <DialogTitle>Keyboard shortcuts</DialogTitle>
+        <DialogDescription>Single letters do nothing while you write.</DialogDescription>
         {groups.map(({ name, items }) => (
           <section key={name} aria-label={name} className="grid gap-1">
             <h3 className="text-sm text-muted-foreground">{name}</h3>
@@ -61,7 +63,7 @@ export function Shortcuts({ mac }: { mac: boolean }) {
                 <div key={does} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 py-2">
                   <dt className="order-last flex flex-wrap justify-end gap-1">
                     {keys.map((key) => (
-                      <kbd key={key} className="rounded-md bg-tint px-2 py-0.5 text-xs">
+                      <kbd key={key} className="rounded-md bg-muted px-2 py-0.5 text-xs">
                         {key.replace("Mod", mac ? "Cmd" : "Ctrl")}
                       </kbd>
                     ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Choice } from "@anvil/ui/choice";
 import { ChevronLeft, ChevronRight, Database, Info, LayoutGrid, X } from "lucide-react";
 import Link from "next/link";
@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { names } from "@/app/(app)/plans/mockups/flow";
 import { entries, GALLERY, proposals, readings, research } from "./gallery";
 
-const tab = "relative inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground no-underline hover:bg-tint hover:text-foreground aria-[current]:font-strong aria-[current]:text-foreground aria-[current]:after:absolute aria-[current]:after:inset-x-2.5 aria-[current]:after:-bottom-1.5 aria-[current]:after:border-b-2 aria-[current]:after:border-foreground";
+const tab = "relative inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground aria-[current]:font-strong aria-[current]:text-foreground aria-[current]:after:absolute aria-[current]:after:inset-x-2.5 aria-[current]:after:-bottom-1.5 aria-[current]:after:border-b-2 aria-[current]:after:border-foreground";
 
 const isText = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
@@ -43,7 +43,7 @@ export function Switcher({ data, inPage }: SwitcherProps) {
   }, [back, forth, router]);
 
   const step = (href: string | undefined, label: string, Icon: typeof ChevronLeft) =>
-    href ? <Button asChild variant="ghost" aria-label={label} title={label} className="touch:min-w-11"><Link href={href} prefetch={false}><Icon aria-hidden /></Link></Button>
+    href ? <Button variant="ghost" aria-label={label} title={label} className="touch:min-w-11" render={<Link href={href} prefetch={false} />}><Icon aria-hidden /></Button>
     : <Button variant="ghost" aria-label={label} disabled className="touch:min-w-11"><Icon aria-hidden /></Button>;
   const numbered = (at: number, name: string) => `${at + 1} ${name}`;
 
@@ -83,7 +83,7 @@ export function Switcher({ data, inPage }: SwitcherProps) {
               options={[{ value: "mine", label: "My work", note: "live" }, { value: "recorded", label: "Every state", note: "recorded" }]}
             />
           )}
-          {!inPage && <Button asChild variant="ghost" aria-label="Back to Plans" title="Back to Plans" className="touch:min-w-11 @max-3xl/bar:hidden"><Link href="/plans" prefetch={false}><X aria-hidden /></Link></Button>}
+          {!inPage && <Button variant="ghost" aria-label="Back to Plans" title="Back to Plans" className="touch:min-w-11 @max-3xl/bar:hidden" render={<Link href="/plans" prefetch={false} />}><X aria-hidden /></Button>}
         </div>
       </nav>
       {proposal && why && <p className="border-t px-4 py-2 text-xs text-muted-foreground"><strong className="text-foreground">{proposal.title}.</strong> {proposal.why}</p>}

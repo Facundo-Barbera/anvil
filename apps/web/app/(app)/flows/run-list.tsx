@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -56,8 +56,8 @@ export function Run({ run }: { run: RunSummary }) {
             onPointerEnter={reach(newer.id)}
             onFocus={reach(newer.id)}
           >
-            {/* The tint is inside, so that it stays small where the link is as high as a finger needs. */}
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-tint-strong px-2 py-0.5">
+            {/* The muted is inside, so that it stays small where the link is as high as a finger needs. */}
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5">
               <Newer aria-hidden className="size-4 shrink-0" />
               {newer.label === "Resolved" ? "Resolved in newer run" : newer.label}
             </span>
@@ -73,7 +73,7 @@ export function RunList({ runs }: { runs: RunSummary[] }) {
   if (!runs.length) {
     return (
       <EmptyState title="No runs yet" description="A flow runs several threads and checks in order, and asks you when it needs a decision.">
-        <Button variant="primary" onClick={() => setTab("start")}>
+        <Button onClick={() => setTab("start")}>
           <Play aria-hidden />
           Start one
         </Button>

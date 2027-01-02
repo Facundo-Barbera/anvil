@@ -1,10 +1,10 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, Download, ExternalLink, File, X, ZoomIn, ZoomOut } from "lucide-react";
-import { Dialog } from "radix-ui";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from "react";
-import { Button } from "./button";
-import { cn } from "./cn";
+import { Button } from "./components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
+import { cn } from "./lib/utils";
 import { FIT, FileContent, hasZoom, zoomed, type Zoom } from "./viewer-content";
 
 export type ViewerFile = {
@@ -47,7 +47,7 @@ type ViewerProps = {
 
 // Opens the files that belong together, such as those of a thread. What is inside opens one with FileName or Pictures.
 export function Viewer({ files, shown, onShow, renew: ask, read, sizeOf, children }: ViewerProps) {
-  const opener = useRef<Element | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const asking = useRef<Promise<void> | null>(null);
   const renew = useCallback(
     () =>
@@ -58,7 +58,7 @@ export function Viewer({ files, shown, onShow, renew: ask, read, sizeOf, childre
   );
   const open = useCallback(
     (id: string) => {
-      opener.current = document.activeElement;
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       onShow(id);
     },
     [onShow],
@@ -68,26 +68,18 @@ export function Viewer({ files, shown, onShow, renew: ask, read, sizeOf, childre
   return (
     <Context value={group}>
       {children}
-      <Dialog.Root open={file !== undefined} onOpenChange={(open) => open || onShow(null)}>
-        <Dialog.Portal>
-          <Dialog.Content
-            onOpenAutoFocus={(event) => {
-              event.preventDefault();
-              // What listens to the keys is inside.
-              (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-shown]")?.focus();
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
-            }}
-            // What is below it in the tree of React would take the same keys.
-            onKeyDown={(event) => event.stopPropagation()}
-            className="fixed inset-0 z-50 bg-background text-foreground outline-none"
-          >
-            {file && <Shown file={file} files={files} onShow={onShow} renew={renew} read={read} sizeOf={sizeOf} />}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <Dialog open={file !== undefined} onOpenChange={(open) => open || onShow(null)}>
+        <DialogContent
+          placement="screen"
+          // What listens to the keys is inside.
+          initialFocus="[data-shown]"
+          finalFocus={() => opener.current}
+          // What is below it in the tree of React would take the same keys.
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {file && <Shown file={file} files={files} onShow={onShow} renew={renew} read={read} sizeOf={sizeOf} />}
+        </DialogContent>
+      </Dialog>
     </Context>
   );
 }
@@ -217,13 +209,13 @@ function Shown({ file, files, onShow, renew, read, sizeOf }: ShownProps) {
       className="grid h-dvh grid-cols-[minmax(0,1fr)_auto_auto] grid-rows-[auto_minmax(0,1fr)] pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] phone:grid-cols-[minmax(0,1fr)_auto] phone:grid-rows-[auto_minmax(0,1fr)_auto]"
     >
       <div aria-live="polite" className="flex min-w-0 items-baseline gap-3 self-center py-2 pr-2 pl-4 text-sm phone:grid phone:gap-0">
-        <Dialog.Title className="truncate text-sm" title={name}>
+        <DialogTitle className="truncate text-sm" title={name}>
           {name}
-        </Dialog.Title>
-        <Dialog.Description className="shrink-0 text-muted-foreground">
+        </DialogTitle>
+        <DialogDescription className="shrink-0 text-sm">
           {sizeOf(size)}
           {row.length > 1 && `, ${place + 1} of ${row.length}`}
-        </Dialog.Description>
+        </DialogDescription>
       </div>
       <div role="group" aria-label="Actions" className="flex items-center gap-1 py-2 phone:col-span-full phone:row-start-3 phone:justify-around phone:border-t phone:px-2 phone:py-1">
         {row.length > 1 && (
@@ -249,26 +241,20 @@ function Shown({ file, files, onShow, renew, read, sizeOf }: ShownProps) {
         )}
         {link && (
           <>
-            <Button asChild variant="ghost" className={secondary}>
-              <a href={link.download} download>
-                <Download aria-hidden />
-                <span className="phone:sr-only">Download</span>
-              </a>
+            <Button variant="ghost" className={secondary} render={<a href={link.download} download />}>
+              <Download aria-hidden />
+              <span className="phone:sr-only">Download</span>
             </Button>
-            <Button asChild variant="ghost" className={secondary}>
-              <a href={link.url} target="_blank" rel="noreferrer">
-                <ExternalLink aria-hidden />
-                <span className="phone:sr-only">Open in a new tab</span>
-              </a>
+            <Button variant="ghost" className={secondary} render={<a href={link.url} target="_blank" rel="noreferrer" />}>
+              <ExternalLink aria-hidden />
+              <span className="phone:sr-only">Open in a new tab</span>
             </Button>
           </>
         )}
       </div>
-      <Dialog.Close asChild>
-        <Button variant="ghost" aria-label="Close the file" className="m-2 touch:min-w-11 phone:m-1 phone:col-start-2 phone:row-start-1">
-          <X aria-hidden />
-        </Button>
-      </Dialog.Close>
+      <DialogClose render={<Button variant="ghost" aria-label="Close the file" className="m-2 touch:min-w-11 phone:m-1 phone:col-start-2 phone:row-start-1" />}>
+        <X aria-hidden />
+      </DialogClose>
       <div
         ref={stage}
         onTouchStart={touchStart}
@@ -282,7 +268,7 @@ function Shown({ file, files, onShow, renew, read, sizeOf }: ShownProps) {
         ) : state === "failed" ? (
           <div role="alert" className="grid place-content-center justify-items-center gap-3 p-6 text-center text-sm">
             <p>This file could not be loaded.</p>
-            <Button onClick={retry}>Try again</Button>
+            <Button variant="secondary" onClick={retry}>Try again</Button>
           </div>
         ) : (
           <p role="status" className="place-self-center text-sm text-muted-foreground">
@@ -297,7 +283,7 @@ function Shown({ file, files, onShow, renew, read, sizeOf }: ShownProps) {
 // The name of a file, which opens it. One that is still on its way has nothing to open yet.
 export function FileName({ id, name, className }: { id?: string; name: string; className?: string }) {
   const { files, open } = useViewer();
-  const look = cn("inline-flex items-center gap-2 text-left text-sm wrap-anywhere touch:min-h-11", className);
+  const look = cn("inline-flex shrink items-center justify-start gap-2 text-left text-sm font-normal wrap-anywhere touch:min-h-11", className);
   const words = (
     <>
       <File aria-hidden className="size-4 shrink-0" />
@@ -305,9 +291,9 @@ export function FileName({ id, name, className }: { id?: string; name: string; c
     </>
   );
   return id && files.some((file) => file.id === id) ? (
-    <button type="button" aria-haspopup="dialog" onClick={() => open(id)} className={cn(look, "text-link underline decoration-1 underline-offset-4")}>
+    <Button variant="link" aria-haspopup="dialog" onClick={() => open(id)} className={look}>
       {words}
-    </button>
+    </Button>
   ) : (
     <span className={look}>{words}</span>
   );

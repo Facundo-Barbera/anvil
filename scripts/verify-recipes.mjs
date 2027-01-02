@@ -87,7 +87,7 @@ async function follow(id, answer) {
   throw new Error(`${id} did not finish in time. It was at: ${(await statusOf(id)).records.filter(({ state }) => state === "pending").map(({ name }) => name)}`);
 }
 
-async function start(recipe, inputs, answer = (wait) => { throw new Error(`Unexpected question: ${wait.ask}`); }) {
+async function start(recipe, inputs, answer = /** @type {(wait: any) => object} */ ((wait) => { throw new Error(`Unexpected question: ${wait.ask}`); })) {
   const { recipe_run_id: id } = await call("start_recipe", { project: "anvil", recipe, inputs, model: "sonnet", follow: false });
   runs.push(id);
   return follow(id, answer);
@@ -305,6 +305,7 @@ async function checkStored() {
   grant();
   try {
     await thread("Recipe check: a scratch branch", "Create the file recipe-check.md with this one line: A branch to check recipes on. Commit it.", SCRATCH);
+    /** @type {{ status: string, reason?: any }[]} */
     const results = await Promise.allSettled(waiting.map((recipe) => CHECKS[recipe]()));
     return results.flatMap(({ status, reason }, index) => (status === "rejected" ? [`${waiting[index]}: ${reason.message}`] : []));
   } finally {

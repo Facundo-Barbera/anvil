@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, FileCheck, MessagesSquare, Pencil } from "lucide-react";
@@ -62,25 +62,19 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
         actions={
           <>
             {waiting && (
-              <Button asChild variant="primary">
-                <Link href={latest ? "#decision" : `/plans/${id}`}>
-                  <FileCheck aria-hidden />
-                  {latest ? "Go to decision" : `Review version ${thread.latest_plan_version}`}
-                </Link>
+              <Button render={<Link href={latest ? "#decision" : `/plans/${id}`} />}>
+                <FileCheck aria-hidden />
+                {latest ? "Go to decision" : `Review version ${thread.latest_plan_version}`}
               </Button>
             )}
-            <Button asChild>
-              <Link href={`/plans/${id}/edit${latest ? "" : `?version=${plan.version}`}`}>
-                <Pencil aria-hidden />
-                {latest ? "Edit" : `Edit from version ${plan.version}`}
-              </Link>
+            <Button variant="secondary" render={<Link href={`/plans/${id}/edit${latest ? "" : `?version=${plan.version}`}`} />}>
+              <Pencil aria-hidden />
+              {latest ? "Edit" : `Edit from version ${plan.version}`}
             </Button>
             {thread.place !== "plan" && (
-              <Button asChild>
-                <Link href={`/threads/${id}`}>
-                  <MessagesSquare aria-hidden />
-                  Open thread
-                </Link>
+              <Button variant="secondary" render={<Link href={`/threads/${id}`} />}>
+                <MessagesSquare aria-hidden />
+                Open thread
               </Button>
             )}
           </>
@@ -89,14 +83,9 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       {versions.length > 1 && (
         <nav aria-label="Plan version" className="flex flex-wrap gap-1">
           {versions.toReversed().map(({ version, createdByName }) => (
-            <Button key={version} asChild variant={version === plan.version ? "soft" : "ghost"}>
-              <Link
-                href={`/plans/${id}?version=${version}`}
-                aria-current={version === plan.version ? "page" : undefined}
-              >
-                Version {version}
-                <span className="font-normal text-muted-foreground">by {createdByName}</span>
-              </Link>
+            <Button key={version} variant={version === plan.version ? "secondary" : "ghost"} render={<Link href={`/plans/${id}?version=${version}`} aria-current={version === plan.version ? "page" : undefined} />}>
+              Version {version}
+              <span className="font-normal text-muted-foreground">by {createdByName}</span>
             </Button>
           ))}
         </nav>

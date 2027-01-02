@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Archive, ArrowUpRight, CircleCheck, FolderGit2, House } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -18,7 +18,7 @@ type Props = { item: Item; deck: Deck };
 function Line({ item, deck }: Props) {
   const { icon: Icon, name } = kinds[item.kind];
   return (
-    <button type="button" aria-current={deck.chosen === item ? "true" : undefined} onClick={() => deck.choose(item)} className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-tint aria-[current]:bg-tint-strong aria-[current]:shadow-[inset_2px_0_0_var(--foreground)] touch:min-h-11">
+    <button type="button" aria-current={deck.chosen === item ? "true" : undefined} onClick={() => deck.choose(item)} className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted aria-[current]:bg-accent aria-[current]:shadow-[inset_2px_0_0_var(--foreground)] touch:min-h-11">
       <Sign item={item} className="size-5" />
       <span className="sr-only">{item.word}: </span>
       <span className={names("min-w-0 flex-1 truncate", item.tone === "you" && "font-strong", item.tone === "done" ? "text-muted-foreground" : "font-medium")}>{item.title}</span>
@@ -46,7 +46,7 @@ function Side({ deck, hidden }: { deck: Deck; hidden: boolean }) {
   const still = deck.world.projects.filter(({ name }) => !going(name).length && !you.some(({ project }) => project === name));
   return (
     <nav aria-label="Work" className={names("min-h-0 overflow-y-auto border-r bg-sidebar p-2 desk:pb-8", hidden && "phone:hidden")}>
-      <button type="button" aria-current={deck.chosen ? undefined : "true"} onClick={deck.close} className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-tint aria-[current]:bg-tint-strong phone:hidden">
+      <button type="button" aria-current={deck.chosen ? undefined : "true"} onClick={deck.close} className="flex min-h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm font-medium hover:bg-muted aria-[current]:bg-accent phone:hidden">
         <House aria-hidden className="size-4" />Now
       </button>
       {you.length > 0 && (
@@ -82,8 +82,8 @@ function Ask({ item, deck }: Props) {
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
         <State item={item} />
         <span className="flex gap-2">
-          <Button onClick={() => deck.choose(item)}>Look at it</Button>
-          {item.open && <Button asChild variant="primary"><Link href={item.open.href} prefetch={false}>{item.open.label}<ArrowUpRight aria-hidden /></Link></Button>}
+          <Button variant="secondary" onClick={() => deck.choose(item)}>Look at it</Button>
+          {item.open && <Button render={<Link href={item.open.href} prefetch={false} />}>{item.open.label}<ArrowUpRight aria-hidden /></Button>}
         </span>
       </div>
     </li>
@@ -94,7 +94,7 @@ function Going({ item, deck }: Props) {
   const flow = item.run?.flow;
   return (
     <li>
-      <button type="button" onClick={() => deck.choose(item)} className="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-3 py-3 text-left hover:bg-tint">
+      <button type="button" onClick={() => deck.choose(item)} className="grid w-full grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-3 py-3 text-left hover:bg-muted">
         <Sign item={item} />
         <span className="grid gap-1">
           <span className="font-medium wrap-anywhere">{item.title}</span>
@@ -117,7 +117,7 @@ function Going({ item, deck }: Props) {
 
 const Ended = ({ item, deck }: Props) => (
   <li className="flex items-center">
-    <button type="button" onClick={() => deck.choose(item)} className="flex min-h-9 min-w-0 flex-1 items-center gap-3 px-3 text-left text-sm hover:bg-tint touch:min-h-11">
+    <button type="button" onClick={() => deck.choose(item)} className="flex min-h-9 min-w-0 flex-1 items-center gap-3 px-3 text-left text-sm hover:bg-muted touch:min-h-11">
       <Sign item={item} />
       <span className="min-w-0 flex-1 truncate">{item.title}</span>
       <span className="text-xs text-muted-foreground"><Since item={item} /></span>

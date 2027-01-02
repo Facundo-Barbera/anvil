@@ -1,8 +1,8 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import type { Option } from "@anvil/ui/choice";
 import { DataTable } from "@anvil/ui/data-table";
 import { Facts } from "@anvil/ui/facts";
-import { Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Activity, ArrowDown, ArrowUp, Ban, CircleOff, Clock, MessageSquare, Monitor, MonitorOff, Pause, Play, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
@@ -59,21 +59,19 @@ function Actions({ machine, onAction, onRun }: Handlers & { machine: Machine }) 
         />
       )}
       {isOn(machine) && (
-        <Button aria-label={`Stop: ${title}`} onClick={() => onRun({ action: "stop", thread_id })}>
+        <Button variant="secondary" aria-label={`Stop: ${title}`} onClick={() => onRun({ action: "stop", thread_id })}>
           <Ban aria-hidden />
           Stop
         </Button>
       )}
       {isOn(machine) && desktop && (
-        <Button asChild>
-          <Link href={`/machines/${id}/desktop`} prefetch={false} aria-label={`Open desktop: ${title}`}>
-            <Monitor aria-hidden />
-            Open desktop
-          </Link>
+        <Button variant="secondary" render={<Link href={`/machines/${id}/desktop`} prefetch={false} aria-label={`Open desktop: ${title}`} />}>
+          <Monitor aria-hidden />
+          Open desktop
         </Button>
       )}
       {isOn(machine) && desktop?.open && (
-        <Button aria-label={`Close desktop: ${title}`} onClick={() => onRun({ action: "desktop", thread_id, open: false })}>
+        <Button variant="secondary" aria-label={`Close desktop: ${title}`} onClick={() => onRun({ action: "desktop", thread_id, open: false })}>
           <MonitorOff aria-hidden />
           Close desktop
         </Button>
@@ -107,11 +105,9 @@ function Details({ machine, now, ...handlers }: Handlers & { machine: Machine; n
       {isSilent(machine, now) && <p>It does not answer. It is cleaned up after 10 minutes without an answer.</p>}
       <Actions machine={machine} {...handlers} />
       {/* On a phone the whole card opens these details, so the name is not the link there. */}
-      <Button asChild className="justify-self-start desk:hidden">
-        <Link href={threadOf(machine)}>
-          <MessageSquare aria-hidden />
-          Open thread
-        </Link>
+      <Button variant="secondary" className="justify-self-start desk:hidden" render={<Link href={threadOf(machine)} />}>
+        <MessageSquare aria-hidden />
+        Open thread
       </Button>
       {machine.last_loss && <LossCard loss={machine.last_loss} open />}
       <Facts items={facts.filter(({ value }) => value)} />
@@ -271,7 +267,7 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
             value={view.sort}
             onChange={(sort) => sort !== view.sort && sortBy(sort as MachineView["sort"])}
           />
-          <Button onClick={() => sortBy(view.sort)}>
+          <Button variant="secondary" onClick={() => sortBy(view.sort)}>
             <Order aria-hidden />
             {view.order === "down" ? "Descending" : "Ascending"}
           </Button>

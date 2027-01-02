@@ -1,7 +1,7 @@
 "use client";
 
 import { Notice } from "@anvil/ui/notice";
-import { Switch } from "@anvil/ui/switch";
+import { SwitchField } from "@anvil/ui/switch-field";
 import { KeyRound } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { ActionDialog, type ActionResult } from "../action-dialog";
@@ -35,10 +35,10 @@ export function AccessSwitch({ on, state, about, title, description, turnOn, tur
 
   return (
     <div className="grid justify-items-start gap-2">
-      <Switch checked={on} onChange={change} disabled={pending}>
+      <SwitchField checked={on} onCheckedChange={change} disabled={pending}>
         {state}
         <span className="sr-only"> for {about}</span>
-      </Switch>
+      </SwitchField>
       <ActionDialog
         trigger="Turn on"
         open={asking}

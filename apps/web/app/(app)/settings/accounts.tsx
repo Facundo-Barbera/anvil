@@ -4,7 +4,8 @@ import { CopyButton } from "@anvil/ui/copy-text";
 import { DataTable } from "@anvil/ui/data-table";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Facts } from "@anvil/ui/facts";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { KeyRound, Pencil, Plus, Trash2, UserRound } from "lucide-react";
 import { accountOf } from "@anvil/server/accounts/account-of";
 import { loadAccounts, type Account } from "@anvil/server/accounts/accounts";
@@ -26,7 +27,7 @@ function TokenSteps() {
       <ol className="grid list-decimal gap-2 pl-5 text-sm">
         <li>
           In a terminal of your computer, run
-          <span className="mt-1 flex items-center justify-between gap-2 rounded-md bg-tint px-3 py-1.5">
+          <span className="mt-1 flex items-center justify-between gap-2 rounded-md bg-muted px-3 py-1.5">
             <code className="select-all">{COMMAND}</code>
             <CopyButton label="command" value={COMMAND} />
           </span>

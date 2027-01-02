@@ -1,7 +1,8 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Choice, type Option } from "@anvil/ui/choice";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import type { Metadata } from "next";
@@ -189,11 +190,9 @@ async function Audit({ owner, before }: { owner: Owner; before: number }) {
         />
       )}
       {audit.next && (
-        <Button asChild className="justify-self-start">
-          <Link href={`/settings/audit?before=${audit.next}`}>
-            Older entries
-            <ArrowRight aria-hidden />
-          </Link>
+        <Button variant="secondary" className="justify-self-start" render={<Link href={`/settings/audit?before=${audit.next}`} />}>
+          Older entries
+          <ArrowRight aria-hidden />
         </Button>
       )}
     </>
@@ -221,18 +220,16 @@ export default async function SettingsPage({ params, searchParams }: PageProps<"
         }
         back={
           current.id !== "general" && (
-            <Button asChild variant="ghost" className="-ml-2 desk:hidden">
-              <Link href="/settings">
-                <ArrowLeft aria-hidden />
-                Settings
-              </Link>
+            <Button variant="ghost" className="-ml-2 desk:hidden" render={<Link href="/settings" />}>
+              <ArrowLeft aria-hidden />
+              Settings
             </Button>
           )
         }
       />
       {current.id === "general" && <SectionList />}
       <Revalidate at={now()} />
-      <div className="grid gap-4 *:min-w-0">
+      <div data-agent-confirm={`Changes the settings of anvil: ${current.label}`} className="grid gap-4 *:min-w-0">
         {current.id === "general" && <General id={id} email={email} />}
         {(current.id === "claude" || current.id === "opencode") && <Accounts agent={current.id} ownerId={id} replacesShared={!owner.isTest} />}
         {current.id === "secrets" && <Secrets ownerId={id} />}

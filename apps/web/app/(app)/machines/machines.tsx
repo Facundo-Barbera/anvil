@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { RotateCcw } from "lucide-react";
@@ -82,7 +82,7 @@ export function Machines({ initial, first }: { initial: Snapshot; first: Machine
       {stale && (
         <Notice kind="error" title="The machines could not be loaded again">
           <p>What you see is from the last time it worked.</p>
-          <Button onClick={refresh}>
+          <Button variant="secondary" onClick={refresh}>
             <RotateCcw aria-hidden />
             Try again
           </Button>

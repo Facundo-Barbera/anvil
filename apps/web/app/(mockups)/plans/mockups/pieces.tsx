@@ -120,7 +120,7 @@ const pipOf = ({ lead }: Stage) =>
   : lead.state === "yours" ? "border-foreground bg-foreground text-background"
   : ["running", "starting", "waiting", "failed", "stuck"].includes(lead.state) ? "border-2 border-foreground"
   : wentBack(lead) ? "border-foreground border-l-4"
-  : "border-transparent bg-tint-strong";
+  : "border-transparent bg-accent";
 
 export const plain = (label: string) => label.replace(/ · round \d+$/, "");
 
