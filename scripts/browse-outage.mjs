@@ -218,6 +218,7 @@ const PAGES = {
   plans: { at: "/plans", shows: "h1:has-text('Plans')", own: /list_plans/ },
   "new-plan": { at: "/plans/new", shows: "h1:has-text('New plan')" },
   plan: { at: `/plans/${THREAD}`, shows: "h2:has-text('Page not found')", own: /from threads t\s+left join clients/ },
+  mockups: { at: "/mockups", shows: "h1:has-text('Mockups')", own: /from mockups m/ },
   machines: { at: "/machines", shows: "h1:has-text('Machines')", own: /machines_of_month/ },
   desktop: { at: `/machines/${MACHINE}/desktop`, shows: "h1:has-text('Desktop: Example')", own: /from machines m join threads/ },
   settings: { at: "/settings", shows: "h1:has-text('General')", own: /select notice_email from people/ },

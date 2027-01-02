@@ -2,8 +2,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 // What opens the test people of anvil, and what reads its MCP as the first one.
 export type TestTicket = "test-session" | "test-bot";
-export type TicketKind = "boot" | "save" | "worker" | "server-boot" | "server" | TestTicket;
-// One of a dev server has its project and the number of its start.
+export type TicketKind = "boot" | "save" | "worker" | "server-boot" | "server" | "mockup" | TestTicket;
+// One of a dev server has its project and the number of its start, and one of a mockup the id of its version.
 export type Ticket = { threadId: string; stateVersion: number };
 
 const sign = (key: string, kind: TicketKind, body: string) =>

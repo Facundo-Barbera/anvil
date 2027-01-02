@@ -10,7 +10,7 @@ const LEAST_MS = 20 * 60_000;
 const hmac = (key: string | Buffer, text: string) => createHmac("sha256", key).update(text).digest();
 const encode = (text: string) => encodeURIComponent(text).replace(/[!'()*]/g, (letter) => `%${letter.charCodeAt(0).toString(16).toUpperCase()}`);
 
-type Link = { method: "GET" | "PUT"; key: string; seconds: number; query?: Record<string, string> };
+type Link = { method: "GET" | "PUT" | "DELETE"; key: string; seconds: number; query?: Record<string, string> };
 
 // Signs a link to S3, as "Authenticating Requests: Using Query Parameters" of AWS has it. The library needs 0.3 s of
 // computing time to load and 1.5 ms for each link, and every list of files would wait for it.

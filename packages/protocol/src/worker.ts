@@ -235,5 +235,8 @@ export const attachmentPath = ({ id, name }: Pick<Attachment, "id" | "name">) =>
 
 export const artifactKey = (threadId: string, id: string) => `artifacts/${threadId}/${id}`;
 
+// One file of a version of a mockup, by the id of that version.
+export const mockupKey = (version: string, path: string) => `mockups/${version}/${path}`;
+
 export const deliveryKey = (threadId: string, commit: string) =>
   `sessions/${threadId}/deliveries/${commit}.bundle`;

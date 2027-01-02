@@ -1,7 +1,7 @@
 import { wake } from "@anvil/server/later";
 import { connection } from "@anvil/server/router/server";
 
-const ACTIONS = ["boot", "next", "storage", "heartbeat", "artifact", "plan", "progress", "models", "finish", "leave", "journal", "history"] as const;
+const ACTIONS = ["boot", "next", "storage", "heartbeat", "artifact", "plan", "progress", "models", "finish", "leave", "journal", "history", "mockups"] as const;
 
 // What the worker of a machine asks and says.
 export async function onWorker(request: Request, name: string) {

@@ -34,6 +34,10 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 
 `/flows` starts, follows and answers [recipe](docs/recipes.md) runs on the screen: what needs an answer, every run with its steps, and a form for each recipe. Bots do the same over MCP.
 
+## Mockups
+
+`/mockups` shows what threads and bots drew for any project, with every version and the proposals for the same question side by side. They save them over MCP. See [packages/server/src/mockups](packages/server/src/mockups/README.md).
+
 ## As an app, with notifications
 
 anvil installs as an app in Chromium, in a window of its own. [docs/omarchy-app.md](docs/omarchy-app.md) has the steps for Omarchy, with a key for Hyprland, and what to check there.
@@ -105,7 +109,7 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
-- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread of Claude until they add one. OpenCode has free models that need no account.
+- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, mockups, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread of Claude until they add one. OpenCode has free models that need no account.
 - Only the rule about pushing straight to the main branch is shared. It belongs to the repository (`repository_rules`), so a change applies to everybody who works on it, and is in the audit log of each of them.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.

@@ -16,6 +16,7 @@ Only the `Release` workflow deploys. See [docs/deploy.md](../docs/deploy.md), wh
 | `plans/` | The app role |
 | `artifacts/<thread>/` | The thread writes, the app reads |
 | `passing/` | Large answers of the GitHub proxy. The app role writes them and gives signed links, and the bucket deletes them after a day |
+| `mockups/<version>/` | The app role writes, reads and deletes. See [mockups](../packages/server/src/mockups/README.md) |
 | `environments/` | The app role, which gives signed links to one template. `machines` reads the results |
 
 ## The website

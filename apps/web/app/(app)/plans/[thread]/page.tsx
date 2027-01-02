@@ -1,11 +1,12 @@
 import { Button } from "@anvil/ui/button";
 import { CopyText } from "@anvil/ui/copy-text";
 import { PageHeader } from "@anvil/ui/page-header";
-import { ArrowLeft, FileCheck, MessagesSquare, Pencil } from "lucide-react";
+import { ArrowLeft, FileCheck, LayoutTemplate, MessagesSquare, Pencil } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { threads } from "@/lib/delegation/sources";
 import { comparePlans } from "@/lib/plans/compare";
+import { listMockups } from "@anvil/server/mockups/store";
 import { readPlan } from "@anvil/server/plans/store";
 import { runsOfPlan } from "@anvil/server/plans/run";
 import { flowInWords } from "@anvil/server/plans/streams";
@@ -31,7 +32,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
   const { version: requested, from } = await searchParams;
   const thread = await readPlannedThread(owner.id, id);
   if (!thread) notFound();
-  const [versions, decisions] = await Promise.all([threads.planVersions(id), listDecisions(id)]);
+  const [versions, decisions, mockups] = await Promise.all([threads.planVersions(id), listDecisions(id), listMockups({ ownerId: owner.id, projectIds: null }, { planId: id })]);
   const shown = requested === undefined ? versions[0] : versions.find(({ version }) => version === Number(requested));
   const plan = shown && (await readPlan(id, shown.version));
   // One without a type was never a plan, see lib/plans/threads.ts.
@@ -75,6 +76,14 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
                 {latest ? "Edit" : `Edit from version ${plan.version}`}
               </Link>
             </Button>
+            {mockups.length > 0 && (
+              <Button asChild>
+                <Link href={`/mockups?plan=${id}`} prefetch={false}>
+                  <LayoutTemplate aria-hidden />
+                  {mockups.length === 1 ? "1 mockup" : `${mockups.length} mockups`}
+                </Link>
+              </Button>
+            )}
             {thread.place !== "plan" && (
               <Button asChild>
                 <Link href={`/threads/${id}`}>

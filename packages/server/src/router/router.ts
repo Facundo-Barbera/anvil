@@ -9,6 +9,7 @@ import type { RepositoryAccess } from "../github/service";
 import { answer, bearer, isRecord, password } from "../http";
 import { MachineRefused, NoRoom, type MachinesControl } from "../machines/control";
 import { passingReason } from "../passing";
+import { mockupsOfThread } from "../mockups/threads";
 import { flowHistory, readWanted } from "../recipes/history";
 import type { TurnPlans } from "../plans/turns";
 import { getsSession, USES_SESSION } from "../recipes/session";
@@ -571,6 +572,12 @@ export function createRouter({
     return wanted ? answer(await flowHistory(ticket.threadId, wanted)) : answer({ code: "invalid_input" }, 400);
   }
 
+  async function mockups(request: Request) {
+    const ticket = ticketFrom(request, "worker");
+    if (!ticket || !(await isWorking(ticket))) return unauthorized();
+    return answer(await mockupsOfThread(ticket.threadId, await readBody(request)));
+  }
+
   async function models(request: Request) {
     const ticket = ticketFrom(request, "worker");
     if (!ticket || !(await isWorking(ticket))) return unauthorized();
@@ -690,5 +697,6 @@ export function createRouter({
     leave,
     journal,
     history,
+    mockups,
   };
 }
