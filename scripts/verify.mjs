@@ -229,7 +229,7 @@ const recordOf = (id, since = 0) =>
            from public.thread_history where thread_id = :'id' and state_version > :'since'::int and detail -> 'failure' ->> 'code' = 'machine_lost'),
          'printed', (select coalesce(json_agg(coalesce(part ->> 'output', part ->> 'errorText') order by state_version, seq), '[]')
            from public.thread_parts where thread_id = :'id' and state_version > :'since'::int and coalesce(part ->> 'output', part ->> 'errorText') is not null),
-         'machines', (select coalesce(json_agg(json_build_object('id', id, 'started_at', started_at)), '[]')
+         'machines', (select coalesce(json_agg(json_build_object('id', id)), '[]')
            from public.machines where thread_id = :'id'));`,
       { id, since },
     ),
@@ -306,9 +306,11 @@ function runCommands(id, workflow) {
 
 const EVENTS = "/sys/fs/cgroup/system.slice/anvil-worker.service/memory.events";
 const EXHAUST = `tail /dev/zero; echo "tail ended with $?"; grep '^oom_kill ' ${EVENTS}`;
+// Another one after each start of a machine. The database hears of a start up to a minute later, so it cannot tell so soon.
+const BOOT = "cat /proc/sys/kernel/random/boot_id";
 
 async function outOfMemory(id) {
-  const since = runCommands(id, withCommands("memory.txt", `{ ${EXHAUST}; } > memory.txt 2>&1`, 'echo "the next step ran" >> memory.txt'));
+  const since = runCommands(id, withCommands("memory.txt", `{ ${EXHAUST}; } > memory.txt 2>&1`, `echo "the next step ran" >> memory.txt; ${BOOT} >> memory.txt`));
   await finished(id, viaMcp);
   const before = recordOf(id, since);
   const printed = (await keptOf(id, "memory.txt")).bytes.toString();
@@ -316,11 +318,13 @@ async function outOfMemory(id) {
   expect(/oom_kill [1-9]/.test(printed), `${id}: the kernel counted no kill for lack of memory: ${printed}`);
   expect(/the next step ran/.test(printed), `${id}: the worker did not go on with its next step: ${printed}`);
   expect(before.actions === "reply start finish", `${id}: the turn was interrupted: ${before.actions}`);
-  runCommands(id, withCommands("later.txt", "cp memory.txt later.txt"));
+  runCommands(id, withCommands("later.txt", `cp memory.txt later.txt; ${BOOT} >> later.txt`));
   await finished(id, viaMcp);
   const after = recordOf(id, since);
-  expect((await keptOf(id, "later.txt")).bytes.toString() === printed, `${id}: the next turn did not go on with the same files`);
-  expect(JSON.stringify(after.machines) === JSON.stringify(before.machines), `${id}: its machine started again`);
+  const later = (await keptOf(id, "later.txt")).bytes.toString();
+  expect(later.startsWith(printed), `${id}: the next turn did not go on with the same files`);
+  const boot = printed.trim().split("\n").at(-1);
+  expect(/^[0-9a-f-]{36}$/.test(boot) && later.slice(printed.length).trim() === boot, `${id}: its machine started again: ${later}`);
   publish("A command killed for lack of memory left the worker and the thread working", [
     `Thread ${id} on ${after.machines[0].id}: ${after.actions}`, printed.trim(),
   ].join("\n"));

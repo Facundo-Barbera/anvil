@@ -11,7 +11,7 @@ const INSTALLS: Record<Agent, string> = {
   opencode: "",
 };
 const COMMANDS: Record<Agent, string> = {
-  claude: "A Bash command may take 10 minutes, and up to 60 if you set its timeout.",
+  claude: "You can do nothing else while a Bash command runs. It may take 10 minutes, and up to 60 if you set its timeout, but a longer timeout is never the way to run a full check, a build or a rehearsal: start those with start_process.",
   opencode: "A command may take 10 minutes. Start a longer one with start_process, and never in the background of your shell tool: that ends with your answer.",
 };
 
