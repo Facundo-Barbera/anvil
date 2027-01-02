@@ -47,7 +47,7 @@ export function stallWatch(send: (stall: Stall | null) => Promise<boolean>, reda
     if (known) return void Object.assign(known, { tool, input: shownOf(input), print });
     const now = new Date().toISOString();
     let action = last.at(-1);
-    if (action?.print === print) Object.assign(action, { endedAt: null, times: action.times + 1 });
+    if (action?.print === print) Object.assign(action, { input: shownOf(input), endedAt: null, times: action.times + 1 });
     else {
       action = { tool, input: shownOf(input), print, startedAt: now, endedAt: null, times: 1 };
       last = [...last, action].slice(-LAST);
