@@ -1,0 +1,100 @@
+name: Retire
+
+# The end of Supabase and Vercel: looks at what is left there, stores a last copy, pauses one and deletes the other. It goes
+# away right after. Its log is public, so it prints only names, numbers and states.
+on:
+  workflow_dispatch:
+    inputs:
+      do:
+        type: choice
+        options: [look, copy, pause, delete-vercel]
+        default: look
+
+permissions: {}
+
+env:
+  REF: ${{ vars.SUPABASE_PROJECT_REF }}
+  PROJECT: ${{ vars.VERCEL_PROJECT_ID }}
+  TEAM: ${{ vars.VERCEL_ORG_ID }}
+
+jobs:
+  retire:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Look at both
+        env:
+          SUPABASE: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VERCEL: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          ask() { printf 'header = "Authorization: Bearer %s"\n' "$1" | curl --config - -sS "$2"; }
+          echo "== Supabase"
+          ask "$SUPABASE" "https://api.supabase.com/v1/projects/$REF" | jq -c '{name, status, region, message}'
+          ask "$SUPABASE" "https://api.supabase.com/v1/projects/$REF/functions" | jq -c 'if type == "array" then {functions: map(.slug)} else {message} end'
+          ask "$SUPABASE" "https://api.supabase.com/v1/projects/$REF/storage/buckets" | jq -c 'if type == "array" then {buckets: map(.name)} else {message} end'
+          echo "== Vercel"
+          ask "$VERCEL" "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" | jq -c '{id, name, error: .error.code, link: .link.repo, crons: (.crons.definitions // [] | length), last: (.latestDeployments // [] | map({at: (.createdAt / 1000 | todate), sha: .meta.githubCommitSha}))}'
+          ask "$VERCEL" "https://api.vercel.com/v9/projects/$PROJECT/domains?teamId=$TEAM" | jq -c '{domains: (.domains // [] | map(.name))}'
+          ask "$VERCEL" "https://api.vercel.com/v10/projects/$PROJECT/env?teamId=$TEAM" | jq -c '{variables: (.envs // [] | map(.key) | unique)}'
+          ask "$VERCEL" "https://api.vercel.com/v1/storage/stores?teamId=$TEAM" | jq -c '{stores: (.stores // [] | map({name, type, projects: (.projectsMetadata // [] | map(.name))})), error: .error.code}'
+          ask "$VERCEL" "https://api.vercel.com/v9/projects?teamId=$TEAM&limit=50" | jq -c '{projects: (.projects // [] | map(.name))}'
+      - if: inputs.do == 'copy'
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
+          aws-region: us-east-1
+      - name: Store a last copy of the database, with the people of its sign-in
+        if: inputs.do == 'copy'
+        env:
+          PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
+          PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          PGDATABASE: postgres
+          PGSSLMODE: require
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d)"
+          folder="s3://anvil-backups-800407728644/database/$(date -u +%Y%m%dT%H%M%SZ)-supabase-final"
+          inside() { docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$work:/work" -w /work -e PGHOST -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE postgres:17 "$@"; }
+          inside pg_dump --format=custom --schema=public --schema=private --schema=supabase_migrations --schema=auth --schema=storage --file=database.dump
+          inside psql -X -q -At -v ON_ERROR_STOP=1 > "$work/counts.txt" <<'SQL'
+          select format('select %L || count(*) from %I.%I;', n.nspname || '.' || c.relname || ' ', n.nspname, c.relname)
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where c.relkind = 'r' and n.nspname in ('public', 'private', 'supabase_migrations', 'auth', 'storage') order by 1 \gexec
+          SQL
+          echo "Tables with data in the copy: $(inside pg_restore --list database.dump | grep -c ' TABLE DATA '), tables counted: $(wc -l < "$work/counts.txt")"
+          aws s3 cp --only-show-errors --recursive "$work" "$folder"
+          echo "Stored in $folder: $(stat -c %s "$work/database.dump") bytes, sha256 $(sha256sum "$work/database.dump" | cut -d ' ' -f 1)"
+      - name: Pause Supabase
+        if: inputs.do == 'pause'
+        env:
+          SUPABASE: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          ask() { printf 'header = "Authorization: Bearer %s"\n' "$SUPABASE" | curl --config - -sS "$@"; }
+          ask -X POST -w '\nHTTP %{http_code}\n' "https://api.supabase.com/v1/projects/$REF/pause"
+          for _ in $(seq 30); do
+            status="$(ask "https://api.supabase.com/v1/projects/$REF" | jq -r .status)"
+            echo "$status"
+            [ "$status" != INACTIVE ] || exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Delete the project on Vercel
+        if: inputs.do == 'delete-vercel'
+        env:
+          VERCEL: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          ask() { printf 'header = "Authorization: Bearer %s"\n' "$VERCEL" | curl --config - -sS "$@"; }
+          address="https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM"
+          [ "$(ask "$address" | jq -r .name)" = anvil ] || { echo "::error::This is not the project anvil"; exit 1; }
+          ask -X DELETE -o /dev/null -w 'DELETE: HTTP %{http_code}\n' "$address"
+          ask -w '\nGET: HTTP %{http_code}\n' "$address" | tail -1
+          ask "$address" | jq -c '{error: .error.code}'
