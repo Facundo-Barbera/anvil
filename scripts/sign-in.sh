@@ -10,6 +10,8 @@ NEXT_PUBLIC_COGNITO_POOL="$(aws cognito-idp list-user-pools --region us-east-1 -
 for name in CLAUDE_TOKEN_ROLE_ARN CLAUDE_TOKEN_SECRET_ARN SECRETS_ROLE_ARN THREAD_STORAGE_ROLE_ARN FILES_BUCKET MACHINES_NAME; do
   export "ANVIL_AWS_$name=rehearsal"
 done
+# The check answers in place of the publisher, the only function that the website calls for a sign-in.
+export ANVIL_AWS_GITHUB_ACTION_NAME=rehearsal AWS_ENDPOINT_URL_LAMBDA=http://127.0.0.1:3202
 export ANVIL_AWS_BACKEND_URL=http://127.0.0.1:3201 ANVIL_WORKER_TICKET_KEY="$(openssl rand -hex 32)" ANVIL_WORKER_RELEASE_URL=https://anvil.test/worker ANVIL_WORKER_RELEASE_SHA256=rehearsal
 
 npx turbo run build --filter=web --output-logs=errors-only

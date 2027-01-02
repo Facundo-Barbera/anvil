@@ -7,9 +7,16 @@ type Person = { is_test: boolean; github_login: string | null; email: string | n
 // Null for somebody who signed in and has no row, and so cannot use anvil.
 export const findPerson = (id: string) => row<Person>("Loading the person", sql`select is_test, github_login, email from people where user_id = ${id}`);
 
-// People are found only by their number on GitHub.
+// The number on GitHub stays when the login changes hands.
 export const personOnGitHub = (gitHubId: number) =>
   row<{ user_id: string; email: string | null }>("Looking for the person", sql`select user_id, email from people where github_id = ${gitHubId}`);
+
+// The person who has one of these addresses, the first one first, has this account on GitHub from here on.
+export const linkGitHub = (gitHubId: number, emails: string[]) =>
+  row<{ user_id: string; email: string }>("Linking the person to GitHub", sql`
+    update people set github_id = ${gitHubId}, updated_at = now() where user_id = (
+      select user_id from people where email = any(${emails}::text[]) order by array_position(${emails}::text[], email) limit 1
+    ) returning user_id, email`);
 
 export const addPerson = ({ userId, gitHubId, login, email }: { userId: string; gitHubId: number; login: string; email: string }) =>
   rows("Storing the person", sql`

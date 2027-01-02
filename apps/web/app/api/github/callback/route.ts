@@ -9,9 +9,9 @@ export async function GET(request: NextRequest) {
   const jar = await cookies();
   const kept = jar.get(SIGN_IN_COOKIE)?.value ?? "";
   jar.delete({ name: SIGN_IN_COOKIE, path: "/api/github" });
-  const signedIn = await finishSignIn({ code: searchParams.get("code") ?? "", state: searchParams.get("state") ?? "", kept }).catch((error) => {
+  const ended = await finishSignIn({ code: searchParams.get("code") ?? "", state: searchParams.get("state") ?? "", kept }).catch((error) => {
     console.error("The sign-in with GitHub failed", error instanceof Error ? error.message : "unknown");
-    return false;
+    return "failed" as const;
   });
-  redirect(signedIn ? "/passkey" : "/sign-in?github=failed");
+  redirect(ended === "done" ? "/passkey" : `/sign-in?github=${ended}`);
 }

@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { GitHubUser } from "@anvil/protocol";
 import { gitHubClient } from "@anvil/server/github/client";
 import { ORIGIN } from "@anvil/server/mcp/links";
-import { addPerson, keepLogin, personOnGitHub } from "@anvil/server/people";
+import { addPerson, keepLogin, linkGitHub, personOnGitHub } from "@anvil/server/people";
 import { connection } from "@anvil/server/router/server";
 import { makeUser, startServerSession } from "@/lib/cognito/sign-in";
 
@@ -26,27 +26,30 @@ export async function beginSignIn() {
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
 
-// People are found only by their number on GitHub. The address of a new one is made from it and gets no email.
-async function findOrMake({ id, login }: GitHubUser) {
-  const known = await personOnGitHub(id);
+// By their number on GitHub, and the first time by an address that GitHub verified, so that nobody is here twice. Null when
+// neither tells who it is.
+async function findOrMake({ id, login, emails }: GitHubUser) {
+  const known = (await personOnGitHub(id)) ?? (emails?.length ? await linkGitHub(id, emails) : null);
   if (known && !known.email) throw new Error("Loading the person failed: no address");
-  const email = known?.email ?? `${id}@github.anvil.bixku.dev`;
-  const userId = known?.user_id ?? (await makeUser(email));
-  if (!known) {
-    await addPerson({ userId, gitHubId: id, login, email });
-  }
+  if (known?.email) return { userId: known.user_id, email: known.email };
+  const email = emails?.[0];
+  if (!email) return null;
+  const userId = await makeUser(email);
+  await addPerson({ userId, gitHubId: id, login, email });
   return { userId, email };
 }
 
-export async function finishSignIn({ code, state, kept }: { code: string; state: string; kept: string }) {
+export async function finishSignIn({ code, state, kept }: { code: string; state: string; kept: string }): Promise<"done" | "failed" | "no-email"> {
   const [expected = "", verifier = ""] = kept.split(".");
-  if (!code || !expected || !verifier || !timingSafeEqual(digest(state), digest(expected))) return false;
+  if (!code || !expected || !verifier || !timingSafeEqual(digest(state), digest(expected))) return "failed";
   const repositories = connection()?.repositories;
-  if (!repositories) return false;
+  if (!repositories) return "failed";
   const { sealed, ...user } = await repositories.exchangeCode({ code, verifier, redirectUri: CALLBACK });
-  const { userId, email } = await findOrMake(user);
+  const person = await findOrMake(user);
+  if (!person) return "no-email";
+  const { userId, email } = person;
   await repositories.keepTokens(userId, sealed);
   await keepLogin(userId, user.login);
   await startServerSession(email);
-  return true;
+  return "done";
 }
