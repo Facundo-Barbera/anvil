@@ -35,7 +35,9 @@ const valueOf = (jar: CookieJar, wanted: string) => jar.getAll().find(({ name })
 
 // A token is good for up to an hour, also after its session was signed out. Somebody can still have it then, such as an app that
 // copied the cookies of the browser. What was signed out since this server began is known here, and only Cognito knows the rest.
-const ended = new Set<string>();
+// Next loads this file once for the proxy, once for pages and once for routes, and all of them need the same list.
+const shared = globalThis as typeof globalThis & { anvilEndedSessions?: Set<string> };
+const ended = (shared.anvilEndedSessions ??= new Set());
 
 export function accessIn(jar: CookieJar) {
   const token = valueOf(jar, ACCESS);

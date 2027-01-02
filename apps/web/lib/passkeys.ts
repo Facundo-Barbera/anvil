@@ -8,11 +8,14 @@ const tools = () => import("@simplewebauthn/browser");
 const SIGNED_OUT = "You were signed out. Get a new code by email at the sign-in.";
 
 // Whoever has no session any more is led away from the page that they still see.
-async function failure() {
-  const page = await fetch(location.href, { redirect: "manual" }).catch(() => null);
-  if (page?.type !== "opaqueredirect") return NOT_ANSWERING;
+function leave() {
   location.replace("/sign-in");
   return SIGNED_OUT;
+}
+
+async function failure() {
+  const page = await fetch(location.href, { redirect: "manual" }).catch(() => null);
+  return page?.type === "opaqueredirect" ? leave() : NOT_ANSWERING;
 }
 
 // Both give what to tell the person when it did not work.
@@ -45,7 +48,7 @@ export function addPasskey() {
   if (!POOL) return told(() => withSupabase("registerPasskey"));
   return told(async () => {
     const [{ startRegistration }, options] = await Promise.all([tools(), beginNewPasskey()]);
-    if (!options) return SIGNED_OUT;
+    if (!options) return leave();
     const credential = await startRegistration({ optionsJSON: options });
     return (await finishNewPasskey(credential)) ? null : "anvil could not save that passkey. Try again.";
   });

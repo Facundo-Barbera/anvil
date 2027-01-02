@@ -341,9 +341,9 @@ async function checkBrowser(key) {
     await signOut();
     await ended.getByRole("button", { name: "Create passkey" }).click();
     check("A page whose session ended elsewhere leads to the sign-in", await ended.waitForURL(`${ORIGIN}/sign-in`).then(() => true, () => false));
-    await ended.goto(`${ORIGIN}/passkey`);
-    await pause(1_000);
-    check("A copy of its cookies opens nothing either, and shows no error", new URL(ended.url()).pathname === "/sign-in" && (await ended.getByText("could not be loaded").count()) === 0, new URL(ended.url()).pathname);
+    const cookie = copy.map(({ name, value }) => `${name}=${value}`).join("; ");
+    const opened = await Promise.all(["/passkey", "/threads", "/settings", "/api/session", "/api/threads"].map(async (at) => `${at} ${(await fetch(`${SITE}${at}`, { headers: { cookie }, redirect: "manual" })).status}`));
+    check("A copy of its cookies opens no page and no route", opened.every((one) => /30[37]$/.test(one)), opened.join(", "));
 
     // Who has only an earlier passkey there hears what to do.
     const other = await (await browser.newContext(WIDE)).newPage();
