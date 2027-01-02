@@ -35,6 +35,7 @@ export function addPasskey() {
   if (!POOL) return told(() => withSupabase("registerPasskey"));
   return told(async () => {
     const [{ startRegistration }, options] = await Promise.all([tools(), beginNewPasskey()]);
+    if (!options) return "You were signed out. Go to the sign-in and get a new code by email.";
     const credential = await startRegistration({ optionsJSON: options });
     return (await finishNewPasskey(credential)) ? null : "anvil could not save that passkey. Try again.";
   });

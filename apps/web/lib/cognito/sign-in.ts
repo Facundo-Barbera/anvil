@@ -146,8 +146,9 @@ const own = async () => ({ AccessToken: accessIn(await cookieJar()) });
 export async function askNewPasskey(email: string) {
   const { CredentialCreationOptions } = await cognito.send(new StartWebAuthnRegistrationCommand(await own()));
   const options = CredentialCreationOptions as unknown as PublicKeyCredentialCreationOptionsJSON;
-  // A password manager shows it. Cognito has the id there.
-  return { ...options, user: { ...options.user, name: email, displayName: email } };
+  // Nothing is excluded: somebody can have deleted a passkey in their password manager that Cognito still has.
+  // A password manager shows the name. Cognito has the id there.
+  return { ...options, excludeCredentials: [], user: { ...options.user, name: email, displayName: email } };
 }
 
 const mark = (id: string, hasPasskey: boolean) =>
@@ -169,6 +170,7 @@ export async function listPasskeys() {
   }));
 }
 
-export async function deletePasskey(id: string) {
+export async function deletePasskey(person: string, id: string) {
   await cognito.send(new DeleteWebAuthnCredentialCommand({ ...(await own()), CredentialId: id }));
+  if ((await listPasskeys()).length === 0) await mark(person, false);
 }

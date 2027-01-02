@@ -20,7 +20,7 @@ const RENEWED_MS = 2 * 60_000;
 
 const safe = { path: "/", secure: true, sameSite: "lax" } as const;
 
-type Token = { username: string; client_id: string; auth_time: number; exp: number };
+type Token = { origin_jti: string; username: string; client_id: string; auth_time: number; exp: number };
 
 // What a token says, before anything checked it.
 function read(token: string): Token | null {
@@ -33,7 +33,15 @@ function read(token: string): Token | null {
 
 const valueOf = (jar: CookieJar, wanted: string) => jar.getAll().find(({ name }) => name === wanted)?.value ?? "";
 
-export const accessIn = (jar: CookieJar) => valueOf(jar, ACCESS);
+// A token is good for up to an hour, also after its session was signed out. Somebody can still have it then, such as an app that
+// copied the cookies of the browser. What was signed out since this server began is known here, and only Cognito knows the rest.
+const ended = new Set<string>();
+
+export function accessIn(jar: CookieJar) {
+  const token = valueOf(jar, ACCESS);
+  return ended.has(read(token)?.origin_jti ?? "") ? "" : token;
+}
+
 export const endOf = (token: string) => (read(token)?.exp ?? 0) * 1000;
 
 export function keepSession(jar: CookieJar, { AccessToken, RefreshToken }: AuthenticationResultType) {
@@ -100,12 +108,14 @@ export async function openedBy(jar: CookieJar) {
 }
 
 export async function endSession(jar: CookieJar) {
-  const client = await clientById(read(accessIn(jar))?.client_id ?? "");
+  const session = read(accessIn(jar));
+  const client = await clientById(session?.client_id ?? "");
   const token = valueOf(jar, RENEWAL);
   if (client && token) {
     await cognito.send(new RevokeTokenCommand({ ClientId: client.id, ClientSecret: client.secret, Token: token })).catch((error: unknown) => {
       if (!isRefusal(error)) throw error;
     });
   }
+  if (session) ended.add(session.origin_jti);
   jar.setAll([ACCESS, RENEWAL].map((name) => ({ name, value: "", options: { ...safe, httpOnly: true, maxAge: 0 } })));
 }

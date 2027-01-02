@@ -210,9 +210,9 @@ async function checkBrowser(key) {
     const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
     const { authenticatorId } = await device.send("WebAuthn.addVirtualAuthenticator", { options });
     // A password manager keeps the passkeys from before Cognito, for the same address and person. Cognito does not know them.
-    const addEarlier = async (to, holder) => {
+    const addEarlier = async (to, holder, owner = person.id) => {
       const privateKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
-      const credential = { credentialId: randomBytes(32).toString("base64"), isResidentCredential: true, rpId: "anvil.bixku.dev", privateKey, userHandle: Buffer.from(person.id).toString("base64"), signCount: 9 };
+      const credential = { credentialId: randomBytes(32).toString("base64"), isResidentCredential: true, rpId: "anvil.bixku.dev", privateKey, userHandle: Buffer.from(owner).toString("base64"), signCount: 9 };
       await to.send("WebAuthn.addCredential", { authenticatorId: holder, credential });
       return credential.credentialId;
     };
@@ -242,7 +242,7 @@ async function checkBrowser(key) {
     check("A passkey is made", await sees("Passkey saved"));
     await picture("3-passkey-saved");
     // One is older than the new one and the other was added after it, so that the order does not help.
-    earlier.push(await addEarlier(device, authenticatorId));
+    earlier.push(await addEarlier(device, authenticatorId, randomUUID()));
     const { credentials } = await device.send("WebAuthn.getCredentials", { authenticatorId });
     const created = credentials.map(({ credentialId }) => credentialId).filter((id) => !earlier.includes(id));
     check("The authenticator has the new passkey and two earlier ones for the same address", credentials.length === 3 && created.length === 1, `${credentials.length}`);
@@ -293,6 +293,57 @@ async function checkBrowser(key) {
     await page.goto(`${ORIGIN}/sign-in`);
     await page.getByRole("button", { name: "Sign in with passkey" }).click();
     check("A passkey signs in without typing anything", (await arrives("/threads")) && used.at(-1) === created[0]);
+
+    // The password manager loses the passkey, and Cognito still has it. A code and a new passkey are all that it takes.
+    const signOut = async () => {
+      await page.goto(`${ORIGIN}/settings`);
+      await press("Sign out");
+      await page.waitForURL(`${ORIGIN}/sign-in`);
+    };
+    const signInWithCode = async () => {
+      await codeForm.getByLabel("Email").fill(person.email);
+      await press("Email me a code");
+      await page.getByLabel("Code").fill(await codeFor(person.id));
+      await press("Continue");
+      return arrives("/passkey");
+    };
+    await signOut();
+    await device.send("WebAuthn.removeCredential", { authenticatorId, credentialId: created[0] });
+    const again = await signInWithCode();
+    await press("Create passkey");
+    const saved = await sees("Passkey saved");
+    await press("Sign in with passkey");
+    check("Who deleted the passkey only in the manager makes another one and signs in", again && saved && (await arrives("/threads")) && !earlier.includes(used.at(-1)) && used.at(-1) !== created[0]);
+
+    // Both are removed here, and the page with none works and makes one again.
+    await page.goto(`${ORIGIN}/passkey`);
+    const remove = page.getByRole("button", { name: /^Remove / });
+    await remove.first().waitFor();
+    const before = await remove.count();
+    for (let left = before; left > 0; left -= 1) {
+      await remove.first().click();
+      await page.waitForFunction((wanted) => document.querySelectorAll("button[aria-label^='Remove ']").length === wanted, left - 1);
+    }
+    await page.reload();
+    check("Every passkey can be removed, and the page without any opens", before === 2 && (await sees("You have no passkeys yet")), `${before} removed`);
+    await picture("9-no-passkeys");
+    await press("Create passkey");
+    check("A passkey is made again from there", await sees("Passkey saved"));
+
+    // A copy of the cookies outlives the sign-out, as in an app that was added from the browser.
+    const copy = await context.cookies(ORIGIN);
+    await page.goto(`${ORIGIN}/passkey`);
+    await page.getByRole("button", { name: "Create passkey" }).waitFor();
+    const ended = await (await browser.newContext(WIDE)).newPage();
+    await ended.context().addCookies(copy);
+    await ended.goto(`${ORIGIN}/passkey`);
+    await ended.getByRole("button", { name: "Create passkey" }).waitFor();
+    await signOut();
+    await ended.getByRole("button", { name: "Create passkey" }).click();
+    check("A page whose session ended elsewhere leads to the sign-in", await ended.waitForURL(`${ORIGIN}/sign-in`).then(() => true, () => false));
+    await ended.goto(`${ORIGIN}/passkey`);
+    await pause(1_000);
+    check("A copy of its cookies opens nothing either, and shows no error", new URL(ended.url()).pathname === "/sign-in" && (await ended.getByText("could not be loaded").count()) === 0, new URL(ended.url()).pathname);
 
     // Who has only an earlier passkey there hears what to do.
     const other = await (await browser.newContext(WIDE)).newPage();

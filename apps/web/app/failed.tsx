@@ -13,7 +13,7 @@ export function Failed({ retry }: { retry: () => void }) {
     <div role="alert">
       <EmptyState
         title="This page could not be loaded"
-        description="anvil did not get what this page needs. Its database may not be answering right now. Nothing is lost, and your threads keep running."
+        description="anvil did not get what this page needs. Nothing is lost, and your threads keep running."
       >
         <Button variant="primary" disabled={trying} onClick={() => startTrying(retry)}>
           <RotateCcw aria-hidden />

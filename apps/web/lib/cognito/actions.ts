@@ -20,9 +20,15 @@ export const beginPasskey = async (email: string | null) => askPasskey(await per
 export const finishPasskey = async (email: string | null, session: string, credential: AuthenticationResponseJSON) =>
   checkPasskey(await personAsked(email), String(session), credential);
 
+// Null when the session ended meanwhile, which only Cognito knows.
 export async function beginNewPasskey() {
   const { email } = await requireAccess("code", "passkey");
-  return askNewPasskey(email);
+  try {
+    return await askNewPasskey(email);
+  } catch (error) {
+    if (isRefusal(error)) return null;
+    throw error;
+  }
 }
 
 export async function finishNewPasskey(credential: RegistrationResponseJSON) {
