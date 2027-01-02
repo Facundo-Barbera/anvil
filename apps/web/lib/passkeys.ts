@@ -5,13 +5,23 @@ import { NOT_ANSWERING, passkeyError, UNKNOWN_PASSKEY } from "./passkey-error";
 // It waits until somebody uses it.
 const tools = () => import("@simplewebauthn/browser");
 
+const SIGNED_OUT = "You were signed out. Get a new code by email at the sign-in.";
+
+// Whoever has no session any more is led away from the page that they still see.
+async function failure() {
+  const page = await fetch(location.href, { redirect: "manual" }).catch(() => null);
+  if (page?.type !== "opaqueredirect") return NOT_ANSWERING;
+  location.replace("/sign-in");
+  return SIGNED_OUT;
+}
+
 // Both give what to tell the person when it did not work.
 async function told(work: () => Promise<string | null>) {
   try {
     return await work();
   } catch (error) {
     // The prompt of the browser names what went wrong. Anything else is a question that was not answered.
-    return error instanceof Error && "code" in error ? passkeyError(error as Error & { code: string }) : NOT_ANSWERING;
+    return error instanceof Error && "code" in error ? passkeyError(error as Error & { code: string }) : failure();
   }
 }
 
@@ -35,7 +45,7 @@ export function addPasskey() {
   if (!POOL) return told(() => withSupabase("registerPasskey"));
   return told(async () => {
     const [{ startRegistration }, options] = await Promise.all([tools(), beginNewPasskey()]);
-    if (!options) return "You were signed out. Go to the sign-in and get a new code by email.";
+    if (!options) return SIGNED_OUT;
     const credential = await startRegistration({ optionsJSON: options });
     return (await finishNewPasskey(credential)) ? null : "anvil could not save that passkey. Try again.";
   });
