@@ -11,22 +11,14 @@ import { PasskeyButton } from "@/app/passkey-button";
 import { SignOut } from "@/app/sign-out";
 import { listPasskeys } from "@/lib/cognito/sign-in";
 import { isRefusal } from "@/lib/cognito/pool";
-import { POOL } from "@/lib/cognito/switch";
 import { requireAccess } from "@/lib/session";
 import { findPerson } from "@anvil/server/people";
-import { serverClient } from "@/lib/supabase/server";
 import { removePasskey } from "./actions";
 import { EnrollPasskey } from "./enroll-passkey";
 
-async function passkeysOfSupabase() {
-  const { data, error } = await (await serverClient()).auth.passkey.list();
-  if (error) throw new Error(`The passkeys could not be loaded: ${error.code ?? error.name}`);
-  return data;
-}
-
 // Null when Cognito did not answer. A token can outlive its session for up to an hour, such as in an app that copied it from
 // the browser before the sign-out, and only Cognito knows that it ended.
-async function passkeysOfCognito() {
+async function passkeysOf() {
   try {
     return await listPasskeys();
   } catch (error) {
@@ -38,7 +30,7 @@ async function passkeysOfCognito() {
 
 export default async function Passkey() {
   const { access, email, id: userId } = await requireAccess("code", "passkey");
-  const [found, person] = await Promise.all([POOL ? passkeysOfCognito() : passkeysOfSupabase(), findPerson(userId)]);
+  const [found, person] = await Promise.all([passkeysOf(), findPerson(userId)]);
 
   const passkeys = found ?? [];
 
@@ -57,18 +49,13 @@ export default async function Passkey() {
                 icon={KeyRound}
                 title={friendly_name || "Passkey"}
                 action={
-                  (POOL || passkeys.length > 1) && (
-                    <form action={removePasskey}>
-                      <input type="hidden" name="id" value={id} />
-                      <Button
-                        type="submit"
-                        aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}
-                      >
-                        <Trash2 aria-hidden />
-                        Remove
-                      </Button>
-                    </form>
-                  )
+                  <form action={removePasskey}>
+                    <input type="hidden" name="id" value={id} />
+                    <Button type="submit" aria-label={`Remove ${friendly_name || "passkey"}, added ${created_at.slice(0, 10)}`}>
+                      <Trash2 aria-hidden />
+                      Remove
+                    </Button>
+                  </form>
                 }
               >
                 <p className="text-sm text-muted-foreground">

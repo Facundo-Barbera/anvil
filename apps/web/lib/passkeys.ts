@@ -1,4 +1,3 @@
-import { POOL } from "./cognito/switch";
 import { beginNewPasskey, beginPasskey, finishNewPasskey, finishPasskey } from "./cognito/actions";
 import { NOT_ANSWERING, passkeyError, UNKNOWN_PASSKEY } from "./passkey-error";
 
@@ -28,15 +27,8 @@ async function told(work: () => Promise<string | null>) {
   }
 }
 
-async function withSupabase(method: "signInWithPasskey" | "registerPasskey") {
-  const { browserAuth } = await import("./supabase/browser");
-  const { error } = await browserAuth()[method]();
-  return error ? passkeyError(error) : null;
-}
-
 // Without an address it asks the person who is signed in.
 export function signInWithPasskey(email: string | null = null) {
-  if (!POOL) return told(() => withSupabase("signInWithPasskey"));
   return told(async () => {
     const [{ startAuthentication }, { session, options }] = await Promise.all([tools(), beginPasskey(email)]);
     const credential = await startAuthentication({ optionsJSON: options });
@@ -45,7 +37,6 @@ export function signInWithPasskey(email: string | null = null) {
 }
 
 export function addPasskey() {
-  if (!POOL) return told(() => withSupabase("registerPasskey"));
   return told(async () => {
     const [{ startRegistration }, options] = await Promise.all([tools(), beginNewPasskey()]);
     if (!options) return leave();

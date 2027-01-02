@@ -8,15 +8,14 @@ import type { SignInMethod } from "@anvil/protocol";
 import { once } from "@anvil/server/once";
 import type { CookieJar } from "../cookie-jar";
 import { clientById, cognito, isRefusal, proof } from "./pool";
-import { EMAIL_COOKIE, POOL } from "./switch";
+import { EMAIL_COOKIE, POOL, RENEWAL_COOKIE } from "./names";
 
 const ACCESS = "__Host-anvil-access";
-const RENEWAL = "__Host-anvil-renewal";
 
 const LASTS_S = 7 * 24 * 60 * 60;
 const REMEMBERED_S = 365 * 24 * 60 * 60;
 // Before its end, so that no token ends on the way.
-const RENEWED_MS = 2 * 60_000;
+export const RENEWED_MS = 2 * 60_000;
 
 const safe = { path: "/", secure: true, sameSite: "lax" } as const;
 
@@ -52,7 +51,7 @@ export function keepSession(jar: CookieJar, { AccessToken, RefreshToken }: Authe
   jar.setAll([
     { name: ACCESS, value: AccessToken, options },
     // A renewed session goes on with the one that it has.
-    ...(RefreshToken ? [{ name: RENEWAL, value: RefreshToken, options }] : []),
+    ...(RefreshToken ? [{ name: RENEWAL_COOKIE, value: RefreshToken, options }] : []),
   ]);
 }
 
@@ -82,7 +81,7 @@ async function check(token: string): Promise<{ id: string; method: SignInMethod;
 // Cognito checks that the renewal is of this client and user, and the new token is checked like any other.
 async function renew(jar: CookieJar) {
   const earlier = read(accessIn(jar));
-  const token = valueOf(jar, RENEWAL);
+  const token = valueOf(jar, RENEWAL_COOKIE);
   const client = earlier && token ? await clientById(earlier.client_id) : undefined;
   if (!earlier || !client) return "";
   try {
@@ -112,12 +111,12 @@ export async function openedBy(jar: CookieJar) {
 export async function endSession(jar: CookieJar) {
   const session = read(accessIn(jar));
   const client = await clientById(session?.client_id ?? "");
-  const token = valueOf(jar, RENEWAL);
+  const token = valueOf(jar, RENEWAL_COOKIE);
   if (client && token) {
     await cognito.send(new RevokeTokenCommand({ ClientId: client.id, ClientSecret: client.secret, Token: token })).catch((error: unknown) => {
       if (!isRefusal(error)) throw error;
     });
   }
   if (session) ended.add(session.origin_jti);
-  jar.setAll([ACCESS, RENEWAL].map((name) => ({ name, value: "", options: { ...safe, httpOnly: true, maxAge: 0 } })));
+  jar.setAll([ACCESS, RENEWAL_COOKIE].map((name) => ({ name, value: "", options: { ...safe, httpOnly: true, maxAge: 0 } })));
 }

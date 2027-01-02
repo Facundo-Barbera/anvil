@@ -1,9 +1,8 @@
 import { CfnOutput, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import { InstanceClass, InstanceSize, InstanceType, SecurityGroup, SubnetType, type IVpc } from "aws-cdk-lib/aws-ec2";
-import { Cluster, ContainerImage, CpuArchitecture, FargateTaskDefinition, LogDrivers, Secret } from "aws-cdk-lib/aws-ecs";
+import { Cluster, ContainerImage, CpuArchitecture, FargateTaskDefinition } from "aws-cdk-lib/aws-ecs";
 import { PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { CaCertificate, Credentials, DatabaseInstance, DatabaseInstanceEngine, ParameterGroup, PostgresEngineVersion, StorageType } from "aws-cdk-lib/aws-rds";
-import { LogGroup, RetentionDays } from "aws-cdk-lib/aws-logs";
 import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership } from "aws-cdk-lib/aws-s3";
 import { Construct } from "constructs";
 import type { Access } from "./access";
@@ -53,7 +52,8 @@ export class Data extends Construct {
 
     this.database.grantConnect(access.appRole, "anvil_app");
 
-    const backups = new Bucket(this, "Backups", {
+    // The last copies of the database from before RDS.
+    new Bucket(this, "Backups", {
       bucketName: `anvil-backups-${stack.account}`,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       objectOwnership: ObjectOwnership.BUCKET_OWNER_ENFORCED,
@@ -66,28 +66,21 @@ export class Data extends Construct {
     });
 
     const role = access.createWorkflowRole("DataRole", "Anvil-github-data", "Workflows of anvil that work with its database");
-    backups.grantReadWrite(role);
 
-    // Runs a script next to the database, which nothing outside reaches, and ends. Without a script it stays for 3 hours, and a
-    // tunnel of Session Manager goes through it. It costs nothing until somebody starts it.
+    // Stays for 3 hours next to the database, which nothing outside reaches, and a tunnel of Session Manager goes through it. It
+    // costs nothing until scripts/with-database.sh starts it, which also ends it.
     const cluster = new Cluster(this, "Cluster", { vpc });
-    const logs = new LogGroup(this, "Logs", { retention: RetentionDays.ONE_MONTH, removalPolicy: RemovalPolicy.DESTROY });
     const tools = new FargateTaskDefinition(this, "Tools", {
-      cpu: 1024,
-      memoryLimitMiB: 2048,
+      cpu: 256,
+      memoryLimitMiB: 512,
       runtimePlatform: { cpuArchitecture: CpuArchitecture.ARM64 },
     });
-    const secret = this.database.secret!;
     tools.addContainer("tools", {
       image: ContainerImage.fromRegistry("public.ecr.aws/amazonlinux/amazonlinux:2023"),
-      command: ["bash", "-c", 'if [ -z "$SCRIPT" ]; then exec sleep 10800; fi; dnf install -y -q postgresql17 awscli-2 diffutils > /dev/null && aws s3 cp --only-show-errors "$SCRIPT" /tmp/script.sh && bash /tmp/script.sh'],
-      environment: { PGHOST: this.database.dbInstanceEndpointAddress, PGUSER: "postgres" },
-      secrets: { PGPASSWORD: Secret.fromSecretsManager(secret, "password") },
-      logging: LogDrivers.awsLogs({ logGroup: logs, streamPrefix: "tools" }),
+      command: ["sleep", "10800"],
     });
     const taskSecurityGroup = new SecurityGroup(this, "ToolsSecurityGroup", { vpc, description: "Scripts that run next to the database of anvil" });
     this.database.connections.allowDefaultPortFrom(taskSecurityGroup);
-    backups.grantReadWrite(tools.taskRole);
     tools.addToTaskRolePolicy(
       new PolicyStatement({
         actions: ["ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"],
@@ -95,13 +88,12 @@ export class Data extends Construct {
       }),
     );
     tools.grantRun(role);
-    logs.grantRead(role);
     // What the scripts that work with the database also read and store: the e2e token and the tokens of bots.
     const secrets = (name: string) => stack.formatArn({ service: "secretsmanager", resource: `secret:${name}` });
     role.addToPrincipalPolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: [secrets("anvil/e2e-token*")] }));
     role.addToPrincipalPolicy(new PolicyStatement({ actions: ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"], resources: [secrets("anvil/bots/*")] }));
     // For scripts/with-database.sh.
-    secret.grantRead(role);
+    this.database.secret!.grantRead(role);
     const tasks = stack.formatArn({ service: "ecs", resource: "task", resourceName: `${cluster.clusterName}/*` });
     role.addToPrincipalPolicy(
       new PolicyStatement({
@@ -120,6 +112,5 @@ export class Data extends Construct {
     output("DataCluster", cluster.clusterName);
     output("DataTask", tools.taskDefinitionArn);
     output("DataTaskSecurityGroup", taskSecurityGroup.securityGroupId);
-    output("DataLogs", logs.logGroupName);
   }
 }

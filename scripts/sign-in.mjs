@@ -51,8 +51,7 @@ function addUser(id, email) {
 function addPerson() {
   const person = { id: randomUUID(), email: `sign-in-${randomUUID().slice(0, 8)}@anvil.test` };
   sql(
-    `insert into auth.users (id, email, aud, role) values (:'id', :'email', 'authenticated', 'authenticated');
-     insert into public.people (user_id, email) values (:'id', :'email');`,
+    "insert into public.people (user_id, email) values (:'id', :'email');",
     person,
   );
   addUser(person.id, person.email);
@@ -178,7 +177,7 @@ async function checkBot() {
   const { token, hash, hint } = newToken();
   sql(
     `with bot as (
-       insert into public.clients (owner_id, name, is_test) select id, :'bot', true from auth.users where email = :'e2e' returning id, owner_id
+       insert into public.clients (owner_id, name, is_test) select user_id, :'bot', true from public.people where email = :'e2e' returning id, owner_id
      )
      insert into public.client_tokens (client_id, owner_id, token_hash, hint, expires_at)
      select id, owner_id, :'hash', :'hint', now() + interval '1 hour' from bot;`,
@@ -375,7 +374,7 @@ mkdirSync(FOLDER, { recursive: true });
 const folder = mkdtempSync(path.join(tmpdir(), "anvil-sign-in-"));
 const closing = [() => rmSync(folder, { recursive: true, force: true })];
 try {
-  for (const email of TEST_PEOPLE) addUser(sql("select id from auth.users where email = :'email';", { email }), email);
+  for (const email of TEST_PEOPLE) addUser(sql("select user_id from public.people where email = :'email';", { email }), email);
   const mcp = await serveMcp(folder);
   closing.push(() => mcp.close());
   const { next, log } = await serveSite();

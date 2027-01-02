@@ -119,7 +119,7 @@ const mentionsIn = (text: string) =>
 const SEGMENT = String.raw`(?:\([\w-]+\)|\[[\w.-]+\]|[\w@.*-]+)`;
 const PATH = new RegExp(`${SEGMENT}(?:/${SEGMENT})+|[\\w-][\\w.-]*\\.[a-z]+\\b`, "gi");
 const FILE = /\.(?:tsx?|jsx?|mts|cts|mjs|cjs|sql|css|scss|html|json|jsonc|ya?ml|toml|mdx?|py|go|rs|rb|java|kt|swift|php|cs|c|h|cpp|sh|tf|proto|graphql|prisma|vue|svelte)$/i;
-const ROOT = /^(?:packages|src|lib|docs|scripts|infra|supabase|components|modules|services|tests?)\//;
+const ROOT = /^(?:packages|src|lib|docs|scripts|infra|database|components|modules|services|tests?)\//;
 // Names that many folders have, and libraries that are named like a file.
 const NO_FILE = /^(?:(?:index|page|layout|route|main|mod)\.\w+|readme\.md|(?:node|next|nuxt|vue|react|express|three|d3)\.js)$/i;
 

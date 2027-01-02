@@ -3,7 +3,7 @@
 import { Field, Input } from "@anvil/ui/field";
 import { useState, useSyncExternalStore } from "react";
 import { PasskeyButton } from "@/app/passkey-button";
-import { EMAIL_COOKIE, POOL } from "@/lib/cognito/switch";
+import { EMAIL_COOKIE } from "@/lib/cognito/names";
 
 const never = () => () => {};
 
@@ -16,7 +16,6 @@ function rememberedEmail() {
 export function PasskeyForm() {
   const remembered = useSyncExternalStore(never, rememberedEmail, () => "");
   const [typed, setTyped] = useState<string>();
-  if (!POOL) return <PasskeyButton />;
   const email = typed ?? remembered;
   return (
     <form onSubmit={(event) => event.preventDefault()} className="grid gap-4">

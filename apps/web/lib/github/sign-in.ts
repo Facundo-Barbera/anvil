@@ -5,7 +5,7 @@ import { gitHubClient } from "@anvil/server/github/client";
 import { ORIGIN } from "@anvil/server/mcp/links";
 import { addPerson, keepLogin, personOnGitHub } from "@anvil/server/people";
 import { connection } from "@anvil/server/router/server";
-import { startSession, userWith } from "@/lib/start-session";
+import { makeUser, startServerSession } from "@/lib/cognito/sign-in";
 
 const CALLBACK = `${ORIGIN}/api/github/callback`;
 
@@ -31,7 +31,7 @@ async function findOrMake({ id, login }: GitHubUser) {
   const known = await personOnGitHub(id);
   if (known && !known.email) throw new Error("Loading the person failed: no address");
   const email = known?.email ?? `${id}@github.anvil.bixku.dev`;
-  const userId = known?.user_id ?? (await userWith(email));
+  const userId = known?.user_id ?? (await makeUser(email));
   if (!known) {
     await addPerson({ userId, gitHubId: id, login, email });
   }
@@ -47,6 +47,6 @@ export async function finishSignIn({ code, state, kept }: { code: string; state:
   const { userId, email } = await findOrMake(user);
   await repositories.keepTokens(userId, sealed);
   await keepLogin(userId, user.login);
-  await startSession(email);
+  await startServerSession(email);
   return true;
 }

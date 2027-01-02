@@ -5,10 +5,10 @@ anvil is a lightweight, MCP-first software factory. Its core is an MCP server th
 ## Run
 
 1. `npm install`
-2. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill it in. `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` also work in place of the newer key names.
+2. Copy `apps/web/.env.example` to `apps/web/.env.local` and fill it in.
 3. `npm run dev`
 
-`npm run check` runs the type check, lint and build of every part, checks package boundaries and unused code, and prints the size of every part. Sizes are information: they never fail the check. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost with the production Supabase project.
+`npm run check` runs the type check, lint and build of every part, checks package boundaries and unused code, and prints the size of every part. Sizes are information: they never fail the check. Turbo skips what did not change. Passkeys are tied to `anvil.bixku.dev` and do not work on localhost.
 
 Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or by hand. See [docs/deploy.md](docs/deploy.md). The rules for changing the code are in [AGENTS.md](AGENTS.md).
 
@@ -21,14 +21,14 @@ Only the `Release` workflow deploys. It starts when `CI` succeeds on `main`, or 
 | [`apps/worker`](apps/worker/README.md) | The program that runs Claude Code on each machine |
 | `apps/publisher` | The Lambda that pushes to GitHub |
 | `packages/protocol` | The messages and names those parts agree on |
-| `packages/server` | What the website and the backend share: threads, plans, flows, MCP tools and what asks Supabase, GitHub and AWS |
-| `packages/recipes` | The engine that runs recipes, and the helpers their scripts import. The recipes are data in Supabase. See [docs/recipes.md](docs/recipes.md) |
+| `packages/server` | What the website and the backend share: threads, plans, flows, MCP tools and what asks the database, GitHub and AWS |
+| `packages/recipes` | The engine that runs recipes, and the helpers their scripts import. The recipes are data in the database. See [docs/recipes.md](docs/recipes.md) |
 | `packages/git` | How the worker and the publisher run Git |
 | `packages/turbo-cache` | The shared cache of turbo, for the worker and CI |
 | `packages/ui` | The components, on BiXKU tokens |
 | `packages/config` | TypeScript and lint settings |
 | [`infra`](infra/README.md) | AWS, with CDK |
-| `supabase` | Database migrations |
+| `database` | The migrations, and an empty database with all of them for checks |
 
 ## Flows
 

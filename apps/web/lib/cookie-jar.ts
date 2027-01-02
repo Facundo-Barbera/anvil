@@ -3,10 +3,10 @@ import { cookies } from "next/headers";
 
 type Options = NonNullable<Parameters<Awaited<ReturnType<typeof cookies>>["set"]>[2]>;
 
-// The cookies of whoever asks, in the form that @supabase/ssr takes too.
+// The cookies of whoever asks.
 export type CookieJar = {
   getAll(): { name: string; value: string }[];
-  setAll(items: { name: string; value: string; options: Options }[], headers?: Record<string, string>): void;
+  setAll(items: { name: string; value: string; options: Options }[]): void;
 };
 
 export async function cookieJar(): Promise<CookieJar> {

@@ -22,7 +22,10 @@ const SIGN_IN = `http://127.0.0.1:${SIGN_IN_PORT}`;
 const DATABASE_PORT = 54398;
 const SITE_PORT = 3199;
 const SITE = `http://localhost:${SITE_PORT}`;
-const COOKIE = "sb-127-auth-token";
+const KEYS_PORT = 54397;
+const POOL = "us-east-1_StandIn01";
+const ISSUER = `https://cognito-idp.us-east-1.amazonaws.com/${POOL}`;
+const CLIENT = "stand-in-client";
 const CODE = "123456";
 // Part of every failure of the stand-in. No page may show it.
 const INTERNAL = "internal-detail-of-the-database";
@@ -44,26 +47,20 @@ function check(name, passed, found = "") {
 const isSeen = (locator, timeout = 20_000) => locator.first().waitFor({ timeout }).then(() => true, () => false);
 
 // The stand-ins: the sign-in service, and as much of the database as the pages ask for.
-const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const coded = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
 // The address of a person is made from their id, so that the stand-in keeps nobody.
 function session(person, lasts = 3600) {
   const now = Math.floor(Date.now() / 1000);
-  const email = `${person}@anvil.test`;
-  const claims = { iss: `${SIGN_IN}/auth/v1`, sub: person, aud: "authenticated", role: "authenticated", email, iat: now, exp: now + lasts, session_id: randomUUID(), amr: [{ method: "otp", timestamp: now }] };
-  const body = `${coded({ alg: "ES256", typ: "JWT", kid: "stand-in" })}.${coded(claims)}`;
-  const signature = sign("sha256", Buffer.from(body), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url");
-  return { access_token: `${body}.${signature}`, token_type: "bearer", expires_in: lasts, expires_at: now + lasts, refresh_token: randomUUID(), user: { id: person, email, aud: "authenticated", created_at: new Date().toISOString() } };
+  const claims = { iss: ISSUER, sub: person, username: person, client_id: CLIENT, token_use: "access", auth_time: now, iat: now, exp: now + lasts, jti: randomUUID(), origin_jti: randomUUID() };
+  const body = `${coded({ alg: "RS256", kid: "stand-in" })}.${coded(claims)}`;
+  return { AccessToken: `${body}.${sign("sha256", Buffer.from(body), privateKey).toString("base64url")}`, RefreshToken: randomUUID() };
 }
-const cookieOf = (value) => ({ name: COOKIE, value: `base64-${coded(value)}`, url: SITE });
+const cookiesOf = ({ AccessToken, RefreshToken }) =>
+  Object.entries({ "__Host-anvil-access": AccessToken, "__Host-anvil-renewal": RefreshToken }).map(([name, value]) => ({ name, value, url: "https://localhost", secure: true }));
 
 const costs = { on_hours: 0, time_usd: 0, address_usd: 0, disk_usd: 0 };
-const answers = {
-  "/auth/v1/health": {},
-  "/auth/v1/otp": {},
-  "/auth/v1/.well-known/jwks.json": { keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stand-in", alg: "ES256", use: "sig", key_ops: ["verify"] }] },
-};
 // The rows for the first of these that is in the words of a question, and none for any other.
 const value = (answer) => [{ answer }];
 const month = { machines: [], page: 0, total: { ...costs, machines: 0 }, askers: [], uses: [], claude: [], models: [], files: { bytes: 0, usd: 0 }, notices: [], since: null, environments: { builds: 0, hours: 0 }, servers: { starts: 0, hours: 0, cpu_hours: 0, builds: 0, build_hours: 0 } };
@@ -90,15 +87,31 @@ const outages = new Map();
 const PERSON = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-9999-[0-9a-f]{12}/;
 const newPerson = () => randomUUID().replace(/-[0-9a-f]{4}-(?=[0-9a-f]{12}$)/, "-9999-");
 
+// What anvil asks of Cognito, by the name of the question.
+const answers = {
+  ListUserPoolClients: () => ({ UserPoolClients: ["code", "passkey", "server"].map((name) => ({ ClientName: name, ClientId: name === "code" ? CLIENT : name })) }),
+  DescribeUserPoolClient: () => ({ UserPoolClient: { ClientSecret: "stand-in-secret" } }),
+  AdminGetUser: ({ Username }) => ({ Username: PERSON.exec(Username)[0], UserAttributes: [{ Name: "email", Value: `${PERSON.exec(Username)[0]}@anvil.test` }] }),
+  InitiateAuth: ({ AuthFlow }) => AuthFlow === "USER_AUTH" && { ChallengeName: "EMAIL_OTP", Session: "stand-in" },
+  RespondToAuthChallenge: ({ ChallengeResponses }) => ({ AuthenticationResult: session(ChallengeResponses.USERNAME) }),
+  ListWebAuthnCredentials: () => ({ Credentials: [] }),
+};
 const signIn = createServer(async (request, response) => {
-  const body = await readText(request).catch(() => "");
-  const { pathname } = new URL(request.url, SIGN_IN);
-  const send = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-  if (pathname === "/auth/v1/verify") return send(200, session(PERSON.exec(body)[0]));
+  const body = await readText(request);
+  // Other services of AWS are asked here too, such as the metric of a failure, and get no answer that counts.
+  const [service, question] = (request.headers["x-amz-target"] ?? "").split(".");
+  const answer = service === "AWSCognitoIdentityProviderService" && answers[question](JSON.parse(body));
   // A session that ended cannot be renewed here.
-  if (pathname === "/auth/v1/token") return send(400, { code: "refresh_token_not_found", message: "Invalid Refresh Token" });
-  return send(200, answers[pathname] ?? {});
+  response.writeHead(answer ? 200 : 400, { "Content-Type": "application/x-amz-json-1.1" }).end(JSON.stringify(answer || { __type: "NotAuthorizedException", message: "Refresh Token has been revoked" }));
 });
+const keys = createServer((_, response) =>
+  response.end(JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "stand-in", alg: "RS256", use: "sig" }] })),
+);
+// The keys of Cognito are only ever asked at its own address, so that one question is led here.
+const LEADS_KEYS_HERE = `import http from "node:http"; import https from "node:https"; import { syncBuiltinESMExports } from "node:module";
+const ask = https.request;
+https.request = (address, ...rest) => String(address).startsWith("${ISSUER}/") ? http.request("http://127.0.0.1:${KEYS_PORT}", ...rest) : ask(address, ...rest);
+syncBuiltinESMExports();`;
 
 // As much of the protocol of Postgres as one question at a time needs: a letter, the length, and the rest.
 const text = (value) => Buffer.concat([Buffer.from(String(value)), Buffer.from([0])]);
@@ -174,16 +187,17 @@ const environment = {
   TMPDIR: process.env.TMPDIR ?? "/tmp",
   NEXT_TELEMETRY_DISABLED: "1",
   TURBO_TELEMETRY_DISABLED: "1",
-  NEXT_PUBLIC_SUPABASE_URL: SIGN_IN,
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "stand-in",
-  SUPABASE_SECRET_KEY: "stand-in-secret",
+  NEXT_PUBLIC_COGNITO_POOL: POOL,
+  AWS_ENDPOINT_URL: SIGN_IN,
+  AWS_ACCESS_KEY_ID: "stand-in",
+  AWS_SECRET_ACCESS_KEY: "stand-in-secret",
   DATABASE_URL: `postgresql://anvil:stand-in-secret@127.0.0.1:${DATABASE_PORT}/anvil`,
 };
 
 async function serve() {
   const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--port", String(SITE_PORT)], {
     cwd: WEB,
-    env: { ...environment, NODE_ENV: "production" },
+    env: { ...environment, NODE_ENV: "production", NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(LEADS_KEYS_HERE)}` },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const log = [];
@@ -229,7 +243,8 @@ async function signedIn(browser, look = WIDE) {
   const context = await browser.newContext(look);
   const page = await context.newPage();
   await page.goto(`${SITE}/sign-in`);
-  await page.getByLabel("Email").fill(`${person}@anvil.test`);
+  const codeForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Email me a code" }) });
+  await codeForm.getByLabel("Email").fill(`${person}@anvil.test`);
   await page.getByRole("button", { name: "Email me a code" }).click();
   await page.getByLabel("Code").fill(CODE);
   await page.getByRole("button", { name: "Continue" }).click();
@@ -313,8 +328,8 @@ async function asksWho(browser, how) {
   const title = `The check of a session ${how}`;
   const person = newPerson();
   const context = await browser.newContext(WIDE);
-  await context.addCookies([cookieOf(session(person))]);
-  fails(person, how, /rpc\/me$/);
+  await context.addCookies(cookiesOf(session(person)));
+  fails(person, how, /select is_test, github_login, email from people/);
   const page = await context.newPage();
   // The second is the address that a dev server sends its owner to.
   const [response, opening] = await Promise.all([page.goto(`${SITE}/threads`), context.request.get(`${SITE}/api/servers/open?project=${PROJECT}`, { maxRedirects: 0 })]);
@@ -389,6 +404,7 @@ async function leadsToSignIn(browser, title, cookies) {
 mkdirSync(FOLDER, { recursive: true });
 execFileSync("npx", ["turbo", "run", "build", "--filter=web", "--output-logs=errors-only"], { cwd: ROOT, env: environment, stdio: ["ignore", "inherit", "inherit"] });
 signIn.listen(SIGN_IN_PORT, "127.0.0.1");
+keys.listen(KEYS_PORT, "127.0.0.1");
 database.listen(DATABASE_PORT, "127.0.0.1");
 await once(database, "listening");
 const { next, log } = await serve();
@@ -400,12 +416,14 @@ const as = (work, look) => async () => {
   await work(somebody);
   await somebody.context.close();
 };
-const work = [
-  // What takes longest begins first: anvil waits 10 s for a database that says nothing.
+// A question without an answer keeps one of the two connections of the website for 10 s, so nobody else can ask meanwhile.
+const silences = [
   as((me) => opens(me, "threads, layout hangs", PAGES.threads, "hangs")),
   as((me) => opens(me, "threads, page hangs", PAGES.threads, "hangs", PAGES.threads.own)),
   as((me) => opens(me, "write-access, page hangs", PAGES["write-access"], "hangs", /environments_of/)),
   () => asksWho(browser, "hangs"),
+];
+const work = [
   as((me) => loads(me, "thread")),
   as((me) => loads(me, "flows")),
   as((me) => loads(me, "flow")),
@@ -431,11 +449,12 @@ const work = [
     await opens(me, "threads on a phone, page", PAGES.threads, "refuses", PAGES.threads.own);
   }, PHONE),
   () => leadsToSignIn(browser, "Without a session", []),
-  () => leadsToSignIn(browser, "With a session that ended", [cookieOf(session(newPerson(), -3600))]),
+  () => leadsToSignIn(browser, "With a session that ended", cookiesOf(session(newPerson(), -3600))),
 ];
 // So many at once that a small machine still draws each page in time.
 const LANES = 6;
 try {
+  for (const silence of silences) await silence();
   await Promise.all(Array.from({ length: LANES }, async () => {
     for (let next = work.shift(); next; next = work.shift()) await next();
   }));
@@ -444,6 +463,8 @@ try {
   next.kill();
   signIn.close();
   signIn.closeAllConnections();
+  keys.close();
+  keys.closeAllConnections();
   // Its connections ended with anvil.
   database.close();
 }

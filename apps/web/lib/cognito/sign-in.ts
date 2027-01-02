@@ -18,7 +18,7 @@ import type { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequest
 import { cookieJar } from "../cookie-jar";
 import { clientOf, cognito, isRefusal, proof } from "./pool";
 import { accessIn, keepSession, rememberEmail } from "./session";
-import { POOL } from "./switch";
+import { POOL } from "./names";
 
 const PASSKEY = `custom:${passkeyAttribute}`;
 

@@ -372,7 +372,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         await card.getByLabel("Command that prepares the app").fill("npm ci --ignore-scripts --no-audit --no-fund && npx turbo run build --filter=web^...");
         await card
           .getByLabel("Command that starts the app")
-          .fill("cd apps/web && NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local npx next dev");
+          .fill("cd apps/web && npx next dev");
       });
       const run = ended(await follow(page, "pictures", id, [{ choice: "open" }]), "done");
       check("Before and after pictures: the pull request was opened", run.steps.some(({ pullRequest }) => pullRequest));

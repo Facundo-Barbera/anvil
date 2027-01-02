@@ -61,7 +61,7 @@ RDS is in private subnets, without a way in or out. Everything of anvil asks it 
 | The website | It is in the same network and keeps two connections | `DATABASE_HOST`, `DATABASE_NAME`, `DATABASE_USER` |
 | `anvil-backend`, `anvil-flows` | They need GitHub, so they stay outside of the network and ask the function `anvil-database`, which is inside (`constructs/database-access.ts`) | `DATABASE_FUNCTION` |
 | A machine, the machines function | `/api/direct/<function>` of the backend, with a key for one thread or for the review. Only the functions in `packages/protocol/src/direct.ts` | None |
-| Anything else, such as Supabase or a database on this machine | One address | `DATABASE_URL` |
+| Anything else, such as a database on this machine | One address | `DATABASE_URL` |
 
 - **No NAT:** a function inside the network has no internet without one, which costs $33 a month as a service, or about $7 as a small machine to look after. `anvil-database` costs only its calls.
 - **No password:** they connect as `anvil_app` with a token that is signed with their role.

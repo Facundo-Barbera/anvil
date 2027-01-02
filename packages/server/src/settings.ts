@@ -11,12 +11,6 @@ const parameters = once(async () => {
 // What the website and the backend know that is not in their environment. A release sets what it knows, and the owner the rest.
 // See docs/deploy.md.
 const SHARED = [
-  "DATABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "SUPABASE_SECRET_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
   "ANVIL_AWS_BACKEND_URL",
   "ANVIL_WORKER_TICKET_KEY",
   "ANVIL_WORKER_RELEASE_URL",

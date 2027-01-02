@@ -1,13 +1,6 @@
 import path from "node:path";
 import type { NextConfig } from "next";
-
-// The cookies of a session, by the names that Supabase gives them, where a long one is in parts, and the one with Cognito.
-function sessionCookies() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!url) return null;
-  const name = `sb-${new URL(url).hostname.split(".")[0]}-auth-token`;
-  return [name, `${name}.0`, "__Host-anvil-renewal"].map((key) => ({ type: "cookie" as const, key }));
-}
+import { RENEWAL_COOKIE } from "./lib/cognito/names";
 
 const root = path.join(import.meta.dirname, "../..");
 
@@ -22,12 +15,14 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: "4.5mb" }, staleTimes: { dynamic: 300 } },
   turbopack: { root },
   async redirects() {
-    const missing = sessionCookies();
     return [
       // Who has no session goes to the sign-in without asking anything. proxy.ts checks those who have one.
-      ...(missing
-        ? [{ source: "/:page((?!api/|_next/|sign-in$|.*\\.(?:ico|svg|png|webmanifest|js)$).*)", missing, destination: "/sign-in", statusCode: 303 as const }]
-        : []),
+      {
+        source: "/:page((?!api/|_next/|sign-in$|.*\\.(?:ico|svg|png|webmanifest|js)$).*)",
+        missing: [{ type: "cookie", key: RENEWAL_COOKIE }],
+        destination: "/sign-in",
+        statusCode: 303,
+      },
       { source: "/threads/new", destination: "/threads", permanent: false },
       { source: "/delegations", destination: "/settings/write", permanent: true },
       { source: "/settings/environments", destination: "/settings/write", permanent: true },

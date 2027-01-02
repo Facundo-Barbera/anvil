@@ -20,8 +20,6 @@
     "@aws-sdk/client-cognito-identity-provider": "3.1198.0",
     "@novnc/novnc": "1.7.0",
     "@simplewebauthn/browser": "14.2.0",
-    "@supabase/ssr": "0.12.7",
-    "@supabase/supabase-js": "2.121.0",
     "ai": "7.1.17",
     "aws-jwt-verify": "5.2.1",
     "lucide-react": "1.94.0",

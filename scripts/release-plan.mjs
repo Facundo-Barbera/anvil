@@ -32,7 +32,7 @@ function changedParts() {
   const [worker, infra] = [packages.has("worker"), packages.has("infra")];
   const changed = (path) => Boolean(run("git", "diff", "--name-only", last, "HEAD", "--", path));
   return {
-    migrations: changed("supabase/migrations"),
+    migrations: changed("database/migrations"),
     worker,
     infra,
     // The workflow has values of some of them.

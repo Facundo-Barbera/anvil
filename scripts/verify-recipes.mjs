@@ -165,7 +165,7 @@ async function visualEvidence() {
       base: SCRATCH,
       routes: ["/sign-in"],
       setup: "npm ci --ignore-scripts --no-audit --no-fund && npx turbo run build --filter=web^...",
-      start: "cd apps/web && NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=local npx next dev",
+      start: "cd apps/web && npx next dev",
     },
     async ({ show }) => {
       pictures = [];

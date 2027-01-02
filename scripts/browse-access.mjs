@@ -14,7 +14,7 @@ const SECRETS = "ANVIL_CHECK_";
 const TOKEN = "gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}";
 
 const ENVIRONMENT = [
-  'echo "supabase $(supabase --version)"; echo "from $(command -v supabase)"',
+  'echo "turbo $(turbo --version)"; echo "from $(command -v turbo)"',
   'echo "environment $(cat /opt/anvil-environment/.key) $(stat -c %Y /opt/anvil-environment/.key)"',
 ];
 
@@ -91,13 +91,13 @@ function checkProxy(check, { said }) {
 
 // What the machine has was installed before the machine was made, so it came with the image.
 async function checkEnvironment(check, first, begin) {
-  const wanted = /^ {2}supabase: (\S+)$/m.exec(readFileSync(new URL("../.anvil/environment.yml", import.meta.url), "utf8"))?.[1];
-  const hasTools = ({ said }) => said("supabase") === wanted && said("from").startsWith("/opt/anvil-environment/");
+  const wanted = /^ {2}turbo: (\S+)$/m.exec(readFileSync(new URL("../.anvil/environment.yml", import.meta.url), "utf8"))?.[1];
+  const hasTools = ({ said }) => said("turbo") === wanted && said("from").startsWith("/opt/anvil-environment/");
   const isStored = ({ said, made, key }) => {
     const [applied, at] = said("environment").split(" ");
     return applied === key && Number(at) < made;
   };
-  check("A thread has the tools of .anvil/environment.yml", hasTools(first), `supabase ${first.said("supabase")} at ${first.said("from")}, wanted ${wanted}`);
+  check("A thread has the tools of .anvil/environment.yml", hasTools(first), `turbo ${first.said("turbo")} at ${first.said("from")}, wanted ${wanted}`);
   let later = first;
   if (!isStored(first)) {
     for (const from = Date.now(); ; await pause(LOOK_MS)) {

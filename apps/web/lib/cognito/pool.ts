@@ -8,7 +8,7 @@ import {
 import { signInMethods, type SignInMethod } from "@anvil/protocol";
 import { once } from "@anvil/server/once";
 import { awsAccess } from "@anvil/server/router/aws";
-import { POOL } from "./switch";
+import { POOL } from "./names";
 
 type Client = { method: SignInMethod; id: string; secret: string };
 

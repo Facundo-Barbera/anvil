@@ -53,7 +53,7 @@ It can revoke a token that a bot issued. It cannot do what asks for a fresh pass
 
 ## Rehearse a loss of access
 
-Only the owner of the database can do it, in the SQL editor of Supabase. The publisher then answers as if GitHub had refused the test user:
+Only the owner of the database can do it, with `bash scripts/with-database.sh anvil psql`. The publisher then answers as if GitHub had refused the test user:
 
 ```sql
 update public.projects set rehearses_access_loss = true, access_checked_at = null
@@ -64,7 +64,7 @@ Within about a minute its running turns stop and the project disappears for the 
 
 ## Rehearse a failure of the database
 
-`scripts/browse-outage.mjs` shows what a person sees when the database fails after their session was checked. It needs no access to anything: it builds anvil, serves it on this machine with a stand-in for Supabase, signs in with an email code, and lets the stand-in refuse, break, cut, garble or never answer. anvil itself has no switch for failures.
+`scripts/browse-outage.mjs` shows what a person sees when the database fails after their session was checked. It needs no access to anything: it builds anvil, serves it on this machine with stand-ins for Cognito and the database, signs in with an email code, and lets the database refuse, break, cut, garble or never answer. anvil itself has no switch for failures.
 
 ```sh
 PLAYWRIGHT=/opt/browser/node_modules/playwright-core PLAYWRIGHT_BROWSERS_PATH=/opt/browser/browsers node scripts/browse-outage.mjs artifacts/outage
@@ -80,7 +80,7 @@ Those two variables are for a machine of anvil. Elsewhere, `NODE_PATH` can lead 
 | The check of the session, or the way into a dev server | `lib/not-answering.ts` |
 | Everything, before a page begins | `pages/500.tsx` |
 
-What a page asks the database goes as a read, with `{ get: true }` for a function: only reads are given up after 10 s (`lib/supabase/fetch.ts`). Otherwise the page waits for a silent database until the host ends it with a text of its own.
+Every question is given up after 10 s (`packages/server/src/database/connection.ts`), so no page waits longer for a silent database.
 
 ## Create, change and revoke the token
 
@@ -105,6 +105,6 @@ To change it, delete it and create it again.
 
 ## The sign-in itself
 
-The workflow **Sign-in** (`gh workflow run sign-in.yml`) signs in with Cognito as a person does, in a real browser: with a code from an email, by making a passkey and with that passkey. It also signs in as both test people and calls MCP with the token of a bot. It touches nothing of production: its user pool is `anvil-rehearsal`, its database is on the runner with the migrations of this commit, and it serves its own build of anvil. The browser takes that one for `anvil.bixku.dev`, because a passkey works nowhere else. Screenshots and the log of the website are in the artifact `sign-in-evidence`.
+The workflow **Sign-in** (`gh workflow run sign-in.yml`) signs in with Cognito as a person does, in a real browser: with a code from an email, by making a passkey and with that passkey. It also signs in as both test people and calls MCP with the token of a bot. It touches nothing of production: its user pool is `anvil-rehearsal`, its database is an empty Postgres on the runner with the migrations of this commit (`database/fresh.sh`), and it serves its own build of anvil. The browser takes that one for `anvil.bixku.dev`, because a passkey works nowhere else. Screenshots and the log of the website are in the artifact `sign-in-evidence`.
 
 Nobody can read an email there, so that pool gives its codes to `infra/sign-in/codes.ts`, which keeps them in Parameter Store under `/anvil/rehearsal-codes`. The user pool of production has no such function.

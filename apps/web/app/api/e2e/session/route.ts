@@ -4,11 +4,11 @@ import { timingSafeEqual } from "node:crypto";
 import { e2e } from "@anvil/server/test-people";
 import { answer, bearer } from "@anvil/server/http";
 import { connection } from "@anvil/server/router/server";
-import { startSession } from "@/lib/start-session";
+import { startServerSession } from "@/lib/cognito/sign-in";
 import { hashToken } from "@anvil/server/tokens/token";
 
 async function signIn(email: string) {
-  const ownerId = await startSession(email);
+  const ownerId = await startServerSession(email);
   await rows("Registering the project", sql`
     insert into projects (owner_id, name, repository) values (${ownerId}, 'anvil', ${e2e.repository}) on conflict (owner_id, name) do nothing`);
 }

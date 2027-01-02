@@ -2,7 +2,7 @@
 // Fails if it cannot sign in or cannot measure, and says what is missing. Nothing it prints or keeps has a token, a cookie,
 // or an id or title of a thread: the log is public.
 import { spawn } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { jobs, sayHowToRepeat } from "./checks.mjs";
 import { askMcp, borrowBot, E2E, E2E_ID, e2eToken, mcpAnswer, ORIGIN, pause, query, signInAs } from "./production.mjs";
@@ -20,8 +20,11 @@ const HEARTBEAT_WITHIN_MS = (ALONE ? 2 : 15) * 60_000;
 const BEATS = ["worker_beat", "exchange_beat", "beat_worker"];
 const REVIEWS = ["watch_machines", "review_machines", "record_machines"];
 const WATCHED = [...BEATS, ...REVIEWS];
-// The name of the function or table in a request of the website or of a worker.
-const NAME = `substring(query from '"public"\\."(\\w+)"')`;
+// The name of the function that the website or the backend calls, see packages/server/src/database/client.ts.
+const NAME = `substring(query from 'public\\.(\\w+)\\(')`;
+// After this the database ends what anvil asked. Each connection brings it along, so nobody else can ask the database for it.
+const CONNECTION = readFileSync(new URL("../packages/server/src/database/connection.ts", import.meta.url), "utf8");
+const LIMIT_MS = Number(/^const GIVES_UP_MS = ([\d_]+);$/m.exec(CONNECTION)?.[1].replaceAll("_", ""));
 
 sayHowToRepeat("measure");
 const problems = [];
@@ -120,15 +123,10 @@ async function stranger({ ask }) {
 const facts = () =>
   json(
     `select json_build_object(
-       'migration', (select name from supabase_migrations.schema_migrations where version = :'migration'),
+       'migration', (select name from migrations.applied where version = :'migration'),
        'skips', pg_get_functiondef('public.beat_worker(text, integer, integer, jsonb)'::regprocedure) ilike '%skip locked%',
        'schema', (select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_stat_statements'),
-       'deadlockTimeoutMs', (select setting::int from pg_settings where name = 'deadlock_timeout'),
-       'settings', (
-         select coalesce(json_object_agg(r.rolname || ' ' || split_part(c, '=', 1), split_part(c, '=', 2)), '{}')
-         from pg_db_role_setting s join pg_roles r on r.oid = s.setrole, unnest(s.setconfig) c
-         where r.rolname in ('anon', 'service_role', 'authenticator') and split_part(c, '=', 1) in ('statement_timeout', 'lock_timeout')
-       )
+       'deadlockTimeoutMs', (select setting::int from pg_settings where name = 'deadlock_timeout')
      );`,
     { migration: MIGRATION },
   );
@@ -149,20 +147,6 @@ const counters = (schema) =>
        )
      ) from pg_stat_database d where d.datname = current_database();`,
   );
-
-const MS = { "": 1, ms: 1, s: 1000, min: 60_000, h: 3_600_000 };
-
-function msOf(setting) {
-  const [, amount, unit] = /^(\d+)\s*(ms|s|min|h|)$/.exec(setting ?? "") ?? [];
-  return Number(amount) * MS[unit] || null;
-}
-
-// Workers and reviews ask as anon, and the website as service_role. Without a limit of its own, a role has that of authenticator,
-// which signs in for both. The shortest one counts.
-function limitOf(settings, name) {
-  const limits = ["anon", "service_role"].map((role) => msOf(settings[`${role} ${name}`] ?? settings[`authenticator ${name}`])).filter(Boolean);
-  return limits.length ? Math.min(...limits) : null;
-}
 
 // What works right now, and who waits for a lock of whom. Only names of functions and tables.
 const LOOK = `
@@ -272,7 +256,6 @@ function judge(known, before, after, seen, machines) {
   const between = (waiting, holding) => seen.waits.filter((wait) => waiting.includes(wait.what) && wait.for.some((name) => holding.includes(name)));
   const beatsWaited = between(BEATS, REVIEWS);
   const reviewsWaited = between(REVIEWS, BEATS);
-  const limitMs = limitOf(known.settings, "statement_timeout");
   const longestMs = Math.max(0, ...Object.values(seen.longest));
   const result = {
     from: before.at,
@@ -289,11 +272,10 @@ function judge(known, before, after, seen, machines) {
     deadlocks: after.deadlocks - before.deadlocks,
     rollbacks: after.rollbacks - before.rollbacks,
     commits: after.commits - before.commits,
-    statementTimeoutMs: limitMs,
-    lockTimeoutMs: limitOf(known.settings, "lock_timeout"),
+    statementTimeoutMs: LIMIT_MS,
     longestMs,
     // Whatever is canceled by the limit was running for all of it, so it was seen at most one gap before its end.
-    noneCanceled: limitMs === null ? null : longestMs + seen.longestGapMs < limitMs,
+    noneCanceled: longestMs + seen.longestGapMs < LIMIT_MS,
   };
   if (!result.beats || !machines) problems.push("The database: no heartbeat in the window");
   if (!result.reviews) problems.push("The database: no review of the machines in the window");
@@ -302,9 +284,8 @@ function judge(known, before, after, seen, machines) {
   const long = reviewsWaited.filter(({ ms }) => ms >= known.deadlockTimeoutMs).length;
   if (long) problems.push(`Lock contention: ${long} reviews waited ${known.deadlockTimeoutMs} ms or more for a heartbeat`);
   if (result.deadlocks) problems.push(`Lock contention: ${result.deadlocks} deadlocks`);
-  if (result.noneCanceled === null) problems.push("The database: its statement_timeout could not be read, so canceled statements are not ruled out");
-  if (result.noneCanceled === false) {
-    problems.push(`The database: a heartbeat or review ran for ${longestMs} ms, seen with gaps of ${seen.longestGapMs} ms, so one may have been canceled at ${limitMs} ms`);
+  if (!result.noneCanceled) {
+    problems.push(`The database: a heartbeat or review ran for ${longestMs} ms, seen with gaps of ${seen.longestGapMs} ms, so one may have been canceled at ${LIMIT_MS} ms`);
   }
   return result;
 }
@@ -353,8 +334,7 @@ function databaseText({ known, database }) {
     `- In it: ${database.beats} heartbeats, written for ${database.machines} machines, and ${database.reviews} reviews.`,
     `- Heartbeats seen waiting for a review: ${database.beatsThatWaitedForAReview}. Reviews seen waiting for a heartbeat: ${database.reviewsThatWaitedForABeat}.`,
     `- Deadlocks in the whole database: ${database.deadlocks}.`,
-    `- Heartbeats or reviews canceled by statement_timeout (57014): ${database.noneCanceled ? "none" : "NOT ruled out"}. The longest one seen ran for ${seconds(database.longestMs)}, and the limit is ${database.statementTimeoutMs ? seconds(database.statementTimeoutMs) : "unknown"}.`,
-    `- lock_timeout of the website and the workers: ${database.lockTimeoutMs ? seconds(database.lockTimeoutMs) : "not set, so nothing of theirs ends by it"}.`,
+    `- Heartbeats or reviews canceled by statement_timeout (57014): ${database.noneCanceled ? "none" : "NOT ruled out"}. The longest one seen ran for ${seconds(database.longestMs)}, and the limit is ${seconds(database.statementTimeoutMs)}.`,
     `- Transactions of the whole database: ${database.commits} committed, ${database.rollbacks} rolled back for any reason.`,
     "",
     "| Function | Calls | Mean | Longest seen |",

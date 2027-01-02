@@ -5,8 +5,8 @@ This file says what the machine of a thread has. [`.anvil/workflow.yml`](workflo
 ```yaml
 packages: [ImageMagick, python3.12]
 tools:
-  supabase: 3.8.0
-  vercel: 48.0.0
+  turbo: 2.11.17
+  wrangler: 4.59.0
 setup: .anvil/setup.sh
 cache_on: [requirements.txt]
 services: [docker, postgres]

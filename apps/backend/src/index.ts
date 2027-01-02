@@ -21,9 +21,6 @@ const notFound = () => Response.json({ code: "not_found" }, { status: 404 });
 // The same paths as on the address of anvil, where CloudFront sends them here. See infra/constructs/web.ts.
 async function onRequest(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
-  // A worker from before this route asks by the path that Supabase had.
-  const [, earlier] = /^\/rest\/v1\/rpc\/(\w+)$/.exec(pathname) ?? [];
-  if (earlier) return onDirect(request, earlier);
   const [, area = "", rest = ""] = /^\/api\/([^/]+)(?:\/(.*))?$/.exec(pathname) ?? [];
   const posted = request.method === "POST";
   if (area === "proxy") return onProxy(request);

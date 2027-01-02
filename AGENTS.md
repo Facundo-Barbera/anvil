@@ -27,14 +27,14 @@
 - apps/publisher: the only code that writes to GitHub
 - packages/protocol: messages and names two parts must agree on
 - packages/recipes: the neutral engine and the helpers of scripts. The
-  recipes are data in Supabase, never code here. The engine never
+  recipes are data in the database, never code here. The engine never
   reads a result. See docs/recipes.md
 - packages/turbo-cache: the shared cache of turbo, for the worker and CI
 - packages/git: how the worker and the publisher run Git
 - packages/ui: every component (shadcn/ui on BiXKU tokens). Never
   edit tokens here. No data loading
 - packages/config: TypeScript and lint settings
-- infra: AWS resources. supabase: migrations, never edited once applied
+- infra: AWS resources. database/migrations: never edited once applied
 
 ## Testing in production
 - Bots sign in as `e2e@anvil.bixku.dev`, never as the owner. See

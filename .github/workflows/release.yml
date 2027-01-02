@@ -111,13 +111,11 @@ jobs:
       - name: Check that every setting exists
         env:
           AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL != '' }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY != '' }}
+          NEXT_PUBLIC_COGNITO_POOL: ${{ vars.NEXT_PUBLIC_COGNITO_POOL != '' }}
           alertEmail: ${{ secrets.alertEmail != '' || vars.alertEmail != '' }}
         run: |
           missing=0
-          for name in AWS_DEPLOY_ROLE_ARN alertEmail \
-            NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY; do
+          for name in AWS_DEPLOY_ROLE_ARN alertEmail NEXT_PUBLIC_COGNITO_POOL; do
             if [ "${!name}" != true ]; then
               echo "::error::$name is not set in the production environment"
               missing=1
@@ -165,10 +163,7 @@ jobs:
         env:
           INFRA_FROM: ${{ inputs.infra_from }}
           ALERT_EMAIL: ${{ secrets.alertEmail || vars.alertEmail }}
-          # The pages have them in their code, so the container of the website is built with them.
-          NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
-          # Empty while Supabase signs people in.
+          # The container of the website is built with it.
           NEXT_PUBLIC_COGNITO_POOL: ${{ vars.NEXT_PUBLIC_COGNITO_POOL }}
         run: |
           root="$GITHUB_WORKSPACE"
@@ -257,14 +252,10 @@ jobs:
         if: needs.plan.outputs.settings == 'true'
         env:
           STACK: ${{ steps.aws.outputs.stack }}
-          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           RELEASE_URL: ${{ steps.worker.outputs.url }}
           RELEASE_SHA256: ${{ steps.worker.outputs.sha256 }}
         run: |
           jq -nc '{release: ({
-            NEXT_PUBLIC_SUPABASE_URL: env.SUPABASE_URL,
-            NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: env.SUPABASE_KEY,
             ANVIL_AWS_BACKEND_URL: (env.STACK | fromjson).BackendUrl,
             ANVIL_WEBHOOK_HOSTS: env.WEBHOOK_HOSTS
           } + (if env.RELEASE_URL != "" then

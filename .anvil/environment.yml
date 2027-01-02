@@ -1,8 +1,0 @@
-# What a machine of this repository has, see docs/environment.md.
-tools:
-  # The version that the Release workflow uses.
-  supabase: 3.8.0
-dev:
-  run: npm run dev
-  port: 3000
-  on: fargate

@@ -9,7 +9,7 @@ It has two jobs. `Plan` has no secrets: it compares `main` with the last release
 
 | Step | Runs when this changed | What it does |
 | --- | --- | --- |
-| 1. Migrations | `supabase/migrations` | `scripts/migrate.sh`, each one in a transaction of its own |
+| 1. Migrations | `database/migrations` | `scripts/migrate.sh`, each one in a transaction of its own |
 | 2. Infra | `infra`, `apps/web`, `apps/backend`, `apps/publisher`, or a package they use | Builds the container of the website, shows the diff, deploys `Anvil`. AWS starts the new container, and the one before it goes once the new one answers. One that does not answer is taken back, and the release fails |
 | 3. Worker | `apps/worker`, or a package it uses | Publishes `worker.tgz` for ARM and its SHA-256 as `worker-v<date>-<n>` |
 | 4. Settings | After 2 or 3, or when `release.yml` changed | Writes what the release knows to [the settings](#the-settings), such as the new worker |
@@ -22,7 +22,7 @@ lock table public.thread_runs, public.machines;
 
 After a `Release` succeeds, the `Images` workflow (`.github/workflows/images.yml`) deploys `AnvilImages`, the [image](../infra/README.md#images) that new machines start from, with the image definition of the latest release and the worker that web asks for. When the worker, its package list or the image definition changed, it builds them and waits, which takes about 12 minutes; otherwise nothing changes. The release does not wait for it: until the images are ready, new machines start from the earlier ones and replace the worker, or install everything themselves. If it fails, run `Images` by hand with "Run workflow"; the next successful release also tries again.
 
-Every part uses `packages/config`, so a change there runs 2, 3 and 4. `supabase/templates` is not deployed: copy it to the email templates of the Supabase project by hand.
+Every part uses `packages/config`, so a change there runs 2, 3 and 4.
 
 Everything runs on the first release and with `force_all`. At the end, the release gets the tag `release-<date>-<n>`, which the next one compares with. A failed release gets no tag. The publisher creates this tag and the one of the worker, called with the role `Anvil-github-release` (`infra/constructs/access.ts`), which can only call it, read the outputs of the stack, and read what the notice below shows. The token of the workflow cannot: if `main` gets other workflow files while a release runs, GitHub refuses that token a tag on the released commit. That is why 3 comes after 2, which deploys the publisher.
 
@@ -130,7 +130,7 @@ Each size goes through its steps once. Every picture is taken light and dark on 
 
 The tables are in the summary of the run, and a click that took over a second says which request it waited for. The artifact `browser-evidence` has every timing and picture: the main screens at 1440x900, 1024x640 and 390x844, the phones as `phone-*`, places as `places-*` and Flows as `flows-*`. It stops the machines of its threads even when a check fails. Playwright is installed on the runner and is not a dependency of anvil.
 
-The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the same secret as `Release`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
+The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-e2e` (`infra/constructs/access.ts`), which can read that secret and nothing else. Every job also connects to the database, with the role `Anvil-github-data`. The role trusts the same jobs as the deploy role: those of `main` in the environment `production`. **Whoever can run a workflow on `main` can therefore sign in as the e2e user.**
 
 ## Load
 
@@ -138,7 +138,7 @@ The jobs `browser` and `measure` read the e2e token with the role `Anvil-github-
 
 ### When the database does not answer
 
-Its server is the smallest of Supabase: 455 MB of memory, and a disk that does 250 operations per second for long. Most of the cache of Postgres is in swap, so Postgres counts a read as a hit although it came from that disk. Look there and not at locks first: `https://<project>.supabase.co/customer/v1/privileged/metrics`, with the user `service_role` and the secret key, has `node_disk_*`, `node_vmstat_pswpin` and `node_pressure_*`. They change once a minute. What brings it down is the number of processes of Postgres at the same moment (`pg_stat_database_num_backends`): with 15 or fewer it answers, and each time it had 18 or more it stood still, whatever the number of questions. So each process of the website has two connections (`packages/server/src/database/connection.ts`) and each of the backend one, and the rest wait for their turn.
+It is the RDS instance `anvil`, a db.t4g.small with 2 GB. Look in CloudWatch, `AWS/RDS`, at `FreeableMemory`, `SwapUsage`, `CPUCreditBalance`, `ReadLatency` and `DatabaseConnections`. Each process of the website has two connections (`packages/server/src/database/connection.ts`) and each of the backend one, and the rest wait for their turn. AWS keeps a copy of every moment of the last 7 days, and restores one as a new instance.
 
 A bot hears of it without anybody asking. See [infra](../infra/README.md#when-the-database-does-not-answer).
 
@@ -175,23 +175,15 @@ In Settings, Environments, create `production`:
 
 Add these to the environment, not to the repository:
 
-| Secret | Source |
-| --- | --- |
-| `SUPABASE_DB_PASSWORD` | Supabase project, Database settings. It can only be reset, not read. |
-
 | Variable | Value |
 | --- | --- |
-| `SUPABASE_PROJECT_REF` | Supabase project, General settings: the project ID |
-| `SUPABASE_POOLER_HOST` | Supabase project, Connect, Session pooler: the host. GitHub cannot reach the direct address, which is IPv6 only |
 | `AWS_DEPLOY_ROLE_ARN` | Output of [infra/bootstrap](../infra/bootstrap/README.md) |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase project, Connect. The pages have them in their code, so a change needs `Release` with `force_all` |
+| `NEXT_PUBLIC_COGNITO_POOL` | Output `SignInPool` of the stack. The website is built with it, so a change needs `Release` with `force_all` |
 | `alertEmail` | Address for the budget alert. AWS sends it without a confirmation |
 
 GitHub shows variable names in capitals. Variables are visible in the logs. To keep the address for the budget alert out of them, store `alertEmail` as a secret with the same name instead.
 
 In Settings, Actions, General, require approval for workflows from all outside contributors, and require actions to be pinned to a full-length commit SHA. In Settings, Rules, protect `main`: whoever can change it can change what a release does.
-
-Keep the automatic deploy of Supabase's GitHub integration off, so that migrations run only from a release.
 
 ## First release
 
@@ -234,8 +226,8 @@ stty echo
 
 What the website and the backend know besides what the stack puts in their environment is one JSON object, the SecureString `/anvil/backend-settings` in Parameter Store, which costs nothing. Both read it when they start and then about once a minute, so a change needs no release. The names they take are in `SHARED` (`packages/server/src/settings.ts`).
 
-- **A release writes:** the address and public key of Supabase, `ANVIL_AWS_BACKEND_URL`, `ANVIL_WEBHOOK_HOSTS` from `WEBHOOK_HOSTS` of the workflow, and the worker. It leaves the rest as it is.
-- **The owner writes:** `SUPABASE_SECRET_KEY`, `ANVIL_WORKER_TICKET_KEY`, `GITHUB_WEBHOOK_SECRET`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and `ANVIL_WEBHOOK_SEALING_KEY` if webhooks are used. In CloudShell:
+- **A release writes:** `ANVIL_AWS_BACKEND_URL`, `ANVIL_WEBHOOK_HOSTS` from `WEBHOOK_HOSTS` of the workflow, and the worker. It leaves the rest as it is.
+- **The owner writes:** `ANVIL_WORKER_TICKET_KEY`, `GITHUB_WEBHOOK_SECRET`, `RESEND_API_KEY` and `ANVIL_EMAIL_FROM` for the notices by email, and `ANVIL_WEBHOOK_SEALING_KEY` if webhooks are used. In CloudShell:
 
 ```sh
 read -rp 'Name: ' NAME; read -rsp 'Value: ' VALUE; echo
@@ -278,19 +270,6 @@ anvil hides the values in what it shows and keeps, and does not deliver a commit
 The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
 
 Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
-
-## Moving the sign-in to Cognito
-
-Supabase signs people in until the variable `NEXT_PUBLIC_COGNITO_POOL` exists in the GitHub environment `production`. It is the only switch, and the website is built with it. It changes together with the database: while `people` still points to the users of Supabase, somebody new from GitHub cannot be stored.
-
-1. No page may ask Supabase from the browser any more, because a session of Cognito means nothing there. `grep -rn rest/v1 apps/web/app` finds nothing then.
-2. Run the workflow [Sign-in](e2e.md#the-sign-in-itself), which has to pass for the commit that will be released.
-3. After the last copy of the database, `bash scripts/with-database.sh anvil node scripts/import-people.mjs` makes a user for everybody in `people` who has none yet, with the same id. It sends no email and can run again.
-4. Set the variable to the output `SignInPool` of the stack, and run Release with `force_all`.
-
-Every session ends then. Passkeys cannot be taken along, because Cognito accepts none that it did not make, so each person signs in once with a code by email or with GitHub and creates a passkey. The old one stays in their password manager until they delete it. Tokens of bots and of machines do not change.
-
-To go back, remove the variable and run Release with `force_all`. Supabase still has its sessions and passkeys.
 
 ## Sign-in with GitHub
 

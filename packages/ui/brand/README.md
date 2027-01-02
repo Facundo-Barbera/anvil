@@ -17,7 +17,7 @@ Source commit: `499396c9bad60cdce75c834e4d7ab05d93cb3cbb`
 
 `src/styles.css` reads `tokens.css`. Plan files (`packages/server/src/plans`) and the browser theme color read `tokens.json`, because a plan must carry its own styles. JetBrains Mono comes from `@fontsource/jetbrains-mono`, whose family name matches `--font-mono`.
 
-To update, copy the files again from one bixku commit, change the commit above, and run `npm run check`. `supabase/templates/code.html` repeats a few values by hand, because email cannot load variables.
+To update, copy the files again from one bixku commit, change the commit above, and run `npm run check`. `infra/sign-in/code.html` repeats a few values by hand, because email cannot load variables.
 
 ## Rules for anvil screens
 

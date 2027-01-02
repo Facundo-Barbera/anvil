@@ -2,7 +2,7 @@ import "server-only";
 import { Signer } from "@aws-sdk/rds-signer";
 import pg from "pg";
 import { awsAccess } from "../router/aws";
-import { certificates } from "./certificates";
+import { certificate } from "./certificates";
 import { types } from "./columns";
 import type { Sql } from "./sql";
 
@@ -18,7 +18,7 @@ const IDLE_MS = 30_000;
 // RDS takes a token that is signed here instead of a password. Any other database is DATABASE_URL.
 function place(): pg.PoolConfig {
   const { DATABASE_URL: url, DATABASE_HOST: host, DATABASE_NAME: database, DATABASE_USER: user = "" } = process.env;
-  const ssl = { ca: certificates };
+  const ssl = { ca: certificate };
   if (host) {
     const signer = new Signer({ ...awsAccess(), hostname: host, port: 5432, username: user });
     return { host, port: 5432, user, password: () => signer.getAuthToken(), database, ssl };

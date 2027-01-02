@@ -5,9 +5,9 @@ import { randomBytes } from "node:crypto";
 import { call, E2E, E2E_ID, e2eToken, issue, ORIGIN, pause, publish, query, revoke, signInAs } from "./production.mjs";
 
 // It took the database down twice on 2027-01-01, for everybody. So it only goes where nobody works.
-const { BACKEND, PGHOST } = process.env;
-if (new URL(ORIGIN).hostname === "anvil.bixku.dev" || !BACKEND || !PGHOST || PGHOST.endsWith(".supabase.com")) {
-  throw new Error("This check never runs against production. Give it SITE, BACKEND and PGHOST of another place");
+const { BACKEND, PGDATABASE } = process.env;
+if (new URL(ORIGIN).hostname === "anvil.bixku.dev" || !BACKEND || !PGDATABASE || PGDATABASE === "anvil") {
+  throw new Error("This check never runs against production. Give it SITE, BACKEND and PGDATABASE of another place");
 }
 
 const number = (name, otherwise) => Number(process.env[name] ?? otherwise);
