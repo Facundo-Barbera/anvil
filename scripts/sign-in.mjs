@@ -2,7 +2,7 @@
 // a database of this machine and a copy of anvil that it serves. The workflow Sign-in runs it, and docs/e2e.md says how.
 // Run it with: node scripts/sign-in.mjs [folder for the screenshots]. BROWSER=no leaves out what needs a browser.
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as ask } from "node:http";
 import { createServer as createSafeServer } from "node:https";
@@ -208,7 +208,17 @@ async function checkBrowser(key) {
     const device = await context.newCDPSession(page);
     await device.send("WebAuthn.enable");
     const options = { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true };
-    await device.send("WebAuthn.addVirtualAuthenticator", { options });
+    const { authenticatorId } = await device.send("WebAuthn.addVirtualAuthenticator", { options });
+    // A password manager keeps the passkeys from before Cognito, for the same address and person. Cognito does not know them.
+    const addEarlier = async (to, holder) => {
+      const privateKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
+      const credential = { credentialId: randomBytes(32).toString("base64"), isResidentCredential: true, rpId: "anvil.bixku.dev", privateKey, userHandle: Buffer.from(person.id).toString("base64"), signCount: 9 };
+      await to.send("WebAuthn.addCredential", { authenticatorId: holder, credential });
+      return credential.credentialId;
+    };
+    const used = [];
+    device.on("WebAuthn.credentialAsserted", ({ credential }) => used.push(credential.credentialId));
+    const earlier = [await addEarlier(device, authenticatorId)];
 
     await page.goto(`${ORIGIN}/threads`);
     check("Who has no session gets the sign-in", await arrives("/sign-in"));
@@ -231,6 +241,11 @@ async function checkBrowser(key) {
     await press("Create passkey");
     check("A passkey is made", await sees("Passkey saved"));
     await picture("3-passkey-saved");
+    // One is older than the new one and the other was added after it, so that the order does not help.
+    earlier.push(await addEarlier(device, authenticatorId));
+    const { credentials } = await device.send("WebAuthn.getCredentials", { authenticatorId });
+    const created = credentials.map(({ credentialId }) => credentialId).filter((id) => !earlier.includes(id));
+    check("The authenticator has the new passkey and two earlier ones for the same address", credentials.length === 3 && created.length === 1, `${credentials.length}`);
     await press("Sign in with passkey");
     check("The new passkey opens anvil", await arrives("/threads"), new URL(page.url()).pathname);
     await page.getByRole("textbox").first().waitFor();
@@ -265,10 +280,31 @@ async function checkBrowser(key) {
 
     await email.fill("nobody@anvil.test");
     await press("Sign in with passkey");
-    check("An address that nobody has is refused in the same words as a wrong passkey", await sees("does not recognize that passkey"));
+    const noPasskey = page.getByText("No passkey was used");
+    check("An address that nobody has gets no passkey to choose", await noPasskey.waitFor({ timeout: 70_000 }).then(() => true, () => false));
     await email.fill(person.email);
     await press("Sign in with passkey");
     check("The passkey signs in from the sign-in page", await arrives("/threads"), new URL(page.url()).pathname);
+
+    check("Each time the new passkey was used, and never an earlier one", used.length >= 3 && used.every((id) => id === created[0]), `${used.length} times`);
+
+    // The address that the browser remembers is enough: nothing is typed.
+    await context.clearCookies({ name: /^__Host-/ });
+    await page.goto(`${ORIGIN}/sign-in`);
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    check("A passkey signs in without typing anything", (await arrives("/threads")) && used.at(-1) === created[0]);
+
+    // Who has only an earlier passkey there hears what to do.
+    const other = await (await browser.newContext(WIDE)).newPage();
+    const second = await other.context().newCDPSession(other);
+    await second.send("WebAuthn.enable");
+    const alone = await second.send("WebAuthn.addVirtualAuthenticator", { options });
+    await addEarlier(second, alone.authenticatorId);
+    await other.goto(`${ORIGIN}/sign-in`);
+    await other.locator("input[name=passkey-email]").fill(person.email);
+    await other.getByRole("button", { name: "Sign in with passkey" }).click();
+    check("With only an earlier passkey the page says what to do, in the same words", await other.getByText("No passkey was used").waitFor({ timeout: 70_000 }).then(() => true, () => false));
+    await other.screenshot({ path: path.join(FOLDER, "8-only-an-earlier-passkey.png") });
 
     const phone = await (await browser.newContext(PHONE)).newPage();
     await phone.goto(`${ORIGIN}/sign-in`);

@@ -1,4 +1,4 @@
-export const UNKNOWN_PASSKEY = "anvil does not recognize that passkey. Use an email code to set up a new one.";
+export const UNKNOWN_PASSKEY = "That passkey is from before 1 January 2027 and no longer works. Delete it, and choose the newer one for anvil. Without one, get a code by email.";
 export const NOT_ANSWERING = "The sign-in service is not answering. Your passkey is fine. Try again in a moment.";
 
 // The library gives this name to a failure of the network or of the service, and to an answer that did not come in time.
@@ -15,7 +15,7 @@ export function passkeyError(error: { name?: string; code?: string; message: str
       return "Passkeys only work at anvil.bixku.dev.";
     case "ERROR_CEREMONY_ABORTED":
     case "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY":
-      return "The passkey prompt was closed or timed out. Try again.";
+      return "No passkey was used. Try again, or get a code by email if this device has none for anvil.";
     case "webauthn_challenge_expired":
       return "The passkey request expired. Try again.";
     case "webauthn_credential_not_found":

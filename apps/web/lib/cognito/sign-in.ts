@@ -1,5 +1,5 @@
 import "server-only";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   AdminCreateUserCommand,
   AdminGetUserCommand,
@@ -85,17 +85,20 @@ export async function sendCode(email: string) {
 
 export const checkCode = (email: string, session: string, code: string) => finish("code", email, session, { EMAIL_OTP_CODE: code });
 
-// The browser finds the passkey by itself, so it is not told which ones there are.
+// The browser is told which passkeys are good, because a password manager can have others for anvil that Cognito does not
+// know, such as those from before it, and would offer them. Who cannot sign in gets one that does not exist, always the same.
 export async function askPasskey(name: string): Promise<{ session: string; options: PublicKeyCredentialRequestOptionsJSON }> {
   const user = await findUser(name);
   if (!user?.hasPasskey) {
-    const options = { challenge: randomBytes(16).toString("base64url"), timeout: 180_000, userVerification: "required" as const };
+    const { secret } = await clientOf("passkey");
+    const id = createHmac("sha256", secret).update(name.toLowerCase()).digest().subarray(0, 20).toString("base64url");
+    const allowCredentials = [{ id, type: "public-key" as const, transports: ["internal" as const, "hybrid" as const] }];
+    const options = { challenge: randomBytes(16).toString("base64url"), timeout: 180_000, userVerification: "required" as const, allowCredentials };
     return { session: decoy(), options };
   }
   const { session, parameters } = await begin("passkey", user.id);
   const options = JSON.parse(parameters.CREDENTIAL_REQUEST_OPTIONS ?? "null") as PublicKeyCredentialRequestOptionsJSON;
-  const { challenge, timeout, userVerification } = options;
-  return { session, options: { challenge, timeout, userVerification } };
+  return { session, options };
 }
 
 export const checkPasskey = (name: string, session: string, credential: unknown) =>
