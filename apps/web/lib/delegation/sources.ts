@@ -12,7 +12,7 @@ import type { Row as PartRow } from "@anvil/server/threads/parts";
 import type { Pace } from "@anvil/server/threads/model-calls";
 import { choiceOf } from "@anvil/server/threads/choice";
 import { shortTitle } from "@anvil/server/threads/title";
-import type { Actor, ClaudeOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
+import type { Actor, AccountOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 
 // A turn that still goes on has no `ms`: what it took so far is old when it arrives, so the page counts from the start.
@@ -90,12 +90,13 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "repository"
     | "access"
     | "delivery"
+    | "agent"
     | "model"
     | "effort"
     | "fast"
     | "latest_plan_sha256"
     | "failure"
-  > & { mark: string | null; setup: StoredSetup | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { mark: string | null; setup: StoredSetup | null; pace: Pace | null; claude: AccountOfThread | null; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "agent" | "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -129,7 +130,7 @@ function summary(row: SummaryRow) {
     // What came back is as new as what just changed.
     lastAt: latest(row.updated_at, row.used_at, asleep ? null : row.snoozed_until),
     noRoom: row.waits_for_room,
-    // Its Claude account is out of limit.
+    // Its account is out of limit.
     outOfLimit: row.waits_for_claude,
     // To the database a stopped thread failed. To a person it did what they asked.
     stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
@@ -216,8 +217,8 @@ export const threads = {
       prompt: data.prompt,
       setup: data.setup,
       runsOn: data.runs_on,
-      // Null only for a thread that this page is still starting.
-      claude: data.claude as ClaudeOfThread | null,
+      // Null for a thread of OpenCode without an account, and for one that this page is still starting.
+      claude: data.claude as AccountOfThread | null,
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
@@ -256,7 +257,7 @@ export const directory = {
   projects: cache(async () => {
     const { id } = await requireAccess("passkey");
     return rows<Project>("Loading the projects", sql`
-      select id, name, repository, deliver_to_default, model, effort, fast from projects where owner_id = ${id} and access_lost_at is null order by name`);
+      select id, name, repository, deliver_to_default, agent, model, effort, fast from projects where owner_id = ${id} and access_lost_at is null order by name`);
   }),
   async bots() {
     const { id } = await requireAccess("passkey");

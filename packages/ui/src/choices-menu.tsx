@@ -13,7 +13,7 @@ export type Choices = {
   shown: string;
   groups: { label: string; value: string; options: Option[]; onChange: (value: string) => void }[];
   // Without onChange it cannot be turned on, and the note says why.
-  toggle: { label: string; note: string; on: boolean; onChange?: (on: boolean) => void };
+  toggle?: { label: string; note: string; on: boolean; onChange?: (on: boolean) => void };
   note: string;
 };
 
@@ -71,21 +71,25 @@ export function ChoicesMenu({ label, shown, groups, toggle, note, trigger, class
               ))}
             </DropdownMenu.RadioGroup>
           ))}
-          <DropdownMenu.Separator className={menuLine} />
-          <DropdownMenu.CheckboxItem
-            checked={toggle.on}
-            onCheckedChange={toggle.onChange}
-            disabled={!toggle.onChange}
-            textValue={toggle.label}
-            onSelect={stay}
-            className={cn(menuItem, "items-start data-disabled:cursor-default data-disabled:text-muted-foreground")}
-          >
-            {toggle.onChange ? mark : <Ban aria-hidden className="size-4 shrink-0" />}
-            <span className="grid gap-0.5">
-              {toggle.label}
-              <span className="text-xs text-muted-foreground">{toggle.note}</span>
-            </span>
-          </DropdownMenu.CheckboxItem>
+          {toggle && (
+            <>
+              <DropdownMenu.Separator className={menuLine} />
+              <DropdownMenu.CheckboxItem
+                checked={toggle.on}
+                onCheckedChange={toggle.onChange}
+                disabled={!toggle.onChange}
+                textValue={toggle.label}
+                onSelect={stay}
+                className={cn(menuItem, "items-start data-disabled:cursor-default data-disabled:text-muted-foreground")}
+              >
+                {toggle.onChange ? mark : <Ban aria-hidden className="size-4 shrink-0" />}
+                <span className="grid gap-0.5">
+                  {toggle.label}
+                  <span className="text-xs text-muted-foreground">{toggle.note}</span>
+                </span>
+              </DropdownMenu.CheckboxItem>
+            </>
+          )}
           <DropdownMenu.Separator className={menuLine} />
           <p className="px-2 py-1 text-xs text-muted-foreground">{note}</p>
         </DropdownMenu.Content>

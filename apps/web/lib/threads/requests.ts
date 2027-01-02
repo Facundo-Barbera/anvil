@@ -3,7 +3,7 @@ import { ModelChoiceError } from "@anvil/protocol";
 import { z } from "zod";
 import { attachment } from "@anvil/server/artifacts";
 import { answer, isOwnPage } from "@anvil/server/http";
-import { ClaudeAccountError } from "@anvil/server/claude/accounts";
+import { AccountError } from "@anvil/server/accounts/accounts";
 import { OwnerError } from "@/lib/machines/owner";
 import { RecipeError } from "@anvil/server/recipes/runs";
 import { requireAccess, type Owner } from "@/lib/session";
@@ -26,14 +26,16 @@ const recipeRefusals: Record<RecipeError["code"], string | null> = {
   invalid_state: "This has an answer already, or the flow has ended.",
   idempotency_conflict: "This flow was already started with something else.",
   owner_decides: null,
+  other_agent: null,
   stale_plan: "The pictures changed after you opened this. Look at them again.",
 };
 
 function refusalOf(error: unknown) {
   if (error instanceof RecipeError) return recipeRefusals[error.code] ?? error.message;
-  if (error instanceof OwnerError || error instanceof ClaudeAccountError || error instanceof ModelChoiceError) return error.message;
+  if (error instanceof OwnerError || error instanceof AccountError || error instanceof ModelChoiceError) return error.message;
   if (!(error instanceof ThreadError) || error.code === "internal") return null;
   if (error.code === "owned_by_recipe") return "A flow is using this thread. Continue it when the flow has ended.";
+  if (error.code === "other_agent") return "A thread keeps the agent that it began with. Start a new thread to work with the other one.";
   return "This thread changed. Reload the page.";
 }
 

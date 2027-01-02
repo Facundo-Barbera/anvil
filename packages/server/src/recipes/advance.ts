@@ -40,7 +40,7 @@ const promptOf = (run: RecipeRun, key: { job: string; name: string }, prompt: st
 type Project = StoredChoice & { id: string; repository: string | null; deliver_to_default: boolean };
 
 const projectOf = async (run: Pick<RecipeRun, "project_id">) =>
-  (await row<Project>("Loading the project", sql`select id, repository, deliver_to_default, model, effort, fast from projects where id = ${run.project_id}`))!;
+  (await row<Project>("Loading the project", sql`select id, repository, deliver_to_default, agent, model, effort, fast from projects where id = ${run.project_id}`))!;
 
 const describeChange = ({ kind, ...values }: RepositoryChange) => {
   const target = "number" in values ? `#${values.number}` : values.branch;
@@ -120,7 +120,7 @@ const shownHash = (files: StoredArtifact[]) =>
   createHash("sha256").update(files.map(({ name, sha256 }) => `${sha256} ${name}\n`).join("")).digest("hex");
 
 // Their answer or what they are given is a secret, and a run stores and shows both.
-const WITH_SECRETS = ["issue_bot_token", "list_bot_tokens", "revoke_bot_token", "add_claude_account", "update_claude_account", "register_webhook", "rotate_webhook_secret"];
+const WITH_SECRETS = ["issue_bot_token", "list_bot_tokens", "revoke_bot_token", "add_claude_account", "update_claude_account", "add_opencode_account", "update_opencode_account", "register_webhook", "rotate_webhook_secret"];
 
 // Calls a tool of MCP as the bot that started the run, or else as the one that saved the recipe, and only in the project
 // of the run.
@@ -225,7 +225,7 @@ async function startFollowing(run: RecipeRun, outputs: RecipeRun["outputs"]) {
       version,
       inputs: {},
       event: { recipe_run_id: run.id, recipe: run.recipe, inputs: run.inputs, outputs },
-      claudeAccountId: run.claude_account_id,
+      accountId: run.claude_account_id,
       wanted: readChoice(run) ?? undefined,
       follow: false,
       idempotencyKey: `after:${run.id}:${name}`,

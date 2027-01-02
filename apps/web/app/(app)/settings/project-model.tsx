@@ -1,12 +1,12 @@
 "use client";
 
-import type { ModelChoice as Chosen } from "@anvil/protocol";
+import type { AgentModel, ModelChoice as Chosen } from "@anvil/protocol";
 import { Notice } from "@anvil/ui/notice";
 import { useRef, useState } from "react";
 import { ModelChoice } from "../model-choice";
 import { chooseModelOf } from "./actions";
 
-export function ProjectModel({ id, name, saved, noCredits }: { id: string; name: string; saved: Chosen; noCredits?: boolean }) {
+export function ProjectModel({ id, name, saved, noCredits, offered }: { id: string; name: string; saved: Chosen; noCredits?: boolean; offered: AgentModel[] }) {
   const [chosen, setChosen] = useState<Chosen>();
   const [error, setError] = useState<string>();
   const last = useRef(0);
@@ -25,7 +25,7 @@ export function ProjectModel({ id, name, saved, noCredits }: { id: string; name:
 
   return (
     <div className="grid justify-items-start gap-2">
-      <ModelChoice label={`Model of ${name}`} value={chosen ?? saved} onChange={(next) => void choose(next)} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+      <ModelChoice label={`Agent and model of ${name}`} value={chosen ?? saved} onChange={(next) => void choose(next)} noCredits={noCredits} offered={offered} anyAgent className="max-w-full bg-tint text-foreground" />
       {error && <Notice kind="error" title={error} />}
     </div>
   );

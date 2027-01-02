@@ -19,7 +19,8 @@ export type ToolErrorCode =
   | "owner_decides"
   | "approval_pending"
   | "owned_by_recipe"
-  | "claude_account_refused"
+  | "account_refused"
+  | "other_agent"
   | "not_project_admin"
   | "out_of_scope";
 

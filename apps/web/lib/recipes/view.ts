@@ -1,6 +1,6 @@
 import "server-only";
 import { nothing, sql, type Sql } from "@anvil/server/database/sql";
-import { listClaudeAccounts } from "@anvil/server/claude/accounts";
+import { loadAccounts } from "@anvil/server/accounts/accounts";
 import { defaultChoice, readChoice, type StoredChoice, type WantedModel } from "@anvil/protocol";
 import type { Definition, Outputs } from "@anvil/recipes";
 import { z } from "zod";
@@ -22,7 +22,7 @@ type Row = RecipeRun & { mark?: string; project: StoredChoice & { name: string; 
 const runsOf = ({ id }: Owner, more: Sql, mark = nothing) =>
   rows<Row>("Loading the runs", sql`
     select r.*, case when c.id is not null then json_build_object('name', c.name) end as client,
-      json_build_object('name', p.name, 'repository', p.repository, 'model', p.model, 'effort', p.effort, 'fast', p.fast) as project ${mark}
+      json_build_object('name', p.name, 'repository', p.repository, 'agent', p.agent, 'model', p.model, 'effort', p.effort, 'fast', p.fast) as project ${mark}
     from recipe_runs r join projects p on p.id = r.project_id left join clients c on c.id = r.client_id
     where r.owner_id = ${id} and not hidden(r) ${more}`);
 
@@ -287,7 +287,7 @@ export async function startOptions({ id, isTest }: Owner) {
   const [projects, recipes, accounts, pushed] = await Promise.all([
     directory.projects(),
     recipesOf(id),
-    listClaudeAccounts(id),
+    loadAccounts(id),
     rows<{ id: string; title: string; project_id: string | null; delivery: { branch: string; commit: string } }>("Loading the pushed threads", sql`
       select t.id, t.title, t.project_id, t.outputs->'delivery' as delivery from threads t
       where t.owner_id = ${id} and not hidden(t) and t.is_test = ${isTest} and t.outputs->'delivery'->>'status' = 'published' order by t.updated_at desc`),
@@ -324,11 +324,11 @@ export async function turn(owner: Owner, projectId: string, recipe: string, on: 
   await setActive({ ownerId: owner.id, projectId, name: recipe }, on, {});
 }
 
-export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, claudeAccountId, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; claudeAccountId?: string } & WantedModel) {
+export async function startForPerson(owner: Owner, { id, projectId, recipe: name, inputs, accountId, agent, model, effort, fast }: { id: string; projectId: string; recipe: string; inputs: Outputs; accountId?: string } & WantedModel) {
   await ownProject(owner, projectId);
   const recipe = await findRecipe({ ownerId: owner.id, projectId, name });
   try {
-    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, claudeAccountId, wanted: { model, effort, fast }, follow: false, idempotencyKey: id });
+    await startRun({ clientId: null, projectId, recipe, version: recipe.latest_version, inputs, accountId, wanted: { agent, model, effort, fast }, follow: false, idempotencyKey: id });
   } catch (error) {
     if (!(error instanceof RecipeError) || !error.problems.length) throw error;
     const fields = recipe.latest.definition.inputs;

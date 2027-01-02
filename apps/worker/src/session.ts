@@ -1,10 +1,10 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { S3Client } from "@aws-sdk/client-s3";
-import { handOverConfig, S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
+import { S3ObjectStore, ThreadWorkspace } from "../lifecycle/index.js";
 import { checkout, removeSandboxLeftovers, repairGit, bundleCommits, findInCommits, saveCommits } from "../repo/workspace.js";
 import { abandon, catchUp, fetchLatest, latestOf, restore } from "../repo/catch-up.js";
+import type { AgentRuntime } from "./agent.js";
 import { saveArtifacts } from "./artifacts.js";
 import { repositoryOf } from "./github.js";
 import { deliveryKey, type DeliveryConflict, type NewArtifact } from "@anvil/protocol";
@@ -37,9 +37,10 @@ type SessionInput = {
   };
   // As in owner/name.
   repository: string | null;
+  runtime: Pick<AgentRuntime, "conversation">;
 };
 
-export async function openSession({ threadId, cwd, user, storage, repository: name }: SessionInput) {
+export async function openSession({ threadId, cwd, user, storage, repository: name, runtime }: SessionInput) {
   await mkdir(STATE_DIRECTORY, { recursive: true });
   const client = new S3Client({ region: storage.region, credentials: storage.credentials });
   const objects = new S3ObjectStore(client, storage.bucket);
@@ -61,6 +62,7 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
     objects,
     user,
     repository,
+    conversation: runtime.conversation,
   });
   const opened = await workspace.open();
   let { sessionId } = opened;
@@ -82,13 +84,13 @@ export async function openSession({ threadId, cwd, user, storage, repository: na
     get sessionId() {
       return sessionId;
     },
-    store: workspace.sessionStore,
-    conversation: async () => (sessionId && (await workspace.sessionStore.conversation(sessionId))) || [],
-    beforeStart: (environment: Record<string, string | undefined>) => handOverConfig(environment, user),
-    async observe(message: SDKMessage) {
-      if ("session_id" in message && message.session_id) sessionId = message.session_id;
-      await workspace.observe(message);
+    // Which of these messages an earlier turn already read.
+    holds: async (ids: string[]) => (sessionId ? workspace.conversation.holds(sessionId, ids) : []),
+    async began(id: string) {
+      sessionId = id;
+      await workspace.began(id);
     },
+    lostEntries: () => workspace.lostEntries(),
     async save(turnId: string, again = false) {
       await removeLeftovers();
       return workspace.save(turnId, again);

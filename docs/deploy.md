@@ -252,6 +252,10 @@ Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the 
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
+## OpenCode accounts
+
+OpenCode is the other agent, and it works without an account: then it has its free models. With the API key of an account it also has the models of that account, paid there. Add it in Settings, OpenCode accounts, or over MCP with `add_opencode_account`. The rest is as with Claude: accounts belong to a person, each project can have its own, `opencode_account` chooses another one for a thread, and each key is a secret, `anvil/opencode-accounts/<id>`, that the website writes and cannot read. When the last account is removed, its projects go on with the free models.
+
 ## Secrets
 
 Settings, Secrets has what commands of a person's threads get as environment variables, for every project or for one. One of a project wins over one with the same name for every project. A project belongs to one person, so two people have their own secrets for the same repository.
@@ -265,9 +269,11 @@ anvil hides the values in what it shows and keeps, and does not deliver a commit
 
 ## Models
 
-`packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
+A thread runs Claude unless it, its flow or its project says OpenCode, in the same menu as the model or with `agent` over MCP. The agent of a thread stays the same, because neither reads the conversation of the other. OpenCode says which models it has, and anvil offers those of its last turn with that account.
 
-The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
+`packages/protocol/src/models.ts` lists the models of Claude that a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
+
+The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices for Claude, and what OpenCode said for its own.
 
 Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
 

@@ -94,6 +94,8 @@ export function agentEnvironment(
     CLAUDE_CONFIG_DIR: path.join(user.home, ".claude"),
     CLAUDE_CODE_OAUTH_TOKEN: claudeToken,
     CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+    // The first turn waits until the server with the tools of anvil has answered.
+    MCP_CONNECTION_NONBLOCKING: "0",
     ...(secretsFile ? { CLAUDE_ENV_FILE: secretsFile } : {}),
   };
 }

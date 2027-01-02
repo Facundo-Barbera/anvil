@@ -1,9 +1,17 @@
-import { chooseModel, efforts, modelNames, models, type Effort, type Model, type ModelChoice as Chosen } from "@anvil/protocol";
+import { agentNames, agents, chooseModel, efforts, modelNames, models, type Agent, type AgentModel, type ClaudeChoice, type Effort, type ModelChoice as Chosen, type OpenCodeChoice } from "@anvil/protocol";
 import { ChoicesMenu, type Choices } from "@anvil/ui/choices-menu";
 import { inWords } from "./threads/format";
 
-// noCredits is that of the Claude account that will do the work.
-type Props = { value: Chosen; onChange: (choice: Chosen) => void; noCredits?: boolean };
+type Props = {
+  value: Chosen;
+  onChange: (choice: Chosen) => void;
+  // That of the Claude account that will do the work.
+  noCredits?: boolean;
+  // The models that OpenCode has for the account that will do the work.
+  offered: AgentModel[];
+  // Whether the agent can be chosen too. What has begun keeps its own.
+  anyAgent?: boolean;
+};
 
 const dollars = ({ input, output }: { input: number; output: number }) => `$${input} / $${output}`;
 
@@ -12,8 +20,27 @@ const providers = [...new Set(modelNames.map((name) => models[name].provider))];
 // What runs, whatever was chosen or saved. The choice itself is kept, for an account that has the credits.
 export const usable = (choice: Chosen, noCredits?: boolean): Chosen => (noCredits && choice.fast ? { ...choice, fast: false } : choice);
 
-// The model, how much it thinks and how fast it answers, as one menu.
-export function modelChoices({ value, onChange, noCredits }: Props): Choices {
+// OpenCode picks a model itself when nobody does.
+const ANY = "";
+
+function openCodeChoices({ value, onChange, offered }: Props & { value: OpenCodeChoice }): Choices {
+  const { model } = value;
+  const known = !model || offered.some(({ id }) => id === model) ? offered : [{ id: model, name: model }, ...offered];
+  return {
+    shown: inWords(value, offered),
+    groups: [
+      {
+        label: agentNames.opencode,
+        value: model ?? ANY,
+        options: [{ value: ANY, label: "Default model", note: "OpenCode picks it" }, ...known.map(({ id, name }) => ({ value: id, label: name }))],
+        onChange: (next) => onChange({ ...value, model: next === ANY ? null : next }),
+      },
+    ],
+    note: offered.length ? "As OpenCode listed them in its last turn with this account" : "OpenCode says which models it has in its first turn, and then they show here",
+  };
+}
+
+function claudeChoices({ value, onChange, noCredits }: Props & { value: ClaudeChoice }): Choices {
   const { name, fast } = models[value.model];
   const runs = usable(value, noCredits);
   const note = () => {
@@ -30,7 +57,7 @@ export function modelChoices({ value, onChange, noCredits }: Props): Choices {
         options: modelNames
           .filter((model) => models[model].provider === provider)
           .map((model) => ({ value: model, label: models[model].name, note: `${models[model].use}, ${dollars(models[model].price)}` })),
-        onChange: (model: string) => onChange(chooseModel(value, { model: model as Model })),
+        onChange: (model: string) => onChange(chooseModel(value, { model })),
       })),
       {
         label: "Effort",
@@ -47,6 +74,20 @@ export function modelChoices({ value, onChange, noCredits }: Props): Choices {
     },
     note: "API prices per million tokens, read / written",
   };
+}
+
+// The agent and its model, and with Claude how much it thinks and how fast it answers, as one menu.
+export function modelChoices(props: Props): Choices {
+  const { value, onChange, anyAgent } = props;
+  const choices = value.agent === "opencode" ? openCodeChoices({ ...props, value }) : claudeChoices({ ...props, value });
+  if (!anyAgent) return choices;
+  const agent = {
+    label: "Agent",
+    value: value.agent,
+    options: agents.map((id) => ({ value: id, label: agentNames[id] })),
+    onChange: (next: string) => onChange(chooseModel(value, { agent: next as Agent })),
+  };
+  return { ...choices, groups: [agent, ...choices.groups] };
 }
 
 export function ModelChoice({ label = "Model", className, ...props }: Props & { label?: string; className?: string }) {

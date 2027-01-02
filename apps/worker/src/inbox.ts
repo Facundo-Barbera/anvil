@@ -1,5 +1,4 @@
 import { EventEmitter, once } from "node:events";
-import type { SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { TurnMessage } from "@anvil/protocol";
 
 type InboxInput = {
@@ -7,12 +6,6 @@ type InboxInput = {
   fetchFiles(message: TurnMessage): Promise<void>;
   onRead(id: string): void;
 };
-
-// Claude Code writes to its queue when it takes a message, which is before the agent reads it.
-function idsIn(entries: SessionStoreEntry[], ids: string[]) {
-  const text = JSON.stringify(entries.filter(({ type }) => type !== "queue-operation"));
-  return ids.filter((id) => text.includes(id));
-}
 
 // The messages sent to the thread. One is read when its id is in the stored conversation: that is what a later turn
 // starts from, so the agent gets every message once, even if the worker ends between two of these steps.
@@ -79,18 +72,14 @@ export function inbox({ fetchFiles, onRead }: InboxInput) {
     knows: (ids: string[]) => ids.every((id) => known.has(id)),
 
     // Leaves out the messages that an earlier turn already read.
-    recall(entries: SessionStoreEntry[], messages: TurnMessage[]) {
-      for (const id of idsIn(entries, messages.map((message) => message.id))) {
+    recall(ids: string[]) {
+      for (const id of ids) {
         known.add(id);
         unreported.add(id);
       }
     },
 
     read,
-
-    stored(entries: SessionStoreEntry[]) {
-      if (unread.size) read(idsIn(entries, [...unread.keys()]));
-    },
 
     unread: () => [...unread.values()],
     unreported: () => ({ read: [...unreported], removed: [...unreportedWithdrawn] }),

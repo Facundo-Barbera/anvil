@@ -66,7 +66,7 @@ Changing screens does not wait for the server. The browser keeps the list of thr
 
 The browser names a new thread, so its address and its composer are there from the moment it is sent. What is written or stopped before anvil has the thread waits in the browser and follows in order. It stays there until anvil confirms it, also when the page closes, and nothing that is sent twice happens twice (`app/(app)/ask.ts`). Files are the exception: they are safe once they are uploaded.
 
-In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, Claude accounts, [secrets](docs/deploy.md#secrets), bots, write access, approvals and the audit log. The old `/bots` links redirect there.
+In a conversation, tool calls in a row are one line that opens, and each one reads as text: the command and its output, the lines of an edit, the file that was read. "Details" is closed until you open it, and stays the way you left it. Settings, at `/settings`, has the account, the theme, Claude accounts, OpenCode accounts, [secrets](docs/deploy.md#secrets), bots, write access, approvals and the audit log. The old `/bots` links redirect there.
 
 ## Machines
 
@@ -105,7 +105,7 @@ Threads start and finish on their own. A thread waits for a decision only if it 
 
 - A bot can only see and act on the threads it created, and read and edit every plan of the projects it reaches, whoever wrote it. The token that the owner issues for it reaches every project.
 - A plan belongs to the owner of its thread.
-- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread until they add one.
+- Everybody in the table `people` can sign in, and sees only what they own: threads, projects, bots, plans, flows, Claude accounts, costs and the audit log. Names are unique for each person, not in anvil. A person without a Claude account cannot run a thread of Claude until they add one. OpenCode has free models that need no account.
 - Only the rule about pushing straight to the main branch is shared. It belongs to the repository (`repository_rules`), so a change applies to everybody who works on it, and is in the audit log of each of them.
 - An approved plan can also run as a flow, with a thread for each step. See [docs/recipes.md](docs/recipes.md#flows-of-plans).
 - The bot that launched a thread decides its plan as the owner does in Plans, without a delegation: `request_changes`, `approve`, `approve` with `as_flow`, and `reply` while the plan waits, which sends the thread back to planning. The owner can do all of it too, and the first decision counts. A flow it starts is a run of that bot, so its write access to the project counts.

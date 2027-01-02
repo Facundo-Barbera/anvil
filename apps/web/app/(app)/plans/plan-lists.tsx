@@ -1,6 +1,6 @@
 "use client";
 
-import { models, type ModelChoice } from "@anvil/protocol";
+import { modelName, models, type ModelChoice } from "@anvil/protocol";
 import { DataTable } from "@anvil/ui/data-table";
 import { quotable } from "@anvil/ui/quote";
 import { TriangleAlert } from "lucide-react";
@@ -116,7 +116,7 @@ export function StepList({ sections, choice, flow, ...list }: StepListProps) {
               {
                 header: "Model",
                 onSmall: "plain" as const,
-                cell: (row: ComparedSection<"step">) => (isGone(row) ? null : <span className="whitespace-nowrap">{models[flow && row.line.small ? "sonnet" : choice.model].name}</span>),
+                cell: (row: ComparedSection<"step">) => (isGone(row) ? null : <span className="whitespace-nowrap">{flow && row.line.small && choice.agent === "claude" ? models.sonnet.name : modelName(choice)}</span>),
               },
             ]
           : []),

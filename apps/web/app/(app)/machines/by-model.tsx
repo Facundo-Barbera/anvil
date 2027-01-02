@@ -20,14 +20,14 @@ export function ByModel({ snapshot: { models } }: { snapshot: Snapshot }) {
     <section className="grid gap-3">
       <h2>By model</h2>
       <DataTable
-        label="What each model used this month, by Claude account"
+        label="What each model used this month, by account"
         stacked
         rows={models}
         rowKey={({ grp, account, model, fast }) => `${grp} ${account} ${model} ${fast}`}
         groupOf={hasTests ? ({ grp }) => ({ key: grp, label: `${groups[grp]}: ${costIn(models.filter((row) => row.grp === grp))}` }) : undefined}
         columns={[
           { header: "Model", onSmall: "title", cell: ({ model, fast }) => <span className="font-medium">{nameOfModel(model)}{fast && ", fast"}</span>, total: "Total" },
-          { header: "Claude account", cell: ({ account_name }) => account_name },
+          { header: "Account", cell: ({ account_name }) => account_name },
           { header: "Calls", numeric: true, cell: ({ calls }) => calls.toLocaleString("en-GB"), total: total(({ calls }) => calls).toLocaleString("en-GB") },
           { header: "Tokens read", numeric: true, cell: (row) => tokens(row.input_tokens), total: tokens(total((row) => row.input_tokens)) },
           { header: "Written to cache", numeric: true, cell: (row) => tokens(row.cache_write_tokens), total: tokens(total((row) => row.cache_write_tokens)) },
@@ -36,7 +36,7 @@ export function ByModel({ snapshot: { models } }: { snapshot: Snapshot }) {
         ]}
       />
       <p className="max-w-[72ch] text-sm text-muted-foreground">
-        Estimated at the prices of the API. It is not a bill: the plan of each account pays for its calls, and usage credits pay for fast mode.
+        Estimated at the prices of the API, and for OpenCode what it says itself. It is not a bill: the plan of each account pays for its calls, and usage credits pay for fast mode.
         {old > 0 && ` “At least” marks ${old.toLocaleString("en-GB")} older calls that are less exact, because anvil did not store yet what they wrote to the cache.`}
       </p>
     </section>

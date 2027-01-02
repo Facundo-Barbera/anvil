@@ -1,4 +1,4 @@
-import type { WantedModel } from "@anvil/protocol";
+import type { Agent, WantedModel } from "@anvil/protocol";
 import type { PlanSpec } from "./spec";
 import { isSmall, namesStep, splitChecks, streamsOf, wavesOf, type Stream } from "./streams";
 
@@ -6,6 +6,8 @@ type FlowOfPlan = {
   threadId: string;
   version: number;
   spec: PlanSpec;
+  // Who does the steps that name no other one.
+  agent: Agent;
   // What the owner wrote when they approved it.
   note: string | null;
   // The file with the rules of the repository, if it has one.
@@ -87,8 +89,9 @@ const taskOf = (spec: PlanSpec, stream: Stream) =>
 export type StepModels = Record<string, WantedModel>;
 
 // One without a model uses the one that was chosen for the work.
-function modelsOf(work: Stream[]): StepModels {
-  const small: WantedModel = { model: "sonnet" };
+function modelsOf(work: Stream[], agent: Agent): StepModels {
+  // OpenCode has no smaller model that is there for everybody.
+  const small: WantedModel = agent === "claude" ? { model: "sonnet" } : {};
   return {
     "ready/try": small,
     ...Object.fromEntries(work.map(({ number, simple, changes }) => [`${jobOf(number)}/work`, isSmall({ simple, changes }) ? small : {}])),
@@ -673,7 +676,7 @@ export default {
     models: {
       type: "json",
       description: "The model, effort and fast mode of each step that has a thread. What one does not name comes from the run",
-      ${modelsCode(modelsOf(work))},
+      ${modelsCode(modelsOf(work, plan.agent))},
     },
   },
   steps: [

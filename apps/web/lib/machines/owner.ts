@@ -1,7 +1,7 @@
 import "server-only";
 import { call, row } from "@anvil/server/database/client";
 import { nothing, sql } from "@anvil/server/database/sql";
-import { chooseClaudeAccount } from "@anvil/server/claude/accounts";
+import { chooseForThread } from "@anvil/server/accounts/accounts";
 import { wake } from "@anvil/server/later";
 import { connection } from "@anvil/server/router/server";
 import type { Owner } from "@/lib/session";
@@ -19,7 +19,7 @@ function connected() {
   return current;
 }
 
-type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "model" | "effort" | "fast" | "claude_account_id" | "attachments" | "idempotency_key">;
+type Launch = Pick<NewThread, "prompt" | "project_id" | "ask_first" | "agent" | "model" | "effort" | "fast" | "claude_account_id" | "attachments" | "idempotency_key">;
 
 export async function launchThread(ownerId: string, task: Launch) {
   connected();
@@ -44,7 +44,7 @@ export async function continueThread(
 // A thread that waits because its account is out of limit starts at once with another one.
 export async function changeAccount(ownerId: string, threadId: string, accountId: string) {
   connected();
-  await chooseClaudeAccount(ownerId, { thread: threadId }, accountId);
+  await chooseForThread(ownerId, threadId, accountId);
   wake({ kind: "threads" });
 }
 

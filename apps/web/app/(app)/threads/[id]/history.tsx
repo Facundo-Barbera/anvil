@@ -39,7 +39,7 @@ const steps: Record<HistoryItem["action"], [LucideIcon, string]> = {
   reply: [Send, "replied"],
   finish: [Check, "Done"],
   fail: [OctagonX, "Failed"],
-  withdraw: [Undo2, "removed the message before Claude read it"],
+  withdraw: [Undo2, "removed the message before the agent read it"],
   requeue: [Clock, "The machine stopped, so it starts again"],
   cancel: [Ban, "canceled the thread"],
 };
@@ -52,7 +52,7 @@ function noteOf({ action, detail }: HistoryItem) {
   if (action === "cancel") return detail.reason;
   if (action === "fail" || action === "requeue") {
     const { message, account, detail: said } = (detail.failure ?? {}) as { message?: string; account?: string; detail?: string };
-    return account ? `Claude account ${account}: ${said}` : message;
+    return account ? `Account ${account}: ${said}` : message;
   }
   if (action === "request_changes") {
     return ((detail.comments ?? []) as { text: string }[]).map(({ text }) => text).join("\n");
@@ -90,7 +90,7 @@ function Now({ thread: { state, silentMs, noRoom, outOfLimit }, setup }: { threa
   if (state === "waiting") return <TimelineItem time="Now" icon={Pause} title="Waiting for approval" />;
   if (outOfLimit) {
     return (
-      <TimelineItem time="Now" icon={Hourglass} title={`Waiting, the Claude account ${outOfLimit.name} is out of limit`}>
+      <TimelineItem time="Now" icon={Hourglass} title={`Waiting, the account ${outOfLimit.name} is out of limit`}>
         <p className="text-sm text-muted-foreground">Until {until(outOfLimit.until)}</p>
       </TimelineItem>
     );

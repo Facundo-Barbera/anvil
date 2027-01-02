@@ -1,4 +1,4 @@
-import { chooseModel, models as facts, type ModelChoice as Chosen } from "@anvil/protocol";
+import { chooseModel, type AgentModel, type ModelChoice as Chosen } from "@anvil/protocol";
 import { Facts } from "@anvil/ui/facts";
 import { Graph } from "@anvil/ui/graph";
 import { StatusBadge } from "@anvil/ui/status-badge";
@@ -6,6 +6,7 @@ import { ArrowDown, Bot, Cog, GitBranch, Merge, MessageCircleQuestion, Pencil, S
 import { useEffect, useRef, useState } from "react";
 import type { FlowPreview } from "@anvil/server/plans/run";
 import { ModelChoice, usable } from "../model-choice";
+import { inWords } from "../threads/format";
 
 // Who does a step, always as an icon and words. A script that chooses its models itself does not say it.
 const kinds = {
@@ -56,10 +57,10 @@ function headOf(flow: FlowPreview, group: FlowPreview["steps"]) {
   return branches > 1 ? { icon: Merge, words: `Join: ${branches} branches come together` } : { icon: ArrowDown, words: "One step" };
 }
 
-type Props = { flow: FlowPreview; work: Chosen; models: ChangedModels; onChange: (models: ChangedModels) => void };
+type Props = { flow: FlowPreview; work: Chosen; offered: AgentModel[]; models: ChangedModels; onChange: (models: ChangedModels) => void };
 
 // The recipe that is going to run: its name and version, its steps as a graph, and the model of each one, to change.
-export function FlowToRun({ flow, work, models, onChange }: Props) {
+export function FlowToRun({ flow, work, offered, models, onChange }: Props) {
   const section = useRef<HTMLElement>(null);
   const [chosen, setChosen] = useState<string>();
   useEffect(() => section.current?.focus(), []);
@@ -74,10 +75,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
     onChange(same ? others : { ...others, [id]: next });
   }
 
-  function modelWords(id: string) {
-    const { model, effort, fast } = usable(modelOf(id), flow.noCredits);
-    return `${facts[model].name}, ${effort}${fast ? ", fast" : ""}`;
-  }
+  const modelWords = (id: string) => inWords(usable(modelOf(id), flow.noCredits), offered);
 
   const version = versionToRun(flow, models);
   const groups = flow.models ? groupsOf(flow) : [];
@@ -141,7 +139,7 @@ export function FlowToRun({ flow, work, models, onChange }: Props) {
                             (flow.changedVersion === null ? (
                               <span className="text-sm">{modelWords(id)}</span>
                             ) : (
-                              <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} className="max-w-full bg-tint text-foreground" />
+                              <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} offered={offered} className="max-w-full bg-tint text-foreground" />
                             ))}
                         </div>
                       </li>

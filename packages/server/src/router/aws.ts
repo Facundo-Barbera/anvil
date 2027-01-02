@@ -1,5 +1,5 @@
 import type { Credentials } from "@aws-sdk/client-sts";
-import { claudeAccountSecrets, threadSessionTag, type StorageReply, type TurnGrant } from "@anvil/protocol";
+import { claudeAccountSecrets, openCodeAccountSecrets, threadSessionTag, type AccountGrant, type Agent, type StorageReply, type TurnGrant } from "@anvil/protocol";
 import { once } from "../once";
 
 const SHORTEST_SESSION = 900;
@@ -76,15 +76,15 @@ async function sessionFor(tokens: ReturnType<typeof tokenService>, threadId: str
   return issued(Credentials);
 }
 
-export function claudeSecretAccess(
+export function accountSecretAccess(
   access: AwsAccess,
   { roleArn, secretArn: defaultArn }: { roleArn: string; secretArn: string },
 ) {
   const tokens = tokenService(access);
 
   return {
-    // The access to the token of one account, and to no other. Without a secret of its own it is the default one.
-    async grant(threadId: string, ownArn: string | null): Promise<TurnGrant["claude"]> {
+    // The access to the token or the key of one account, and to no other. Without a secret of its own it is the default one of Claude.
+    async grant(threadId: string, ownArn: string | null): Promise<AccountGrant> {
       const secretArn = ownArn ?? defaultArn;
       const credentials = await sessionFor(tokens, threadId, roleArn, [
         { Effect: "Allow", Action: "secretsmanager:GetSecretValue", Resource: secretArn },
@@ -139,17 +139,19 @@ export function secretStore(access: AwsAccess) {
   };
 }
 
-// Stores and removes the tokens of the accounts. Nothing here can read one.
-export function claudeTokenStore(access: AwsAccess, defaultArn: string) {
+const secretsOf: Record<Agent, string> = { claude: claudeAccountSecrets, opencode: openCodeAccountSecrets };
+
+// Stores and removes the tokens and keys of the accounts. Nothing here can read one.
+export function accountSecretStore(access: AwsAccess, defaultArn: string) {
   const secrets = once(async () => {
     const { SecretsManagerClient, ...commands } = await import("@aws-sdk/client-secrets-manager");
     return { ...commands, client: new SecretsManagerClient(access) };
   });
 
   return {
-    async create(accountId: string, token: string) {
+    async create(agent: Agent, accountId: string, token: string) {
       const { client, CreateSecretCommand } = await secrets();
-      const { ARN } = await client.send(new CreateSecretCommand({ Name: `${claudeAccountSecrets}${accountId}`, SecretString: token }));
+      const { ARN } = await client.send(new CreateSecretCommand({ Name: `${secretsOf[agent]}${accountId}`, SecretString: token }));
       if (!ARN) throw new Error("The secret has no ARN");
       return ARN;
     },
@@ -181,7 +183,7 @@ export function e2eTokenHash(access: AwsAccess) {
   };
 }
 
-export type ClaudeSecretAccess = ReturnType<typeof claudeSecretAccess>;
+export type AccountSecretAccess = ReturnType<typeof accountSecretAccess>;
 
 export function threadStorageAccess(
   access: AwsAccess,

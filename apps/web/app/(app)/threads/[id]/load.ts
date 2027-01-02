@@ -1,5 +1,5 @@
 import "server-only";
-import { listClaudeAccounts } from "@anvil/server/claude/accounts";
+import { loadAccounts } from "@anvil/server/accounts/accounts";
 import { describeAudit, listAudit } from "@/lib/audit/log";
 import { threads } from "@/lib/delegation/sources";
 import { filesToView } from "@/lib/files";
@@ -15,7 +15,7 @@ export async function loadView(owner: Owner, id: string) {
     filesToView(artifacts.length > 0 || attachedTo(thread)),
     // Only a thread that may write has pushed.
     thread.access === "write" ? listAudit(owner, { threadId: id }) : null,
-    listClaudeAccounts(owner.id),
+    loadAccounts(owner.id),
   ]);
   return {
     mark,

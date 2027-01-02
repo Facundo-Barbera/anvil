@@ -1,5 +1,5 @@
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Progress, ThreadPart } from "@anvil/protocol";
+import type { AgentEvent } from "./agent.js";
 import { pause, pauseAfter, Refused } from "./anvil.js";
 import type { Redactor } from "./redact.js";
 
@@ -10,13 +10,6 @@ type ToolPart = Extract<ThreadPart, { type: "dynamic-tool" }>;
 
 // Postgres refuses NUL and half characters in JSON.
 const storable = (text: string) => Buffer.from(text.replaceAll("\0", "")).toString();
-
-const textOf = (content: unknown): string =>
-  typeof content === "string"
-    ? content
-    : Array.isArray(content)
-      ? content.map((block) => (block?.type === "text" ? block.text : `[${block?.type}]`)).join("\n")
-      : "";
 
 export function progress(send: (progress: Progress) => Promise<void>, redact: () => Redactor) {
   const parts: ThreadPart[] = [];
@@ -108,43 +101,18 @@ export function progress(send: (progress: Progress) => Promise<void>, redact: ()
       writing = null;
       changed(add({ type: "data-message", id: messageId }));
     },
-    observe(message: SDKMessage) {
-      if (message.type === "stream_event" && !message.parent_tool_use_id) {
-        const { event } = message;
-        if (event.type === "content_block_delta" && event.delta.type === "text_delta") write(event.delta.text, false);
+    observe(event: AgentEvent) {
+      if (event.type === "writing") return write(event.text, false);
+      if (event.type === "wrote") return write(event.text, true);
+      const known = parts.find((item): item is ToolPart => item.type === "dynamic-tool" && item.toolCallId === event.id);
+      if (event.type === "called") {
+        const { id, name, input } = event;
+        const said = { toolName: name, title: titleOf(name, input), input: short(JSON.stringify(input, null, 2)) };
+        return changed(known ? Object.assign(known, said) : add({ type: "dynamic-tool", toolCallId: id, state: "input-available", ...said }));
       }
-      if (message.type === "assistant" && !message.parent_tool_use_id) {
-        for (const block of message.message.content) {
-          if (block.type === "text" && block.text.trim()) write(block.text, true);
-          if (block.type !== "tool_use") continue;
-          const input = block.input as Record<string, unknown>;
-          changed(
-            add({
-              type: "dynamic-tool",
-              toolCallId: block.id,
-              toolName: block.name,
-              title: titleOf(block.name, input),
-              state: "input-available",
-              input: short(JSON.stringify(input, null, 2)),
-            }),
-          );
-        }
-      }
-      if (message.type === "user" && !message.parent_tool_use_id && Array.isArray(message.message.content)) {
-        for (const block of message.message.content) {
-          if (block.type !== "tool_result") continue;
-          const part = parts.find(
-            (item): item is ToolPart => item.type === "dynamic-tool" && item.toolCallId === block.tool_use_id,
-          );
-          if (!part) continue;
-          const output = short(textOf(block.content));
-          Object.assign(
-            part,
-            block.is_error ? { state: "output-error", errorText: output } : { state: "output-available", output },
-          );
-          changed(part);
-        }
-      }
+      if (!known) return;
+      const output = short(event.output);
+      changed(Object.assign(known, event.failed ? { state: "output-error", errorText: output } : { state: "output-available", output }));
     },
   };
 }
