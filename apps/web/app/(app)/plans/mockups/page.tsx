@@ -5,6 +5,7 @@ import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Hub } from "@/app/(mockups)/plans/mockups/hub";
 import { requireAccess } from "@/lib/session";
 import { looks } from "./looks";
 
@@ -30,13 +31,13 @@ const borrowed = [
   { from: "T3 Code", href: "https://github.com/pingdotgg/t3code/blob/v0.1.17/docs/user/thread-sidebar.md", what: "A folded group shows the state that is most urgent inside it." },
 ];
 
-// Ways to read a long flow, to choose one. Only the list of plans leads here, and all of it goes away after the choice.
+// Every mockup, to choose from. Plans leads here, and all of it goes away after the choice.
 export default async function Mockups() {
   await requireAccess("passkey");
   return (
     <>
       <PageHeader
-        title="Ways to read a long flow"
+        title="Mockups"
         back={
           <Link href="/plans" className="target inline-flex items-center gap-2 text-sm">
             <ArrowLeft aria-hidden className="size-4" />
@@ -44,6 +45,7 @@ export default async function Mockups() {
           </Link>
         }
       />
+      <Hub />
       <p className="max-w-[72ch]">
         Graph and Loop are new, and no line of theirs goes back. The other three were turned down and stay to compare. Each one shows the same real flows, with the same four answers: where it is, what failed or waits, what went back and what ran in
         parallel. Small steps around a check are part of it, so 26 steps are 20 stages in 9 rows.

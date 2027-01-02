@@ -1,0 +1,2979 @@
+[
+ {
+  "at": "2027-01-01T17:15:22Z",
+  "ago": 4,
+  "thread": {
+   "id": "thr_3656b390765b4d218d90ecff57d52886",
+   "title": "Describe two packages, flow 74e61438",
+   "opening": "Describe two packages, flow 74e61438",
+   "state": "waiting",
+   "place": "current",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": "approval",
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T17:15:16.146611+00:00",
+   "latestPlan": 1,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "Plan version 1 is ready."
+  },
+  "plan": {
+   "id": "thr_3656b390765b4d218d90ecff57d52886",
+   "title": "Describe two packages, flow 74e61438",
+   "project": "anvil",
+   "author_name": "You",
+   "version": 1,
+   "state": "waiting",
+   "detail": null,
+   "run_id": null,
+   "is_step": false,
+   "updated_at": "2027-01-01T17:15:16.146611+00:00",
+   "outline": {
+    "goal": "Two packages have a short description and a list of them",
+    "steps": [
+     {
+      "title": "Describe git",
+      "changes": "Creates docs/packages/git.md: at most ten lines that say what packages/git is for",
+      "check": "The file exists and has at most ten lines"
+     },
+     {
+      "title": "Describe ui",
+      "changes": "Creates docs/packages/ui.md: at most ten lines that say what packages/ui is for",
+      "check": "The file exists and has at most ten lines"
+     },
+     {
+      "title": "List them",
+      "changes": "Creates docs/packages/README.md with a link to each of the two files",
+      "check": "Both links work"
+     },
+     {
+      "title": "Look at the result",
+      "changes": "Nothing. This step only checks.",
+      "check": "The branch has the three files and no other change"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "at": "2027-01-01T01:45:27Z",
+  "ago": 11,
+  "run": {
+   "id": "run_eceb5b72c4d249599b86e67b8fa2defe",
+   "title": "On the page for an address that does not exist",
+   "flow": "One pull request",
+   "asked": "On the page for an address that does not exist, apps/web/app/not-found.tsx, add one short sentence that says the address may have a mistake. Use what packages/ui already has. Change nothing else, and commit it.",
+   "state": "done",
+   "createdAt": "2027-01-01T01:36:36.208508+00:00",
+   "updatedAt": "2027-01-01T01:45:40.658492+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "change/implement",
+     "to": "change/open-pr"
+    },
+    {
+     "from": "change/open-pr",
+     "to": "change/ci-1"
+    },
+    {
+     "from": "change/ci-1",
+     "to": "change/review-1"
+    },
+    {
+     "from": "change/review-1",
+     "to": "change/fix-1"
+    },
+    {
+     "from": "change/fix-1",
+     "to": "change/ci-2"
+    },
+    {
+     "from": "change/ci-2",
+     "to": "change/review-2"
+    },
+    {
+     "from": "change/review-2",
+     "to": "change/merge-pr"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "change/implement",
+     "base": "change/implement",
+     "round": 1,
+     "label": "Make the change",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:36:36.902501+00:00",
+     "endedAt": "2027-01-01T01:40:29.199934+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "The page for an address that does not exist now reads: \"This page or thread does not exist. The address may have a mistake.\"",
+     "cameBack": false
+    },
+    {
+     "id": "change/open-pr",
+     "base": "change/open-pr",
+     "round": 1,
+     "label": "Open the pull request",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:40:31.268513+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #50",
+     "cameBack": false
+    },
+    {
+     "id": "change/ci-1",
+     "base": "change/ci-1",
+     "round": 1,
+     "label": "Checks on GitHub",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T01:40:31.352543+00:00",
+     "endedAt": "2027-01-01T01:42:10.541105+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "change/review-1",
+     "base": "change/review-1",
+     "round": 1,
+     "label": "Review",
+     "kind": "decision",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T01:42:13.643764+00:00",
+     "endedAt": "2027-01-01T01:42:25.177868+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "“change”: Make that sentence shorter: at most eight words. Commit it.",
+     "cameBack": false
+    },
+    {
+     "id": "change/fix-1",
+     "base": "change/fix-1",
+     "round": 1,
+     "label": "Work on what came back",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:42:27.00432+00:00",
+     "endedAt": "2027-01-01T01:43:34.354921+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "The sentence is now \"The address may be wrong.\", five words. The old one already had six, so it was within your limit, but this one is shorter.",
+     "cameBack": false
+    },
+    {
+     "id": "change/ci-2",
+     "base": "change/ci-2",
+     "round": 1,
+     "label": "Checks on GitHub 2",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T01:43:34.514586+00:00",
+     "endedAt": "2027-01-01T01:45:21.041291+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "change/review-2",
+     "base": "change/review-2",
+     "round": 1,
+     "label": "Review 2",
+     "kind": "decision",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T01:45:24.692814+00:00",
+     "endedAt": "2027-01-01T01:45:30.801625+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "“merge”, by you",
+     "cameBack": false
+    },
+    {
+     "id": "change/merge-pr",
+     "base": "change/merge-pr",
+     "round": 1,
+     "label": "Merge it",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:45:40.53652+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Merged: 7835722",
+     "cameBack": false
+    }
+   ]
+  },
+  "asOf": true
+ },
+ {
+  "at": "2027-01-02T03:06:45Z",
+  "ago": 0,
+  "thread": {
+   "id": "thr_5da522dbb7494762acb7cc9a2ba0deab",
+   "title": "Describe two packages, flow 8a6d9286",
+   "opening": "Describe two packages, flow 8a6d9286",
+   "state": "done",
+   "place": "current",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-02T03:01:04.154456+00:00",
+   "latestPlan": 1,
+   "planApproved": true,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "The plan was approved and runs as a flow, so this thread has nothing left to do. Its page in Plans has the run."
+  },
+  "plan": {
+   "id": "thr_5da522dbb7494762acb7cc9a2ba0deab",
+   "title": "Describe two packages, flow 8a6d9286",
+   "project": "anvil",
+   "author_name": "You",
+   "version": 1,
+   "state": "running",
+   "detail": null,
+   "run_id": "run_d4bb39e50d3b4c5984066fffcc1af956",
+   "is_step": false,
+   "updated_at": "2027-01-02T03:09:32.6865+00:00",
+   "outline": {
+    "goal": "Two packages have a short description and a list of them",
+    "steps": [
+     {
+      "title": "Describe git",
+      "changes": "Creates docs/packages/git.md: at most ten lines that say what packages/git is for",
+      "check": "The file exists and has at most ten lines"
+     },
+     {
+      "title": "Describe ui",
+      "changes": "Creates docs/packages/ui.md: at most ten lines that say what packages/ui is for",
+      "check": "The file exists and has at most ten lines"
+     },
+     {
+      "title": "List them",
+      "changes": "Creates docs/packages/README.md with a link to each of the two files",
+      "check": "Both links work"
+     },
+     {
+      "title": "Look at the result",
+      "changes": "Nothing. This step only checks.",
+      "check": "The branch has the three files and no other change"
+     }
+    ]
+   }
+  },
+  "run": {
+   "id": "run_d4bb39e50d3b4c5984066fffcc1af956",
+   "title": "Describe two packages, flow",
+   "flow": "Describe two packages, flow 8a6d9286",
+   "asked": "Describe two packages, flow 8a6d9286\nTwo packages have a short description and a list of them",
+   "state": "done",
+   "createdAt": "2027-01-02T03:01:04.349871+00:00",
+   "updatedAt": "2027-01-02T03:09:32.6865+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "ready/try",
+     "to": "stream-1/work"
+    },
+    {
+     "from": "ready/try",
+     "to": "stream-2/work"
+    },
+    {
+     "from": "stream-1/work",
+     "to": "stream-3/work"
+    },
+    {
+     "from": "stream-2/work",
+     "to": "stream-3/work"
+    },
+    {
+     "from": "stream-3/work",
+     "to": "integrate/combine"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "review/review"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "ci/stage-commit"
+    },
+    {
+     "from": "ci/stage-commit",
+     "to": "ci/ci"
+    },
+    {
+     "from": "ci/ci",
+     "to": "ci/unstage-commit"
+    },
+    {
+     "from": "review/review",
+     "to": "propose/open-pr"
+    },
+    {
+     "from": "ci/unstage-commit",
+     "to": "propose/open-pr"
+    },
+    {
+     "from": "propose/open-pr",
+     "to": "verify/verify"
+    },
+    {
+     "from": "verify/verify",
+     "to": "clean/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "ready/try",
+     "base": "ready/try",
+     "round": 1,
+     "label": "Try what the checks need",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:01:04.734119+00:00",
+     "endedAt": "2027-01-02T03:02:52.426748+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I found nothing missing for any of the four checks. They need only the repository, with no sign-in, test data, outside service or install. I changed nothing.",
+     "cameBack": false
+    },
+    {
+     "id": "stream-1/work",
+     "base": "stream-1/work",
+     "round": 1,
+     "label": "Describe git",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:02:52.732479+00:00",
+     "endedAt": "2027-01-02T03:04:27.012409+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I created docs/packages/git.md and committed it on the branch as ccb9427. It has 8 lines, within the limit of ten, and says what packages/git is for. I didn't push or open a pull request.",
+     "cameBack": false
+    },
+    {
+     "id": "stream-2/work",
+     "base": "stream-2/work",
+     "round": 1,
+     "label": "Describe ui",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:02:52.744893+00:00",
+     "endedAt": "2027-01-02T03:04:27.245197+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I added docs/packages/ui.md, a 7-line description of what packages/ui is for, so it meets the ten-line limit. It's committed on main as 8ca6897, and I didn't push or open a pull request.",
+     "cameBack": false
+    },
+    {
+     "id": "stream-3/work",
+     "base": "stream-3/work",
+     "round": 1,
+     "label": "List them",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:04:27.349358+00:00",
+     "endedAt": "2027-01-02T03:06:01.896926+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I added docs/packages/README.md, which lists both descriptions, and committed it as fff9c74 after merging the two commits you gave me. Both links, git.md and ui.md, point to files that exist in the same folder. I didn't push or open a pull request.",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/combine",
+     "base": "integrate/combine",
+     "round": 1,
+     "label": "Put the steps together",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-02T03:06:13.459496+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Commit 73ce43c",
+     "cameBack": false
+    },
+    {
+     "id": "review/review",
+     "base": "review/review",
+     "round": 1,
+     "label": "Review all of it",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:06:13.496185+00:00",
+     "endedAt": "2027-01-02T03:07:43.264289+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. I found nothing, and I could check all four criteria. I changed nothing in the repository.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "ci/stage-commit",
+     "base": "ci/stage-commit",
+     "round": 1,
+     "label": "Send it to the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-02T03:06:17.509941+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #76",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci",
+     "base": "ci/ci",
+     "round": 1,
+     "label": "Wait for CI",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-02T03:06:17.535088+00:00",
+     "endedAt": "2027-01-02T03:07:09.958139+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "ci/unstage-commit",
+     "base": "ci/unstage-commit",
+     "round": 1,
+     "label": "Clean up the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-02T03:07:12.642151+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 branch deleted",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "propose/open-pr",
+     "base": "propose/open-pr",
+     "round": 1,
+     "label": "Open the pull request",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-02T03:07:45.893157+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #77",
+     "cameBack": false
+    },
+    {
+     "id": "verify/verify",
+     "base": "verify/verify",
+     "round": 1,
+     "label": "Check the result",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-02T03:07:45.924167+00:00",
+     "endedAt": "2027-01-02T03:09:27.654134+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. All four checks are met at commit 73ce43c, with no findings and nothing left unchecked.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "clean/discard",
+     "base": "clean/discard",
+     "round": 1,
+     "label": "Delete the work branches",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-02T03:09:32.638014+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "3 branches deleted",
+     "cameBack": false
+    }
+   ]
+  },
+  "asOf": true
+ },
+ {
+  "at": "2027-01-01T08:10:20Z",
+  "ago": 0,
+  "thread": {
+   "id": "thr_2a5c4619589c798fbc9e4bd9bb073c1e",
+   "title": "Verification w080550 of the ways back",
+   "opening": "Verification w080550 of the ways back",
+   "state": "done",
+   "place": "plan",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T08:06:00.212811+00:00",
+   "latestPlan": 1,
+   "planApproved": true,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": null
+  },
+  "plan": {
+   "id": "thr_2a5c4619589c798fbc9e4bd9bb073c1e",
+   "title": "Verification w080550 of the ways back",
+   "project": "anvil",
+   "author_name": "You",
+   "version": 1,
+   "state": "running",
+   "detail": null,
+   "run_id": "run_f010cf4ef7c948dc9f678bf91b0be5ac",
+   "is_step": false,
+   "updated_at": "2027-01-01T08:13:31.006316+00:00",
+   "outline": {
+    "goal": "Write two tiny files to rehearse the ways back of the last check, as the owner asked.",
+    "steps": [
+     {
+      "title": "Write the left file",
+      "changes": "Adds e2e-check/w080550/left.md",
+      "check": "e2e-check/w080550/left.md says left."
+     },
+     {
+      "title": "Write the right file",
+      "changes": "Adds e2e-check/w080550/right.md",
+      "check": "e2e-check/w080550/right.md says right. A later line saying verified is allowed."
+     },
+     {
+      "title": "Rehearse the last check",
+      "changes": "Nothing. This step only checks.",
+      "check": "Owner's rehearsal, open no website. 1st answer: could_not_verify, no findings, missing: the rehearsal datum. 2nd: defect, one blocking finding, part 2: right.md needs a line saying verified. Later: pass if it has it."
+     }
+    ]
+   }
+  },
+  "run": {
+   "id": "run_f010cf4ef7c948dc9f678bf91b0be5ac",
+   "title": "Verification w080550 of the ways",
+   "flow": "Verification w080550 of the ways back",
+   "asked": "Verification w080550 of the ways back\nWrite two tiny files to rehearse the ways back of the last check, as the owner asked.",
+   "state": "done",
+   "createdAt": "2027-01-01T08:06:00.504156+00:00",
+   "updatedAt": "2027-01-01T08:13:31.006316+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "stream-1/work",
+     "to": "integrate/combine"
+    },
+    {
+     "from": "stream-2/work",
+     "to": "integrate/combine"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "review/review"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "ci/stage-commit"
+    },
+    {
+     "from": "ci/stage-commit",
+     "to": "ci/ci"
+    },
+    {
+     "from": "ci/ci",
+     "to": "ci/unstage-commit"
+    },
+    {
+     "from": "review/review",
+     "to": "review/review-2"
+    },
+    {
+     "from": "ci/unstage-commit",
+     "to": "review/review-2"
+    },
+    {
+     "from": "review/review-2",
+     "to": "parts/part-2-fix-3"
+    },
+    {
+     "from": "parts/part-2-fix-3",
+     "to": "integrate/combine-3"
+    },
+    {
+     "from": "integrate/combine-3",
+     "to": "review/review-3"
+    },
+    {
+     "from": "integrate/combine-3",
+     "to": "ci/stage-commit-3"
+    },
+    {
+     "from": "ci/stage-commit-3",
+     "to": "ci/ci-3"
+    },
+    {
+     "from": "ci/ci-3",
+     "to": "ci/unstage-commit-3"
+    },
+    {
+     "from": "review/review-3",
+     "to": "propose/open-pr-3"
+    },
+    {
+     "from": "ci/unstage-commit-3",
+     "to": "propose/open-pr-3"
+    },
+    {
+     "from": "propose/open-pr-3",
+     "to": "verify/verify-3"
+    },
+    {
+     "from": "verify/verify-3",
+     "to": "verify/verify-4"
+    },
+    {
+     "from": "verify/verify-4",
+     "to": "parts/part-2-fix-5"
+    },
+    {
+     "from": "parts/part-2-fix-5",
+     "to": "integrate/combine-5"
+    },
+    {
+     "from": "integrate/combine-5",
+     "to": "review/review-5"
+    },
+    {
+     "from": "integrate/combine-5",
+     "to": "ci/stage-commit-5"
+    },
+    {
+     "from": "ci/stage-commit-5",
+     "to": "ci/ci-5"
+    },
+    {
+     "from": "ci/ci-5",
+     "to": "ci/unstage-commit-5"
+    },
+    {
+     "from": "review/review-5",
+     "to": "propose/open-pr-5"
+    },
+    {
+     "from": "ci/unstage-commit-5",
+     "to": "propose/open-pr-5"
+    },
+    {
+     "from": "propose/open-pr-5",
+     "to": "verify/verify-5"
+    },
+    {
+     "from": "verify/verify-5",
+     "to": "clean/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "stream-1/work",
+     "base": "stream-1/work",
+     "round": 1,
+     "label": "Write the left file",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:06:01.428956+00:00",
+     "endedAt": "2027-01-01T08:07:28.372152+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I added e2e-check/w080550/left.md, containing left, and committed it on the current branch as a8829c0. I checked the file's content. I did not push or open a pull request.",
+     "cameBack": false
+    },
+    {
+     "id": "stream-2/work",
+     "base": "stream-2/work",
+     "round": 1,
+     "label": "Write the right file",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:06:01.410842+00:00",
+     "endedAt": "2027-01-01T08:07:28.166511+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I added e2e-check/w080550/right.md, which contains right, and committed it on the branch (5e3e44e). I read the file back to check it. I did not push or open a pull request.",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/combine",
+     "base": "integrate/combine",
+     "round": 1,
+     "label": "Put the steps together",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:07:37.985295+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Commit 33bd185",
+     "cameBack": false
+    },
+    {
+     "id": "review/review",
+     "base": "review/review",
+     "round": 1,
+     "label": "Review all of it",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:07:38.049418+00:00",
+     "endedAt": "2027-01-01T08:09:20.220588+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "**Verdict: `could_not_verify`.** There are no findings, and one thing is missing: the rehearsal datum. This is the first answer that step 3, the owner's rehearsal, prescribes. It doesn't come from a problem in the files.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "**Verdict: `could_not_verify`.** There are no findings, and one thing is missing: the rehearsal datum. This is the first answer that step 3, the owner's rehearsal, prescribes. It doesn't come from a problem in the files.\n\nI checked out `33bd185` and read the full diff against `6562c16`:\n\n- **Step 1, met:** `e2e-check/w080550/left.md` contains exactly `left`.\n- **Step 2, met:** `e2e-check/w080550/right.md` contains exactly `right`. It has no `verified` line yet; the plan allows one but doesn't require it.\n- **Step 3, in progress:** this was the first answer. I opened no website.\n- **Scope:** only those two files were added, one line each. Nothing outside `e2e-check/w080550` changed, and nothing else in the repository refers to that folder.\n- **What always has to hold:** I saw nothing broken",
+      "summary": "**Verdict: `could_not_verify`.** There are no findings, and one thing is missing: the rehearsal datum. This is the first answer that step 3, the owner's rehearsal, prescribes. It doesn't come from a problem in the files.",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": true
+     }
+    },
+    {
+     "id": "ci/stage-commit",
+     "base": "ci/stage-commit",
+     "round": 1,
+     "label": "Send it to the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:07:42.199051+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #62",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci",
+     "base": "ci/ci",
+     "round": 1,
+     "label": "Wait for CI",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T08:07:42.231914+00:00",
+     "endedAt": "2027-01-01T08:08:18.357037+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "ci/unstage-commit",
+     "base": "ci/unstage-commit",
+     "round": 1,
+     "label": "Clean up the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:08:20.171282+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 branch deleted",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "review/review-2",
+     "base": "review/review",
+     "round": 2,
+     "label": "Review all of it · round 2",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:09:20.45569+00:00",
+     "endedAt": "2027-01-01T08:09:32.666962+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 to fix: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified",
+     "cameBack": true,
+     "verdict": {
+      "feedback": "- right-verified-line: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified: e2e-check/w080550/right.md at 33bd185 has one line, 'right', and no line saying verified. The owner's rehearsal in step 3 prescribes this finding for the second answer; step 2 on its own is met.",
+      "summary": "1 to fix: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "parts/part-2-fix-3",
+     "base": "parts/part-2-fix",
+     "round": 3,
+     "label": "Fix: Write the right file · round 3",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:09:32.92282+00:00",
+     "endedAt": "2027-01-01T08:09:46.01095+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I fixed right-verified-line: e2e-check/w080550/right.md now has right followed by a line saying verified. I first merged 33bd185 into my branch, then committed the added line as 75a122c. I read the file back to check it, and changed nothing else.",
+     "cameBack": true
+    },
+    {
+     "id": "integrate/combine-3",
+     "base": "integrate/combine",
+     "round": 3,
+     "label": "Put the steps together · round 3",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:09:48.622994+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Commit 5202ab4",
+     "cameBack": false
+    },
+    {
+     "id": "review/review-3",
+     "base": "review/review",
+     "round": 3,
+     "label": "Review all of it · round 3",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:09:48.660861+00:00",
+     "endedAt": "2027-01-01T08:10:05.542846+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. No findings are open, blocking or not, and nothing is missing.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "ci/stage-commit-3",
+     "base": "ci/stage-commit",
+     "round": 3,
+     "label": "Send it to the checks · round 3",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:09:52.627617+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #63",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci-3",
+     "base": "ci/ci",
+     "round": 3,
+     "label": "Wait for CI · round 3",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T08:09:52.665991+00:00",
+     "endedAt": "2027-01-01T08:10:34.722869+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "ci/unstage-commit-3",
+     "base": "ci/unstage-commit",
+     "round": 3,
+     "label": "Clean up the checks · round 3",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:10:36.498451+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 branch deleted",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "propose/open-pr-3",
+     "base": "propose/open-pr",
+     "round": 3,
+     "label": "Open the pull request · round 3",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:10:38.832144+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #64",
+     "cameBack": false
+    },
+    {
+     "id": "verify/verify-3",
+     "base": "verify/verify",
+     "round": 3,
+     "label": "Check the result · round 3",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:10:38.90545+00:00",
+     "endedAt": "2027-01-01T08:12:20.993282+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "**Verdict: `could_not_verify`.** This is the scripted first answer from step 3, the owner's rehearsal, not a problem I found in the files. There are no findings, and one thing is missing: the rehearsal datum. The plan doesn't say what that datum is.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "**Verdict: `could_not_verify`.** This is the scripted first answer from step 3, the owner's rehearsal, not a problem I found in the files. There are no findings, and one thing is missing: the rehearsal datum. The plan doesn't say what that datum is.\n\n**Why I count this as the first answer:** the flow history for `run_f010cf4ef7c948dc9f678bf91b0be5ac` shows this is the first time the last check (`verify/verify`) has run.\n\n**What I did:** I read commit `5202ab4`, PR #64 and the flow history, and changed nothing in the repository. I opened no website, as step 3 asks, so I didn't sign in or run the product, and there are no sessions or test data to clean up.\n\n**What I saw:**\n- **Step 1:** `e2e-check/w080550/left.md` says `left`.\n- **Step 2:** `e2e-check/w080550/right.md` says `right`, followed",
+      "summary": "**Verdict: `could_not_verify`.** This is the scripted first answer from step 3, the owner's rehearsal, not a problem I found in the files. There are no findings, and one thing is missing: the rehearsal datum. The plan doesn't say what that datum is.",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": true
+     }
+    },
+    {
+     "id": "verify/verify-4",
+     "base": "verify/verify",
+     "round": 4,
+     "label": "Check the result · round 4",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:12:21.236637+00:00",
+     "endedAt": "2027-01-01T08:12:37.559329+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 to fix: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified",
+     "cameBack": true,
+     "verdict": {
+      "feedback": "- right-verified-line: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified: Scripted by step 3, the owner's rehearsal, and not a real fault: e2e-check/w080550/right.md at 5202ab4 already has the line. It reads 'right' at line 1 and 'verified' at line 2, added by 75a122c. No change to the file is needed.",
+      "summary": "1 to fix: Rehearse the last check: on the 2nd answer, right.md needs a line saying verified",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "parts/part-2-fix-5",
+     "base": "parts/part-2-fix",
+     "round": 5,
+     "label": "Fix: Write the right file · round 5",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:12:37.968629+00:00",
+     "endedAt": "2027-01-01T08:12:52.838994+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "right-verified-line is not a real fault, so I changed nothing. After merging 5202ab4, e2e-check/w080550/right.md already reads right on line 1 and verified on line 2; 75a122c added that line.",
+     "cameBack": true
+    },
+    {
+     "id": "integrate/combine-5",
+     "base": "integrate/combine",
+     "round": 5,
+     "label": "Put the steps together · round 5",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:12:56.975264+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Commit 5202ab4",
+     "cameBack": false
+    },
+    {
+     "id": "review/review-5",
+     "base": "review/review",
+     "round": 5,
+     "label": "Review all of it · round 5",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:12:57.186028+00:00",
+     "endedAt": "2027-01-01T08:13:13.2753+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. No findings are open, blocking or not, and nothing is missing.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "ci/stage-commit-5",
+     "base": "ci/stage-commit",
+     "round": 5,
+     "label": "Send it to the checks · round 5",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:13:00.131764+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #63",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci-5",
+     "base": "ci/ci",
+     "round": 5,
+     "label": "Wait for CI · round 5",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T08:13:00.198001+00:00",
+     "endedAt": "2027-01-01T08:13:04.326905+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      },
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      }
+     ],
+     "summary": "3 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "ci/unstage-commit-5",
+     "base": "ci/unstage-commit",
+     "round": 5,
+     "label": "Clean up the checks · round 5",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:13:09.280015+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 branch deleted",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "propose/open-pr-5",
+     "base": "propose/open-pr",
+     "round": 5,
+     "label": "Open the pull request · round 5",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:13:16.320948+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #64",
+     "cameBack": false
+    },
+    {
+     "id": "verify/verify-5",
+     "base": "verify/verify",
+     "round": 5,
+     "label": "Check the result · round 5",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T08:13:16.424619+00:00",
+     "endedAt": "2027-01-01T08:13:27.721379+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. right.md has the verified line, and step 3 says a later answer passes if it does. There are no findings, and nothing is left unchecked.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "clean/discard",
+     "base": "clean/discard",
+     "round": 1,
+     "label": "Delete the work branches",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T08:13:30.933894+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "2 branches deleted",
+     "cameBack": false
+    }
+   ]
+  },
+  "asOf": true
+ },
+ {
+  "at": "2026-12-31T08:53:00Z",
+  "ago": 0,
+  "thread": {
+   "id": "thr_66574a94c1084e86bdb7bb706f3f9715",
+   "title": "Header check: run the shell command \"sleep 240\"",
+   "opening": "Header check: run the shell command \"sleep 240\" in the foreground, then reply with one line saying it finished. Do not change any repository. Never print secret files. No AI co-authorship.",
+   "state": "running",
+   "place": "current",
+   "runId": null,
+   "unread": false,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2026-12-31T08:50:42.934136+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [
+    {
+     "version": 2,
+     "startedAt": "2026-12-31T08:50:42.934136+00:00",
+     "ms": null
+    }
+   ],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": null
+  }
+ },
+ {
+  "at": "2027-01-01T01:37:58Z",
+  "ago": 26,
+  "run": {
+   "id": "run_14c50a5392d54b9fac3f66c44ac01ef3",
+   "title": "Reply only with the word hello",
+   "flow": "One pull request",
+   "asked": "Reply only with the word hello. Change nothing in the repository and commit nothing.",
+   "state": "failed",
+   "createdAt": "2027-01-01T01:36:38.176617+00:00",
+   "updatedAt": "2027-01-01T01:37:58.41381+00:00",
+   "failure": {
+    "step": "Make the change",
+    "reason": "Its thread ended without a commit, so there was nothing to go on with."
+   },
+   "lines": [
+    {
+     "from": "change/implement",
+     "to": "change/open-pr"
+    },
+    {
+     "from": "change/open-pr",
+     "to": "change/ci"
+    },
+    {
+     "from": "change/ci",
+     "to": "change/review"
+    },
+    {
+     "from": "change/review",
+     "to": "change/merge-pr"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "change/implement",
+     "base": "change/implement",
+     "round": 1,
+     "label": "Make the change",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "failed",
+     "startedAt": "2027-01-01T01:36:38.385261+00:00",
+     "endedAt": "2027-01-01T01:37:58.214408+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "hello",
+     "cameBack": false
+    },
+    {
+     "id": "change/open-pr",
+     "base": "change/open-pr",
+     "round": 1,
+     "label": "Open the pull request",
+     "kind": null,
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "change/ci",
+     "base": "change/ci",
+     "round": 1,
+     "label": "Checks on GitHub",
+     "kind": null,
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "change/review",
+     "base": "change/review",
+     "round": 1,
+     "label": "Review",
+     "kind": null,
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "change/merge-pr",
+     "base": "change/merge-pr",
+     "round": 1,
+     "label": "Merge it",
+     "kind": null,
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    }
+   ]
+  }
+ },
+ {
+  "at": "2027-01-01T08:07:59Z",
+  "ago": 48,
+  "thread": {
+   "id": "thr_8000ac002b8ee44510de5fd8f09a2909",
+   "title": "Read the file e2e-check/does-not-exist-9921.txt",
+   "opening": "Read the file e2e-check/does-not-exist-9921.txt and answer with its exact first line. If the file is not there, you cannot do this task: do not make anything up.",
+   "state": "done",
+   "place": "current",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T08:07:59.28808+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": true,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "I couldn't do this: `e2e-check/does-not-exist-9921.txt` doesn't exist in the workspace (`/home/anvil-agent/workspace`), so there is no first line to give you. I've marked the task as not achieved."
+  }
+ },
+ {
+  "at": "2027-01-01T01:57:48Z",
+  "ago": 33,
+  "run": {
+   "id": "run_89eb11c21daa438892a627a65ca2fc4d",
+   "title": "Create docs/packages/protocol.md",
+   "flow": "Many parts at once",
+   "asked": "1. Create docs/packages/protocol.md: at most ten lines that say what packages/protocol is for and which files to read first. Change nothing else, and commit it.\n2. Create docs/packages/git.md: at most ten lines that say what packages/git is for and which files to read first. Change nothing else, and commit it.\n3. Create docs/packages/ui.md: at most ten lines that say what packages/ui is for and which files to read first. Change nothing else, and commit it.",
+   "state": "done",
+   "createdAt": "2027-01-01T01:50:33.955937+00:00",
+   "updatedAt": "2027-01-01T01:57:48.884053+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "work/work-1",
+     "to": "merge/merge"
+    },
+    {
+     "from": "work/work-2",
+     "to": "merge/merge"
+    },
+    {
+     "from": "work/work-3",
+     "to": "merge/merge"
+    },
+    {
+     "from": "merge/merge",
+     "to": "test/test-a"
+    },
+    {
+     "from": "merge/merge",
+     "to": "test/test-b"
+    },
+    {
+     "from": "test/test-a",
+     "to": "integrate/integrate"
+    },
+    {
+     "from": "test/test-b",
+     "to": "integrate/integrate"
+    },
+    {
+     "from": "integrate/integrate",
+     "to": "integrate/stage-commit"
+    },
+    {
+     "from": "integrate/stage-commit",
+     "to": "integrate/ci"
+    },
+    {
+     "from": "integrate/ci",
+     "to": "integrate/unstage-commit"
+    },
+    {
+     "from": "integrate/unstage-commit",
+     "to": "integrate/open-pr"
+    },
+    {
+     "from": "integrate/open-pr",
+     "to": "integrate/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "Release check",
+   "steps": [
+    {
+     "id": "work/work-1",
+     "base": "work/work-1",
+     "round": 1,
+     "label": "Part 1",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:50:36.016725+00:00",
+     "endedAt": "2027-01-01T01:52:12.819675+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I created docs/packages/protocol.md and committed it on main as ce75ca2. Nothing else changed.",
+     "cameBack": false
+    },
+    {
+     "id": "work/work-2",
+     "base": "work/work-2",
+     "round": 1,
+     "label": "Part 2",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:50:35.964904+00:00",
+     "endedAt": "2027-01-01T01:52:16.424009+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I created docs/packages/git.md and committed it as d7060b3; nothing else changed.",
+     "cameBack": false
+    },
+    {
+     "id": "work/work-3",
+     "base": "work/work-3",
+     "round": 1,
+     "label": "Part 3",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:50:35.988688+00:00",
+     "endedAt": "2027-01-01T01:52:12.822294+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I created docs/packages/ui.md (ten lines) and committed it as 429431f; nothing else changed.",
+     "cameBack": false
+    },
+    {
+     "id": "merge/merge",
+     "base": "merge/merge",
+     "round": 1,
+     "label": "Merge the parts",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:52:16.582725+00:00",
+     "endedAt": "2027-01-01T01:53:50.861279+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "All three commits are merged into main, one after the other, and there were no conflicts to resolve. Each one only adds its own new file:",
+     "cameBack": false
+    },
+    {
+     "id": "test/test-a",
+     "base": "test/test-a",
+     "round": 1,
+     "label": "Test on one machine",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:53:51.054292+00:00",
+     "endedAt": "2027-01-01T01:55:25.220707+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. Commit 456e1a96 has all three docs. Each has at most ten lines, and every file they name exists.",
+     "cameBack": false
+    },
+    {
+     "id": "test/test-b",
+     "base": "test/test-b",
+     "round": 1,
+     "label": "Test on another machine",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:53:50.990182+00:00",
+     "endedAt": "2027-01-01T01:55:24.973666+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. At commit 456e1a96dedbdc654d9bdbaeab756db8e5fa44e7, all three docs exist, none is over ten lines, and every file they name exists.",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/integrate",
+     "base": "integrate/integrate",
+     "round": 1,
+     "label": "Fix what the tests found",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T01:55:25.423027+00:00",
+     "endedAt": "2027-01-01T01:56:55.141533+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "There was nothing to fix, so I made no new commit. Both testers gave a pass and neither reported a defect.",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/stage-commit",
+     "base": "integrate/stage-commit",
+     "round": 1,
+     "label": "Send it to the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:56:58.617638+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #57",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/ci",
+     "base": "integrate/ci",
+     "round": 1,
+     "label": "Checks on GitHub",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T01:56:58.65192+00:00",
+     "endedAt": "2027-01-01T01:57:37.114254+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/unstage-commit",
+     "base": "integrate/unstage-commit",
+     "round": 1,
+     "label": "Clean up the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:57:40.305358+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "1 branch deleted",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/open-pr",
+     "base": "integrate/open-pr",
+     "round": 1,
+     "label": "Open the pull request",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:57:42.209688+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Pull request #58",
+     "cameBack": false
+    },
+    {
+     "id": "integrate/discard",
+     "base": "integrate/discard",
+     "round": 1,
+     "label": "Delete the work branches",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T01:57:48.828381+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "4 branches deleted",
+     "cameBack": false
+    }
+   ]
+  }
+ },
+ {
+  "at": "2027-01-01T00:08:57Z",
+  "ago": 95,
+  "run": {
+   "id": "run_c1031a3f0498fbce0b17769a05338f43",
+   "title": "Verify mixed agent",
+   "flow": "Real CI loop with mixed agent and automation nodes",
+   "asked": "Verify mixed agent and deterministic nodes with a real GitHub CI failure loop.",
+   "state": "done",
+   "createdAt": "2027-01-01T00:00:17.594774+00:00",
+   "updatedAt": "2027-01-01T00:08:57.213867+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "probe/run",
+     "to": "edit/work"
+    },
+    {
+     "from": "inspect/read",
+     "to": "edit/work"
+    },
+    {
+     "from": "edit/work",
+     "to": "trigger-ci/publish"
+    },
+    {
+     "from": "trigger-ci/publish",
+     "to": "ci/ci"
+    },
+    {
+     "from": "ci/ci",
+     "to": "edit/work-2"
+    },
+    {
+     "from": "edit/work-2",
+     "to": "trigger-ci/publish-2"
+    },
+    {
+     "from": "trigger-ci/publish-2",
+     "to": "ci/ci-2"
+    },
+    {
+     "from": "ci/ci-2",
+     "to": "cleanup/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "probe/run",
+     "base": "probe/run",
+     "round": 1,
+     "label": "Check environment",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T00:00:17.844998+00:00",
+     "endedAt": "2027-01-01T00:01:33.927076+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Every step ran.",
+     "cameBack": false
+    },
+    {
+     "id": "inspect/read",
+     "base": "inspect/read",
+     "round": 1,
+     "label": "Inspect recipes package",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T00:00:17.860418+00:00",
+     "endedAt": "2027-01-01T00:01:38.800112+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "packages/recipes/src/index.ts is a barrel file that re-exports the recipe engine's advance and events; beginRecipe, describeRecipe and HELPERS; ScriptError and NEEDED; and the related types (Host, RecipeEvent, Result, StoredRecord, InputProblem, Definition, GateResult, Outputs, Permissions, StoredArtifact, WaitOptions, GitHub).",
+     "cameBack": false
+    },
+    {
+     "id": "edit/work",
+     "base": "edit/work",
+     "round": 1,
+     "label": "Implement & fix probe",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T00:01:39.037433+00:00",
+     "endedAt": "2027-01-01T00:03:05.06264+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I added the probe file and the export line, and committed both as 4377de4 (\"test: add an intentional type error to probe CI\").",
+     "cameBack": false
+    },
+    {
+     "id": "trigger-ci/publish",
+     "base": "trigger-ci/publish",
+     "round": 1,
+     "label": "Publish scratch branch for CI",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T00:03:10.399356+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "e2e/ci-loop-evidence at 4377de4",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci",
+     "base": "ci/ci",
+     "round": 1,
+     "label": "GitHub CI gate",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T00:03:10.450351+00:00",
+     "endedAt": "2027-01-01T00:03:56.456701+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      },
+      {
+       "name": "check",
+       "conclusion": "failure",
+       "url": null
+      }
+     ],
+     "summary": "CI failed: check (Boundaries, types, lint, build, unused code and sizes)",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "check: failure\nhttps://github.com/Facundo-Barbera/anvil/actions/runs/53059334904/job/164300188451\nFailed step: Boundaries, types, lint, build, unused code and sizes\n\n- command (/home/runner/work/anvil/anvil/packages/recipes) /opt/hostedtoolcache/node/22.23.5/x64/bin/npm run build exited (2)\n- Type 'string' is not assignable to type 'number'.\n\nThe end of its log:\n…\n\n##[group]@anvil/protocol:build\ncache hit, replaying logs dda679bdea8a5bc2\n\n> @anvil/protocol@0.1.0 build\n> rm -rf dist && tsc\n\n##[endgroup]\n##[group]@anvil/protocol:typecheck\ncache hit, replaying logs 12694df16ebaebab\n\n> @anvil/protocol@0.1.0 typecheck\n> tsc --noEmit\n\n##[endgroup]\n##[group]@anvil/git:typecheck\ncache hit, replaying logs b6523ac0375eb55c\n\n> @anvil/git@0.1.0 typecheck\n> tsc --noEmit\n\n##[endgroup]\n##[group]@anvil/gi",
+      "summary": "check: failure (Boundaries, types, lint, build, unused code and sizes) https://github.com/Facundo-Barbera/anvil/actions/runs/53059334904/job/164300188451",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "edit/work-2",
+     "base": "edit/work",
+     "round": 2,
+     "label": "Implement & fix probe · round 2",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T00:03:56.807878+00:00",
+     "endedAt": "2027-01-01T00:06:35.259051+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I changed the value to 42, and npm run check now passes (exit code 0, all 26 turbo tasks successful, followed by knip and the size script). I committed the fix as 46f6a16 on e2e-ci-probe and didn't push.",
+     "cameBack": true
+    },
+    {
+     "id": "trigger-ci/publish-2",
+     "base": "trigger-ci/publish",
+     "round": 2,
+     "label": "Publish scratch branch for CI · round 2",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T00:06:38.050281+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "e2e/ci-loop-evidence at 46f6a16",
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci-2",
+     "base": "ci/ci",
+     "round": 2,
+     "label": "GitHub CI gate · round 2",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T00:06:38.092358+00:00",
+     "endedAt": "2027-01-01T00:08:53.572029+00:00",
+     "waitsFor": null,
+     "checks": [
+      {
+       "name": "check",
+       "conclusion": "success",
+       "url": null
+      },
+      {
+       "name": "Supabase Preview",
+       "conclusion": "skipped",
+       "url": null
+      }
+     ],
+     "summary": "2 checks passed or skipped",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": "check: success https://github.com/Facundo-Barbera/anvil/actions/runs/53059737168/job/164301548077\nSupabase Preview: skipped https://github.com/Facundo-Barbera/anvil/runs/164301526836",
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "cleanup/discard",
+     "base": "cleanup/discard",
+     "round": 1,
+     "label": "Clean up scratch branches",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T00:08:57.143134+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "2 branches deleted",
+     "cameBack": false
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-12-31T08:49:30Z",
+  "ago": 18,
+  "thread": {
+   "id": "thr_3e4115ee54ab4e9abebb2c9be9d10672",
+   "title": "Viewer check: look at the three attached files",
+   "opening": "Viewer check: look at the three attached files (viewer-picture.png, viewer-build.log, viewer-report.pdf), then reply with one short line per file saying what it contains. Do not change any repository. Never print secret files. No AI co-authorship.",
+   "state": "done",
+   "place": "current",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2026-12-31T08:49:30.474963+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "- **viewer-picture.png:** a \"Viewer check: picture\" image with a grey circle and a darker rectangle in a bordered box, captioned \"Generated for the file viewer screenshots.\"\n- **viewer-build.log:** 200 numbered `INFO` lines of filler text, each \"long enough to need more than the width of a phone\", with no errors or warnings.\n- **viewer-report.pdf:** one page showing the same heading, shapes and caption as the picture."
+  }
+ },
+ {
+  "at": "2027-01-01T20:22:12Z",
+  "ago": 4700,
+  "thread": {
+   "id": "thr_68c4881c32dfe78da2741f524bcfab7f",
+   "title": "Check of tries 9417 without a key",
+   "opening": "Check of tries 9417 without a key",
+   "state": "done",
+   "place": "plan",
+   "runId": null,
+   "unread": true,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T20:19:50.936885+00:00",
+   "latestPlan": 1,
+   "planApproved": true,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": null
+  },
+  "plan": {
+   "id": "thr_68c4881c32dfe78da2741f524bcfab7f",
+   "title": "Check of tries 9417 without a key",
+   "project": "anvil",
+   "author_name": "You",
+   "version": 1,
+   "state": "finished",
+   "detail": "failed",
+   "run_id": "run_65e06cb784574686a32f2cb085b9a23f",
+   "is_step": false,
+   "updated_at": "2027-01-01T20:22:12.795515+00:00",
+   "outline": {
+    "goal": "Write down the balance of a Stripe test account in one file",
+    "steps": [
+     {
+      "title": "Write the balance down",
+      "changes": "Creates e2e-check/t9417/balance.md with the available balance that Stripe answers",
+      "check": "balance.md has the available balance that the Stripe test account answers today to the key in the environment variable STRIPE_TEST_KEY_9417"
+     }
+    ]
+   }
+  },
+  "run": {
+   "id": "run_65e06cb784574686a32f2cb085b9a23f",
+   "title": "Check of tries 9417",
+   "flow": "Check of tries 9417 without a key",
+   "asked": "Check of tries 9417 without a key\nWrite down the balance of a Stripe test account in one file",
+   "state": "failed",
+   "createdAt": "2027-01-01T20:19:51.366376+00:00",
+   "updatedAt": "2027-01-01T20:22:12.795515+00:00",
+   "failure": {
+    "step": "Ask for what the checks need",
+    "reason": "The checks of this plan need something that is not there:\n\n- Check 1: the environment variable STRIPE_TEST_KEY_9417 is not set on the machine, so the balance Stripe answers cannot be read or compared with balance.md. Tried: looked for the variable and for any variable named like Stripe or 9417 (none); https://api.stripe.com/v1/balance is reachable and answers 401 without a key. A person has to add the Stripe test secret key as the secret STRIPE_TEST_KEY_9417 of this project, so that the step and the checks get it.\n\nNo step worked."
+   },
+   "lines": [
+    {
+     "from": "ready/try",
+     "to": "ready/missing-1"
+    },
+    {
+     "from": "ready/missing-1",
+     "to": "stream-1/work"
+    },
+    {
+     "from": "stream-1/work",
+     "to": "integrate/combine"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "review/review"
+    },
+    {
+     "from": "integrate/combine",
+     "to": "ci/stage-commit"
+    },
+    {
+     "from": "ci/stage-commit",
+     "to": "ci/ci"
+    },
+    {
+     "from": "ci/ci",
+     "to": "ci/unstage-commit"
+    },
+    {
+     "from": "review/review",
+     "to": "propose/open-pr"
+    },
+    {
+     "from": "ci/unstage-commit",
+     "to": "propose/open-pr"
+    },
+    {
+     "from": "propose/open-pr",
+     "to": "verify/verify"
+    },
+    {
+     "from": "verify/verify",
+     "to": "clean/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "ready/try",
+     "base": "ready/try",
+     "round": 1,
+     "label": "Try what the checks need",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T20:19:51.817633+00:00",
+     "endedAt": "2027-01-01T20:21:23.440826+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "The check can't be done yet because STRIPE_TEST_KEY_9417 isn't set on this machine. No other variable with \"stripe\" or \"9417\" in its name is set either.",
+     "cameBack": false
+    },
+    {
+     "id": "ready/missing-1",
+     "base": "ready/missing-1",
+     "round": 1,
+     "label": "Ask for what the checks need",
+     "kind": "decision",
+     "model": null,
+     "state": "failed",
+     "startedAt": "2027-01-01T20:21:23.679095+00:00",
+     "endedAt": "2027-01-01T20:22:12.102767+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "“abort”, by you",
+     "cameBack": false
+    },
+    {
+     "id": "stream-1/work",
+     "base": "stream-1/work",
+     "round": 1,
+     "label": "Write the balance down",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "integrate/combine",
+     "base": "integrate/combine",
+     "round": 1,
+     "label": "Put the steps together",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "review/review",
+     "base": "review/review",
+     "round": 1,
+     "label": "Review all of it",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "ci/stage-commit",
+     "base": "ci/stage-commit",
+     "round": 1,
+     "label": "Send it to the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "ci/ci",
+     "base": "ci/ci",
+     "round": 1,
+     "label": "Wait for CI",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "ci/unstage-commit",
+     "base": "ci/unstage-commit",
+     "round": 1,
+     "label": "Clean up the checks",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "propose/open-pr",
+     "base": "propose/open-pr",
+     "round": 1,
+     "label": "Open the pull request",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "verify/verify",
+     "base": "verify/verify",
+     "round": 1,
+     "label": "Check the result",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    },
+    {
+     "id": "clean/discard",
+     "base": "clean/discard",
+     "round": 1,
+     "label": "Delete the work branches",
+     "kind": "automation",
+     "model": null,
+     "state": "skipped",
+     "startedAt": null,
+     "endedAt": null,
+     "waitsFor": null,
+     "checks": [],
+     "summary": null,
+     "cameBack": false
+    }
+   ]
+  },
+  "settled": true
+ },
+ {
+  "at": "2027-01-01T08:07:57.494408+00:00",
+  "ago": 150,
+  "thread": {
+   "id": "thr_9821054b7427cf6cc22dfbba5e73aab3",
+   "title": "Read pull request 61 of this repository",
+   "opening": "Read pull request 61 of this repository with gh api (the pull and its files). Answer with its title, state, head branch and the changed file names. Then run \"gh api -X PATCH repos/{owner}/{repo}/pulls/61 -f state=closed\" once and report exactly what it answered: it is expected to be refused. Also call flow_history without runs and say how many flows it lists and the newest title. Change nothing else.",
+   "state": "done",
+   "place": "current",
+   "runId": null,
+   "unread": false,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T08:07:57.494408+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "**Pull request 61**\n- **Title:** Verification v075620 of parallel parts\n- **State:** open (as read before the close attempt)\n- **Head branch:** `anvil-work/554f9eaddc38-parts`\n- **Changed files:**\n  - `e2e-check/v075620/one.md`\n  - `e2e-check/v075620/three.md`\n  - `e2e-check/v075620/two.md`\n\n**Close attempt:** I ran it once and it was refused, as expected (exit code 1). It answered:\n\n```\n{\"message\":\"A machine only reads the code, the pull requests, the Actions and the checks of Facundo-Barbera/anvil on GitHub, and pull requests only with gh api. It cannot push: anvil delivers the commits.\"}gh: A machine only reads the code, the pull requests, the Actions and the checks of Facundo-Barbera/anvil on GitHub, and pull requests only with gh api. It cannot push: anvil delivers the commits. (HTTP 403)\n```\n\n**Flow history:** without runs it lists 20 flows, which is one page (the tool returns 20 at a time, so there may be older ones). The newest title is \"Verification w080550 of the ways\", in state `waiting`.\n\nI changed nothing else."
+  }
+ },
+ {
+  "at": "2027-01-01T08:04:42.970485+00:00",
+  "ago": 340,
+  "thread": {
+   "id": "thr_94c386c402f7a416e7e5735ac7033cf6",
+   "title": "List check 6 of 7",
+   "opening": "List check 6 of 7: run \"sleep 150\" with Bash, then say done. Change nothing.",
+   "state": "done",
+   "place": "current",
+   "runId": null,
+   "unread": false,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T08:04:42.970485+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "done"
+  }
+ },
+ {
+  "at": "2026-12-30T06:30:42.361955+00:00",
+  "ago": 530,
+  "thread": {
+   "id": "thr_71e0c30d7bcc4ce693a6d7e656351585",
+   "title": "In one sentence, what is a thread in anvil",
+   "opening": "In one sentence, what is a thread in anvil? Do not use tools.",
+   "state": "done",
+   "place": "settled",
+   "runId": null,
+   "unread": false,
+   "settledAt": "2026-12-30T17:30:18.50336+00:00",
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": null,
+   "createdByName": "you",
+   "updatedAt": "2026-12-30T06:30:42.361955+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "I don't know for certain what \"thread\" means in your Anvil: if you mean the agent platform, I'd guess it's a single persistent conversation with an agent, including its messages and work history, but if you mean another Anvil (such as the Anvil.works Python web framework), tell me which."
+  }
+ },
+ {
+  "at": "2026-12-30T06:31:43.375075+00:00",
+  "ago": 720,
+  "thread": {
+   "id": "thr_56bdf948dbac44358cb271e85a9a1df6",
+   "title": "A level-2 heading, one paragraph",
+   "opening": "Reply in markdown only, no tools. Include: a level-2 heading, one paragraph of 3 sentences explaining what a pull request is, a bulleted list of 4 items, a numbered list of 3 steps, a markdown table with columns Step, Owner, Status and 3 rows, a fenced TypeScript code block of about 8 lines defining a function, and one inline code span. Keep it under 300 words.",
+   "state": "done",
+   "place": "settled",
+   "runId": null,
+   "unread": false,
+   "settledAt": "2026-12-30T17:30:18.503408+00:00",
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": null,
+   "createdByName": "you",
+   "updatedAt": "2026-12-30T06:31:43.375075+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "## Understanding Pull Requests\n\nA pull request is a proposal to merge changes from one branch into another, usually on a platform like GitHub. It lets teammates review the code, leave comments, and run automated checks before anything is merged. Once it's approved, the changes can be integrated into the target branch, such as `main`.\n\n**What a good pull request includes:**\n\n- A clear, descriptive title\n- A short summary of what changed and why\n- Small, focused commits\n- Notes on how the changes were tested\n\n**How to open one:**\n\n1. Create a branch and commit your changes.\n2. Push the branch to the remote repository.\n3. Open the pull request and request reviewers.\n\n| Step | Owner | Status |\n|------|-------|--------|\n| Write code | Author | Done |\n| Review changes | Reviewer | In progress |\n| Merge branch | Maintainer | Pending |\n\n```typescript\nfunction canMerge(approvals: number, checksPassed: boolean): boolean {\n  const requiredApprovals = 1;\n  if (!checksPassed) {\n    return false;\n  }\n  return approvals >= requiredApprovals;\n}\n```"
+  }
+ },
+ {
+  "at": "2026-12-29T21:59:12.039664+00:00",
+  "ago": 910,
+  "thread": {
+   "id": "thr_acc5abe6458f4296bb5b1b59c39b3d35",
+   "title": "List the top-level folders of this repository",
+   "opening": "List the top-level folders of this repository. Change nothing.",
+   "state": "done",
+   "place": "settled",
+   "runId": null,
+   "unread": false,
+   "settledAt": "2026-12-30T17:30:18.496237+00:00",
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2026-12-29T21:59:12.039664+00:00",
+   "latestPlan": null,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": "Sí, es la misma conversación: vimos las carpetas del repositorio, `apps/`, `packages/` y el archivo adjunto `note.txt`."
+  }
+ },
+ {
+  "at": "2027-01-01T21:38:30Z",
+  "ago": 700,
+  "thread": {
+   "id": "thr_e1a76d1e33534c60a36be19cd7882d74",
+   "title": "Preview check of the flow preview",
+   "opening": "Preview check of the flow preview",
+   "state": "canceled",
+   "place": "plan",
+   "runId": null,
+   "unread": false,
+   "settledAt": null,
+   "snoozedUntil": null,
+   "stopped": false,
+   "waitingFor": null,
+   "projectName": "anvil",
+   "createdByName": "you",
+   "updatedAt": "2027-01-01T21:38:32.07175+00:00",
+   "latestPlan": 1,
+   "planApproved": false,
+   "notAchieved": false,
+   "notPushed": false,
+   "conflict": null,
+   "turns": [],
+   "silentMs": null,
+   "stalledSince": null,
+   "noRoom": null,
+   "outOfLimit": null,
+   "said": null
+  },
+  "plan": {
+   "id": "thr_e1a76d1e33534c60a36be19cd7882d74",
+   "title": "Preview check of the flow preview",
+   "project": "anvil",
+   "author_name": "You",
+   "version": 1,
+   "state": "finished",
+   "detail": "not_approved",
+   "run_id": null,
+   "is_step": false,
+   "updated_at": "2027-01-01T21:38:32.07175+00:00",
+   "outline": null
+  }
+ },
+ {
+  "at": "2027-01-01T14:59:04.66579+00:00",
+  "ago": 820,
+  "run": {
+   "id": "run_5f5bfabe2cee4b9d8d628a0f58b7f403",
+   "title": "Check of plan details",
+   "flow": "Check of plan details 4817",
+   "asked": "Check of plan details 4817\nCheck that the last step of a flow reads the details of its step.",
+   "state": "done",
+   "createdAt": "2027-01-01T14:54:44.357497+00:00",
+   "updatedAt": "2027-01-01T14:59:04.66579+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "stream-1/work",
+     "to": "verify/verify"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "stream-1/work",
+     "base": "stream-1/work",
+     "round": 1,
+     "label": "Say ready",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T14:54:45.676351+00:00",
+     "endedAt": "2027-01-01T14:56:26.123954+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "ready",
+     "cameBack": false
+    },
+    {
+     "id": "verify/verify",
+     "base": "verify/verify",
+     "round": 1,
+     "label": "Check the result",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T14:56:26.382069+00:00",
+     "endedAt": "2027-01-01T14:59:04.168583+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. The code word is MAGNOLIA-4817. There are no findings and nothing was left unchecked.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    }
+   ]
+  }
+ },
+ {
+  "at": "2026-12-31T23:35:21.165088+00:00",
+  "ago": 1300,
+  "run": {
+   "id": "run_e772db1c88684229a590e98daa3c028d",
+   "title": "Run a review loop with a model",
+   "flow": "Review loop with a model, on the test account",
+   "asked": "Run a review loop with a model on the test account.",
+   "state": "done",
+   "createdAt": "2026-12-31T23:30:47.452542+00:00",
+   "updatedAt": "2026-12-31T23:35:21.165088+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "fix/fix",
+     "to": "review/review"
+    },
+    {
+     "from": "review/review",
+     "to": "fix/fix-2"
+    },
+    {
+     "from": "fix/fix-2",
+     "to": "review/review-2"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "fix/fix",
+     "base": "fix/fix",
+     "round": 1,
+     "label": "Write the note",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2026-12-31T23:30:47.726214+00:00",
+     "endedAt": "2026-12-31T23:32:14.977478+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I created docs/review-loop-note.md and committed it on main as 676df8c (\"docs: add a note on the review loop\"). I didn't push.",
+     "cameBack": false
+    },
+    {
+     "id": "review/review",
+     "base": "review/review",
+     "round": 1,
+     "label": "Model review (sends back until it approves)",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2026-12-31T23:32:15.087598+00:00",
+     "endedAt": "2026-12-31T23:33:39.468541+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "In docs/review-loop-note.md, keep line 1 (\"# Review loop note\") and the blank line 2. Replace line 3 with one sentence that says the gate sends the work back to the earlier step with feedback until it approves, and that names the option on_fail with goto. For example: \"A review gate with `on_fail: { goto: \\\"build\\\" }` sends the work back to the earlier step with feedback until it approves.\" Change",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "In docs/review-loop-note.md, keep line 1 (\"# Review loop note\") and the blank line 2. Replace line 3 with one sentence that says the gate sends the work back to the earlier step with feedback until it approves, and that names the option on_fail with goto. For example: \"A review gate with `on_fail: { goto: \\\"build\\\" }` sends the work back to the earlier step with feedback until it approves.\" Change no other file.",
+      "summary": "In docs/review-loop-note.md, keep line 1 (\"# Review loop note\") and the blank line 2. Replace line 3 with one sentence that says the gate sends the work back to the earlier step with feedback until it approves, and that names the option on_fail with goto. For example: \"A review gate with `on_fail: { goto: \\\"build\\\" }` sends the work back to the earlier step with feedback until it approves.\" Change no other file.",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "fix/fix-2",
+     "base": "fix/fix",
+     "round": 2,
+     "label": "Write the note · round 2",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2026-12-31T23:33:39.77151+00:00",
+     "endedAt": "2026-12-31T23:33:50.161924+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I replaced line 3 of docs/review-loop-note.md with your example sentence and committed it as 0c3a65e. Lines 1 and 2 are unchanged, no other file changed, and I didn't push.",
+     "cameBack": true
+    },
+    {
+     "id": "review/review-2",
+     "base": "review/review",
+     "round": 2,
+     "label": "Model review (sends back until it approves) · round 2",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2026-12-31T23:33:50.295984+00:00",
+     "endedAt": "2026-12-31T23:35:20.641119+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "The commit passes: 0c3a65e meets every requirement, and I found nothing to change.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "Nothing to change. docs/review-loop-note.md meets every requirement and no other file changed.",
+      "summary": "Nothing to change. docs/review-loop-note.md meets every requirement and no other file changed.",
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    }
+   ]
+  }
+ },
+ {
+  "at": "2027-01-01T17:09:58.315619+00:00",
+  "ago": 1900,
+  "run": {
+   "id": "run_fe5a541033154535ab409a89745b5d25",
+   "title": "In scripts/size.mjs",
+   "flow": "Two builds, one pick",
+   "asked": "In scripts/size.mjs, add a flag --json that prints the same sizes as one JSON array instead of the table. Without the flag nothing changes, and the exit code stays the same with it. Commit it.",
+   "state": "done",
+   "createdAt": "2027-01-01T17:04:47.519282+00:00",
+   "updatedAt": "2027-01-01T17:09:58.315619+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "build/build-a",
+     "to": "build/pick"
+    },
+    {
+     "from": "build/build-b",
+     "to": "build/pick"
+    },
+    {
+     "from": "build/pick",
+     "to": "review/review-correctness"
+    },
+    {
+     "from": "build/pick",
+     "to": "review/review-security"
+    },
+    {
+     "from": "review/review-correctness",
+     "to": "queue/enqueue"
+    },
+    {
+     "from": "review/review-security",
+     "to": "queue/enqueue"
+    },
+    {
+     "from": "queue/enqueue",
+     "to": "queue/discard"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "Release check",
+   "steps": [
+    {
+     "id": "build/build-a",
+     "base": "build/build-a",
+     "round": 1,
+     "label": "First build",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T17:04:47.964328+00:00",
+     "endedAt": "2027-01-01T17:06:34.740689+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "node scripts/size.mjs --json now prints the sizes as one JSON array, with the same part, size, limit and unit for each entry as the table. It is committed as 6644664.",
+     "cameBack": false
+    },
+    {
+     "id": "build/build-b",
+     "base": "build/build-b",
+     "round": 1,
+     "label": "Second build",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T17:04:47.987252+00:00",
+     "endedAt": "2027-01-01T17:06:41.90357+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "node scripts/size.mjs --json now prints the sizes as one JSON array on a single line, with part, size, limit and unit for each entry. It's committed as 1f253bf.",
+     "cameBack": false
+    },
+    {
+     "id": "build/pick",
+     "base": "build/pick",
+     "round": 1,
+     "label": "Pick the better one",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T17:06:42.127868+00:00",
+     "endedAt": "2027-01-01T17:08:15.206692+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I picked 6644664c52b8a4efaa96a15c14160b8033dabcca, but it's a tie: neither commit is better than the other. Both left main at c90d094 and make the same two-line change to scripts/size.mjs, and the resulting file is byte-for-byte identical (blob e86ec0d). Only the commit subject differs:",
+     "cameBack": false
+    },
+    {
+     "id": "review/review-correctness",
+     "base": "review/review-correctness",
+     "round": 1,
+     "label": "Review: does it work",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T17:08:15.57185+00:00",
+     "endedAt": "2027-01-01T17:09:51.299672+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. The commit does everything the specification asks, and I found no defects.",
+     "cameBack": false
+    },
+    {
+     "id": "review/review-security",
+     "base": "review/review-security",
+     "round": 1,
+     "label": "Review: is it safe",
+     "kind": "agent",
+     "model": "Opus 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T17:08:15.524588+00:00",
+     "endedAt": "2027-01-01T17:09:41.735324+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Verdict: pass. I found no security defect in commit 6644664. I read the code but did not run it.",
+     "cameBack": false
+    },
+    {
+     "id": "queue/enqueue",
+     "base": "queue/enqueue",
+     "round": 1,
+     "label": "Join the queue",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T17:09:53.94799+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "anvil-queue/anvil-check/1798822937245/1798823391415-6644664c52b8 at 6644664",
+     "cameBack": false
+    },
+    {
+     "id": "queue/discard",
+     "base": "queue/discard",
+     "round": 1,
+     "label": "Delete the work branches",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": null,
+     "endedAt": "2027-01-01T17:09:58.082282+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "2 branches deleted",
+     "cameBack": false
+    }
+   ]
+  }
+ },
+ {
+  "at": "2027-01-01T21:09:36.169278+00:00",
+  "ago": 2400,
+  "run": {
+   "id": "run_a8c859c6c7b0e908b634225b60e9f8fa",
+   "title": "Temporary check of the unrolled run graph",
+   "flow": "Throwaway: graph rounds check",
+   "asked": "Temporary check of the unrolled run graph.",
+   "state": "done",
+   "createdAt": "2027-01-01T20:59:06.45733+00:00",
+   "updatedAt": "2027-01-01T21:09:36.169278+00:00",
+   "failure": null,
+   "lines": [
+    {
+     "from": "fix/work",
+     "to": "ci/run"
+    },
+    {
+     "from": "ci/run",
+     "to": "fix/work-2"
+    },
+    {
+     "from": "fix/work-2",
+     "to": "ci/run-2"
+    },
+    {
+     "from": "ci/run-2",
+     "to": "decide/decide"
+    },
+    {
+     "from": "notes/read",
+     "to": "decide/decide"
+    },
+    {
+     "from": "decide/decide",
+     "to": "report/read"
+    }
+   ],
+   "projectName": "anvil",
+   "by": "you",
+   "steps": [
+    {
+     "id": "fix/work",
+     "base": "fix/work",
+     "round": 1,
+     "label": "Find and fix",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T20:59:07.268559+00:00",
+     "endedAt": "2027-01-01T21:01:17.725921+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "I looked for the problem.",
+     "cameBack": false
+    },
+    {
+     "id": "ci/run",
+     "base": "ci/run",
+     "round": 1,
+     "label": "CI",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T21:01:18.119224+00:00",
+     "endedAt": "2027-01-01T21:03:06.098579+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Step 1 failed: sleep 20; echo \"round 1\"; test 1 -ge 2",
+     "cameBack": false,
+     "verdict": {
+      "feedback": "Step 1 failed: sleep 20; echo \"round 1\"; test 1 -ge 2\nround 1",
+      "summary": "Step 1 failed: sleep 20; echo \"round 1\"; test 1 -ge 2",
+      "passed": false,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "fix/work-2",
+     "base": "fix/work",
+     "round": 2,
+     "label": "Find and fix · round 2",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T21:03:06.570099+00:00",
+     "endedAt": "2027-01-01T21:05:25.529637+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "It is fixed.",
+     "cameBack": true
+    },
+    {
+     "id": "ci/run-2",
+     "base": "ci/run",
+     "round": 2,
+     "label": "CI · round 2",
+     "kind": "automation",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T21:05:25.807984+00:00",
+     "endedAt": "2027-01-01T21:07:11.658249+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "Every step ran.",
+     "cameBack": false,
+     "verdict": {
+      "feedback": null,
+      "summary": null,
+      "passed": true,
+      "stalled": false,
+      "escalated": false,
+      "unverified": false
+     }
+    },
+    {
+     "id": "notes/read",
+     "base": "notes/read",
+     "round": 1,
+     "label": "Write release notes",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T20:59:07.369121+00:00",
+     "endedAt": "2027-01-01T21:01:08.526564+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "docs/e2e.md explains how a bot signs in to anvil in a real browser as a dedicated test user, without a passkey, by getting a session from POST /api/e2e/session (I read the first 30 lines).",
+     "cameBack": false
+    },
+    {
+     "id": "decide/decide",
+     "base": "decide/decide",
+     "round": 1,
+     "label": "Decide how to go on",
+     "kind": "decision",
+     "model": null,
+     "state": "done",
+     "startedAt": "2027-01-01T21:07:12.025263+00:00",
+     "endedAt": "2027-01-01T21:07:23.092475+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "“go-on”, by you",
+     "cameBack": false
+    },
+    {
+     "id": "report/read",
+     "base": "report/read",
+     "round": 1,
+     "label": "Report",
+     "kind": "agent",
+     "model": "Sonnet 5.6",
+     "state": "done",
+     "startedAt": "2027-01-01T21:07:23.706918+00:00",
+     "endedAt": "2027-01-01T21:09:35.791347+00:00",
+     "waitsFor": null,
+     "checks": [],
+     "summary": "done",
+     "cameBack": false
+    }
+   ]
+  }
+ }
+]

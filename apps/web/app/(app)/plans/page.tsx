@@ -1,7 +1,7 @@
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
-import { Plus } from "lucide-react";
+import { LayoutGrid, Plus } from "lucide-react";
 import Link from "next/link";
 import { listPlans, planView } from "@/lib/plans/list";
 import { requireAccess } from "@/lib/session";
@@ -26,7 +26,20 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
 
   return (
     <>
-      <PageHeader title="Plans" actions={list.every > 0 && newPlan} />
+      <PageHeader
+        title="Plans"
+        actions={
+          <>
+            {list.every > 0 && newPlan}
+            <Button asChild variant="ghost">
+              <Link href="/plans/mockups" prefetch={false}>
+                <LayoutGrid aria-hidden />
+                Mockups
+              </Link>
+            </Button>
+          </>
+        }
+      />
       {/* Every view of the list is kept by itself in the browser, so each one is looked at. */}
       <Revalidate key={list.at} at={list.at} />
       <WatchPlans />
