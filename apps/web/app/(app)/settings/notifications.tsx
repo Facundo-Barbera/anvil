@@ -1,7 +1,7 @@
 "use client";
 
 import { Notice } from "@anvil/ui/notice";
-import { Switch } from "@anvil/ui/switch";
+import { SwitchField } from "@anvil/ui/switch-field";
 import { useState, useSyncExternalStore } from "react";
 import { canNotify, turnNews, useNewsOn } from "../news";
 
@@ -14,9 +14,9 @@ export function Notifications() {
   if (!can) return <Notice kind="info" title="This browser cannot show notifications" />;
   return (
     <div className="grid justify-items-start gap-2">
-      <Switch checked={on} onChange={(next) => void turnNews(next).then((done) => setRefused(!done))}>
+      <SwitchField checked={on} onCheckedChange={(next) => void turnNews(next).then((done) => setRefused(!done))}>
         {`Notifications: ${on ? "On" : "Off"}`}
-      </Switch>
+      </SwitchField>
       {refused && !on && (
         <Notice kind="warning" title="The browser does not allow notifications from anvil">
           Allow them in the settings of this site, and turn them on here again.

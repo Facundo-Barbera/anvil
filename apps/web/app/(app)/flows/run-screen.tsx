@@ -1,7 +1,7 @@
 "use client";
 
 import { Beside } from "@anvil/ui/beside";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { CodeView } from "@anvil/ui/code-view";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Facts } from "@anvil/ui/facts";
@@ -9,7 +9,7 @@ import { Graph } from "@anvil/ui/graph";
 import { Notice } from "@anvil/ui/notice";
 import { PageHeader } from "@anvil/ui/page-header";
 import { StatusBadge } from "@anvil/ui/status-badge";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { ArrowLeft, Ban, Check, Pencil } from "lucide-react";
 import { useEffect, useState } from "react";
 import { isOpen, type Step } from "@anvil/server/recipes/steps";
@@ -105,7 +105,7 @@ function Everything({ view }: { view: RunView }) {
     >
       <section data-wide className="grid gap-3 *:min-w-0">
         {view.stored ? (
-          <ToggleGroup type="single" aria-label="Show" value={tab} onValueChange={(next: "steps" | "code" | "") => next && setTab(next)}>
+          <ToggleGroup aria-label="Show" deselectable={false} value={[tab]} onValueChange={([next]) => setTab(next)}>
             <ToggleGroupItem value="steps">Steps</ToggleGroupItem>
             <ToggleGroupItem value="code">Code</ToggleGroupItem>
           </ToggleGroup>
@@ -175,11 +175,9 @@ export function RunScreen({ id }: { id: string }) {
   useEffect(() => (open ? every(COST_MS, () => load(id)) : undefined), [id, open, load]);
 
   const back = (
-    <Button asChild variant="ghost" className="-ml-2">
-      <AppLink href="/flows">
-        <ArrowLeft aria-hidden />
-        Flows
-      </AppLink>
+    <Button variant="ghost" className="-ml-2" render={<AppLink href="/flows" />}>
+      <ArrowLeft aria-hidden />
+      Flows
     </Button>
   );
 
@@ -191,7 +189,6 @@ export function RunScreen({ id }: { id: string }) {
           <p>{refused[id]}</p>
           <p>Nothing you wrote is lost.</p>
           <Button
-            variant="primary"
             onClick={() => {
               setTab("start");
               go("/flows");
@@ -237,6 +234,7 @@ export function RunScreen({ id }: { id: string }) {
             </span>
             {open && (
             <Button
+              variant="secondary"
               onClick={() => {
                 setError(undefined);
                 void cancel(id).then((result) => setError(result.error));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
@@ -27,7 +27,7 @@ export function SignOut({ children }: { children: string }) {
 
   return (
     <>
-      <Button onClick={() => void leave()} disabled={leaving}>
+      <Button variant="secondary" onClick={() => void leave()} disabled={leaving}>
         <LogOut aria-hidden />
         {children}
       </Button>

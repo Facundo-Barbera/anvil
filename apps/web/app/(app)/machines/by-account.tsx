@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { DataTable } from "@anvil/ui/data-table";
 import { usd } from "../threads/format";
 import type { Filter, Snapshot } from "./types";
@@ -26,7 +26,7 @@ export function ByAccount({ snapshot: { claude, uses }, onShow }: { snapshot: Sn
           {
             header: "Table",
             cell: ({ id, name }) => (
-              <Button aria-label={`Show in the table: machines of ${name}`} onClick={() => onShow({ by, account: id })}>
+              <Button variant="secondary" aria-label={`Show in the table: machines of ${name}`} onClick={() => onShow({ by, account: id })}>
                 Show
               </Button>
             ),

@@ -37,12 +37,12 @@ async function becomes(read, right, patience = 10_000) {
 const select = (page, words) =>
   page.evaluate((text) => {
     for (const area of document.querySelectorAll("[data-quotable]")) {
-      const walker = document.createTreeWalker(area, NodeFilter.SHOW_TEXT);
+      const walker = /** @type {{ nextNode(): (Text & { parentElement: Element }) | null }} */ (document.createTreeWalker(area, NodeFilter.SHOW_TEXT));
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const at = node.data.indexOf(text);
         if (at < 0) continue;
         node.parentElement.scrollIntoView({ block: "center" });
-        getSelection().setBaseAndExtent(node, at, node, at + text.length);
+        /** @type {Selection} */ (getSelection()).setBaseAndExtent(node, at, node, at + text.length);
         return;
       }
     }

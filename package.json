@@ -9,7 +9,8 @@
   "workspaces": [
     "apps/*",
     "packages/*",
-    "infra"
+    "infra",
+    "scripts"
   ],
   "scripts": {
     "dev": "turbo run dev --filter=web",
@@ -18,7 +19,7 @@
     "typecheck": "turbo run typecheck",
     "knip": "KNIP_DISABLE_RAW_TRANSFER=1 knip",
     "size": "node scripts/size.mjs",
-    "check": "turbo boundaries && turbo run typecheck lint build && npm run knip && npm run size"
+    "check": "turbo boundaries && turbo run typecheck lint build knip size"
   },
   "devDependencies": {
     "knip": "6.58.0",

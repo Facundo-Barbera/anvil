@@ -1,9 +1,10 @@
 "use client";
 
 import { Search, type LucideIcon } from "lucide-react";
-import { Dialog } from "radix-ui";
 import { useId, useState, type KeyboardEvent } from "react";
-import { cn } from "./cn";
+import { Dialog, DialogContent, DialogTitle } from "./components/ui/dialog";
+import { Input } from "./components/ui/input";
+import { cn } from "./lib/utils";
 
 // What an item opens also takes the place of the palette.
 type PaletteItem = { id: string; label: string; icon: LucideIcon; note?: string; words?: string; onSelect: () => void };
@@ -68,7 +69,7 @@ function Results({ label, groups }: Pick<PaletteProps, "label" | "groups">) {
     <>
       <div className="flex items-center gap-3 border-b px-4">
         <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-        <input
+        <Input
           role="combobox"
           aria-expanded
           aria-label={label}
@@ -84,7 +85,7 @@ function Results({ label, groups }: Pick<PaletteProps, "label" | "groups">) {
             setAt(0);
           }}
           onKeyDown={onKeyDown}
-          className="h-12 min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground touch:text-heading"
+          className="h-12 w-auto flex-1 bg-transparent px-0 text-base outline-none"
         />
       </div>
       <div id={`${id}-list`} role="listbox" aria-label="Results" className="min-h-0 overflow-y-auto p-2">
@@ -103,7 +104,7 @@ function Results({ label, groups }: Pick<PaletteProps, "label" | "groups">) {
                 onClick={() => item.onSelect()}
                 className={cn(
                   "relative flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2 text-sm touch:min-h-11",
-                  "aria-selected:bg-tint-strong aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:bg-ring",
+                  "aria-selected:bg-accent aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:bg-ring",
                 )}
               >
                 <item.icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -127,17 +128,11 @@ function Results({ label, groups }: Pick<PaletteProps, "label" | "groups">) {
 
 export function Palette({ label, open, onOpenChange, groups }: PaletteProps) {
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-background/60" />
-        <Dialog.Content
-          aria-describedby={undefined}
-          className="fixed top-[12dvh] left-1/2 z-50 flex max-h-[min(32rem,76dvh)] w-160 max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-card text-card-foreground shadow-floating phone:top-[max(--spacing(2),env(safe-area-inset-top))]"
-        >
-          <Dialog.Title className="sr-only">{label}</Dialog.Title>
-          <Results label={label} groups={groups} />
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent placement="top" initialFocus="[role=combobox]">
+        <DialogTitle className="sr-only">{label}</DialogTitle>
+        <Results label={label} groups={groups} />
+      </DialogContent>
+    </Dialog>
   );
 }

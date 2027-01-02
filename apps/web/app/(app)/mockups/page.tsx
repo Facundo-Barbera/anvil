@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
@@ -40,11 +40,9 @@ export default async function Mockups({ searchParams }: PageProps<"/mockups">) {
           {plan && (
             <>
               <span className="text-sm text-muted-foreground">Only those of the plan {shown[0]?.plan?.title}</span>
-              <Button asChild variant="ghost">
-                <Link href="/mockups">
-                  <FilterX aria-hidden />
-                  Show all
-                </Link>
+              <Button variant="ghost" render={<Link href="/mockups" />}>
+                <FilterX aria-hidden />
+                Show all
               </Button>
             </>
           )}

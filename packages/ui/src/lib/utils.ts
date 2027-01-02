@@ -11,3 +11,6 @@ const merge = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]) {
   return merge(clsx(inputs));
 }
+
+// Where what opens over the page belongs: outside of the form, the label or the link that opens it.
+export const pageBody = () => (typeof document === "undefined" ? null : document.body);

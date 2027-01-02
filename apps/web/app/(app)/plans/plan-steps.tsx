@@ -1,10 +1,12 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader } from "@anvil/ui/card";
-import { Field, FieldError, Input, Textarea } from "@anvil/ui/field";
-import { Switch } from "@anvil/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field, FieldError } from "@anvil/ui/field";
+import { SwitchField } from "@anvil/ui/switch-field";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { ArrowDown, ArrowUp, Check, Plus, Trash2 } from "lucide-react";
 import type { PlanDraft } from "@anvil/server/plans/index";
 import { flowInWords, wavesOf } from "@anvil/server/plans/streams";
@@ -67,9 +69,9 @@ function Step({ step, index, steps, onChange, onMove, onRemove, errorAt }: StepP
             <Textarea value={changes} onChange={(event) => onChange({ ...step, changes: event.target.value })} />
           </Field>
         )}
-        <Switch checked={changes === null} onChange={(only) => onChange({ ...step, changes: only ? null : "" })}>
+        <SwitchField checked={changes === null} onCheckedChange={(only) => onChange({ ...step, changes: only ? null : "" })}>
           Only looks or checks: {changes === null ? "Yes, it changes nothing" : "No"}
-        </Switch>
+        </SwitchField>
       </div>
       <Field label="How it is checked" error={at("check")}>
         <Textarea value={check} onChange={(event) => onChange({ ...step, check: event.target.value })} />
@@ -77,7 +79,7 @@ function Step({ step, index, steps, onChange, onMove, onRemove, errorAt }: StepP
       {others.length > 0 && (
         <div className="grid gap-1.5 text-sm">
           <span className="font-medium">Starts after</span>
-          <ToggleGroup type="multiple" aria-label={`${name} starts after`} value={after} onValueChange={(next: string[]) => onChange({ ...step, after: next })}>
+          <ToggleGroup multiple aria-label={`${name} starts after`} value={after} onValueChange={(next) => onChange({ ...step, after: next })}>
             {others.map((other) => (
               <ToggleGroupItem key={other.key} value={other.key} className="max-w-full">
                 {after.includes(other.key) && <Check aria-hidden />}
@@ -92,15 +94,15 @@ function Step({ step, index, steps, onChange, onMove, onRemove, errorAt }: StepP
         </div>
       )}
       <div className="grid justify-items-start gap-1.5">
-        <Switch checked={simple} onChange={(next) => onChange({ ...step, simple: next })}>
+        <SwitchField checked={simple} onCheckedChange={(next) => onChange({ ...step, simple: next })}>
           Small work, for a smaller model: {simple ? "Yes" : "No"}
-        </Switch>
-        <Switch checked={decision !== null} onChange={(asks) => onChange({ ...step, decision: asks ? { question: "", choices: ["", ""] } : null })}>
+        </SwitchField>
+        <SwitchField checked={decision !== null} onCheckedChange={(asks) => onChange({ ...step, decision: asks ? { question: "", choices: ["", ""] } : null })}>
           A flow asks you before this step: {decision ? "Yes" : "No"}
-        </Switch>
+        </SwitchField>
       </div>
       {decision && (
-        <div className="grid gap-4 border-l-2 border-tint-strong pl-4">
+        <div className="grid gap-4 border-l-2 border-accent pl-4">
           <Field label="What you decide" error={at("owner_decides.question")}>
             <Input value={decision.question} onChange={(event) => onChange({ ...step, decision: { ...decision, question: event.target.value } })} />
           </Field>
@@ -146,7 +148,7 @@ export function PlanSteps({ steps, draft, onChange, errorAt }: Props) {
           onRemove={() => onChange(steps.filter(({ key }) => key !== step.key).map((item) => ({ ...item, after: item.after.filter((key) => key !== step.key) })))}
         />
       ))}
-      <Button className="justify-self-start" onClick={() => onChange([...steps, newStep(steps.slice(-1).map(({ key }) => key))])}>
+      <Button variant="secondary" className="justify-self-start" onClick={() => onChange([...steps, newStep(steps.slice(-1).map(({ key }) => key))])}>
         <Plus aria-hidden />
         Add a step
       </Button>

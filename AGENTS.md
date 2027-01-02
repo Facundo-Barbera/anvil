@@ -31,9 +31,16 @@
   reads a result. See docs/recipes.md
 - packages/turbo-cache: the shared cache of turbo, for the worker and CI
 - packages/git: how the worker and the publisher run Git
-- packages/ui: every component (shadcn/ui on BiXKU tokens). Never
-  edit tokens here. No data loading
+- packages/ui: every component (shadcn/ui on UI SDK and BiXKU tokens).
+  Never edit tokens here. No data loading. The standard controls are in
+  src/components/ui: add one with npx shadcn add in packages/ui, and
+  give it the BiXKU look. No raw button, input or dialog anywhere else.
+  Before using UI SDK, read node_modules/@ui-sdk/react/docs/llms.txt
+- The agent of a browser can use these components (agent-bridge.tsx). Put
+  data-agent-confirm on what only a person decides, and data-agent-secret
+  or data-agent-hidden on what it must not read
 - packages/config: TypeScript and lint settings
+- scripts: checks and tools of production, with types and lint too
 - infra: AWS resources. database/migrations: never edited once applied
 
 ## Testing in production

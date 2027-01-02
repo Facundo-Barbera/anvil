@@ -9,7 +9,7 @@ export function Pick({ label, options, value, onChange }: { label: string; optio
       options={options}
       value={value}
       onChange={onChange}
-      className="bg-tint text-foreground"
+      className="bg-muted text-foreground"
       trigger={
         <span className="truncate">
           {label}: {chosen}

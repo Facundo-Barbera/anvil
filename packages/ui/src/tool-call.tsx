@@ -3,7 +3,7 @@
 import { getToolName, type UIMessage } from "ai/ui";
 import { ChevronRight, CircleX, FileText, Globe, ListTodo, LoaderCircle, Pencil, Search, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { cn } from "./cn";
+import { cn } from "./lib/utils";
 import { SideScroll } from "./side-scroll";
 
 export type ToolPart = Extract<UIMessage["parts"][number], { toolCallId: string }>;
@@ -39,7 +39,7 @@ const LONGEST = 200;
 function Block({ label, lines, children = lines }: { label?: string; lines: string; children?: ReactNode }) {
   const wraps = lines.split("\n").some((line) => line.length > LONGEST);
   return (
-    <div className="rounded-md bg-tint pt-2">
+    <div className="rounded-md bg-muted pt-2">
       <SideScroll label={label} className="max-h-82 overflow-y-auto" cueClassName="px-3">
         <pre className={cn("min-w-full px-3 text-sm/5", wraps ? "whitespace-pre-wrap wrap-anywhere" : "w-max")}>{children}</pre>
       </SideScroll>

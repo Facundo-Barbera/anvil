@@ -1,6 +1,7 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardFooter, CardTitle } from "@anvil/ui/card";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Archive, Bell, KeyRound, Mail, Palette } from "lucide-react";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -25,11 +26,9 @@ export async function General({ id, email }: { id: string; email: string }) {
         </CardTitle>
         <p className="wrap-anywhere">Signed in as {email}.</p>
         <CardFooter>
-          <Button asChild>
-            <Link href="/passkey" prefetch={false}>
-              <KeyRound aria-hidden />
-              Manage passkeys
-            </Link>
+          <Button variant="secondary" render={<Link href="/passkey" prefetch={false} />}>
+            <KeyRound aria-hidden />
+            Manage passkeys
           </Button>
           <SignOut>Sign out</SignOut>
         </CardFooter>

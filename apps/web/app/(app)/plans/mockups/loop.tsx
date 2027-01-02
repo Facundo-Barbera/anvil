@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { ArrowDown, ArrowLeft, ArrowRight, Check, ChevronRight, CircleDot, OctagonX, Repeat, RotateCw, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { names, reasonOf } from "./flow";
@@ -56,7 +56,7 @@ export function Loop({ reading, chosen, onChoose }: LookProps) {
         <>
           {before.length > 0 && <Down />}
           <section aria-label="Loop" className="overflow-clip rounded-lg border-2 border-(--line)">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-tint px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-muted px-3 py-2">
               <h2>
                 <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-8 items-center gap-2 rounded-md hover:text-muted-foreground touch:min-h-11">
                   <ChevronRight aria-hidden className={names("size-4 motion-safe:transition-transform", open && "rotate-90")} />
@@ -69,7 +69,7 @@ export function Loop({ reading, chosen, onChoose }: LookProps) {
                   {rounds.map(({ round: number, back: sent }, at) => {
                     const Icon = sent ? Undo2 : at < rounds.length - 1 || flow.state === "done" ? Check : isGoing ? CircleDot : OctagonX;
                     return (
-                      <Button key={number} variant={at === index ? "primary" : "soft"} aria-pressed={at === index} aria-label={`Round ${number}${sent ? ", went back" : ""}`} onClick={() => turn(at)}>
+                      <Button key={number} variant={at === index ? "default" : "secondary"} aria-pressed={at === index} aria-label={`Round ${number}${sent ? ", went back" : ""}`} onClick={() => turn(at)}>
                         <Icon aria-hidden />
                         {number}
                       </Button>
@@ -81,7 +81,7 @@ export function Loop({ reading, chosen, onChoose }: LookProps) {
             {open ? (
               <>
                 <Flow label={`Round ${round}`} nodes={inside} lines={parts.inside} tags={tags} chosen={chosen} onChoose={choose} />
-                <div className="grid gap-3 border-t-2 border-(--line) bg-tint p-3 text-sm/5 desk:grid-cols-[minmax(0,1fr)_auto] desk:items-end">
+                <div className="grid gap-3 border-t-2 border-(--line) bg-muted p-3 text-sm/5 desk:grid-cols-[minmax(0,1fr)_auto] desk:items-end">
                   <div className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2 gap-y-1">
                     {back ? <Undo2 aria-hidden className="mt-0.5 size-4" /> : <ending.icon aria-hidden className="mt-0.5 size-4" />}
                     <span className="font-strong">{back ? `Round ${round} went back` : ending.words}</span>
@@ -94,13 +94,13 @@ export function Loop({ reading, chosen, onChoose }: LookProps) {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {index > 0 && (
-                      <Button onClick={() => turn(index - 1)}>
+                      <Button variant="secondary" onClick={() => turn(index - 1)}>
                         <ArrowLeft aria-hidden />
                         Round {rounds[index - 1]!.round}
                       </Button>
                     )}
                     {!isLast && (
-                      <Button variant="primary" onClick={() => turn(index + 1)}>
+                      <Button onClick={() => turn(index + 1)}>
                         Round {rounds[index + 1]!.round}
                         <ArrowRight aria-hidden />
                       </Button>

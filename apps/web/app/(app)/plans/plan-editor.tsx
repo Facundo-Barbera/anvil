@@ -1,12 +1,14 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
-import { Field, Input, Textarea } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
-import { Switch } from "@anvil/ui/switch";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { SwitchField } from "@anvil/ui/switch-field";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Eye, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -92,7 +94,7 @@ function Rows<Item extends Row>({ title, one, empty, items, fresh, onChange, chi
           {children(item, index, (next) => onChange(items.map((other, at) => (at === index ? { ...other, ...next } : other))))}
         </Card>
       ))}
-      <Button className="justify-self-start" onClick={() => onChange([...items, fresh])}>
+      <Button variant="secondary" className="justify-self-start" onClick={() => onChange([...items, fresh])}>
         <Plus aria-hidden />
         Add a {one.toLowerCase()}
       </Button>
@@ -185,7 +187,7 @@ export function PlanEditor({ projects = [], plan }: Props) {
 
   return (
     <form data-wide onSubmit={save} className="grid gap-6 *:min-w-0">
-      <ToggleGroup type="single" aria-label="What to show" value={view} onValueChange={(next) => next && setView(next as typeof view)} className="xl:hidden">
+      <ToggleGroup aria-label="What to show" deselectable={false} value={[view]} onValueChange={([next]) => setView(next)} className="xl:hidden">
         <ToggleGroupItem value="write">
           <Pencil aria-hidden />
           Write
@@ -216,7 +218,7 @@ export function PlanEditor({ projects = [], plan }: Props) {
                     value={draft.projectId}
                     onChange={(projectId) => change({ projectId })}
                     options={[...projects.map(({ id, name }) => ({ value: id, label: name })), { value: "", label: "No project" }]}
-                    className="max-w-full bg-tint text-foreground"
+                    className="max-w-full bg-muted text-foreground"
                   />
                 </div>
               )}
@@ -227,7 +229,7 @@ export function PlanEditor({ projects = [], plan }: Props) {
                   value={form.plan_type}
                   onChange={(type) => write({ plan_type: type as PlanType })}
                   options={types.map((type) => ({ value: type, label: wordsOf(type) }))}
-                  className="max-w-full bg-tint text-foreground"
+                  className="max-w-full bg-muted text-foreground"
                 />
               </div>
             </div>
@@ -257,9 +259,9 @@ export function PlanEditor({ projects = [], plan }: Props) {
                     <Textarea value={way_back} onChange={(event) => set({ way_back: event.target.value })} />
                   </Field>
                 )}
-                <Switch checked={way_back !== null} onChange={(can) => set({ way_back: can ? "" : null })}>
+                <SwitchField checked={way_back !== null} onCheckedChange={(can) => set({ way_back: can ? "" : null })}>
                   It can be undone: {way_back === null ? "No, there is no way back" : "Yes"}
-                </Switch>
+                </SwitchField>
               </>
             )}
           </Rows>
@@ -304,12 +306,12 @@ export function PlanEditor({ projects = [], plan }: Props) {
           {plan?.form.diagram && (
             <Card aria-label="Diagram">
               <CardTitle>Diagram</CardTitle>
-              <Switch
+              <SwitchField
                 checked={form.diagram !== undefined}
-                onChange={(keep) => write(keep ? { diagram: plan.form.diagram, layout_reason: plan.form.layout_reason } : { diagram: undefined, layout_reason: undefined })}
+                onCheckedChange={(keep) => write(keep ? { diagram: plan.form.diagram, layout_reason: plan.form.layout_reason } : { diagram: undefined, layout_reason: undefined })}
               >
                 Keep the diagram it came with: {form.diagram ? `Yes, ${layoutNames[form.diagram.layout].toLowerCase()}` : "No, anvil draws the steps"}
-              </Switch>
+              </SwitchField>
               {form.diagram && <p className="text-sm text-muted-foreground">It does not follow what you change here.</p>}
               {errorAt("diagram") && <Notice kind="error" title={errorAt("diagram")} />}
               {errorAt("layout_reason") && (
@@ -351,7 +353,7 @@ export function PlanEditor({ projects = [], plan }: Props) {
           </Notice>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={saving !== undefined || !(written || (plan && plan.version < plan.latest))}>
+          <Button type="submit" disabled={saving !== undefined || !(written || (plan && plan.version < plan.latest))}>
             <Save aria-hidden />
             {saving ? "Saving" : plan || newer ? `Save as version ${next}` : "Save the plan"}
           </Button>
@@ -370,11 +372,9 @@ export function PlanEditor({ projects = [], plan }: Props) {
               Discard changes
             </Button>
           ) : (
-            <Button asChild variant="ghost">
-              <AppLink href={plan ? `/plans/${plan.id}` : "/plans"}>
-                <X aria-hidden />
-                Stop editing
-              </AppLink>
+            <Button variant="ghost" render={<AppLink href={plan ? `/plans/${plan.id}` : "/plans"} />}>
+              <X aria-hidden />
+              Stop editing
             </Button>
           )}
         </div>

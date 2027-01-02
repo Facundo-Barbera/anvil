@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { LogIn } from "lucide-react";
 import { useSearchParams } from "next/navigation";
@@ -22,12 +22,10 @@ export function GitHubButton() {
   return (
     <>
       {ready && (
-        <Button asChild>
-          {/* Not a Link, which would ask for it before anybody clicks. */}
-          <a href="/api/github/sign-in">
-            <LogIn aria-hidden />
-            Continue with GitHub
-          </a>
+        // Not a Link, which would ask for it before anybody clicks.
+        <Button variant="secondary" render={<a href="/api/github/sign-in" />}>
+          <LogIn aria-hidden />
+          Continue with GitHub
         </Button>
       )}
       {ended === "failed" && <Notice kind="error" title="GitHub did not sign you in. Try again." />}

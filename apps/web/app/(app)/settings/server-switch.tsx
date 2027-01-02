@@ -1,7 +1,7 @@
 "use client";
 
 import { Notice } from "@anvil/ui/notice";
-import { Switch } from "@anvil/ui/switch";
+import { SwitchField } from "@anvil/ui/switch-field";
 import { useState, useTransition } from "react";
 import { switchServers } from "./actions";
 
@@ -15,9 +15,9 @@ export function ServerSwitch({ on }: { on: boolean }) {
     });
   return (
     <div className="grid justify-items-start gap-2">
-      <Switch checked={on} onChange={change} disabled={pending}>
+      <SwitchField checked={on} onCheckedChange={change} disabled={pending}>
         Dev servers on Fargate: {on ? "On" : "Off"}
-      </Switch>
+      </SwitchField>
       {error && <Notice kind="error" title={error} />}
     </div>
   );

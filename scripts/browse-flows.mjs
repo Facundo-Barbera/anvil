@@ -83,10 +83,10 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
 
   // A press before the page listens does nothing, so it is repeated until it shows.
   async function tab(page, name) {
-    const choice = main(page).getByRole("radio", { name });
+    const choice = main(page).getByRole("group", { name: "Show" }).getByRole("button", { name });
     for (let press = 0; press < 10; press += 1) {
       await choice.click();
-      if ((await choice.getAttribute("aria-checked")) === "true") return;
+      if ((await choice.getAttribute("aria-pressed")) === "true") return;
       await pause(300);
     }
     throw new Error(`${name} could not be chosen`);
@@ -94,7 +94,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
 
   const wrongOn = async (page, small) => [
     ...(small ? await misfits(page) : []),
-    ...(await page.evaluate(() => [document.documentElement, document.querySelector("main")].filter((area) => area.scrollWidth > area.clientWidth + 1).map(({ tagName }) => `${tagName} scrolls sideways`))),
+    ...(await page.evaluate(() => /** @type {HTMLElement[]} */ ([document.documentElement, document.querySelector("main")]).filter((area) => area.scrollWidth > area.clientWidth + 1).map(({ tagName }) => `${tagName} scrolls sideways`))),
   ];
 
   const waitsFor = (page) =>
@@ -105,8 +105,8 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
   const saysAndGot = (page) =>
     page
       .evaluate(() => {
-        const answers = performance
-          .getEntriesByType("resource")
+        const answers = /** @type {PerformanceResourceTiming[]} */ (performance
+          .getEntriesByType("resource"))
           .filter(({ name }) => name.includes("/api/recipes"))
           .map(({ name, startTime, duration, responseStatus, serverTiming }) => `${new URL(name).pathname} ${responseStatus} at ${Math.round(startTime)} after ${Math.round(duration)} ms (${serverTiming.map((part) => `${part.name} ${part.description || Math.round(part.duration)}`).join(", ")})`);
         return `${location.pathname} ends with "${document.querySelector("main")?.innerText.replace(/\s+/g, " ").slice(-120)}" after ${Math.round(performance.now())} ms. Answers: ${answers.slice(-3).join("; ") || "none"}`;
@@ -114,7 +114,12 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       .catch((error) => `The page could not be read: ${error.message.split("\n")[0]}`);
 
   // Pictures and measured presses take turns, so that drawing one page does not slow down what is measured on another.
+  /** @type {Promise<unknown>} */
   let last = Promise.resolve();
+  /**
+   * @template T
+   * @param {() => Promise<T>} work
+   */
   const alone = (work) => {
     const mine = last.then(work);
     last = mine.catch(() => {});
@@ -168,7 +173,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
           }
           return 1;
         } catch (error) {
-          throw new Error(`${error.message.split("\n")[0]} ${await whatItShows(page)}`, { cause: error });
+          throw new Error(`${/** @type {Error} */ (error).message.split("\n")[0]} ${await whatItShows(page)}`, { cause: error });
         } finally {
           await page.context().close();
         }
@@ -203,7 +208,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     button.evaluate(async (element, { address, text }) => {
       const from = performance.now();
       element.click();
-      while (!new RegExp(address).test(location.pathname) || !document.querySelector("main").innerText.includes(text)) {
+      while (!new RegExp(address).test(location.pathname) || !/** @type {HTMLElement} */ (document.querySelector("main")).innerText.includes(text)) {
         if (performance.now() - from > 20_000) throw new Error(`"${text}" did not show within 20 s`);
         await new Promise(requestAnimationFrame);
       }
@@ -481,10 +486,10 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const leftOf = async (id) => (await node(page, id).boundingBox()).x;
       const [one, other, after] = await Promise.all(["stream-1/work", "stream-2/work", "stream-3/work"].map(leftOf));
       check("Steps that ran at the same time share a column, and what comes after them is to its right", Math.abs(one - other) < 1 && after > one, [one, other, after].map(Math.round).join(", "));
-      await main(page).getByRole("radio", { name: "Code", exact: true }).click();
+      await main(page).getByRole("button", { name: "Code", exact: true }).click();
       const code = await main(page).getByRole("figure").innerText();
       check("The code of a run is the version it used", code.includes(`version ${run.version}`) && code.includes("export default"), code.slice(0, 80));
-      await main(page).getByRole("radio", { name: "Steps", exact: true }).click();
+      await main(page).getByRole("button", { name: "Steps", exact: true }).click();
     }
     if (name === "pictures") {
       await pressStep(page, run.steps.find((step) => step.pictures.length).id);
@@ -517,7 +522,9 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       const pullRequest = steps.find((step) => step.pullRequest)?.pullRequest ?? null;
       const pictures = steps.findLast((step) => step.pictures.length)?.pictures ?? [];
       const own = run.recipe === "one-pr";
-      const { steps: _steps, cost: _cost, ...summary } = run;
+      const summary = { ...run };
+      delete summary.steps;
+      delete summary.cost;
       return {
         ...summary, state: "waiting", failure: null,
         asks: [{
@@ -551,7 +558,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
       await main(page).locator("[data-question]").waitFor();
       await tab(page, /^Needs you/);
     };
-    const seen = await shoot("needs-you-rehearsed", "/threads", pretend);
+    const seen = /** @type {{ count: number, ms: number }[]} */ (await shoot("needs-you-rehearsed", "/threads", pretend));
     check("The question shows its pictures at 1440x900 and 393x852, rehearsed", seen.length === 2 && seen.every(({ count }) => count === 6), seen.map(({ count, ms }) => `${count} after ${ms} ms`).join(", "));
     for (const small of [false, true]) {
       const size = small ? "393x852" : "1440x900";
@@ -644,7 +651,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
     try {
       await work();
     } catch (error) {
-      problems.push(`Flows, ${name}: ${error.message.slice(0, 600)}`);
+      problems.push(`Flows, ${name}: ${/** @type {Error} */ (error).message.slice(0, 600)}`);
     }
   };
 
@@ -713,7 +720,7 @@ export async function useFlows({ site, folder, headers, open, check, misfits, vi
         await card.evaluate((element) => element.scrollIntoView({ block: "start" }));
       }));
   } catch (error) {
-    problems.push(`Flows: ${error.message}`);
+    problems.push(`Flows: ${/** @type {Error} */ (error).message}`);
   } finally {
     await attempt("cleaning up", () => cleanUp(projectId));
   }

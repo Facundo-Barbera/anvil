@@ -1,8 +1,9 @@
 import { serverPages, type StoredSetup } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { Box, Circle, CircleCheck, CircleStop, CircleX, ExternalLink, FolderGit2, LoaderCircle, Play, type LucideIcon } from "lucide-react";
@@ -72,16 +73,14 @@ function ProjectItem({ server, setup: stored, on }: { server: ProjectServer; set
       {setup && (setup.state === "running" ? <SetupProgress setup={setup} /> : <SetupSummary setup={setup} />)}
       {state === "failed" && log && (
         <Disclosure title="What it said last">
-          <pre className="max-h-60 overflow-auto rounded-md bg-tint px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{log}</pre>
+          <pre className="max-h-60 overflow-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{log}</pre>
         </Disclosure>
       )}
       <div className="flex flex-wrap gap-2 pt-1 empty:hidden">
         {state === "running" && (
-          <Button asChild variant="primary">
-            <a href={`${serverPages.open}?project=${project_id}`} target="_blank" rel="noreferrer" aria-label={`Open: ${project}`}>
-              <ExternalLink aria-hidden />
-              Open
-            </a>
+          <Button render={<a href={`${serverPages.open}?project=${project_id}`} target="_blank" rel="noreferrer" aria-label={`Open: ${project}`} />}>
+            <ExternalLink aria-hidden />
+            Open
           </Button>
         )}
         {isOn && <ActionButton label="Stop" about={project} icon={<CircleStop aria-hidden />} action={stopServer.bind(null, project_id)} />}

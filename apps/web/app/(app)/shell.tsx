@@ -1,7 +1,8 @@
 "use client";
 
+import { AgentBridge } from "@anvil/ui/agent-bridge";
 import { AppShell } from "@anvil/ui/app-shell";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { PageHeader } from "@anvil/ui/page-header";
 import { SidebarButton, SidebarRow, SidebarSign } from "@anvil/ui/sidebar";
 import { ArrowLeft, CircleAlert, Plus, Search, Workflow } from "lucide-react";
@@ -82,10 +83,8 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
         open={layer === "menu"}
         onOpenChange={(open) => (open ? show("menu") : hide())}
         action={
-          <Button asChild variant="ghost" aria-label="New thread" className="touch:min-w-11">
-            <AppLink href="/threads">
-              <Plus aria-hidden />
-            </AppLink>
+          <Button variant="ghost" aria-label="New thread" className="touch:min-w-11" render={<AppLink href="/threads" />}>
+            <Plus aria-hidden />
           </Button>
         }
         collapsed={collapsed}
@@ -149,6 +148,7 @@ function Frame({ projects, collapsed: left, children }: FrameProps) {
       </AppShell>
       <Jump projects={projects} open={layer === "jump"} onOpenChange={(open) => (open ? show("jump") : hide())} />
       <Shortcuts mac={mac} />
+      <AgentBridge />
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { PatchView } from "@anvil/ui/patch-view";
 import { RotateCcw } from "lucide-react";
@@ -33,7 +33,7 @@ export function Changes({ run, commit }: { run: string; commit: string }) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <p role="alert">The changes could not be loaded.</p>
-        <Button onClick={() => void look()}>
+        <Button variant="secondary" onClick={() => void look()}>
           <RotateCcw aria-hidden />
           Try again
         </Button>

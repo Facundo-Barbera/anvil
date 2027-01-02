@@ -1,6 +1,6 @@
 "use client";
 
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { CornerDownRight } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { names } from "@/app/(app)/plans/mockups/flow";
@@ -35,7 +35,7 @@ function Sheet({ item, deck }: CardProps) {
   const steps = plan.outline?.steps ?? [];
   return (
     <button type="button" aria-current={deck.chosen === item ? "true" : undefined} onClick={() => deck.choose(item)} className={names("relative grid w-full bg-card text-left hover:bg-(--card-hover) aria-[current]:outline-2 aria-[current]:outline-offset-2 aria-[current]:outline-foreground", strong(item))}>
-      <span aria-hidden className="absolute -top-0.5 -right-0.5 size-6 bg-[linear-gradient(to_bottom_left,var(--background)_49%,var(--foreground)_49%,var(--foreground)_54%,var(--tint-strong)_54%)]" />
+      <span aria-hidden className="absolute -top-0.5 -right-0.5 size-6 bg-[linear-gradient(to_bottom_left,var(--background)_49%,var(--foreground)_49%,var(--foreground)_54%,var(--accent)_54%)]" />
       <span className="grid gap-1 p-3 pr-8">
         <span className="text-xs text-muted-foreground">Version {plan.version}</span>
         <Title>{item.title}</Title>
@@ -119,7 +119,7 @@ export function Entities({ world }: { world: World }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 overflow-x-auto border-b px-4 py-2 [scrollbar-width:none]">
-        <ToggleGroup type="single" aria-label="Show only" value={tone} onValueChange={(next) => setTone(next as Tone | "")} className="flex-nowrap">
+        <ToggleGroup aria-label="Show only" value={tone ? [tone] : []} onValueChange={([next]) => setTone(next ?? "")} className="flex-nowrap">
           {LOUD.map((each) => {
             const { icon: Icon, count } = tones[each];
             return <ToggleGroupItem key={each} value={each} className="whitespace-nowrap"><Icon aria-hidden />{count(deck.of(each).length)}</ToggleGroupItem>;

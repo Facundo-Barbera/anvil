@@ -20,7 +20,7 @@ export function Figures({ vitals }: { vitals: Partial<Vitals> }) {
 }
 
 const Lines = ({ text }: { text: string }) => (
-  <pre className="max-h-60 overflow-auto rounded-md bg-tint px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
+  <pre className="max-h-60 overflow-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere">{text}</pre>
 );
 
 function killedOf({ oomKills, lastOomKill }: Partial<Vitals>) {

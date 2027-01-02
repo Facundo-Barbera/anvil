@@ -25,7 +25,7 @@ export function ChooseAccount({ thread: { id, claude, choice }, accounts }: Prop
 
   return (
     <>
-      <AccountChoice agent={choice.agent} accounts={accounts.accounts} value={chosen ?? claude?.id} onChange={(account) => void choose(account)} className="max-w-full bg-tint text-foreground" />
+      <AccountChoice agent={choice.agent} accounts={accounts.accounts} value={chosen ?? claude?.id} onChange={(account) => void choose(account)} className="max-w-full bg-muted text-foreground" />
       {error && <Notice kind="error" title={error} />}
     </>
   );

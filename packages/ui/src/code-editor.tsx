@@ -1,10 +1,10 @@
 "use client";
 
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
-import { cn } from "./cn";
-import { Textarea } from "./field";
+import { Textarea } from "./components/ui/textarea";
+import { cn } from "./lib/utils";
 
-type CodeEditorProps = Omit<ComponentProps<"textarea">, "value" | "onScroll" | "ref"> & { value: string };
+type CodeEditorProps = Omit<ComponentProps<typeof Textarea>, "value" | "onScroll" | "ref"> & { value: string };
 
 // A field for code, with the number of each line beside it. Its lines do not wrap, so that each has one number
 // and a wide one scrolls inside and not the page.
@@ -21,7 +21,7 @@ export function CodeEditor({ value, className, ...props }: CodeEditorProps) {
   const digits = Math.max(2, String(count).length);
 
   return (
-    <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] rounded-md bg-tint">
+    <span className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] rounded-md bg-muted">
       {/* The numbers are out of the flow, so that only the field says how high the two are. */}
       <span
         aria-hidden

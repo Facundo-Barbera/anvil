@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import type RFB from "@novnc/novnc";
 import { Hand, Maximize2, MonitorOff, RotateCw, Undo2 } from "lucide-react";
@@ -184,24 +184,24 @@ export function DesktopViewer({ threadId }: { threadId: string }) {
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-2">
         {over ? (
-          <Button variant="primary" onClick={reconnect}>
+          <Button onClick={reconnect}>
             <RotateCw aria-hidden />
             Open desktop
           </Button>
         ) : (
           <>
-            <Button variant="primary" onClick={() => void control(!controlling)} disabled={!connected || changing}>
+            <Button onClick={() => void control(!controlling)} disabled={!connected || changing}>
               {controlling ? <Undo2 aria-hidden /> : <Hand aria-hidden />}
               {controlling ? "Stop controlling" : "Take control"}
             </Button>
-            <Button onClick={() => void stage.current?.requestFullscreen()} disabled={!connected}>
+            <Button variant="secondary" onClick={() => void stage.current?.requestFullscreen()} disabled={!connected}>
               <Maximize2 aria-hidden />
               Full screen
             </Button>
           </>
         )}
         {status !== "closed" && (
-          <Button onClick={() => void close()} disabled={changing}>
+          <Button variant="secondary" onClick={() => void close()} disabled={changing}>
             <MonitorOff aria-hidden />
             Close desktop
           </Button>

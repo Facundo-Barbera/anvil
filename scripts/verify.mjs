@@ -323,7 +323,7 @@ async function outOfMemory(id) {
   const after = recordOf(id, since);
   const later = (await keptOf(id, "later.txt")).bytes.toString();
   expect(later.startsWith(printed), `${id}: the next turn did not go on with the same files`);
-  const boot = printed.trim().split("\n").at(-1);
+  const boot = /** @type {string} */ (printed.trim().split("\n").at(-1));
   expect(/^[0-9a-f-]{36}$/.test(boot) && later.slice(printed.length).trim() === boot, `${id}: its machine started again: ${later}`);
   publish("A command killed for lack of memory left the worker and the thread working", [
     `Thread ${id} on ${after.machines[0].id}: ${after.actions}`, printed.trim(),
@@ -443,6 +443,7 @@ async function saveEarlier() {
     { bot: BOT, e2e: E2E },
   ).split("\n").filter(Boolean);
   if (!ids.length) return [];
+  /** @type {{ status: string, value?: string, reason?: Error }[]} */
   const results = await Promise.allSettled(
     ids.map(async (id) => {
       const at = await savedByItself(id);
@@ -528,7 +529,7 @@ async function listAsBefore(before) {
     { bot: BOT, e2e: E2E, at: before.at },
   ).split("|");
   const [ofE2e, ofOthers] = [0, 1].map((side) => [threads, plans, runs, recipes].map((pair) => Number(pair.split(" ")[side])));
-  const said = ([thread, plan, run, recipe]) => `${thread} threads, ${plan} plans, ${run} recipe runs, ${recipe} saved recipe versions`;
+  const said = (/** @type {number[]} */ [thread, plan, run, recipe]) => `${thread} threads, ${plan} plans, ${run} recipe runs, ${recipe} saved recipe versions`;
   const after = ownersList();
   publish("The account of the owner before and after this run", [
     `The list before: ${inWords(before)}`,
@@ -576,7 +577,7 @@ Then answer with what the first one printed and the path of the report.`;
   expect(bytes.toString().includes(line), `${id}: the kept report has other content`);
   expect(createHash("sha256").update(bytes).digest("hex") === report.sha256, `${id}: the kept report does not match its sha256`);
   publish("A new machine has 8 GB of memory and /tmp on the disk, and a thread of anvil kept a report", [
-    `Thread ${id} on ${machines[0].id}: ${memory} MB of memory, ${ON_DISK.exec(printed.join("\n"))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
+    `Thread ${id} on ${machines[0].id}: ${memory} MB of memory, ${/** @type {RegExpExecArray} */ (ON_DISK.exec(printed.join("\n")))[0]}`, `Kept: ${report.name}, ${report.size} bytes, sha256 ${report.sha256}`,
   ].join("\n"));
 }
 
@@ -982,7 +983,7 @@ async function part(checks, work) {
   if (!names.length) return;
   try {
     for (const message of (await work()) ?? []) failures.push({ names, message });
-  } catch ({ message }) {
+  } catch (/** @type {any} */ { message }) {
     failures.push({ names, message });
   }
 }

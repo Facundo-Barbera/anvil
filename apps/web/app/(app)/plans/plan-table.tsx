@@ -1,9 +1,9 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import type { Option } from "@anvil/ui/choice";
 import { DataTable } from "@anvil/ui/data-table";
-import { Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
 import { Notice } from "@anvil/ui/notice";
 import { StatusBadge } from "@anvil/ui/status-badge";
 import { UndoBar } from "@anvil/ui/undo";
@@ -202,7 +202,7 @@ export function PlanTable({ list, mockups, view: stored }: { list: PlanList; moc
         if (plan.state !== "finished") return null;
         const [Icon, label] = archived ? [ArchiveRestore, "Bring back"] : [Archive, "Archive"];
         return (
-          <Button aria-label={`${label}: ${plan.title}`} onClick={() => put(plan, !archived)} className="whitespace-nowrap">
+          <Button variant="secondary" aria-label={`${label}: ${plan.title}`} onClick={() => put(plan, !archived)} className="whitespace-nowrap">
             <Icon aria-hidden />
             {label}
           </Button>
@@ -278,7 +278,7 @@ export function PlanTable({ list, mockups, view: stored }: { list: PlanList; moc
             value={view.sort}
             onChange={(sort) => sort !== view.sort && sortBy(sort as PlanView["sort"])}
           />
-          <Button onClick={() => sortBy(view.sort)}>
+          <Button variant="secondary" onClick={() => sortBy(view.sort)}>
             <Order aria-hidden />
             {view.order === "down" ? "Descending" : "Ascending"}
           </Button>
@@ -321,9 +321,9 @@ export function PlanTable({ list, mockups, view: stored }: { list: PlanList; moc
         {stored.kept === "current" && list.archived > 0 && (
           <>
             {" "}
-            <button type="button" onClick={() => change({ kept: "archived" })} className="target text-foreground underline underline-offset-4">
+            <Button variant="link" onClick={() => change({ kept: "archived" })} className="text-foreground">
               {list.archived} archived
-            </button>
+            </Button>
           </>
         )}
       </PageTurner>

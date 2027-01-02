@@ -1,9 +1,10 @@
 "use client";
 
 import type { AgentModel, ModelChoice as Chosen } from "@anvil/protocol";
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@anvil/ui/card";
-import { Field, Textarea } from "@anvil/ui/field";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { ArrowLeft, Check, Play, Send, Workflow } from "lucide-react";
 import { useActionState, useState } from "react";
@@ -102,7 +103,7 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, offere
           },
         }}
       />
-      <Card id="decision" tabIndex={-1} aria-label="Your review" className="mt-3 scroll-mt-4">
+      <Card id="decision" data-agent-confirm="Decides about the plan" tabIndex={-1} aria-label="Your review" className="mt-3 scroll-mt-4">
         <CardHeader>
           <strong>Your review of version {plan.version}</strong>
           <span className="text-sm text-muted-foreground">{said ? `${said} so far` : "No comments, and the recommended answers"}</span>
@@ -112,7 +113,7 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, offere
         </Field>
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>Model for the work</span>
-          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} offered={offered} className="max-w-full bg-tint text-foreground" />
+          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} offered={offered} className="max-w-full bg-muted text-foreground" />
           <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
           {flow && choice.agent === "claude" && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
         </div>
@@ -134,28 +135,28 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, offere
         )}
         {shown ? (
           <CardFooter>
-            <Button type="submit" name="decision" value="flow" variant="primary" disabled={pending}>
+            <Button type="submit" name="decision" value="flow" disabled={pending}>
               <Play aria-hidden />
               {pending ? "Starting" : "Approve and start the flow"}
             </Button>
-            <Button disabled={pending} onClick={back}>
+            <Button variant="secondary" disabled={pending} onClick={back}>
               <ArrowLeft aria-hidden />
               Back
             </Button>
           </CardFooter>
         ) : (
           <CardFooter>
-            <Button type="submit" name="decision" value="approved" variant="primary" disabled={pending}>
+            <Button type="submit" name="decision" value="approved" disabled={pending}>
               <Check aria-hidden />
               {pending ? "Saving" : flow ? "Approve, run as a thread" : `Approve version ${plan.version}`}
             </Button>
             {flow && (
-              <Button disabled={pending || opening} onClick={() => void open()}>
+              <Button variant="secondary" disabled={pending || opening} onClick={() => void open()}>
                 <Workflow aria-hidden />
                 {opening ? "Loading the flow" : "Approve, run as a flow"}
               </Button>
             )}
-            <Button type="submit" name="decision" value="changes_requested" disabled={pending}>
+            <Button variant="secondary" type="submit" name="decision" value="changes_requested" disabled={pending}>
               <Send aria-hidden />
               Request changes
             </Button>

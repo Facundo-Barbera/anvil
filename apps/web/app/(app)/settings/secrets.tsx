@@ -2,7 +2,9 @@ import { shortestHidden } from "@anvil/protocol";
 import { Choice } from "@anvil/ui/choice";
 import { DataTable } from "@anvil/ui/data-table";
 import { EmptyState } from "@anvil/ui/empty-state";
-import { Field, Input, Textarea } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
 import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { directory } from "@/lib/delegation/sources";
@@ -18,7 +20,7 @@ function ValueField() {
   return (
     <>
       <Field label="Value" note="required">
-        <Textarea name="value" autoComplete="off" autoCapitalize="none" spellCheck={false} className="font-mono" required />
+        <Textarea data-agent-secret name="value" autoComplete="off" autoCapitalize="none" spellCheck={false} className="font-mono" required />
       </Field>
       <p className="text-sm text-muted-foreground">
         anvil stores it in AWS and never shows it again. A value under {shortestHidden} characters is not hidden in what threads show.

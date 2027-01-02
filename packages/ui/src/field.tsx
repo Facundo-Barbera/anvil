@@ -1,9 +1,5 @@
 import { CircleX } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
-import { cn } from "./cn";
-
-const control =
-  "min-h-8 w-full rounded-md bg-tint px-3 py-1 text-sm font-normal placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:text-muted-foreground touch:min-h-11 touch:text-heading";
+import type { ReactNode } from "react";
 
 type FieldProps = { label: string; note?: string; error?: string; children: ReactNode };
 
@@ -27,12 +23,4 @@ export function FieldError({ children }: { children: ReactNode }) {
       <span className="min-w-0">{children}</span>
     </span>
   );
-}
-
-export function Input({ className, ...props }: ComponentProps<"input">) {
-  return <input className={cn(control, className)} {...props} />;
-}
-
-export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
-  return <textarea className={cn(control, "field-sizing-content max-h-64 min-h-16 resize-y px-3 py-2", className)} {...props} />;
 }

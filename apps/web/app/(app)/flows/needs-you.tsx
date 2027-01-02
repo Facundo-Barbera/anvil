@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { Item, ItemList } from "@anvil/ui/item-list";
 import { Notice } from "@anvil/ui/notice";
@@ -69,7 +69,7 @@ export function NeedsYou({ runs }: { runs: RunSummary[] }) {
       ) : (
         plans.length === 0 && (
           <EmptyState title="Nothing needs you" description="When a flow asks something, it shows up here with what you need to decide.">
-            <Button onClick={() => setTab("runs")}>See the runs</Button>
+            <Button variant="secondary" onClick={() => setTab("runs")}>See the runs</Button>
           </EmptyState>
         )
       )}
@@ -98,6 +98,7 @@ export function NeedsYou({ runs }: { runs: RunSummary[] }) {
                 title={run.title}
                 action={
                   <Button
+                    variant="secondary"
                     aria-label={`Answer: ${run.title}`}
                     onClick={() => {
                       moved.current = true;

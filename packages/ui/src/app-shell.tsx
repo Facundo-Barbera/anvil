@@ -3,9 +3,9 @@
 import { Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Brand, type BrandProps } from "./brand";
-import { Button } from "./button";
-import { cn } from "./cn";
-import { Dialog, DialogClose, DialogContent } from "./dialog";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "./components/ui/dialog";
 import { usePhone } from "./phone";
 
 type AppShellProps = BrandProps & {
@@ -188,26 +188,17 @@ export function AppShell({ link, home, product, sidebar, action, open, onOpenCha
         </div>
         <Dialog open={open} onOpenChange={onOpenChange}>
           <DialogContent
-            side
-            title="Threads and pages"
-            tabIndex={-1}
-            onOpenAutoFocus={(event) => {
-              // The menu itself, and no field in it, which would open the keyboard of a phone. The focus cannot stay on
-              // the button, because the page behind the menu is hidden from a screen reader.
-              event.preventDefault();
-              (event.target as HTMLElement).focus();
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              opener.current?.focus();
-            }}
+            placement="side"
+            // The menu itself, and no field in it, which would open the keyboard of a phone. The focus cannot stay on
+            // the button, because the page behind the menu is hidden from a screen reader.
+            initialFocus="content"
+            finalFocus={() => opener.current}
           >
+            <DialogTitle className="sr-only">Threads and pages</DialogTitle>
             <div className="flex items-center justify-between">
               {brand}
-              <DialogClose asChild>
-                <Button variant="ghost" aria-label="Close the menu" className="touch:min-w-11">
-                  <X aria-hidden />
-                </Button>
+              <DialogClose render={<Button variant="ghost" aria-label="Close the menu" className="touch:min-w-11" />}>
+                <X aria-hidden />
               </DialogClose>
             </div>
             {sidebar}

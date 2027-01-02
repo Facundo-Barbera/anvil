@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -56,11 +56,11 @@ export function Unread({ thread: { id: threadId, sent }, messages, about }: Prop
       {late.map(({ id, message }) => (
         <Notice key={id} kind="warning" title="The agent already read this message, so it was not removed">
           <p className="line-clamp-2 wrap-anywhere">{message}</p>
-          <Button onClick={() => forget(id)}>Close</Button>
+          <Button variant="secondary" onClick={() => forget(id)}>Close</Button>
         </Notice>
       ))}
       {messages.length > 0 && (
-        <section aria-label="Not read yet" className="grid max-h-[30dvh] gap-1 overflow-y-auto rounded-lg bg-tint p-1 *:min-w-0 short:max-h-20">
+        <section aria-label="Not read yet" className="grid max-h-[30dvh] gap-1 overflow-y-auto rounded-lg bg-muted p-1 *:min-w-0 short:max-h-20">
           {messages.map((message) => {
             const files = filesOf(message);
             const stored = message.metadata?.delivery === "waiting" && !wanted[message.id];

@@ -158,6 +158,7 @@ export async function useAccess({ site, open, check, wide, nonce, sessionOf }) {
   const forms = [rest, Buffer.from(value).toString("base64")];
   for (const form of [...forms, other]) console.log(`::add-mask::${form}`);
   const removeSecrets = async () => {
+    /** @type {{ status: string, reason?: Error }[]} */
     const results = await Promise.allSettled(people.map((cookies) => removeAll(open, wide, cookies)));
     const problem = results.find(({ reason }) => reason);
     if (problem) throw problem.reason;

@@ -104,7 +104,7 @@ export default function PdfView({ bytes, name, scale, onFail }: { bytes: ArrayBu
 
   const width = Math.round(Math.min(room, 960) * scale);
   return (
-    <div ref={box} role="group" aria-label={`Pages of ${name}`} tabIndex={0} className="touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-tint p-4 outline-offset-[-2px] phone:p-2">
+    <div ref={box} role="group" aria-label={`Pages of ${name}`} tabIndex={0} className="touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-muted p-4 outline-offset-[-2px] phone:p-2">
       {pdf && room > 0 ? (
         <div className="grid w-max min-w-full gap-4">
           {Array.from({ length: pdf.numPages }, (_, index) => (

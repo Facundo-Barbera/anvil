@@ -139,7 +139,7 @@ export function FlowToRun({ flow, work, offered, models, onChange }: Props) {
                             (flow.changedVersion === null ? (
                               <span className="text-sm">{modelWords(id)}</span>
                             ) : (
-                              <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} offered={offered} className="max-w-full bg-tint text-foreground" />
+                              <ModelChoice label={`Model of ${label}`} value={modelOf(id)} onChange={(next) => change(id, next)} noCredits={flow.noCredits} offered={offered} className="max-w-full bg-muted text-foreground" />
                             ))}
                         </div>
                       </li>

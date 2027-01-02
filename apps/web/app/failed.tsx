@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { RotateCcw } from "lucide-react";
 import { useTransition } from "react";
@@ -15,7 +15,7 @@ export function Failed({ retry }: { retry: () => void }) {
         title="This page could not be loaded"
         description="anvil did not get what this page needs. Nothing is lost, and your threads keep running."
       >
-        <Button variant="primary" disabled={trying} onClick={() => startTrying(retry)}>
+        <Button disabled={trying} onClick={() => startTrying(retry)}>
           <RotateCcw aria-hidden />
           {trying ? "Trying again" : "Try again"}
         </Button>

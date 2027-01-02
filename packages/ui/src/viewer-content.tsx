@@ -2,10 +2,10 @@
 
 import { Download, File } from "lucide-react";
 import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Button } from "./button";
+import { Button } from "./components/ui/button";
 import { NumberedLines } from "./code-view";
 import { Markdown } from "./markdown";
-import { ToggleGroup, ToggleGroupItem } from "./toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "./components/ui/toggle-group";
 import type { ReadFile, ViewerFile } from "./viewer";
 
 // Only who opens a PDF needs what draws it.
@@ -163,7 +163,7 @@ function Text({ url, file: { name, size, kind }, read, sizeOf, onFail }: { url: 
           </p>
         )}
         {kind === "markdown" && (
-          <ToggleGroup type="single" aria-label="Show" value={show} onValueChange={(next: typeof show | "") => next && setShow(next)}>
+          <ToggleGroup aria-label="Show" deselectable={false} value={[show]} onValueChange={([next]) => setShow(next)}>
             <ToggleGroupItem value="text">Formatted</ToggleGroupItem>
             <ToggleGroupItem value="source">Source</ToggleGroupItem>
           </ToggleGroup>
@@ -221,11 +221,9 @@ export function FileContent({ file, link, read, sizeOf, zoom, onZoomBy, onPan, o
             <strong>{name}</strong>, {sizeOf(size)}
           </p>
           <p className="text-muted-foreground">There is no preview for this kind of file.</p>
-          <Button asChild variant="primary">
-            <a href={link.download} download>
-              <Download aria-hidden />
-              Download
-            </a>
+          <Button render={<a href={link.download} download />}>
+            <Download aria-hidden />
+            Download
           </Button>
         </div>
       );

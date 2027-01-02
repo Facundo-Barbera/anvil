@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { DiffLegend } from "@anvil/ui/diff-view";
 import { Notice } from "@anvil/ui/notice";
 import { FileText, GitCompare } from "lucide-react";
@@ -43,15 +43,9 @@ export async function PlanReview({ ownerId, thread, plan, older, from }: Props) 
             {[0, ...older.toReversed()].map((version) => {
               const current = version === (base ?? 0);
               return (
-                <Button key={version} asChild variant={current ? "soft" : "ghost"}>
-                  <Link
-                    href={`/plans/${id}?from=${version}`}
-                    scroll={false}
-                    aria-current={current ? "true" : undefined}
-                  >
-                    {version ? <GitCompare aria-hidden /> : <FileText aria-hidden />}
-                    {version ? `Compare with version ${version}` : "Whole plan"}
-                  </Link>
+                <Button key={version} variant={current ? "secondary" : "ghost"} render={<Link href={`/plans/${id}?from=${version}`} scroll={false} aria-current={current ? "true" : undefined} />}>
+                  {version ? <GitCompare aria-hidden /> : <FileText aria-hidden />}
+                  {version ? `Compare with version ${version}` : "Whole plan"}
                 </Button>
               );
             })}

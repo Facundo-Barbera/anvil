@@ -2,6 +2,7 @@
 
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
+import { Button } from "./components/ui/button";
 import { useViewer, type ViewerFile } from "./viewer";
 
 type Picture = { file: ViewerFile; words: string };
@@ -12,7 +13,7 @@ function Thumbnail({ file: { link } }: { file: ViewerFile }) {
   const [first] = useState(link?.url);
   const [broken, setBroken] = useState<string[]>([]);
   const url = first && !broken.includes(first) ? first : link?.url;
-  const look = "h-64 w-full rounded-lg bg-tint shadow-raised";
+  const look = "h-64 w-full rounded-lg bg-muted shadow-raised";
   if (!url || broken.includes(url)) {
     return (
       <span className={`${look} grid place-items-center text-muted-foreground`}>
@@ -44,10 +45,10 @@ export function Pictures({ label, items }: { label: string; items: Picture[] }) 
     <ul aria-label={label} className="grid gap-3 *:min-w-0 desk:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))]">
       {items.map(({ file, words }) => (
         <li key={file.id}>
-          <button type="button" aria-haspopup="dialog" onClick={() => open(file.id)} className="grid w-full gap-1.5 text-left text-sm text-link underline decoration-1 underline-offset-4">
+          <Button variant="link" aria-haspopup="dialog" onClick={() => open(file.id)} className="grid w-full justify-stretch gap-1.5 text-left font-normal">
             <Thumbnail file={file} />
             {words}
-          </button>
+          </Button>
         </li>
       ))}
     </ul>

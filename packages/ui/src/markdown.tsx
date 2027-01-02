@@ -13,7 +13,7 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
   const code = String(content).replace(/\n$/, "");
   const language = /language-(\S+)/.exec(className)?.[1] ?? "text";
   return (
-    <figure className="rounded-lg bg-tint">
+    <figure className="rounded-lg bg-muted">
       <figcaption className="flex items-center justify-between pt-2 pr-2 pl-4 text-xs text-muted-foreground">
         {language}
         <CopyButton label="code" value={code} />
@@ -55,8 +55,8 @@ const styles = [
   "text-prose wrap-anywhere *:min-w-0 [&>*+*]:mt-3",
   "[&_:is(h1,h2,h3,h4)]:mt-6 [&_:is(h1,h2,h3,h4)]:mb-2 [&>:first-child]:mt-0 [&_:is(h1,h2)]:text-heading [&_:is(h3,h4)]:text-prose",
   "[&_li]:my-1 [&_li>:is(ul,ol)]:my-1 [&_li::marker]:text-muted-foreground [&_ol]:list-decimal [&_ol]:pl-7 [&_ul]:list-disc [&_ul]:pl-5",
-  "[&_blockquote]:border-l-2 [&_blockquote]:border-tint-strong [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
-  "[&_:not(pre)>code]:rounded-md [&_:not(pre)>code]:bg-tint [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.93em]",
+  "[&_blockquote]:border-l-2 [&_blockquote]:border-accent [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground",
+  "[&_:not(pre)>code]:rounded-md [&_:not(pre)>code]:bg-muted [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:text-[0.93em]",
   "[&_hr]:my-6 [&_:is(td,th)]:border-b [&_:is(td,th)]:py-2 [&_:is(td,th)]:pr-6 [&_:is(td,th)]:align-top [&_:is(td,th)]:wrap-normal [&_th]:whitespace-nowrap [&_th]:text-muted-foreground [&_td:first-child]:font-medium",
 ].join(" ");
 

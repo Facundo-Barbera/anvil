@@ -33,7 +33,7 @@ function store(token) {
     try {
       aws("put-secret-value", "--secret-id", secretId, "--secret-string", `file://${file}`);
     } catch (error) {
-      if (!error.stderr.includes("ResourceNotFoundException")) throw error;
+      if (!/** @type {{ stderr: string }} */ (error).stderr.includes("ResourceNotFoundException")) throw error;
       aws("create-secret", "--name", secretId, "--secret-string", `file://${file}`);
     }
   } finally {

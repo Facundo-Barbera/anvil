@@ -1,6 +1,7 @@
 import { ChevronRight, Circle, type LucideIcon } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
-import { cn } from "./cn";
+import { Button } from "./components/ui/button";
+import { cn } from "./lib/utils";
 
 export type SidebarLink = ComponentType<{
   href: string;
@@ -14,7 +15,7 @@ export type SidebarLink = ComponentType<{
 }>;
 
 const line =
-  "relative flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-tint touch:min-h-11";
+  "relative flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground no-underline hover:bg-muted touch:min-h-11";
 
 type SidebarRowProps = {
   link: SidebarLink;
@@ -49,7 +50,7 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
       className={cn(
         line,
         strong && "font-medium",
-        "aria-[current]:bg-tint-strong aria-[current]:font-medium aria-[current]:before:absolute aria-[current]:before:inset-y-1.5 aria-[current]:before:left-0 aria-[current]:before:w-0.5 aria-[current]:before:bg-ring",
+        "aria-[current]:bg-accent aria-[current]:font-medium aria-[current]:before:absolute aria-[current]:before:inset-y-1.5 aria-[current]:before:left-0 aria-[current]:before:w-0.5 aria-[current]:before:bg-ring",
       )}
     >
       <Icon aria-hidden className={cn("size-4 shrink-0", !active && !strong && "text-muted-foreground", busy && "motion-safe:animate-spin")} />
@@ -73,11 +74,11 @@ export function SidebarRow({ link: Link, href, label, icon: Icon, active, busy, 
 
 export function SidebarButton({ icon: Icon, label, end, onClick }: Pick<SidebarRowProps, "icon" | "label" | "end"> & { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={cn(line, "text-muted-foreground hover:text-foreground")}>
+    <Button variant="ghost" onClick={onClick} className={cn(line, "justify-start font-normal text-muted-foreground")}>
       <Icon aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {end && <span className="shrink-0 text-xs text-muted-foreground">{end}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -88,7 +89,7 @@ export function SidebarSign({ link: Link, href, label, icon: Icon, count }: Pick
       href={href}
       title={label}
       aria-label={label}
-      className="grid min-h-11 justify-items-center content-center gap-0.5 rounded-md text-xs font-medium text-foreground no-underline hover:bg-tint"
+      className="grid min-h-11 justify-items-center content-center gap-0.5 rounded-md text-xs font-medium text-foreground no-underline hover:bg-muted"
     >
       <Icon aria-hidden className="size-4" />
       {count}
@@ -123,11 +124,11 @@ export function SidebarGroup({ name, icon: Icon, count, open, onToggle, summary,
   return (
     <section aria-label={name} className="grid gap-px *:min-w-0">
       <div className="flex items-center">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           aria-expanded={open}
           onClick={onToggle}
-          className="grid min-h-8 min-w-0 flex-1 content-center gap-0.5 rounded-md px-2 py-1 text-left text-xs text-muted-foreground hover:text-foreground touch:min-h-11"
+          className="grid min-w-0 flex-1 content-center justify-stretch gap-0.5 text-left text-xs font-normal hover:not-disabled:bg-transparent aria-expanded:bg-transparent aria-expanded:not-hover:text-muted-foreground"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}
@@ -136,7 +137,7 @@ export function SidebarGroup({ name, icon: Icon, count, open, onToggle, summary,
             <ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
           </span>
           {summary && <span className="flex flex-wrap gap-x-3 gap-y-0.5">{summary}</span>}
-        </button>
+        </Button>
         {action}
       </div>
       {children}

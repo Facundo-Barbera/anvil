@@ -1,7 +1,8 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
-import { Field, Textarea } from "@anvil/ui/field";
+import { Button } from "@anvil/ui/components/ui/button";
+import { Textarea } from "@anvil/ui/components/ui/textarea";
+import { Field } from "@anvil/ui/field";
 import { MessageSquarePlus, MessageSquareText, X } from "lucide-react";
 import type { Remark } from "@anvil/server/plans/threads";
 
@@ -38,7 +39,7 @@ export function CommentButton({ id, name, comments, short }: On & { short?: bool
 
 export function RemarkQuote({ remark: { by, version, text }, title }: { remark: Remark; title?: string }) {
   return (
-    <blockquote className="border-l-2 border-tint-strong px-4 py-1 whitespace-pre-wrap wrap-anywhere">
+    <blockquote className="border-l-2 border-accent px-4 py-1 whitespace-pre-wrap wrap-anywhere">
       {by} asked in version {version}
       {title && `, ${title}`}: {text}
     </blockquote>

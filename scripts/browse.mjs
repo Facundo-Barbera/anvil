@@ -146,9 +146,9 @@ async function send(page, label, text) {
   await page.getByLabel(label).fill(text);
   return page.evaluate(async (written) => {
     const frame = () => new Promise(requestAnimationFrame);
-    const button = [...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Send");
+    const button = /** @type {HTMLButtonElement} */ ([...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Send"));
     const there = () =>
-      [...document.querySelectorAll("article[aria-label=Request]")].some((article) => article.innerText.includes(written)) &&
+      [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("article[aria-label=Request]"))].some((article) => article.innerText.includes(written)) &&
       [...document.querySelectorAll("textarea")].every(({ value }) => !value);
     const from = performance.now();
     button.click();
@@ -271,7 +271,7 @@ const covered = (page) =>
       composer: document.querySelector("textarea")?.parentElement,
       "latest message": [...document.querySelectorAll("button")].find((found) => found.textContent.trim() === "Latest message"),
     };
-    const boxes = Object.entries(places).filter(([, element]) => element).map(([name, element]) => [name, element.getBoundingClientRect()]);
+    const boxes = /** @type {[string, Element][]} */ (Object.entries(places).filter(([, element]) => element)).map(([name, element]) => [name, element.getBoundingClientRect()]);
     const cross = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     return {
       names: boxes.map(([name]) => name),
@@ -297,9 +297,9 @@ const underLatest = (page) =>
     if (!button) return ["no button"];
     const place = button.getBoundingClientRect();
     const found = [];
-    const texts = document.createTreeWalker(document.querySelector("[data-fill]"), NodeFilter.SHOW_TEXT);
+    const texts = document.createTreeWalker(/** @type {Element} */ (document.querySelector("[data-fill]")), NodeFilter.SHOW_TEXT);
     while (texts.nextNode()) {
-      const { data, parentElement } = texts.currentNode;
+      const { data, parentElement } = /** @type {Text & { parentElement: Element }} */ (texts.currentNode);
       if (!data.trim() || button.contains(parentElement) || parentElement.closest(".sr-only") || !parentElement.checkVisibility({ visibilityProperty: true })) continue;
       const area = parentElement.closest("[role=log], aside")?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
       const range = document.createRange();
@@ -496,9 +496,9 @@ const unread = (page) =>
       const cue = box.nextElementSibling;
       if (box.scrollWidth - box.clientWidth > 1 && !(cue?.textContent.startsWith("More") && cue.checkVisibility({ visibilityProperty: true }))) found.push(`no cue on ${box.ariaLabel}`);
     }
-    const texts = document.createTreeWalker(document.querySelector("[role=log]"), NodeFilter.SHOW_TEXT);
+    const texts = document.createTreeWalker(/** @type {Element} */ (document.querySelector("[role=log]")), NodeFilter.SHOW_TEXT);
     while (texts.nextNode()) {
-      const text = texts.currentNode;
+      const text = /** @type {Text & { parentElement: Element }} */ (texts.currentNode);
       if (!text.parentElement.closest("td, th")) continue;
       for (const { 0: word, index } of text.data.matchAll(/\p{L}+/gu)) {
         const range = document.createRange();
@@ -519,7 +519,7 @@ const unread = (page) =>
 // Rows that leave little room for the title, that have no words for who cannot see, and states that look the same.
 const badRows = (page) =>
   page.evaluate(() => {
-    const rows = [...document.querySelectorAll("nav[aria-label=Threads] a[href^='/threads/']")].filter((row) => row.checkVisibility({ visibilityProperty: true }) && row.offsetParent);
+    const rows = [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("nav[aria-label=Threads] a[href^='/threads/']"))].filter((row) => row.checkVisibility({ visibilityProperty: true }) && row.offsetParent);
     const found = rows.length ? [] : ["no rows"];
     const shapes = new Map();
     for (const row of rows) {
@@ -528,7 +528,7 @@ const badRows = (page) =>
       const share = Math.round((100 * title.clientWidth) / row.clientWidth);
       if (share < 70) found.push(`${title.textContent.slice(0, 20)} has ${share}% of the row`);
       if (!words?.matches(".sr-only") || !state) found.push(`${title.textContent.slice(0, 20)} does not say its state`);
-      shapes.set(state, row.querySelector("svg").innerHTML);
+      shapes.set(state, /** @type {SVGElement} */ (row.querySelector("svg")).innerHTML);
     }
     if (new Set(shapes.values()).size !== shapes.size) found.push(`${[...shapes.keys()].join(", ")} share a shape`);
     return { found, states: [...shapes.keys()].join(", ") };
@@ -537,7 +537,7 @@ const badRows = (page) =>
 // The share of the screen that is not conversation.
 const shareOf = (page) =>
   page.evaluate(() => {
-    const { clientHeight } = document.querySelector("[role=log]");
+    const { clientHeight } = /** @type {Element} */ (document.querySelector("[role=log]"));
     return { screen: innerHeight, conversation: clientHeight, rest: Math.round(100 - (100 * clientHeight) / innerHeight) };
   });
 
@@ -712,7 +712,7 @@ async function openSignedIn() {
     const page = await open(WIDE, address);
     const shown = heading ? page.getByRole("heading", { level: 1, name: heading }) : page.getByRole("main").getByRole("textbox").first();
     const isShown = await shown.waitFor().then(() => true, () => false);
-    const status = await page.evaluate(() => performance.getEntriesByType("navigation")[0].responseStatus);
+    const status = await page.evaluate(() => /** @type {PerformanceNavigationTiming} */ (performance.getEntriesByType("navigation")[0]).responseStatus);
     const failed = await page.getByText("could not be loaded").count();
     await page.screenshot({ path: path.join(FOLDER, `signed-in${address.replaceAll("/", "-")}.png`) });
     const { pathname } = new URL(page.url());
@@ -726,7 +726,7 @@ async function openSignedIn() {
 const sendAndGoOn = (page) =>
   page.evaluate(async () => {
     const frame = () => new Promise(requestAnimationFrame);
-    const button = [...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Send");
+    const button = /** @type {HTMLButtonElement} */ ([...document.querySelectorAll("button")].find((found) => found.offsetParent && found.textContent.trim() === "Send"));
     const from = performance.now();
     const found = {};
     button.click();
@@ -735,7 +735,7 @@ const sendAndGoOn = (page) =>
       await frame();
       const ms = Math.round(performance.now() - from);
       if (/^\/threads\/[^/]+$/.test(location.pathname)) found.address ??= ms;
-      const area = [...document.querySelectorAll("[data-fill] textarea")].find((other) => other.offsetParent && !other.disabled);
+      const area = [.../** @type {NodeListOf<HTMLTextAreaElement>} */ (document.querySelectorAll("[data-fill] textarea"))].find((other) => other.offsetParent && !other.disabled);
       if (!area || found.composer !== undefined) continue;
       area.focus();
       document.execCommand("insertText", false, "x");
@@ -795,8 +795,7 @@ async function useBeforeItExists() {
   for (const closes of [false, true]) {
     const when = closes ? "when the page is loaded again meanwhile" : `when anvil needs ${HELD_MS / 1000} s`;
     const page = await onPhone(PHONES[1]);
-    let release;
-    const held = new Promise((resolve) => (release = resolve));
+    const { promise: held, resolve: release } = /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers());
     let reached = 0;
     await page.route(`${SITE}/api/threads`, async (route) => {
       if (!isCreation(route.request())) return route.continue();
@@ -851,7 +850,7 @@ const home = { href: "/threads", inside: "main", texts: ["New thread"] };
 const click = (page, target) =>
   page.evaluate(async ({ href, inside, texts }) => {
     const frame = () => new Promise(requestAnimationFrame);
-    const link = () => [...document.querySelectorAll(`a[href="${href}"]`)].find((found) => found.offsetParent);
+    const link = () => [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`a[href="${href}"]`))].find((found) => found.offsetParent);
     const marked = (element, mark) => Object.keys(element).find((key) => key.startsWith(mark));
     // React marks an element while it prepares the page, and takes clicks once all of that is in place. Until the code of
     // the page is there, a click on a link is left to the browser, which loads the whole page and ends this script.
@@ -872,7 +871,7 @@ const click = (page, target) =>
       }
     };
     // A project shows its newest threads, and any thread that starts meanwhile pushes out an older one. A person then presses "more".
-    const more = () => [...document.querySelectorAll("nav[aria-label=Threads] button")].filter((found) => found.offsetParent && /^\d+ more$/.test(found.textContent.trim()));
+    const more = () => [.../** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("nav[aria-label=Threads] button"))].filter((found) => found.offsetParent && /^\d+ more$/.test(found.textContent.trim()));
     await until(() => {
       if (link()) return listens(link());
       more().filter(listens).forEach((button) => button.click());
@@ -880,12 +879,12 @@ const click = (page, target) =>
     });
     if (shown()) throw new Error(`${href} is already open`);
     const from = performance.now();
-    link().click();
+    /** @type {HTMLElement} */ (link()).click();
     await until(shown);
     await frame();
     const ms = performance.now() - from;
     // Tells a slow answer of anvil from a slow browser.
-    const waited = performance.getEntriesByType("resource").filter(({ name, responseEnd }) => name.includes("/api/threads") && responseEnd > from);
+    const waited = /** @type {PerformanceResourceTiming[]} */ (performance.getEntriesByType("resource")).filter(({ name, responseEnd }) => name.includes("/api/threads") && responseEnd > from);
     return {
       ms,
       requests: waited.map(({ name, startTime, duration, responseStatus, serverTiming }) => `${new URL(name).pathname} answered ${responseStatus} after ${Math.round(duration)} ms, asked ${Math.round(startTime - from)} ms from the click (${serverTiming.map((part) => `${part.name} ${Math.round(part.duration)}`).join(", ")})`),
@@ -1114,7 +1113,7 @@ try {
   const now = deployed();
   if (now !== version) console.log(`::notice::${now} replaced ${version} during the check, so the timings may mix both`);
 } catch (error) {
-  problems.push(error.message);
+  problems.push(/** @type {Error} */ (error).message);
 } finally {
   await browser.close();
   await cleanUp().catch((error) => problems.push(error.message));

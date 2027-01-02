@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Notice } from "@anvil/ui/notice";
 import { KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -36,7 +36,7 @@ export function PasskeyButton({ email }: { email?: string }) {
 
   return (
     <>
-      <Button variant="primary" onClick={signIn} disabled={step !== "ready" || email === ""}>
+      <Button onClick={signIn} disabled={step !== "ready" || email === ""}>
         <KeyRound aria-hidden />
         {step === "pending" ? "Waiting for your passkey" : step === "opening" ? "Opening anvil" : "Sign in with passkey"}
       </Button>

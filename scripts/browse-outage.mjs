@@ -64,6 +64,7 @@ const costs = { on_hours: 0, time_usd: 0, address_usd: 0, disk_usd: 0 };
 // The rows for the first of these that is in the words of a question, and none for any other.
 const value = (answer) => [{ answer }];
 const month = { machines: [], page: 0, total: { ...costs, machines: 0 }, askers: [], uses: [], claude: [], models: [], files: { bytes: 0, usd: 0 }, notices: [], since: null, environments: { builds: 0, hours: 0 }, servers: { starts: 0, hours: 0, cpu_hours: 0, builds: 0, build_hours: 0 } };
+/** @type {[RegExp, object[]][]} */
 const rowsOf = [
   [/claim_sign_in_attempt/, value(true)],
   [/select is_test, github_login, email from people/, [{ is_test: true, github_login: null, email: "somebody@anvil.test" }]],
@@ -92,7 +93,7 @@ const newPerson = () => randomUUID().replace(/-[0-9a-f]{4}-(?=[0-9a-f]{12}$)/, "
 const answers = {
   ListUserPoolClients: () => ({ UserPoolClients: ["code", "passkey", "server"].map((name) => ({ ClientName: name, ClientId: name === "code" ? CLIENT : name })) }),
   DescribeUserPoolClient: () => ({ UserPoolClient: { ClientSecret: "stand-in-secret" } }),
-  AdminGetUser: ({ Username }) => ({ Username: PERSON.exec(Username)[0], UserAttributes: [{ Name: "email", Value: `${PERSON.exec(Username)[0]}@anvil.test` }] }),
+  AdminGetUser: ({ Username }) => ({ Username: /** @type {RegExpExecArray} */ (PERSON.exec(Username))[0], UserAttributes: [{ Name: "email", Value: `${/** @type {RegExpExecArray} */ (PERSON.exec(Username))[0]}@anvil.test` }] }),
   InitiateAuth: ({ AuthFlow }) => AuthFlow === "USER_AUTH" && { ChallengeName: "EMAIL_OTP", Session: "stand-in" },
   RespondToAuthChallenge: ({ ChallengeResponses }) => ({ AuthenticationResult: session(ChallengeResponses.USERNAME) }),
   ListWebAuthnCredentials: () => ({ Credentials: [] }),
@@ -100,7 +101,7 @@ const answers = {
 const signIn = createServer(async (request, response) => {
   const body = await readText(request);
   // Other services of AWS are asked here too, such as the metric of a failure, and get no answer that counts.
-  const [service, question] = (request.headers["x-amz-target"] ?? "").split(".");
+  const [service, question] = (/** @type {string | undefined} */ (request.headers["x-amz-target"]) ?? "").split(".");
   const answer = service === "AWSCognitoIdentityProviderService" && answers[question](JSON.parse(body));
   // A session that ended cannot be renewed here.
   response.writeHead(answer ? 200 : 400, { "Content-Type": "application/x-amz-json-1.1" }).end(JSON.stringify(answer || { __type: "NotAuthorizedException", message: "Refresh Token has been revoked" }));
@@ -273,6 +274,13 @@ async function comesBack(title, page, person, shows) {
   check(`${title}: Try again shows the page once the database answers`, (await isSeen(page.locator(shows))) && (await errorPage(page).count()) === 0);
 }
 
+/**
+ * @param {{ person: string, context: any }} somebody
+ * @param {string} title
+ * @param {{ at: string, shows: string, alone?: boolean }} place
+ * @param {string} how
+ * @param {RegExp} [of]
+ */
 async function opens({ person, context }, title, { at, shows, alone }, how, of) {
   const page = await context.newPage();
   const crashes = [];

@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { PageHeader } from "@anvil/ui/page-header";
 import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
@@ -17,9 +17,7 @@ export const metadata: Metadata = { title: "Mockups - anvil" };
 const now = () => Date.now();
 
 const Choice = ({ href, on, children }: { href: string; on: boolean; children: ReactNode }) => (
-  <Button asChild variant={on ? "primary" : "soft"}>
-    <Link href={href} scroll={false} prefetch={false} aria-current={on ? "true" : undefined}>{children}</Link>
-  </Button>
+  <Button variant={on ? "default" : "secondary"} render={<Link href={href} scroll={false} prefetch={false} aria-current={on ? "true" : undefined} />}>{children}</Button>
 );
 
 const Choices = ({ label, children }: { label: string; children: ReactNode }) => (

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@anvil/ui/card";
 import { ItemList } from "@anvil/ui/item-list";
 import { Notice } from "@anvil/ui/notice";
@@ -36,7 +36,7 @@ export function PlanFlow({ threadId, version, runs, words }: Props) {
           <form action={action}>
             <input type="hidden" name="thread_id" value={threadId} />
             <input type="hidden" name="plan_version" value={version} />
-            <Button type="submit" disabled={pending}>
+            <Button variant="secondary" type="submit" disabled={pending}>
               <Workflow aria-hidden />
               {pending ? "Starting" : runs.length ? "Run it again" : "Run as a flow"}
             </Button>

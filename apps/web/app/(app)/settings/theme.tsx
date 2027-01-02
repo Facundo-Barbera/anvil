@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Check } from "lucide-react";
 import { useState } from "react";
 
@@ -22,7 +22,7 @@ export function Theme({ saved }: { saved: string }) {
         <Button
           key={id}
           aria-pressed={id === current}
-          variant={id === current ? "soft" : "ghost"}
+          variant={id === current ? "secondary" : "ghost"}
           onClick={() => {
             apply(id);
             setCurrent(id);

@@ -26,6 +26,13 @@
         "^lint"
       ]
     },
+    // Without inputs of their own, these two read the whole repository.
+    "//#knip": {},
+    "//#size": {
+      "dependsOn": [
+        "web#build"
+      ]
+    },
     "dev": {
       "dependsOn": [
         "^build"

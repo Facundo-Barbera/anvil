@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "ui-sdk-nova",
+  "rsc": true,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles.css",
+    "baseColor": "neutral",
+    "cssVariables": true
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@anvil/ui/components",
+    "ui": "@anvil/ui/components/ui",
+    "lib": "@anvil/ui/lib",
+    "utils": "@anvil/ui/lib/utils",
+    "hooks": "@anvil/ui/hooks"
+  }
+}

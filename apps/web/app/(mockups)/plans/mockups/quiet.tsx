@@ -13,7 +13,7 @@ function QuietRow({ item, deck, note }: { item: Item; deck: Deck; note?: string 
   const { icon: Icon, name } = kinds[item.kind];
   return (
     <li>
-      <button type="button" aria-current={deck.chosen === item ? "true" : undefined} onClick={() => deck.choose(item)} className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-tint hover:text-foreground aria-[current]:bg-tint-strong aria-[current]:text-foreground touch:min-h-11">
+      <button type="button" aria-current={deck.chosen === item ? "true" : undefined} onClick={() => deck.choose(item)} className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground aria-[current]:bg-accent aria-[current]:text-foreground touch:min-h-11">
         <Icon role="img" aria-label={name} className="size-3 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{item.title}</span>
         <span className="max-w-32 truncate">{note ?? item.word}</span>

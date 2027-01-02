@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { SideScroll } from "@anvil/ui/side-scroll";
 import { ArrowRight, CircleSlash, Maximize, RotateCw, Undo2, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -143,7 +143,7 @@ export function OtherRounds({ reading, chosen, onChoose }: LookProps & { reading
         {stages.map((stage) => {
           const { icon: Icon, word } = stepLook(stage.lead);
           return (
-            <Button key={stage.id} variant={stage === chosen ? "primary" : "soft"} aria-pressed={stage === chosen} onClick={() => onChoose(stage)}>
+            <Button key={stage.id} variant={stage === chosen ? "default" : "secondary"} aria-pressed={stage === chosen} onClick={() => onChoose(stage)}>
               <Icon aria-hidden />
               Round {stage.round}: {word}
             </Button>
@@ -177,7 +177,7 @@ export function Graph({ reading, chosen, onChoose }: LookProps) {
             {back ? `Round ${back.round} went back. Its two ends are marked.` : "The number before each state is its round. A stack is a stage that ran in several rounds."}
           </p>
           {back && (
-            <Button onClick={() => setLooked(undefined)}>
+            <Button variant="secondary" onClick={() => setLooked(undefined)}>
               <Maximize aria-hidden />
               Show all
             </Button>
@@ -201,7 +201,7 @@ export function Graph({ reading, chosen, onChoose }: LookProps) {
       <section className="grid gap-2">
         <h2>{returns.length ? `Went back ${returns.length} ${returns.length === 1 ? "time" : "times"}` : "Nothing went back"}</h2>
         {returns.length > 0 && (
-          <ol className="grid gap-px overflow-clip rounded-lg bg-hairline shadow-raised">
+          <ol className="grid gap-px overflow-clip rounded-lg bg-border shadow-raised">
             {returns.map((item) => (
               <li key={item.round} className="grid">
                 <button

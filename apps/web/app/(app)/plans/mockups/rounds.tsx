@@ -30,7 +30,7 @@ export function Rounds({ reading, chosen, onChoose }: LookProps) {
             {rounds.map(({ round, ...time }, index) => {
               const { icon: Icon, words, why } = outcomeOf(reading, index);
               return (
-                <th key={round} scope="col" className={names("min-w-36 border-b p-3 text-left", index > 0 && "border-l", index === rounds.length - 1 && "bg-tint")}>
+                <th key={round} scope="col" className={names("min-w-36 border-b p-3 text-left", index > 0 && "border-l", index === rounds.length - 1 && "bg-muted")}>
                   <span className="flex justify-between gap-2 font-strong">
                     Round {round}
                     <span className="font-normal text-muted-foreground tabular-nums">{tookOf(time, now)}</span>
@@ -63,7 +63,7 @@ export function Rounds({ reading, chosen, onChoose }: LookProps) {
               {rounds.map(({ round }, index) => {
                 const own = stages.filter((stage) => stage.base === base && stage.round === round);
                 return (
-                  <td key={round} className={names("relative border-b p-1.5", index > 0 && "border-l", index === rounds.length - 1 && "bg-tint")}>
+                  <td key={round} className={names("relative border-b p-1.5", index > 0 && "border-l", index === rounds.length - 1 && "bg-muted")}>
                     {own.map((stage) => (
                       <button key={stage.id} type="button" aria-pressed={stage === chosen} onClick={() => onChoose(stage)} className={names("flex min-h-9 w-full flex-wrap items-center justify-between gap-x-2 px-2 py-1 touch:min-h-11", boxOf(stage, stage === chosen))}>
                         <Mark stage={stage} />

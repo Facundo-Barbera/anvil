@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { Button } from "@anvil/ui/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { ExternalLink, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -42,10 +42,8 @@ export function MockupViewer({ mockup, shown, versions, proposals, view: first }
         <nav aria-label="Proposal" className="flex flex-wrap items-center gap-1">
           <span className="pr-2 text-sm text-muted-foreground">Proposals</span>
           {proposals.map(({ id, title }) => (
-            <Button key={id} asChild variant={id === mockup.id ? "soft" : "ghost"} className="min-w-0 shrink">
-              <AppLink href={addressOf(id, view)} aria-current={id === mockup.id ? "page" : undefined}>
-                <span className="truncate">{title}</span>
-              </AppLink>
+            <Button key={id} variant={id === mockup.id ? "secondary" : "ghost"} className="min-w-0 shrink" render={<AppLink href={addressOf(id, view)} aria-current={id === mockup.id ? "page" : undefined} />}>
+              <span className="truncate">{title}</span>
             </Button>
           ))}
         </nav>
@@ -53,16 +51,14 @@ export function MockupViewer({ mockup, shown, versions, proposals, view: first }
       {versions.length > 1 && (
         <nav aria-label="Version" className="flex flex-wrap gap-1">
           {versions.map((version) => (
-            <Button key={version} asChild variant={version === shown.version ? "soft" : "ghost"}>
-              <AppLink href={addressOf(mockup.id, view, versionOf(version))} aria-current={version === shown.version ? "page" : undefined}>
-                Version {version}
-              </AppLink>
+            <Button key={version} variant={version === shown.version ? "secondary" : "ghost"} render={<AppLink href={addressOf(mockup.id, view, versionOf(version))} aria-current={version === shown.version ? "page" : undefined} />}>
+              Version {version}
             </Button>
           ))}
         </nav>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <ToggleGroup type="single" aria-label="Size of the screen" value={view} onValueChange={(next) => next && show(next as View)}>
+        <ToggleGroup aria-label="Size of the screen" deselectable={false} value={[view]} onValueChange={([next]) => show(next as View)}>
           {Object.entries(views).map(([name, { label, icon: Icon, width }]) => (
             <ToggleGroupItem key={name} value={name}>
               <Icon aria-hidden />
@@ -70,11 +66,9 @@ export function MockupViewer({ mockup, shown, versions, proposals, view: first }
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <Button asChild variant="ghost">
-          <a href={shown.src} target="_blank" rel="noreferrer">
-            <ExternalLink aria-hidden />
-            Open alone
-          </a>
+        <Button variant="ghost" render={<a href={shown.src} target="_blank" rel="noreferrer" />}>
+          <ExternalLink aria-hidden />
+          Open alone
         </Button>
         <ActionDialog
           trigger="Delete"

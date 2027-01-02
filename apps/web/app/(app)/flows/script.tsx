@@ -1,13 +1,14 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Card, CardTitle } from "@anvil/ui/card";
 import { Choice } from "@anvil/ui/choice";
 import { CodeEditor } from "@anvil/ui/code-editor";
 import { CodeView } from "@anvil/ui/code-view";
-import { Field, Input } from "@anvil/ui/field";
+import { Input } from "@anvil/ui/components/ui/input";
+import { Field } from "@anvil/ui/field";
 import { Notice } from "@anvil/ui/notice";
-import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@anvil/ui/components/ui/toggle-group";
 import { UndoBar } from "@anvil/ui/undo";
 import { Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -168,7 +169,7 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
                       label: each === version ? `${each}, latest` : String(each),
                       note: <>{by}, <When at={createdAt} /></>,
                     }))}
-                    className="bg-tint text-foreground"
+                    className="bg-muted text-foreground"
                   />
                   <span className="text-muted-foreground">
                     Saved by {shown.by}, <When at={shown.createdAt} />
@@ -179,7 +180,7 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
                     <CodeView {...stored} language="js" />
                     {error && <Notice kind="error" title="It was not deleted"><p>{error}</p></Notice>}
                     <div className="flex flex-wrap gap-2">
-                      <Button disabled={busy} onClick={() => edit(stored, source)}>
+                      <Button variant="secondary" disabled={busy} onClick={() => edit(stored, source)}>
                         <Pencil aria-hidden />
                         Edit
                       </Button>
@@ -192,7 +193,7 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
                 ) : (
                   <Earlier key={shown.version} id={recipe.id} version={shown.version}>
                     {(earlier) => (
-                      <Button className="justify-self-start" onClick={() => edit(stored, earlier)}>
+                      <Button variant="secondary" className="justify-self-start" onClick={() => edit(stored, earlier)}>
                         <Pencil aria-hidden />
                         Edit from version {shown.version}
                       </Button>
@@ -229,7 +230,7 @@ export function ScriptOf({ recipe, onDeleted }: { recipe: Offered; onDeleted: (d
                 {projectId ? "Only this project uses it." : "Every project uses it."} Runs that already started keep their version.
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" disabled={busy || !draft}>
+                <Button type="submit" disabled={busy || !draft}>
                   <Save aria-hidden />
                   {busy ? "Saving" : `Save as version ${version + 1}`}
                 </Button>
@@ -313,7 +314,7 @@ export function NewFlow({ project, recipes, onClose, onCreated }: NewFlowProps) 
         </Field>
         <div className="grid gap-1.5 text-sm font-medium">
           <span>Who can use it</span>
-          <ToggleGroup type="single" aria-label="Who can use it" disabled={busy} value={general ? "every" : "one"} onValueChange={(next) => next && change({ general: next === "every" })}>
+          <ToggleGroup aria-label="Who can use it" disabled={busy} deselectable={false} value={[general ? "every" : "one"]} onValueChange={([next]) => change({ general: next === "every" })}>
             <ToggleGroupItem value="one">{project.name}</ToggleGroupItem>
             <ToggleGroupItem value="every">Every project</ToggleGroupItem>
           </ToggleGroup>
@@ -327,7 +328,7 @@ export function NewFlow({ project, recipes, onClose, onCreated }: NewFlowProps) 
           error && <NotSaved>{error}</NotSaved>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" variant="primary" disabled={busy || taken}>
+          <Button type="submit" disabled={busy || taken}>
             <Plus aria-hidden />
             {busy ? "Creating" : "Create flow"}
           </Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { Disclosure } from "@anvil/ui/disclosure";
 import { Markdown } from "@anvil/ui/markdown";
 import { Archive, ArrowLeft, ArrowUpRight, Check, CircleDashed, Undo2, X } from "lucide-react";
@@ -16,7 +16,7 @@ import { kinds, plain, STAGES, State } from "./pieces";
 function ThreadPart({ item, said, loading }: { item: Item; said: string | null; loading: boolean }) {
   return (
     <div className="grid gap-4">
-      <div className="ml-auto max-w-[56ch] rounded-lg rounded-br-none bg-tint-strong p-3 wrap-anywhere">
+      <div className="ml-auto max-w-[56ch] rounded-lg rounded-br-none bg-accent p-3 wrap-anywhere">
         <p className="text-xs text-muted-foreground">{item.by === "you" ? "You asked" : `${item.by} asked`}</p>
         <p className="line-clamp-8 whitespace-pre-wrap">{item.thread!.opening}</p>
       </div>
@@ -73,7 +73,7 @@ function StageRow({ stage, reading }: { stage: Stage; reading: Reading }) {
   const why = reasonOf(stage);
   const took = tookOf(stage, reading.now);
   return (
-    <li className={names("grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 rounded-md px-2 py-1.5 text-sm", loud && "bg-tint-strong", lead.state === "yours" && "outline-2 -outline-offset-2 outline-foreground", ahead && "text-muted-foreground")}>
+    <li className={names("grid grid-cols-[1.25rem_minmax(0,1fr)_auto] gap-x-2 rounded-md px-2 py-1.5 text-sm", loud && "bg-accent", lead.state === "yours" && "outline-2 -outline-offset-2 outline-foreground", ahead && "text-muted-foreground")}>
       <Icon aria-hidden className={names("size-4", busy && "motion-safe:animate-spin")} />
       <span className="grid gap-0.5 wrap-anywhere">
         <span className={names(!ahead && "font-medium")}>{plain(label)}</span>
@@ -155,11 +155,9 @@ export function Detail({ deck, item, back, besideList, focus = true, only, roomy
         {item.note && item.tone !== "done" && <p className="line-clamp-4 max-w-[72ch] whitespace-pre-wrap wrap-anywhere">{item.note}</p>}
         <div className="flex flex-wrap gap-2 empty:hidden">
           {item.open && (
-            <Button asChild variant={item.tone === "you" ? "primary" : "soft"}>
-              <Link href={item.open.href} prefetch={false}>{item.open.label}<ArrowUpRight aria-hidden /></Link>
-            </Button>
+            <Button variant={item.tone === "you" ? "default" : "secondary"} render={<Link href={item.open.href} prefetch={false} />}>{item.open.label}<ArrowUpRight aria-hidden /></Button>
           )}
-          {putAway && <Button onClick={() => deck.settle(item)}><Archive aria-hidden />Put it out of the way</Button>}
+          {putAway && <Button variant="secondary" onClick={() => deck.settle(item)}><Archive aria-hidden />Put it out of the way</Button>}
         </div>
       </header>
       <nav aria-label="How it grew" className="grid grid-cols-3">
@@ -177,7 +175,7 @@ export function Detail({ deck, item, back, besideList, focus = true, only, roomy
                 "relative grid content-start justify-items-start gap-1 border-t-2 pt-2 pr-3 pb-2 text-left text-sm disabled:cursor-default",
                 there ? "border-foreground" : "border-dashed border-(--line) text-muted-foreground",
                 index > 0 && "pl-2",
-                shown === stage && "bg-tint-strong",
+                shown === stage && "bg-accent",
               )}
             >
               <span className={names("inline-flex items-center gap-1.5", shown === stage && "font-strong underline underline-offset-4")}><Icon aria-hidden className="size-4" />{name}</span>

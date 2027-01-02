@@ -1,4 +1,4 @@
-import { Button } from "@anvil/ui/button";
+import { Button } from "@anvil/ui/components/ui/button";
 import { ArrowRight, BookOpen } from "lucide-react";
 import Link from "next/link";
 import { GALLERY, proposals, readings, research } from "./gallery";
@@ -24,8 +24,8 @@ export function Hub() {
                 <p className="text-sm">{words}</p>
                 <p className="text-sm text-muted-foreground">{why}</p>
                 <p className="mt-auto flex flex-wrap gap-2 pt-1">
-                  <Button asChild variant={best ? "primary" : "soft"}><Link href={`${GALLERY}/${slug}`} prefetch={false}>Open it<ArrowRight aria-hidden /></Link></Button>
-                  <Button asChild variant="ghost"><Link href={`${GALLERY}/${slug}?data=recorded`} prefetch={false}>With every state</Link></Button>
+                  <Button variant={best ? "default" : "secondary"} render={<Link href={`${GALLERY}/${slug}`} prefetch={false} />}>Open it<ArrowRight aria-hidden /></Button>
+                  <Button variant="ghost" render={<Link href={`${GALLERY}/${slug}?data=recorded`} prefetch={false} />}>With every state</Button>
                 </p>
               </li>
             );
@@ -40,7 +40,7 @@ export function Hub() {
       <nav aria-label="Ways to read a flow" className="grid gap-3">
         <h2>Ways to read one long flow</h2>
         <ul className="flex flex-wrap gap-2">
-          {readings.map(({ slug, name, words }) => <li key={slug}><Button asChild><Link href={`${GALLERY}/${slug}`} prefetch={false} title={words}>{name}</Link></Button></li>)}
+          {readings.map(({ slug, name, words }) => <li key={slug}><Button variant="secondary" render={<Link href={`${GALLERY}/${slug}`} prefetch={false} title={words} />}>{name}</Button></li>)}
         </ul>
       </nav>
     </>
