@@ -27,7 +27,7 @@ const outside = (href: string, icon: ReactNode, words: string) => (
   </a>
 );
 
-const verdicts: Record<string, string> = { success: "passed", neutral: "passed", skipped: "skipped", cancelled: "canceled", timed_out: "took too long" };
+const verdicts: Record<string, string> = { success: "passed", neutral: "passed", skipped: "skipped", cancelled: "canceled", timed_out: "took too long", none: "never ran" };
 
 function Checks({ checks }: { checks: Step["checks"] }) {
   const bad = checks.filter(isBad);

@@ -7,7 +7,7 @@ import type { Action, Answer, GateResult, MachineCode, OnFail, Outputs, Permissi
 import type { GitHub } from "./tools.js";
 
 // pullRequest is not for scripts.
-type Tools = { github: Omit<GitHub, "pullRequest">; now: number; random: number };
+type Tools = { github: Omit<GitHub, "pullRequest" | "ciWorkflow">; now: number; random: number };
 type StepCode = ((tools: Tools) => Promise<{ outputs: Outputs }> | { outputs: Outputs }) | MachineCode;
 type Verbs = {
   thread(name: string, options: ThreadOptions): Promise<Result>;
@@ -292,7 +292,8 @@ async function automate(name: string, job: Job, given: Given, { step, wait, tool
     case "anvil/wait-ci": {
       const [workflow, branch] = [said("workflow"), said("branch")];
       const sha = branch ? said("sha") : commitFrom("sha");
-      return waited("ci", workflow ? "github.workflow_run" : "github.checks", { workflow, sha, branch: sha ? undefined : branch }, `CI of ${sha ?? branch}`);
+      const { outputs } = await wait("ci", { event: "github.checks", match: { ...(workflow && { workflow }), ...(sha ? { sha } : { branch: branch! }) } });
+      return ended(aboutWork(outputs), `CI of ${sha ?? branch}`);
     }
     case "anvil/wait-release": {
       const [workflow, sha] = [said("workflow") ?? "Release", commitFrom("sha")];
@@ -322,6 +323,12 @@ async function automate(name: string, job: Job, given: Given, { step, wait, tool
     case "anvil/mcp":
       return ended((await tool("mcp", options)).outputs, `The tool ${String(options.tool)}`);
   }
+}
+
+// CI that was canceled or never ran says nothing about the work, so there is nothing to send back and the run fails with why.
+function aboutWork(outputs: Outputs) {
+  if (["cancelled", "none"].includes(String(outputs.conclusion))) throw new Error(String(outputs.summary));
+  return outputs;
 }
 
 // Makes what a check needs before it starts. What fails here says nothing about the work, so it is the answer of the check.
@@ -710,9 +717,9 @@ export async function checkCommit({ step, wait }: Pick<Verbs, "step" | "wait">, 
   }));
   const ci = await wait("ci", { event: "github.checks", match: { sha: commit } });
   await discard({ step }, { name: "unstage-commit", branches: [String(staged.branch)] });
-  const { conclusion, feedback, summary, findings } = ci.outputs;
+  const { passed, feedback, summary, findings } = aboutWork(ci.outputs);
   // The findings are for a gate, which knows by them whether a round got any further.
-  if (conclusion !== "success") throw Object.assign(new Error(`CI did not pass for ${commit}:\n${written(feedback) ?? summary}`), { findings });
+  if (!passed) throw Object.assign(new Error(`CI did not pass for ${commit}:\n${written(feedback) ?? summary}`), { findings });
 }
 
 // Deletes branches that only carried work from one step to the next. Their pull requests close with them.
@@ -804,7 +811,7 @@ export async function mergeQueue({ step, wait }: Pick<Verbs, "step" | "wait">, {
     }
 
     const ci = await wait(`ci-${round}`, { event: "github.checks", match: { sha: commit } });
-    const passed = ci.outputs.conclusion === "success";
+    const passed = aboutWork(ci.outputs).passed === true;
     const reject = !passed && group.length === 1;
     const settled = await step(`settle-${round}`, async ({ github }) => {
       const moved = passed ? (await github.change({ kind: "forward-branch", branch: staged.target, commit })).refused : null;

@@ -49,7 +49,7 @@ An approved plan can run as a flow, whoever wrote it, from its page in Plans or 
 - **Before the steps:** the job `ready` tries on Sonnet what the review and the last check will need: session, test data, access and commands. It makes what is missing if it can, and what it found goes to both checks. If all is there, the steps start without asking anybody. Otherwise the wait `missing-<n>` names what each check lacks, before any step works, and asks whoever started the run: `try-again`, `start-anyway` (the checks are told what is missing) or `abort`. What a step of the plan itself makes does not count as missing.
 - **Together:** `integrate` merges the commits on top of the newest default branch, on a branch `anvil-work/<commit>-parts` that all rounds share. Code does it. Only commits that conflict get a thread, which puts them on top of the rest.
 - **Before it lands:** one thread reviews all of it, and the checks run at the same time. They are the commands that [check a moved branch](#when-the-branch-moved), on a machine without an agent, or CI for a pull request. A project that names no such commands only has the review here.
-- **Landing:** it is pushed to the default branch if the project allows it, and then CI and the release are waited for. The wait for CI leaves out the release and the workflows that start after it, such as `Images` here. One of those is waited for next to the release, and only if the work changed a file with the name of the workflow in its path, such as `infra/stacks/images.ts`. For another reason to wait, edit that in the recipe. Otherwise a pull request is opened, and another round adds to the same one. If the branch moved meanwhile, the landing [brings both together](#when-the-branch-moved), without another round.
+- **Landing:** it is pushed to the default branch if the project allows it, and then CI and the release are waited for. [CI](#ci) is the run for exactly the commit that landed, and if its path filters skip that commit, a release that only starts after CI is not waited for. A workflow that follows the release, such as `Images` here, is waited for next to it, and only if the work changed a file with the name of the workflow in its path, such as `infra/stacks/images.ts`. For another reason to wait, edit that in the recipe. Otherwise a pull request is opened, and another round adds to the same one. If the branch moved meanwhile, the landing [brings both together](#when-the-branch-moved), without another round.
 - **What comes back:** the review, the checks, CI and the last check are gates that go back to the job `parts`. It gives each finding to the thread that made that step, and those threads fix theirs at the same time, on top of everything that is together. The owner is the step that the finding names in `part`, else the one that changed the file it is about, else the last one. A thread can decline a finding with a reason, which the reviewer reads.
 - **Another round:** the reviewer and the last check go on in their own threads, and look only at what is open and what changed.
 - The threads that check answer with the same outputs:
@@ -145,21 +145,36 @@ Bots write the scripts, so a script never reaches the keys of the server. Each p
 
 | Event | `match` | When it has happened |
 | --- | --- | --- |
-| `github.checks` | `sha` or `branch`, `without`, and `pull` and `known` | Every check of the commit ended, and at least one passed or failed. Runs that somebody started by hand (`workflow_dispatch`) or that a clock started (`schedule`) do not count: to wait for one, name it with `github.workflow_run`. If none of `sha` says anything and the default branch contains it, those of the newest commit there count. With `sha` and `branch`, it is about the commit on that branch. With only `sha`, it is about the default branch as soon as that has the commit. `without` has the names of workflows whose checks do not count, one on each line. With `pull`, the number of a pull request at `sha`, it happens once GitHub no longer holds that one back, or every check there is ended and one failed, which can also be a status of the commit. With `known: "true"` too, once GitHub knows that it is at `sha` |
+| `github.checks` | `sha` or `branch`, `workflow`, and `pull` and `known` | The run of [CI](#ci) for that commit ended, or GitHub shows that it never gets one. The run of a newer commit never counts. `workflow` is the name or the file of another workflow than the one that the project names. With only `sha`, it is about the default branch as soon as that has the commit. With `pull`, the number of a pull request at `sha`, it is about what GitHub requires to merge it instead: it happens once GitHub no longer holds that one back, or every check there is ended and one failed, which can also be a status of the commit. With `known: "true"` too, once GitHub knows that it is at `sha` |
 | `github.workflow_run` | `workflow` (its name or file), and `sha` or `branch` | The newest run of that workflow ended. One that was skipped says nothing. If `sha` got none of its own, the run of a newer commit of the default branch (or of `branch`) that contains it counts, as for a commit that landed in a merge. With `contained: "true"` that commit can be on any branch, a newer run that passed wins over one that failed, and a run that [left the work to a newer commit](#a-release-that-deployed-nothing) does not count. A run for a pull request never counts for the default branch: not for another commit, not with `branch`, and not once that branch has the commit. It only counts for a wait with just `sha`, while the commit has not landed |
 | `github.deployment` | `sha` or `environment` | The newest deployment of each environment ended |
 
 - With `branch` and no `sha` it is about the newest commit of the branch when anvil looks.
-- A commit that lands as it is keeps the runs and checks of its pull request. So anvil asks GitHub at every look if the default branch has the commit of a wait with only `sha`, and then waits for what runs there. A wait in the job that landed it, or in one that needs that job, also gets the branch in its `match`, which covers the other branches too. Checks of other apps do not say which of the two they are about, so they count, but not before GitHub started the workflows of the push.
+- A commit that lands as it is keeps the runs and checks of its pull request. So anvil asks GitHub at every look if the default branch has the commit of a wait with only `sha`, and then waits for what runs there. A wait in the job that landed it, or in one that needs that job, also gets the branch in its `match`, which covers the other branches too.
 - Each one returns `passed`, `conclusion`, `summary`, `feedback`, `findings`, `checks` and `commit`. If something failed, `feedback` has for each check its address, the steps that failed, what it reported, its annotations, and the end of the log of the step that failed. `findings` has the same as a list, for a review gate. Each failed one in `checks` also has its own `feedback` and `findings`, to leave some out.
 - A wait that cannot end as GitHub is now shows as **Stuck** on its step, with why: a commit, branch or workflow that does not exist, a workflow that is turned off or that nothing starts for this commit, a commit whose message has `[skip ci]` or another of the [words that GitHub skips](https://docs.github.com/actions/managing-workflow-runs/skipping-workflow-runs), or a release that was skipped because CI failed. No time limit decides this. Every look reads it again, and the wait still ends by itself when what it is about comes. Where GitHub does not show enough to be sure, such as another app that can still report a check, or an environment that does not exist yet and that its first deployment makes, it stays Waiting for GitHub. The code is in `packages/recipes/src/actions.ts`.
-- On the default branch, name the workflow: `github.workflow_run`, or `anvil/wait-ci` with `workflow: "CI"`. `github.checks` waits for every check of the commit but those of runs started by hand or by a clock, and workflows that start after a release, such as `Images` here, put theirs on the same commit. Wait for `Images` only in a recipe whose change is about the images. To keep every other check, leave those workflows out with `without`, as the flow of a plan does.
+- `github.checks` and `github.workflow_run` also return `run`: its `id`, `url`, `created_at`, `started_at` and `ended_at`, or null if there was none.
 - <a id="a-release-that-deployed-nothing"></a>A release that starts after CI can pass and deploy nothing, because `main` moved and the release of the newer commit does the work. So `anvil/wait-release` and `anvil/deploy` only take one that skipped a job if there was nothing to do: CI of its own commit had passed before it started, and nothing was pushed while it ran. This is `leftToNewer` in `packages/recipes/src/actions.ts`.
 - Wait for CI before you wait for the release, because a release does not start when CI failed.
 - A release that a workflow starts belongs to the newest commit of the default branch at that moment, whichever commit made it start. This is how GitHub names it.
 - The GitHub App needs Checks (read) and Actions (read). To see in a private repository that a required status of a commit failed, `github.checks` with `pull` also needs Commit statuses (read), which anvil does not ask for: there it waits until GitHub no longer holds the pull request back. `github.deployment` in a private repository also needs Deployments (read), which anvil does not ask for: there, wait for the workflow that deploys.
 
-anvil looks when GitHub says that something happened, once more at the next minute, and otherwise every 10 minutes. Where GitHub says nothing it looks once a minute: a wait for `github.checks` needs a Check suite of the last day, `github.workflow_run` a Workflow run and `github.deployment` a Deployment status (`github_webhooks` and `private.event_waits` in the database). A wait with `pull` is looked at every minute in any case, because a review has no webhook here. To have anvil told, add a webhook to the repository or to the GitHub App:
+### CI
+
+CI is one workflow of GitHub Actions: the one named `CI`, or the one that `ci` in [.anvil/workflow.yml](workflow.md) names on the default branch. `github.checks` and `anvil/wait-ci` read its run for exactly the commit they are about. Checks of other workflows and of other apps do not count, nor do runs that somebody or a clock started.
+
+| `conclusion` | `passed` | When |
+| --- | --- | --- |
+| `success`, `failure` | `true`, `false` | The run ended |
+| `skipped` | `true` | The path filters of the workflow leave out everything that the push or the pull request changes, or the run skipped all its jobs. The flow of a plan then does not wait for a release that only starts after CI |
+| `none` | `false` | No run will ever come: the workflow does not exist or is turned off, the message of the commit has `[skip ci]`, or nothing starts it for a commit that landed, such as one that came in a push with newer commits |
+| `cancelled` | `false` | The run was canceled |
+
+- `none` and `cancelled` say nothing about the work. So `anvil/wait-ci`, `checkCommit`, `mergeQueue` and the flow of a plan fail the run with why, also with `on_fail`. To go on after a canceled run, run it again on GitHub, and then [relaunch](#relaunching-a-step) the step of the wait by its name, such as `ci/ci`, or `ci/checks` in the flow of a plan.
+- No time limit decides this. anvil reads the file of the workflow at the commit, the pushes of the branch and what the push changed. While GitHub does not show enough, the wait goes on. A commit that did not land and that nothing starts CI for shows as Stuck, because a pull request can still start it.
+- The code is `whyNoCi` in `packages/recipes/src/actions.ts`.
+
+anvil looks when GitHub says that something happened, once more at the next minute, also after the wait started, and otherwise every 10 minutes. Where GitHub says nothing it looks once a minute: a wait for `github.checks` or `github.workflow_run` needs a Workflow run of the last day, and `github.deployment` a Deployment status (`github_webhooks` and `private.event_waits` in the database). A wait with `pull` is looked at every minute in any case, because a review has no webhook here. To have anvil told, add a webhook to the repository or to the GitHub App:
 
 1. The address is `https://anvil.bixku.dev/api/webhooks/github`, and the content type is `application/json`.
 2. The events are Check suites, Check runs, Workflow runs, Deployment statuses and Pushes.
@@ -197,9 +212,9 @@ jobs: {
     },
   },
   test: { needs: ["build"], run: ["git checkout ${{ needs.build.commit }}", "npm ci && npm test"], on_fail: { goto: "build" } },
-  ci: { needs: ["test"], uses: "anvil/wait-ci", with: { workflow: "CI" }, on_fail: { goto: "build" } },
+  ci: { needs: ["test"], uses: "anvil/wait-ci", on_fail: { goto: "build" } },
   land: { needs: ["ci"], uses: "anvil/land", permissions: { github: ["contents:write"] } },
-  main: { needs: ["land"], uses: "anvil/wait-ci", with: { workflow: "CI" } },
+  main: { needs: ["land"], uses: "anvil/wait-ci" },
   release: { needs: ["main"], uses: "anvil/wait-release" },
 }
 ```
@@ -207,7 +222,7 @@ jobs: {
 | `uses` | `with` | What it does | Its step |
 | --- | --- | --- | --- |
 | `anvil/command` | `run`, `runsOn`, `setup`, `artifacts` | Runs commands on a machine of their own, which has the repository at its default branch | `run` |
-| `anvil/wait-ci` | `sha`, `workflow`, `branch` | Waits for `github.checks`, or for one workflow | `ci` |
+| `anvil/wait-ci` | `sha`, `workflow`, `branch` | Waits for [CI](#ci) of that commit | `ci` |
 | `anvil/wait-release` | `sha`, `workflow` ("Release") | Waits for that workflow, also in a newer commit that contains this one | `release` |
 | `anvil/land` | `commit`, `branch` | Moves the branch to the commit. [If the branch moved](#when-the-branch-moved), it brings both together and checks that first | `land` |
 | `anvil/merge` | `commit`, `branch` | The same, always with a merge commit | `merge` |

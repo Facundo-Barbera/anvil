@@ -31,20 +31,25 @@ const artifactPath = z
     error: "artifacts must be paths inside the repository",
   });
 
-const declaration = z
-  .strictObject({
-    "runs-on": z.enum(["ec2-small", "ec2-large"]).default("ec2-small"),
-    setup: z.array(z.enum(["docker"])).default([]),
-    desktop: z.boolean().default(false),
-    steps: z
-      .array(step)
-      .refine((steps) => steps.some((item) => "agent" in item), { error: "steps need at least one agent step" })
-      .refine((steps) => !("approval" in (steps.at(-1) ?? {})), { error: "an approval cannot be the last step" })
-      .default([{ agent: "" }]),
-    artifacts: z.array(artifactPath).default([]),
-  })
-  .transform(({ "runs-on": runsOn, ...rest }): Workflow => ({ runsOn, ...rest }));
+const declaration = z.strictObject({
+  "runs-on": z.enum(["ec2-small", "ec2-large"]).default("ec2-small"),
+  setup: z.array(z.enum(["docker"])).default([]),
+  desktop: z.boolean().default(false),
+  steps: z
+    .array(step)
+    .refine((steps) => steps.some((item) => "agent" in item), { error: "steps need at least one agent step" })
+    .refine((steps) => !("approval" in (steps.at(-1) ?? {})), { error: "an approval cannot be the last step" })
+    .default([{ agent: "" }]),
+  artifacts: z.array(artifactPath).default([]),
+  // Not about a thread: the name or the file of the workflow that flows wait for as CI.
+  ci: text.min(1).default("CI"),
+});
 
-export const DEFAULT_WORKFLOW = declaration.parse({});
+const ofThread = declaration.transform(({ "runs-on": runsOn, setup, desktop, steps, artifacts }): Workflow => ({ runsOn, setup, desktop, steps, artifacts }));
 
-export const readWorkflow = (source: string): Workflow => readDeclaration(WORKFLOW_FILE, declaration, source);
+export const DEFAULT_WORKFLOW = ofThread.parse({});
+
+export const readWorkflow = (source: string): Workflow => readDeclaration(WORKFLOW_FILE, ofThread, source);
+
+// source is null in a project without the file.
+export const readCi = (source: Buffer | null) => readDeclaration(WORKFLOW_FILE, declaration, source?.toString("utf8") ?? "").ci;
