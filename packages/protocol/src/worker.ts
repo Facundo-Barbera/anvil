@@ -58,6 +58,12 @@ export type ThreadPart =
 
 export type Progress = { from: number; parts: ThreadPart[] };
 
+// A turn that did nothing new for this long, with the last things its agent did. times is how often it did one in a row.
+export type Stall = {
+  idleMs: number;
+  actions: { tool: string; input: string; startedAt: string; endedAt: string | null; times: number }[];
+};
+
 type Grant = {
   threadId: string;
   turnId: string;

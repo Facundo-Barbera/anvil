@@ -71,6 +71,7 @@ function viewOf(id: string, { recipe, projectName, asked }: Starting): RunView {
     createdAt: now,
     updatedAt: now,
     stuck: false,
+    stalledSince: null,
     now: [],
     failure: null,
     heldUp: null,

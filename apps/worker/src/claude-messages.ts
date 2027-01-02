@@ -10,24 +10,25 @@ const textOf = (content: unknown): string =>
       ? content.map((block) => (block?.type === "text" ? block.text : `[${block?.type}]`)).join("\n")
       : "";
 
-// What a message of the Agent SDK says that the agent did. The ones of its helpers say nothing.
+// What a message of the Agent SDK says that the agent did.
 export function eventsOf(message: SDKMessage): AgentEvent[] {
-  if (!("parent_tool_use_id" in message) || message.parent_tool_use_id) return [];
+  if (!("parent_tool_use_id" in message)) return [];
+  const helper = Boolean(message.parent_tool_use_id);
   if (message.type === "stream_event") {
     const { event } = message;
-    return event.type === "content_block_delta" && event.delta.type === "text_delta" ? [{ type: "writing", text: event.delta.text }] : [];
+    return !helper && event.type === "content_block_delta" && event.delta.type === "text_delta" ? [{ type: "writing", text: event.delta.text }] : [];
   }
   const events: AgentEvent[] = [];
   if (message.type === "assistant") {
     for (const block of message.message.content) {
-      if (block.type === "text" && block.text.trim()) events.push({ type: "wrote", text: block.text });
-      if (block.type === "tool_use") events.push({ type: "called", id: block.id, name: block.name, input: block.input as Record<string, unknown> });
+      if (block.type === "text" && block.text.trim()) events.push({ helper, type: "wrote", text: block.text });
+      if (block.type === "tool_use") events.push({ helper, type: "called", id: block.id, name: block.name, input: block.input as Record<string, unknown> });
     }
   }
   if (message.type === "user" && Array.isArray(message.message.content)) {
     for (const block of message.message.content) {
       if (block.type !== "tool_result") continue;
-      events.push({ type: "returned", id: block.tool_use_id, output: textOf(block.content), failed: block.is_error === true });
+      events.push({ helper, type: "returned", id: block.tool_use_id, output: textOf(block.content), failed: block.is_error === true });
     }
   }
   return events;

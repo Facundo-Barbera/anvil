@@ -1,10 +1,11 @@
 import "server-only";
 import { call, row, rows } from "../database/client";
 import { sql } from "../database/sql";
-import { recordsOf, type RecipeRun } from "../recipes/runs";
-import { threadUrl } from "../mcp/links";
+import { recordsOf, stepId, type RecipeRun } from "../recipes/runs";
+import { runUrl, threadUrl } from "../mcp/links";
 import { readPlan } from "../plans/store";
 import { whyNotAchieved } from "../threads/result";
+import type { Stall } from "@anvil/protocol";
 import type { DeliveryOutput } from "../threads/types";
 import { post, publicAddresses } from "./address";
 import { isAllowedUrl, listEndpoints } from "./endpoints";
@@ -71,8 +72,9 @@ async function describe({ thread_id, state_version, thread_state }: AboutThread)
   };
 }
 
+const STALLS = ["thread.stalled", "thread.recovered", "recipe.stalled", "recipe.recovered"];
 // What the bot has to act on. Everything else is also sent, as news.
-const WAKES = ["input.needed", "plan.ready", "recipe.failed", "thread.failed"];
+const WAKES = ["input.needed", "plan.ready", "recipe.failed", "thread.failed", ...STALLS];
 
 const heading = ({ type, id, occurred_at }: ClaimedEvent, wakes = false) => ({
   type,
@@ -81,7 +83,45 @@ const heading = ({ type, id, occurred_at }: ClaimedEvent, wakes = false) => ({
   occurred_at: new Date(occurred_at).toISOString().replace(/\.\d+Z$/, "Z"),
 });
 
-async function recipeBody(event: ClaimedEvent, runId: string) {
+type Stalled = {
+  detail: { since: string; actions?: Stall["actions"] };
+  flow: { id: string; name: string; job: string | null; step: string | null } | null;
+};
+
+const lastOf = ({ tool, input, endedAt, times }: Stall["actions"][number]) =>
+  `${endedAt ? "The last thing it did" : "It is still at"}: ${tool} ${input}${times > 1 ? `, ${times} times in a row` : ""}`;
+
+// What a notice about something that stands still says more than every other event.
+async function stallOf({ id, endpoint_id, type, occurred_at, thread_state }: ClaimedEvent) {
+  if (!STALLS.includes(type)) return null;
+  const { detail, flow } = (await row<Stalled>("Loading the stall of a webhook", sql`
+    select o.detail, (select json_build_object('id', r.id, 'name', r.recipe, 'job', c.job, 'step', c.name)
+      from threads t join recipe_runs r on r.id = t.recipe_run_id left join recipe_records c on c.run_id = r.id and c.thread_id = t.id
+      where t.id = o.thread_id order by c.thread_version desc nulls last limit 1) as flow
+    from webhook_outbox o where o.id = ${id} and o.endpoint_id = ${endpoint_id}`))!;
+  const { since, actions } = detail;
+  const minutes = Math.round((Date.parse(occurred_at) - Date.parse(since)) / 60_000);
+  const last = actions?.at(-1);
+  return {
+    summary: shorten(
+      type.endsWith(".stalled")
+        ? `No progress for ${minutes} minutes. Nothing was stopped.${last ? ` ${lastOf(last)}` : ""}`
+        : `${thread_state === "running" ? "It moves again" : `It is ${thread_state} now`}, after ${minutes} minutes without progress.`,
+    ),
+    stall: {
+      last_progress_at: new Date(since).toISOString(),
+      minutes,
+      ...(actions && {
+        last_actions: actions.map(({ tool, input, startedAt, endedAt, times }) => ({ tool, input, started_at: startedAt, ended_at: endedAt, times })),
+      }),
+      ...(flow && { flow: { id: flow.id, name: flow.name, step: flow.job && flow.step && stepId({ job: flow.job, name: flow.step }), url: runUrl(flow.id) } }),
+    },
+  };
+}
+
+type Standing = Awaited<ReturnType<typeof stallOf>>;
+
+async function recipeBody(event: ClaimedEvent, runId: string, standing: Standing) {
   const run = (await row<RecipeRun & { project: { name: string } }>("Loading the run of a webhook", sql`
     select r.*, json_build_object('name', p.name) as project from recipe_runs r join projects p on p.id = r.project_id where r.id = ${runId}`))!;
   const waits = (await recordsOf([runId])).flatMap(({ job, name, state, options }) =>
@@ -95,16 +135,17 @@ async function recipeBody(event: ClaimedEvent, runId: string) {
       project: run.project.name,
       state: event.thread_state,
       state_version: event.state_version,
-      summary: run.failure ? shorten(run.failure) : null,
+      summary: standing?.summary ?? (run.failure ? shorten(run.failure) : null),
       outputs: run.outputs,
       follow: run.follow,
       waits,
     },
+    ...(standing && { stall: standing.stall }),
     next: { tool: "status", args: { recipe_run_id: runId } },
   });
 }
 
-function eventBody(event: AboutThread, { project, summary, delivery, result, follow, wakes }: Awaited<ReturnType<typeof describe>>) {
+function eventBody(event: AboutThread, { project, summary, delivery, result, follow, wakes }: Awaited<ReturnType<typeof describe>>, standing: Standing) {
   return JSON.stringify({
     ...heading(event, wakes),
     thread: {
@@ -116,10 +157,11 @@ function eventBody(event: AboutThread, { project, summary, delivery, result, fol
       waiting_for: event.waiting_for,
       state_version: event.state_version,
       result,
-      summary,
+      summary: standing?.summary ?? summary,
       delivery,
       follow,
     },
+    ...(standing && { stall: standing.stall }),
     next: {
       tool: event.waiting_for === "approval" ? "plan" : "status",
       args: { thread_id: event.thread_id },
@@ -129,8 +171,9 @@ function eventBody(event: AboutThread, { project, summary, delivery, result, fol
 
 async function bodyOf(event: ClaimedEvent) {
   const { thread_id, recipe_run_id } = event;
-  if (!thread_id) return recipeBody(event, recipe_run_id ?? "");
-  return eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }));
+  const standing = await stallOf(event);
+  if (!thread_id) return recipeBody(event, recipe_run_id ?? "", standing);
+  return eventBody({ ...event, thread_id }, await describe({ ...event, thread_id }), standing);
 }
 
 type Addressed = Pick<ClaimedEvent, "id" | "bot_id" | "url" | "routine_key_sealed" | "signing_secret_sealed">;

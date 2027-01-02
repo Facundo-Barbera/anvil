@@ -5,8 +5,8 @@ import { E2E, pause, query, REPOSITORY } from "./production.mjs";
 const ask = (text, variables) => query(text, { e2e: E2E, repository: REPOSITORY, ...variables });
 const PROJECT = "p.repository = :'repository' and p.owner_id = (select user_id from public.people where email = :'e2e')";
 
-const forget = () => ask(`update public.projects p set model = null, effort = null, fast = null where ${PROJECT};`);
-const chosen = () => ask(`select concat_ws(' ', p.model, p.effort, p.fast) from public.projects p where ${PROJECT};`);
+const forget = () => ask(`update public.projects p set agent = null, model = null, effort = null, fast = null where ${PROJECT};`);
+const chosen = () => ask(`select concat_ws(' ', p.agent, p.model, p.effort, p.fast) from public.projects p where ${PROJECT};`);
 
 // What is asked for is stored a moment after it shows.
 async function until(read, wanted) {
@@ -35,6 +35,10 @@ export async function useModels({ open, check, shoot, wide, nonce }) {
     const first = await button.getAttribute("aria-label");
     check("A project without a choice shows Opus in medium", first.endsWith(": Opus 5.6, medium"), first);
     await button.click();
+    await page.getByRole("menuitemradio", { name: "OpenCode", exact: true }).click();
+    const other = await until(chosen, "opencode f");
+    check("A project can choose OpenCode", other === "opencode f", other);
+    await page.getByRole("menuitemradio", { name: "Claude", exact: true }).click();
     const fast = page.getByRole("menuitemcheckbox", { name: /^Fast mode/ });
     check("Fast mode is not available for Opus", (await fast.getAttribute("aria-disabled")) === "true", await fast.innerText());
     await shoot(page, "12-models");
@@ -45,8 +49,8 @@ export async function useModels({ open, check, shoot, wide, nonce }) {
     check("Fast mode of Fable says that it takes usage credits before it is on", said.includes("usage credits") && (await fast.getAttribute("aria-checked")) === "false", said);
     await page.getByRole("menuitemradio", { name: /^Sonnet/ }).click();
     await page.getByRole("menuitemradio", { name: "low", exact: true }).click();
-    const stored = await until(chosen, "sonnet low f");
-    check("The model of the project is stored", stored === "sonnet low f", stored);
+    const stored = await until(chosen, "claude sonnet low f");
+    check("The model of the project is stored", stored === "claude sonnet low f", stored);
     await page.keyboard.press("Escape");
 
     await page.goto(new URL("/threads", page.url()).href);

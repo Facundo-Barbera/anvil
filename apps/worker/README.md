@@ -98,6 +98,12 @@ OpenCode starts without saved logins. Without an account it has only its free mo
 
 `src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written to the cache, written and thought, the effort that Claude Code applied, whether it answered in fast mode and why not, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
 
+## Threads that stand still
+
+`src/stall.ts` notices a turn that did nothing new for 30 minutes, and tells it once with `worker_stall`, and once more when it moves again. New is a tool that ended, a text or a message that the agent read, also of its helpers. A command that already ran in this turn is not new, also with another `sleep`, and neither is a text between two of them. Time in which the owner has the desktop does not count. It only tells: nothing is stopped, paused or limited. The worker looks at each heartbeat, at what it already knows, so anvil is asked only at the start and the end of a stall. If the turn ends first, the database says so (`private.stall_ends`). See [Webhooks](../../README.md#webhooks-and-the-skill).
+
+In the week before 2027-01-01, 99% of 7016 pauses in 215 turns were under 2.3 minutes and 99.9% under 10. The longest of a healthy turn was 14.1, and the one of a turn that was stuck was 101.
+
 ## Planning turns
 
 When the grant has a `plan`, the turn must end with a proposal. The agent loses the editing tools and gets `submit_plan`, which asks `/api/worker/plan` to check the draft so the agent can correct it. The accepted proposal is stored when the worker reports the turn, after the session is saved. A planning turn without a proposal fails.

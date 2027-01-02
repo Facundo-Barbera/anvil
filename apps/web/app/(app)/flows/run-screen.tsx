@@ -228,7 +228,7 @@ export function RunScreen({ id }: { id: string }) {
         actions={
           <>
             <span className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground touch:min-h-11">
-              <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck"].includes(word) ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
+              <StatusBadge icon={icon} busy={busy} tone={["Needs you", "Stuck", "No progress"].includes(word) ? "attention" : known.state === "failed" ? "problem" : "neutral"}>
                 {word}
               </StatusBadge>
               <span>
@@ -259,6 +259,11 @@ export function RunScreen({ id }: { id: string }) {
       {open && known.heldUp && (
         <Notice kind="warning" title={`Could not go on: ${known.heldUp.reason} at ${new Date(known.heldUp.at).toISOString().slice(11, 16)} UTC`}>
           <p>It tries again by itself.</p>
+        </Notice>
+      )}
+      {open && known.stalledSince && (
+        <Notice kind="warning" title={<>No progress for <Elapsed from={known.stalledSince} /></>}>
+          <p>Nothing new happened in this time. Nothing was stopped, and it goes on by itself if it can.</p>
         </Notice>
       )}
       <Asked>{known.asked}</Asked>

@@ -50,8 +50,8 @@ function withThread(list: ThreadSummary[], thread: ThreadSummary) {
   return olderThan(thread, known) ? list : list.map((item) => (item === known ? { ...known, ...summaryOf(thread) } : item));
 }
 
-const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, longTask }: ThreadSummary) => ({
-  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, longTask,
+const summaryOf = ({ version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, stalledSince, longTask }: ThreadSummary) => ({
+  version, place, unread, pinned, settledAt, settledBecause, snoozedUntil, lastAt, state, stopped, noRoom, outOfLimit, waitingFor, updatedAt, latestPlan, planApproved, notAchieved, notPushed, conflict, turns, silentMs, stalledSince, longTask,
 });
 
 const without = <Kept,>(all: Record<string, Kept>, id: string) =>

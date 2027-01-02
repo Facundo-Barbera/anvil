@@ -1,4 +1,4 @@
-import { Ban, Bot, Check, CircleDashed, CircleHelp, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, Undo2, Unplug, type LucideIcon } from "lucide-react";
+import { Ban, Bot, Check, CircleDashed, CircleHelp, CircleSlash, Clock, Hourglass, LoaderCircle, MessageCircleQuestion, OctagonX, TimerOff, Undo2, Unplug, type LucideIcon } from "lucide-react";
 import { forYou, type Step, type StepState } from "@anvil/server/recipes/steps";
 import type { RunSummary } from "@/lib/recipes/view";
 
@@ -30,9 +30,10 @@ export function stepLook({ state, waitsFor, verdict }: Pick<Step, "state" | "wai
   return looks[state];
 }
 
-export function runLook({ state, asks, plans, stuck }: Pick<RunSummary, "state" | "asks" | "plans" | "stuck">): Look {
+export function runLook({ state, asks, plans, stuck, stalledSince }: Pick<RunSummary, "state" | "asks" | "plans" | "stuck" | "stalledSince">): Look {
   if (asks.some(forYou) || plans.length) return looks.yours;
   if (asks.length) return stepLook({ state: "bot", waitsFor: asks[0].waitsFor });
   if (stuck) return looks.stuck;
+  if (stalledSince) return { icon: TimerOff, word: "No progress" };
   return state === "queued" ? { ...looks.starting, word: "Queued" } : looks[state];
 }

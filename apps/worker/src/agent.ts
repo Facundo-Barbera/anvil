@@ -6,15 +6,16 @@ import type { ModelCallLog } from "./model-calls.js";
 import type { ThreadSession } from "./session.js";
 import type { WorkerTool } from "./tools.js";
 
-// What an agent does, as the thread shows it.
-export type AgentEvent =
+// What an agent does. What a helper of it does counts as progress, and the thread does not show it.
+export type AgentEvent = { helper?: boolean } & (
   // A piece of the text that it is writing.
   | { type: "writing"; text: string }
   // A whole text. It takes the place of its pieces.
   | { type: "wrote"; text: string }
   // A call of a tool, by the names and inputs that the tools of Claude Code have. One with a known id says more about it.
   | { type: "called"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "returned"; id: string; output: string; failed: boolean };
+  | { type: "returned"; id: string; output: string; failed: boolean }
+);
 
 export type AgentRun = {
   desktop: boolean;

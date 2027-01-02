@@ -7,7 +7,7 @@ on:
     inputs:
       do:
         type: choice
-        options: [look, copy, pause, delete-vercel]
+        options: [look, read-only]
         default: look
 
 permissions: {}
@@ -45,13 +45,8 @@ jobs:
           ask "$VERCEL" "https://api.vercel.com/v10/projects/$PROJECT/env?teamId=$TEAM" | jq -c '{variables: (.envs // [] | map(.key) | unique)}'
           ask "$VERCEL" "https://api.vercel.com/v1/storage/stores?teamId=$TEAM" | jq -c '{stores: (.stores // [] | map({name, type, projects: (.projectsMetadata // [] | map(.name))})), error: .error.code}'
           ask "$VERCEL" "https://api.vercel.com/v9/projects?teamId=$TEAM&limit=50" | jq -c '{projects: (.projects // [] | map(.name))}'
-      - if: inputs.do == 'copy'
-        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
-          aws-region: us-east-1
-      - name: Store a last copy of the database, with the people of its sign-in
-        if: inputs.do == 'copy'
+      - name: Let nobody write in Supabase
+        if: inputs.do == 'read-only'
         env:
           PGHOST: ${{ vars.SUPABASE_POOLER_HOST }}
           PGUSER: postgres.${{ vars.SUPABASE_PROJECT_REF }}
@@ -59,42 +54,13 @@ jobs:
           PGDATABASE: postgres
           PGSSLMODE: require
         run: |
-          set -euo pipefail
-          umask 077
-          work="$(mktemp -d)"
-          folder="s3://anvil-backups-800407728644/database/$(date -u +%Y%m%dT%H%M%SZ)-supabase-final"
-          inside() { docker run --rm -i --network host --user "$(id -u):$(id -g)" -v "$work:/work" -w /work -e PGHOST -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE postgres:17 "$@"; }
-          inside pg_dump --format=custom --schema=public --schema=private --schema=supabase_migrations --schema=auth --schema=storage --file=database.dump
-          inside psql -X -q -At -v ON_ERROR_STOP=1 > "$work/counts.txt" <<'SQL'
-          select format('select %L || count(*) from %I.%I;', n.nspname || '.' || c.relname || ' ', n.nspname, c.relname)
-          from pg_class c join pg_namespace n on n.oid = c.relnamespace
-          where c.relkind = 'r' and n.nspname in ('public', 'private', 'supabase_migrations', 'auth', 'storage') order by 1 \gexec
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          set default_transaction_read_only = off;
+          alter database postgres set default_transaction_read_only = on;
+          alter role postgres set default_transaction_read_only = on;
+          alter role authenticator set default_transaction_read_only = on;
+          select count(pg_terminate_backend(pid)) as ended from pg_stat_activity where usename in ('postgres', 'authenticator') and pid <> pg_backend_pid();
           SQL
-          echo "Tables with data in the copy: $(inside pg_restore --list database.dump | grep -c ' TABLE DATA '), tables counted: $(wc -l < "$work/counts.txt")"
-          aws s3 cp --only-show-errors --recursive "$work" "$folder"
-          echo "Stored in $folder: $(stat -c %s "$work/database.dump") bytes, sha256 $(sha256sum "$work/database.dump" | cut -d ' ' -f 1)"
-      - name: Pause Supabase
-        if: inputs.do == 'pause'
-        env:
-          SUPABASE: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          ask() { printf 'header = "Authorization: Bearer %s"\n' "$SUPABASE" | curl --config - -sS "$@"; }
-          ask -X POST -w '\nHTTP %{http_code}\n' "https://api.supabase.com/v1/projects/$REF/pause"
-          for _ in $(seq 30); do
-            status="$(ask "https://api.supabase.com/v1/projects/$REF" | jq -r .status)"
-            echo "$status"
-            [ "$status" != INACTIVE ] || exit 0
-            sleep 10
-          done
-          exit 1
-      - name: Delete the project on Vercel
-        if: inputs.do == 'delete-vercel'
-        env:
-          VERCEL: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          ask() { printf 'header = "Authorization: Bearer %s"\n' "$VERCEL" | curl --config - -sS "$@"; }
-          address="https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM"
-          [ "$(ask "$address" | jq -r .name)" = anvil ] || { echo "::error::This is not the project anvil"; exit 1; }
-          ask -X DELETE -o /dev/null -w 'DELETE: HTTP %{http_code}\n' "$address"
-          ask -w '\nGET: HTTP %{http_code}\n' "$address" | tail -1
-          ask "$address" | jq -c '{error: .error.code}'
+          psql -X -At -c "select 'read only: ' || current_setting('transaction_read_only')" \
+            -c "select coalesce(r.rolname, 'whole database') || ': ' || array_to_string(s.setconfig, ', ') from pg_db_role_setting s left join pg_roles r on r.oid = s.setrole where array_to_string(s.setconfig, ',') like '%read_only%'"
+          if psql -X -v ON_ERROR_STOP=1 -c 'create table public.can_it_write ()'; then echo "::error::It can still write"; exit 1; fi

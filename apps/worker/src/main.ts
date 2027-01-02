@@ -29,6 +29,7 @@ import { finder, redactor } from "./redact.js";
 import { readSecrets, removeSecretsFile, writeSecretsFile } from "./secrets.js";
 import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
+import { stallWatch } from "./stall.js";
 import { runSteps } from "./steps.js";
 import { applyTemplate } from "./template.js";
 import { historyTool, type WorkerTool } from "./tools.js";
@@ -226,10 +227,12 @@ async function runTurn({ user, runtime, grant, anvil, database, link, processes,
     },
     () => redact,
   );
+  const stall = stallWatch((found) => database.stall(turn, found), () => redact);
   const box = inbox({
     fetchFiles: ({ attachments }) => downloadAttachments(attachments, abort.signal),
     onRead(id) {
       shown.got(id);
+      stall.moved();
       void beat();
     },
   });
@@ -237,6 +240,9 @@ async function runTurn({ user, runtime, grant, anvil, database, link, processes,
   let taking = false;
   let ends = false;
   const sendBeat = async () => {
+    // While its owner has the desktop, the agent waits for a person who is there.
+    if (link.control.taken().aborted) stall.moved();
+    void stall.look();
     const read = box.unreported();
     const told = measured.unsent();
     const knows = (ids: string[]) => !taking || box.knows(ids);
@@ -346,7 +352,10 @@ async function runTurn({ user, runtime, grant, anvil, database, link, processes,
       observe(events) {
         setup.end("agent");
         setup.finish();
-        for (const event of events) shown.observe(event);
+        for (const event of events) {
+          if (!event.helper) shown.observe(event);
+          stall.observe(event);
+        }
       },
       calls: measured,
       offers: offer,
@@ -397,6 +406,7 @@ async function runTurn({ user, runtime, grant, anvil, database, link, processes,
       signal: abort.signal,
       begin(index) {
         step = index;
+        stall.moved();
         void beat();
       },
       async askAgent(prompt, planning) {

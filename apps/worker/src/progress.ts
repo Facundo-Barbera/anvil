@@ -1,15 +1,12 @@
 import type { Progress, ThreadPart } from "@anvil/protocol";
 import type { AgentEvent } from "./agent.js";
 import { pause, pauseAfter, Refused } from "./anvil.js";
-import type { Redactor } from "./redact.js";
+import { storable, type Redactor } from "./redact.js";
 
 const PAUSE = 1_000;
 const SHOWN = 4_000;
 
 type ToolPart = Extract<ThreadPart, { type: "dynamic-tool" }>;
-
-// Postgres refuses NUL and half characters in JSON.
-const storable = (text: string) => Buffer.from(text.replaceAll("\0", "")).toString();
 
 export function progress(send: (progress: Progress) => Promise<void>, redact: () => Redactor) {
   const parts: ThreadPart[] = [];

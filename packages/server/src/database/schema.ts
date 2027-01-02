@@ -131,4 +131,5 @@ export const functions = {
   work_mark: { answers: "value", args: { p_thread_id: "text" } },
   worker_beat: { answers: "value", args: { p_key: "text", p_state_version: "integer", p_step: "integer", p_vitals: "jsonb" } },
   worker_progress: { answers: "value", args: { p_key: "text", p_state_version: "integer", p_from: "integer", p_parts: "jsonb" } },
+  worker_stall: { answers: "value", args: { p_key: "text", p_state_version: "integer", p_stall: "jsonb" } },
 } as const;

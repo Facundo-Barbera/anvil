@@ -44,6 +44,8 @@ export type RecipeRun = StoredChoice & {
   // Why the last try to go on did not end, and when. It is no failure of the run, which is tried again.
   advance_error: string | null;
   advance_failed_at: string | null;
+  // Its last progress, if that was long ago and nothing of it goes on.
+  stalled_since: string | null;
   // How often one of its steps was started again after it failed.
   relaunches: number;
   // Whether its bot wants to be woken when it finishes.
@@ -95,7 +97,7 @@ export async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
   return rows<JoinedRecord>("Loading the records of the runs", sql`
     select r.*, case when t.id is not null then
-      json_build_object('state', t.state, 'waiting_for', t.waiting_for, 'agent', t.agent, 'model', t.model, 'effort', t.effort, 'fast', t.fast) end as thread
+      json_build_object('state', t.state, 'waiting_for', t.waiting_for, 'agent', t.agent, 'model', t.model, 'effort', t.effort, 'fast', t.fast, 'stalled_since', t.stalled_since) end as thread
     from recipe_records r left join threads t on t.id = r.thread_id where r.run_id = any(${runIds}) order by r.created_at`);
 }
 

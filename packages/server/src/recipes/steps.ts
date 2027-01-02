@@ -54,7 +54,7 @@ export type Step = {
 };
 
 // A record with the thread it runs, as the database joins them.
-export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null }) | null };
+export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null; stalled_since: string | null }) | null };
 
 type Named = Pick<Definition, "steps"> & Partial<Pick<Definition, "jobs">>;
 // What a recipe declares about its order.
