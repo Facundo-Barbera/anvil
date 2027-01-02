@@ -100,11 +100,15 @@ async function machineIs(id, wanted) {
 }
 
 // An idle machine is deleted after 10 minutes, with no clock moved. One whose turn did not save starts again before that, only to save.
+// The database hears of a start up to a minute later, so the start is compared with the end of the turn and not with an earlier look.
 async function savedAndGone(id) {
-  const startedAt = () => sql("select started_at from public.machines where thread_id = :'id' order by started_at desc limit 1;", { id });
-  const before = startedAt();
   const machine = await machineIs(id, "destroyed");
-  expect(startedAt() === before, `${id}: its machine started again to save its work, so the turn had not saved it`);
+  const startedAgain = sql(
+    `select m.started_at > (select max(h.created_at) from public.thread_history h where h.thread_id = m.thread_id and h.to_state in ('done', 'failed', 'canceled'))
+     from public.machines m where m.id = :'machine';`,
+    { machine },
+  );
+  expect(startedAgain === "f", `${id}: its machine started again to save its work, so the turn had not saved it`);
   return machine;
 }
 
