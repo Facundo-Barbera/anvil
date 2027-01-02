@@ -46,6 +46,7 @@ export function viewOf(id: string, { message, model, effort, fast, files, projec
       conflict: null,
       turns: [],
       silentMs: null,
+      stalledSince: null,
       setup: null,
       longTask: false,
       prompt: message,

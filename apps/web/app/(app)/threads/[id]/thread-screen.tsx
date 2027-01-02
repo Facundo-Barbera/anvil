@@ -126,7 +126,7 @@ function AccountFailure({ thread, accounts }: NoticesProps) {
 }
 
 function Notices({ thread, accounts }: NoticesProps) {
-  const { id, waitingFor, latestPlan, silentMs, longTask, turns, failure, noRoom, outOfLimit } = thread;
+  const { id, waitingFor, latestPlan, silentMs, stalledSince, longTask, turns, failure, noRoom, outOfLimit } = thread;
   const turn = turns.at(-1);
   return (
     <>
@@ -163,7 +163,12 @@ function Notices({ thread, accounts }: NoticesProps) {
           <p>After 10 minutes of silence it starts again and continues the work, twice at most.</p>
         </Notice>
       )}
-      {longTask && turn?.ms === null && (
+      {stalledSince && silentMs === null && (
+        <Notice kind="warning" title={<>No progress for <Elapsed from={stalledSince} /></>}>
+          <p>{turn?.ms === null ? "Its agent did nothing new in this time." : "Its work did not start in this time."} Nothing was stopped, and it goes on by itself if it can.</p>
+        </Notice>
+      )}
+      {longTask && !stalledSince && turn?.ms === null && (
         <Notice kind="info" title={<>This task has been running for <Elapsed from={turn.startedAt} /></>}>
           <p>It keeps going by itself.</p>
         </Notice>
@@ -244,7 +249,7 @@ export function ThreadScreen({ id }: { id: string }) {
   // Shows the result at once, and what really happened when anvil answers.
   const run = (change: Change, work: () => Promise<ActionResult>) => {
     setError(undefined);
-    void act(id, { silentMs: null, noRoom: null, outOfLimit: null, ...change }, work).then((result) => setError(result.error));
+    void act(id, { silentMs: null, stalledSince: null, noRoom: null, outOfLimit: null, ...change }, work).then((result) => setError(result.error));
   };
 
   if (view === null && !summary) {

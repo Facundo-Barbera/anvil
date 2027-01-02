@@ -130,6 +130,8 @@ function present(run: Row, declares: Declared, records: JoinedRecord[], files: F
     updatedAt: run.updated_at,
     // Nothing of it goes on, and a wait for GitHub cannot end.
     stuck: now.length > 0 && now.every(({ stuck }) => stuck),
+    // Nothing of it makes progress. A thread that stands still says so itself.
+    stalledSince: isOpen(run) ? (run.stalled_since ?? (now.every(({ thread }) => thread?.stalled_since) ? (now[0]?.thread?.stalled_since ?? null) : null)) : null,
     now: now.map((record) => titleOf(recipe, stepId(record), now.length)),
     failure: run.failure && {
       step: failedStep && titleOf(recipe, failedStep, 1),

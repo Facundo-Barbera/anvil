@@ -35,6 +35,7 @@ import { finder, redactor } from "./redact.js";
 import { readSecrets, removeSecretsFile, writeSecretsFile } from "./secrets.js";
 import { instructions } from "./instructions.js";
 import { openSession, type ThreadSession } from "./session.js";
+import { stallWatch } from "./stall.js";
 import { runSteps } from "./steps.js";
 import { applyTemplate } from "./template.js";
 import { historyTool, type WorkerTool } from "./tools.js";
@@ -239,10 +240,12 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
     },
     () => redact,
   );
+  const stall = stallWatch((found) => database.stall(turn, found), () => redact);
   const box = inbox({
     fetchFiles: ({ attachments }) => downloadAttachments(attachments, abort.signal),
     onRead(id) {
       shown.got(id);
+      stall.moved();
       void beat();
     },
   });
@@ -250,6 +253,9 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
   let taking = false;
   let ends = false;
   const sendBeat = async () => {
+    // While its owner has the desktop, the agent waits for a person who is there.
+    if (link.control.taken().aborted) stall.moved();
+    void stall.look();
     const read = box.unreported();
     const told = measured.unsent();
     const knows = (ids: string[]) => !taking || box.knows(ids);
@@ -355,6 +361,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
         setup.finish();
         shown.observe(message);
         measured.observe(message);
+        stall.observe(message);
       },
       applied: measured.applied,
       tools: [
@@ -404,6 +411,7 @@ async function runTurn({ user, grant, anvil, database, link, processes, github, 
       signal: abort.signal,
       begin(index) {
         step = index;
+        stall.moved();
         void beat();
       },
       async askAgent(prompt, planning) {

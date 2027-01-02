@@ -27,7 +27,7 @@ const SUMMARY = sql`
   case when p.id is not null then json_build_object('name', p.name, 'access_lost_at', p.access_lost_at) end as project,
   case when c.id is not null then json_build_object('name', c.name) end as client,
   waits_for_room(t) as waits_for_room, waits_for_claude(t) as waits_for_claude, t.failure->>'code' as failure_code, t.failure->'delivery' as undelivered,
-  t.recipe_run_id, place(t) as place, unread(t) as unread, t.settled_at, t.settled_because, t.pinned_at, t.snoozed_until, t.used_at`;
+  t.recipe_run_id, place(t) as place, unread(t) as unread, t.settled_at, t.settled_because, t.pinned_at, t.snoozed_until, t.used_at, t.stalled_since`;
 const FROM = sql`threads t left join projects p on p.id = t.project_id left join clients c on c.id = t.client_id`;
 // The rows that belong to a thread, as a list.
 const listOf = (columns: Sql, from: Sql, order: Sql) => sql`(select coalesce(json_agg(x order by ${order}), '[]') from (select ${columns} from ${from}) x)`;
@@ -77,6 +77,7 @@ type SummaryRow = Pick<
   pinned_at: string | null;
   snoozed_until: string | null;
   used_at: string | null;
+  stalled_since: string | null;
   thread_history: Step[];
 };
 
@@ -147,6 +148,8 @@ function summary(row: SummaryRow) {
     conflict: row.undelivered?.files ?? null,
     turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
+    // Its last progress, if that was long ago.
+    stalledSince: row.stalled_since,
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),

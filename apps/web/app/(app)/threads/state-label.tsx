@@ -1,4 +1,4 @@
-import { Activity, AlarmClock, Archive, Ban, Check, CircleSlash, Clock, GitMerge, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Activity, AlarmClock, Archive, Ban, Check, CircleSlash, Clock, GitMerge, Hourglass, LoaderCircle, OctagonX, Pause, Pin, Square, TimerOff, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 import { Elapsed } from "../elapsed";
 import { until } from "./place";
@@ -19,7 +19,7 @@ const looks: Record<ThreadSummary["state"], Look> = {
 // How many files of a conflict have room next to a thread. Its page says all of them.
 const NAMED = 3;
 
-export function lookOf({ state, stopped, waitingFor, silentMs, notAchieved, notPushed, conflict, noRoom, outOfLimit }: ThreadSummary): Look {
+function stateOf({ state, stopped, waitingFor, silentMs, notAchieved, notPushed, conflict, noRoom, outOfLimit }: ThreadSummary): Look {
   if (stopped) return { icon: Square, word: "Stopped", short: "Stopped" };
   if (silentMs !== null) return { icon: Activity, word: "Running, no answer", short: "No answer" };
   if (notAchieved) return { icon: CircleSlash, word: "Ended, not achieved", short: "Not achieved" };
@@ -35,6 +35,12 @@ export function lookOf({ state, stopped, waitingFor, silentMs, notAchieved, notP
   return waitingFor ? { ...looks.waiting, word: `Waiting for ${waitingFor}` } : looks[state];
 }
 
+// What stands still keeps the word that says why, such as that AWS has no room.
+export function lookOf(thread: ThreadSummary): Look {
+  const look = stateOf(thread);
+  return thread.stalledSince && thread.silentMs === null ? { icon: TimerOff, word: `${look.word}, no progress`, short: "No progress" } : look;
+}
+
 export function StateLabel({ thread }: { thread: ThreadSummary }) {
   const { word, icon: Icon, busy } = lookOf(thread);
   const turn = thread.turns.at(-1);
@@ -43,6 +49,7 @@ export function StateLabel({ thread }: { thread: ThreadSummary }) {
       <Icon aria-hidden className={`size-3.5 shrink-0 ${busy ? "motion-safe:animate-spin" : ""}`} />
       <span>
         {word}
+        {thread.stalledSince && thread.silentMs === null && <> for <Elapsed from={thread.stalledSince} /></>}
         {busy && turn?.ms === null && <>, <Elapsed from={turn.startedAt} /></>}
       </span>
     </span>
