@@ -26,6 +26,8 @@ import { connection } from "../router/server";
 import { choiceArgs, wantsModel } from "../threads/choice";
 import { choiceOfThread } from "../threads/stored-choice";
 import { deliverDue } from "../webhooks/deliver";
+import { readCi, WORKFLOW_FILE } from "../workflow/declaration";
+import { WorkflowError } from "../workflow/read";
 import { call, RecipeError, recordsOf, stepId, type RecipeRecord, type RecipeRun } from "./runs";
 import { startRun, versionOf } from "./stored";
 
@@ -83,6 +85,11 @@ function gitHubFor(run: RecipeRun, project: Project, repositories: RepositoryAcc
   return {
     read,
     defaultBranch: async () => ((await read("")) as { default_branch: string }).default_branch,
+    async ciWorkflow() {
+      const { repository, repositories } = connected();
+      const [file] = await repositories.filesOf(run.owner_id, repository, [WORKFLOW_FILE]);
+      return readCi(file ?? null);
+    },
     async pullRequest(number) {
       const { repository, repositories } = connected();
       return repositories.pullRequest(run.owner_id, repository, number);
@@ -111,6 +118,7 @@ function gitHubOfScript(github: GitHub): GitHub {
   return {
     read: (path) => answered(github.read(path)),
     defaultBranch: () => answered(github.defaultBranch()),
+    ciWorkflow: () => answered(github.ciWorkflow()),
     pullRequest: (number) => answered(github.pullRequest(number)),
     change: (change) => answered(github.change(change)),
   };
@@ -294,7 +302,11 @@ async function lookForEvents(repositories: RepositoryAccess | null, repository?:
       try {
         const project = await projectOf(run);
         const from = new Date().toISOString();
-        const seen = await events[options.event]!.look(gitHubFor(run, project, repositories, {}), options.match);
+        const seen = await events[options.event]!.look(gitHubFor(run, project, repositories, {}), options.match).catch((error) => {
+          // Somebody has to correct the file of the project before anvil knows what to wait for.
+          if (error instanceof WorkflowError) return { stuck: error.message };
+          throw error;
+        });
         if ("outputs" in seen) {
           await call("settle_recipe_wait", { ...at, p_result: { outputs: seen.outputs, artifacts: [], answered_by: options.event } });
         } else {

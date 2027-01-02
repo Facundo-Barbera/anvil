@@ -11,7 +11,6 @@ const workflowRun = z.object({
   id: z.number(),
   name: z.string().nullish(),
   workflow_id: z.number(),
-  check_suite_id: z.number().nullish(),
   event: z.string(),
   status: z.string().nullable(),
   conclusion: z.string().nullable(),
@@ -19,6 +18,7 @@ const workflowRun = z.object({
   head_sha: z.string(),
   head_branch: z.string().nullable(),
   created_at: z.string(),
+  run_started_at: z.string().nullish(),
   updated_at: z.string(),
 });
 type Workflow = z.output<typeof workflow>;
@@ -61,7 +61,7 @@ async function compared(github: GitHub, commit: string, head: string) {
   return found ? z.object({ status: z.string() }).parse(found).status : null;
 }
 
-export const isBefore = async (github: GitHub, commit: string, head: string) => (await compared(github, commit, head)) === "ahead";
+const isBefore = async (github: GitHub, commit: string, head: string) => (await compared(github, commit, head)) === "ahead";
 
 // What a wait is about. One that only names a commit is about the default branch as soon as that has it, and until then
 // about the commit itself.
@@ -78,9 +78,9 @@ const ofPullRequest = ({ event }: Run) => event.startsWith("pull_request");
 export const countsFor = (branch: string | undefined, main: string) => (run: Run) =>
   !branch || !ofPullRequest(run) || (branch !== main && run.head_branch === branch);
 // What somebody started by hand or a clock did, such as a migration, says nothing about the commit it happened to run on.
-export const isAside = ({ event }: Run) => ["workflow_dispatch", "schedule"].includes(event);
-export const runsAt = (github: GitHub, sha: string) => runsOf(github, `actions/runs?head_sha=${sha}`);
-const isOver = ({ status }: Run) => status === "completed";
+const isAside = ({ event }: Run) => ["workflow_dispatch", "schedule"].includes(event);
+const runsAt = (github: GitHub, sha: string) => runsOf(github, `actions/runs?head_sha=${sha}`);
+export const isOver = ({ status }: Run) => status === "completed";
 const saysNothing = ({ conclusion }: Run) => ["skipped", "cancelled"].includes(conclusion ?? "");
 
 // The run of a newer commit that contains this one, on the branch or else on any. GitHub leaves out runs of a queue when
@@ -121,28 +121,47 @@ export async function leftToNewer(github: GitHub, { path }: Workflow, run: Run, 
 }
 
 // Where a run can still come from: the newest commit of a branch, or one of a pull request.
-type Place = { sha: string; branch: string | null; pulled: boolean };
+type Place = { sha: string; branch: string | null; pulls: number[] };
 type Known = Place & { main: string; runs: Run[]; workflows: Workflow[] };
 
 type Triggers = Record<string, unknown>;
 
-// Null if the commit does not have the file.
-async function triggersOf(github: GitHub, path: string, sha: string): Promise<Triggers | "unreadable" | null> {
+// Null if the commit does not have the file, and empty if nobody can read it.
+async function fileOf(github: GitHub, path: string, sha: string): Promise<{ name?: unknown; on?: unknown } | null> {
   const file = await ifThere(github.read(`contents/${path}?ref=${sha}`));
   if (!file) return null;
   const { content } = z.object({ content: z.string() }).parse(file);
   const document = parseDocument(Buffer.from(content, "base64").toString("utf8"));
-  const on: unknown = document.errors.length ? null : (document.toJS() as { on?: unknown } | null)?.on;
+  return (document.errors.length ? null : (document.toJS() as { name?: unknown; on?: unknown } | null)) ?? {};
+}
+
+async function triggersOf(github: GitHub, path: string, sha: string): Promise<Triggers | "unreadable" | null> {
+  const file = await fileOf(github, path, sha);
+  if (!file) return null;
+  const { on } = file;
   if (!on) return "unreadable";
   if (typeof on === "object" && on !== null && !Array.isArray(on)) return on as Triggers;
   return Object.fromEntries([on].flat().map((name) => [String(name), null]));
 }
 
-// Whether a push to the branch can start it. A pattern might fit, so it counts as one that does.
-function startsOnPush(given: unknown, branch: string) {
-  const filter = (given ?? {}) as { branches?: string | string[]; "branches-ignore"?: string | string[]; tags?: unknown; "tags-ignore"?: unknown };
-  if (filter.branches) return [filter.branches].flat().some((name) => name === branch || /[*?+![\]]/.test(name));
-  if (filter["branches-ignore"]) return ![filter["branches-ignore"]].flat().includes(branch);
+// A filter of GitHub, such as docs/** or release-?. It has its own signs for a path, and the others are as in a regular expression.
+const fits = (pattern: string, name: string) =>
+  new RegExp(
+    `^${pattern.replace(/\\.|\*\*\/|\*\*|\*|[.^$|(){}]/g, (sign) => ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*" })[sign] ?? (sign.startsWith("\\") ? sign : `\\${sign}`))}$`,
+  ).test(name);
+
+// The last pattern that fits decides, and one that starts with ! leaves out.
+const isIn = (patterns: string | string[], name: string) =>
+  [patterns].flat().reduce((found, pattern) => (pattern.startsWith("!") ? found && !fits(pattern.slice(1), name) : found || fits(pattern, name)), false);
+
+type Filter = { branches?: string | string[]; "branches-ignore"?: string | string[]; tags?: unknown; "tags-ignore"?: unknown; paths?: string | string[]; "paths-ignore"?: string | string[] };
+const filterOf = (given: unknown) => (given ?? {}) as Filter;
+
+// Whether a push to the branch can start it, or a pull request into it.
+function startsFor(given: unknown, branch: string) {
+  const filter = filterOf(given);
+  if (filter.branches) return isIn(filter.branches, branch);
+  if (filter["branches-ignore"]) return !isIn(filter["branches-ignore"], branch);
   return !filter.tags && !filter["tags-ignore"];
 }
 
@@ -153,27 +172,22 @@ async function skipsRuns(github: GitHub, sha: string) {
   return /\[(?:skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true$/im.exec(commit.message)?.[0] ?? null;
 }
 
-// Whether GitHub is about to start a run for the push that brought the commit to the branch. It starts all of a push
-// together, so one is enough to know that it did. A filter that might leave the commit out promises nothing.
-export async function isPushStarting(github: GitHub, sha: string, branch: string, runs: Run[]) {
-  if (runs.some((run) => run.event === "push" && run.head_branch === branch)) return false;
-  if (await skipsRuns(github, sha)) return false;
-  const files = (await workflowsOf(github)).filter(({ state, path }) => state === "active" && path.startsWith(".github/"));
-  const triggers = await Promise.all(files.map(({ path }) => triggersOf(github, path, sha)));
-  return triggers.some((on) => {
-    if (!on || on === "unreadable" || !("push" in on)) return false;
-    const filter = (on.push ?? {}) as Record<string, unknown>;
-    if ("paths" in filter || "paths-ignore" in filter) return false;
-    return "branches" in filter ? [filter.branches].flat().includes(branch) && ![filter.branches].flat().some((name) => String(name).startsWith("!")) : !("branches-ignore" in filter) && startsOnPush(filter, branch);
-  });
-}
-
 const BY_HAND = ["workflow_dispatch", "workflow_call"];
 const KNOWN = ["push", "pull_request", "pull_request_target", "workflow_run", ...BY_HAND];
 
+function onlyRuns(name: string, on: Triggers) {
+  const ways = [
+    ...("pull_request" in on || "pull_request_target" in on ? ["for pull requests"] : []),
+    ...("push" in on ? ["for pushes to other branches or tags"] : []),
+    ...(BY_HAND.some((trigger) => trigger in on) ? ["when somebody starts it"] : []),
+  ];
+  return `${name} only runs ${ways.join(" or ") || "for something else"}`;
+}
+
 // Why no run of the workflow is on its way for a commit that has none, in words, or null while one can still come.
 async function whyNone(github: GitHub, { id, name, path, state }: Workflow, known: Known, asked: number[] = []): Promise<string | null> {
-  const { sha, branch, pulled, main, runs, workflows } = known;
+  const { sha, branch, main, runs, workflows } = known;
+  const pulled = known.pulls.length > 0;
   if (state !== "active") return `${name} is turned off on GitHub`;
   // GitHub makes some by itself, which have no file.
   if (!path.startsWith(".github/") || asked.includes(id)) return null;
@@ -189,7 +203,7 @@ async function whyNone(github: GitHub, { id, name, path, state }: Workflow, know
   // The others only run for the default branch, and can start at any time.
   if (branch === main && Object.keys(on).some((trigger) => !KNOWN.includes(trigger))) return null;
 
-  const byPush = branch !== null && "push" in on && startsOnPush(on.push, branch);
+  const byPush = branch !== null && "push" in on && startsFor(on.push, branch);
   const byPull = pulled && "pull_request" in on;
   const words = byPush || byPull ? await skipsRuns(github, sha) : null;
 
@@ -218,12 +232,7 @@ async function whyNone(github: GitHub, { id, name, path, state }: Workflow, know
     const others = runs.filter((run) => run.workflow_id !== id && run.event === "push" && run.head_branch === branch && isOver(run));
     return others.length ? `GitHub started ${[...new Set(others.map((run) => run.name))].join(", ")} for the push of ${short(sha)}, and not ${name}` : null;
   }
-  const ways = [
-    ...("pull_request" in on || "pull_request_target" in on ? ["for pull requests"] : []),
-    ...("push" in on ? ["for pushes to other branches or tags"] : []),
-    ...(BY_HAND.some((trigger) => trigger in on) ? ["when somebody starts it"] : []),
-  ];
-  return `${name} only runs ${ways.join(" or ") || "for something else"}`;
+  return onlyRuns(name, on);
 }
 
 // The newest commits that can still get a run that counts for this one: itself, and the one of the branch that has it.
@@ -234,12 +243,12 @@ async function placesOf(github: GitHub, sha: string, main: string, branch: strin
     headOf(github, branch ?? main),
   ]);
   // A run of a pull request does not count for the default branch.
-  const pulled = branch !== main && pulls.some(({ ref, object }) => ref.endsWith("/head") && object.sha === sha);
+  const mine = branch === main ? [] : pulls.flatMap(({ ref, object }) => (ref.endsWith("/head") && object.sha === sha ? [Number(ref.split("/")[2])] : []));
   const on = branch ?? main;
   const names = new Set([...heads.map(({ name }) => name).filter((name) => !branch || name === branch), ...(newest === sha ? [on] : [])]);
-  const places = [...names].map((name): Place => ({ sha, branch: name, pulled }));
-  if (pulled && !places.length) places.push({ sha, branch: null, pulled });
-  if (newest && newest !== sha && (await isBefore(github, sha, newest))) places.push({ sha: newest, branch: on, pulled: false });
+  const places = [...names].map((name): Place => ({ sha, branch: name, pulls: mine }));
+  if (mine.length && !places.length) places.push({ sha, branch: null, pulls: mine });
+  if (newest && newest !== sha && (await isBefore(github, sha, newest))) places.push({ sha: newest, branch: on, pulls: [] });
   return places;
 }
 
@@ -259,13 +268,15 @@ async function whyMissing(github: GitHub, workflows: Workflow[], { what, sha, br
   const places = await placesOf(github, sha, main, branch);
   const none = `No ${what} exists for ${short(sha)}`;
   if (anywhere && !places.some((place) => place.branch === main)) return null;
-  if (!places.length) return `${none}, and nothing can start one: it is not on ${branch ?? main}${branch ? "" : ", and it is not the newest commit of any branch or pull request"}.`;
+  if (!places.length) return `${none}, and ${nowhere(branch, main)}.`;
   const causes = await Promise.all(places.map(async (place) => why({ ...place, main, workflows, runs: await runsAt(github, place.sha) })));
   if (causes.includes(null)) return null;
   const newer = places.find((place) => place.sha !== sha);
   const where = newer ? `, and none that counts for ${short(newer.sha)}, the newest commit of ${newer.branch}, which contains it` : "";
   return `${none}${where}: ${[...new Set(causes)].join("; ")}.`;
 }
+
+const nowhere = (branch: string | undefined, main: string) => `nothing can start one: it is not on ${branch ?? main}${branch ? "" : ", and it is not the newest commit of any branch or pull request"}`;
 
 export const whyNoRun = (github: GitHub, workflows: Workflow[], wanted: Workflow, about: Pick<Missing, "sha" | "branch" | "anywhere">) =>
   whyMissing(github, workflows, { ...about, what: `${wanted.name} run`, why: (place) => whyNone(github, wanted, place) });
@@ -286,3 +297,129 @@ export const whyNoCheck = async (github: GitHub, sha: string, branch?: string) =
     },
   });
 };
+
+// From here on it is about CI, which is one workflow, and about exactly one commit: a newer one never answers for it.
+
+// A project can name the workflow or its file.
+const isNamed = ({ name, path }: Pick<Workflow, "name" | "path">, wanted: string) => name === wanted || path.split("/").at(-1) === wanted;
+// GitHub keeps one that was deleted or turned off in the list, where another one can have its name.
+export const workflowNamed = (workflows: Workflow[], wanted: string) =>
+  workflows.find((each) => each.state === "active" && isNamed(each, wanted)) ?? workflows.find((each) => isNamed(each, wanted));
+
+// Whether the commit brings a workflow that the list of GitHub does not have yet.
+export async function bringsWorkflow(github: GitHub, sha: string, wanted: string) {
+  const files = z.array(z.object({ path: z.string() })).parse((await ifThere(github.read(`contents/.github/workflows?ref=${sha}`))) ?? []);
+  const named = await Promise.all(
+    files.filter(({ path }) => /\.ya?ml$/.test(path)).map(async ({ path }) => isNamed({ path, name: String((await fileOf(github, path, sha))?.name ?? path) }, wanted)),
+  );
+  return named.includes(true);
+}
+
+// The newest run of the workflow for exactly this commit. On a branch it is the one of its push or of its merge queue, and
+// not one of another branch that had the same commit.
+export async function runOfCi(github: GitHub, { id }: Workflow, sha: string, branch: string | undefined, main: string): Promise<Run | undefined> {
+  const counts = countsFor(branch, main);
+  const runs = (await runsOf(github, `actions/workflows/${id}/runs?head_sha=${sha}`)).filter(
+    (run) => counts(run) && !isAside(run) && (!branch || run.head_branch === branch || run.event === "merge_group"),
+  );
+  return runs.find(({ conclusion }) => conclusion !== "skipped") ?? runs[0];
+}
+
+const pushed = z.object({ before: z.string(), after: z.string() });
+
+// The push that left the branch at the commit, "inside" if the commit came with a newer one in the same push, for which
+// GitHub starts nothing, or null while GitHub does not show it.
+async function pushOf(github: GitHub, sha: string, branch: string) {
+  const [head, pushes] = await Promise.all([
+    headOf(github, branch),
+    github.read(`activity?${new URLSearchParams({ ref: `refs/heads/${branch}`, per_page: "100" })}`).then((answer) => z.array(pushed).parse(answer)),
+  ]);
+  const own = pushes.find(({ after }) => after === sha);
+  if (own) return own;
+  return pushes.length < 100 && pushes[0]?.after === head ? "inside" : null;
+}
+
+// Null where GitHub does not show all that changed. For a push it compares both commits, and for a pull request what the
+// head has since it left the base.
+async function changedFiles(github: GitHub, from: string, to: string, isPush: boolean) {
+  const found = await ifThere(github.read(`compare/${encodeURIComponent(from)}...${to}?per_page=1`));
+  if (!found) return null;
+  const { status, total_commits: commits, files } = z.object({ status: z.string(), total_commits: z.number(), files: z.array(z.object({ filename: z.string() })).default([]) }).parse(found);
+  // GitHub runs everything for a push of more than 1000 commits, and its answer has no more than 300 files.
+  return (isPush && status !== "ahead") || commits > 1_000 || files.length >= 300 ? null : files.map(({ filename }) => filename);
+}
+
+const filtersPaths = (given: unknown) => "paths" in filterOf(given) || "paths-ignore" in filterOf(given);
+function leavesOut(given: unknown, files: string[]) {
+  const { paths, "paths-ignore": ignored } = filterOf(given);
+  return paths ? !files.some((file) => isIn(paths, file)) : files.every((file) => isIn(ignored ?? [], file));
+}
+
+// What a commit without a run of CI gets: none because its path filters leave the commit out, none for another reason that
+// stays, or none as it is now, where stuck says why or is null while one is on its way.
+type NoCi = { conclusion: "skipped" | "none"; why: string } | { stuck: string | null };
+const onItsWay: NoCi = { stuck: null };
+
+async function whyNoCiAt(github: GitHub, ci: Workflow, known: Known): Promise<NoCi> {
+  const { sha, branch, pulls: numbers, main, runs } = known;
+  const { name, path } = ci;
+  // What did not land yet can still get a pull request, which starts more than a push.
+  const ends = (why: string): NoCi => (branch === main ? { conclusion: "none", why } : { stuck: why });
+  const skipped: NoCi = { conclusion: "skipped", why: `The path filters of ${name} leave out everything that ${short(sha)} changes` };
+  if (!path.startsWith(".github/")) return onItsWay;
+  const on = await triggersOf(github, path, sha);
+  if (on === "unreadable") return onItsWay;
+  if (!on) return numbers.length ? onItsWay : ends(`${short(sha)} does not have the file ${path}`);
+
+  const byPush = branch !== null && "push" in on && startsFor(on.push, branch);
+  const open = "pull_request" in on || "pull_request_target" in on ? await openPulls(github, numbers, sha) : [];
+  if (open.length && "pull_request_target" in on) return onItsWay;
+  const byPull = open.filter(({ base }) => startsFor(on.pull_request, base.ref));
+  if (byPush || byPull.length) {
+    const words = await skipsRuns(github, sha);
+    if (words) return { conclusion: "none", why: `${short(sha)} says ${words}, so GitHub starts no ${name} for it` };
+  }
+  if (byPull.length) {
+    if (!filtersPaths(on.pull_request)) return onItsWay;
+    const changed = await Promise.all(byPull.map(({ base }) => changedFiles(github, base.ref, sha, false)));
+    if (!changed.every((files) => files && leavesOut(on.pull_request, files))) return onItsWay;
+    if (!byPush) return skipped;
+  }
+  if (byPush) {
+    const push = await pushOf(github, sha, branch);
+    if (!push) return onItsWay;
+    if (push === "inside") return ends(`${short(sha)} came to ${branch} in a push with newer commits, and GitHub only starts ${name} for the newest one`);
+    if (filtersPaths(on.push)) {
+      // A branch that the push made has nothing before it, so what counts is what it adds.
+      const isNew = /^0+$/.test(push.before);
+      const files = await changedFiles(github, isNew ? main : push.before, sha, !isNew);
+      if (files && leavesOut(on.push, files)) return skipped;
+    }
+    // GitHub starts all runs of a push together.
+    const others = runs.filter((run) => run.event === "push" && run.head_branch === branch && isOver(run));
+    return { stuck: others.length ? `GitHub started ${[...new Set(others.map((run) => run.name))].join(", ")} for the push of ${short(sha)}, and not ${name}` : null };
+  }
+  // Runs of a clock do not count, and one of a merge queue would be there already. The others can start at any time.
+  if (branch === main && Object.keys(on).some((trigger) => ![...KNOWN, "schedule", "merge_group"].includes(trigger))) return onItsWay;
+  if (branch === main && "workflow_run" in on) {
+    const why = await whyNone(github, ci, known);
+    return why ? ends(why) : onItsWay;
+  }
+  return ends(onlyRuns(name, on));
+}
+
+const pullRequest = z.object({ state: z.string(), head: z.object({ sha: z.string() }), base: z.object({ ref: z.string() }) });
+const openPulls = async (github: GitHub, numbers: number[], sha: string) =>
+  (await Promise.all(numbers.map(async (number) => pullRequest.parse(await github.pullRequest(number))))).filter(({ state, head }) => state === "open" && head.sha === sha);
+
+export async function whyNoCi(github: GitHub, workflows: Workflow[], ci: Workflow, sha: string, branch: string | undefined, main: string): Promise<NoCi> {
+  if (ci.state !== "active") return { conclusion: "none", why: `${ci.name} is turned off on GitHub` };
+  const places = branch === main ? [{ sha, branch, pulls: [] }] : (await placesOf(github, sha, main, branch)).filter((place) => place.sha === sha);
+  if (!places.length) return { stuck: `No ${ci.name} run exists for ${short(sha)}, and ${nowhere(branch, main)}.` };
+  const runs = await runsAt(github, sha);
+  const causes = await Promise.all(places.map((place) => whyNoCiAt(github, ci, { ...place, main, runs, workflows })));
+  // One that can still come counts first, and one that only has to be started next.
+  const open = causes.filter((cause) => "stuck" in cause);
+  const first = open.find(({ stuck }) => stuck === null) ?? causes.find((cause) => "conclusion" in cause && cause.conclusion === "skipped") ?? open[0] ?? causes[0]!;
+  return "stuck" in first && first.stuck ? { stuck: `No ${ci.name} run exists for ${short(sha)}: ${first.stuck}.` } : first;
+}

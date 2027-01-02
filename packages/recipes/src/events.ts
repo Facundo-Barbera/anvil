@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { branchOf, committedAt, countsFor, headOf, isAside, isBefore, isPushStarting, leftToNewer, newerRun, newestRuns, pages, runsAt, short, whyNoCheck, whyNoRun, workflowsOf, type Run } from "./actions.js";
+import { branchOf, bringsWorkflow, committedAt, countsFor, headOf, isOver, leftToNewer, newerRun, newestRuns, pages, runOfCi, short, whyNoCheck, whyNoCi, whyNoRun, workflowNamed, workflowsOf, type Run } from "./actions.js";
 import type { Outputs } from "./shape.js";
 import type { GitHub } from "./tools.js";
 
@@ -13,7 +13,6 @@ const checkRun = z.object({
   html_url: z.string().nullable(),
   output: z.object({ title: words, summary: words, text: words }).nullish(),
   app: z.object({ slug: words }).nullish(),
-  check_suite: z.object({ id: z.number() }).nullish(),
 });
 const commitStatus = z.object({ id: z.number(), context: z.string(), state: z.string(), description: words, target_url: words });
 const workflowJob = z.object({
@@ -95,12 +94,17 @@ async function verdictOf(github: GitHub, commit: string, checks: Check[]): Promi
   };
 }
 
-async function ofRun(github: GitHub, name: string, run: Run) {
+// updated_at of a run that ended is when it did.
+const aboutRun = ({ id, html_url: url, created_at, run_started_at: started, updated_at: ended_at }: Run) => ({ id, url, created_at, started_at: started ?? created_at, ended_at });
+
+async function ofRun(github: GitHub, name: string, run: Run): Promise<Outputs> {
   const itself: Check = { id: run.id, name, conclusion: run.conclusion, url: run.html_url, output: null, ofActions: false };
-  if (passes(run)) return verdictOf(github, run.head_sha, [itself]);
-  const jobs = (await pages(github, `actions/runs/${run.id}/jobs`, workflowJob, "jobs")).map(({ html_url: url, ...job }): Check => ({ ...job, url, output: null, ofActions: true }));
+  if (passes(run)) return { ...(await verdictOf(github, run.head_sha, [itself])), run: aboutRun(run) };
+  const all = (await pages(github, `actions/runs/${run.id}/jobs`, workflowJob, "jobs")).map(({ html_url: url, ...job }): Check => ({ ...job, url, output: null, ofActions: true }));
+  // One that was canceled because another one failed has nothing to fix.
+  const jobs = all.filter(({ conclusion }) => conclusion !== "cancelled");
   // One that GitHub could not start has no job that failed.
-  return verdictOf(github, run.head_sha, jobs.every(passes) ? [...jobs, itself] : jobs);
+  return { ...(await verdictOf(github, run.head_sha, jobs.every(passes) ? [...jobs, itself] : jobs)), run: aboutRun(run) };
 }
 
 const pullRequest = z.object({ state: z.string(), mergeable_state: z.string(), head: z.object({ sha: z.string(), ref: z.string() }) });
@@ -144,22 +148,26 @@ async function checksOfPull(github: GitHub, number: number, commit: string, know
   return { stuck: await whyNoCheck(github, commit) };
 }
 
-// What the checks of a commit say, "open" while one runs, or null if none says anything. With a branch, they are those it
-// got there, without the ones of a pull request it was in before. Runs started by hand or by a clock never count, nor do
-// those of the workflows in without.
-async function checksOf(github: GitHub, commit: string, branch: string | undefined, main: string, without: string[]): Promise<Outputs | "open" | null> {
-  const [all, ofActions] = await Promise.all([pages(github, `commits/${commit}/check-runs`, checkRun, "check_runs"), runsAt(github, commit)]);
-  const ofBranch = countsFor(branch, main);
-  const counts = (run: Run) => ofBranch(run) && !isAside(run) && !without.includes(run.name ?? "");
-  const others = new Set(ofActions.filter((run) => !counts(run)).map((run) => run.check_suite_id));
-  const runs = all.filter(({ check_suite: suite }) => !suite || !others.has(suite.id));
-  if (ofActions.some((run) => counts(run) && run.event === "push" && run.head_branch === branch && run.status !== "completed")) return "open";
-  if (runs.some(({ status }) => status !== "completed")) return "open";
-  // A check that was skipped says nothing, and others can still be on their way.
-  if (runs.every(passes) && !runs.some(({ conclusion }) => conclusion === "success")) return null;
-  // Those of other apps can be there before GitHub starts its own.
-  if (branch && (await isPushStarting(github, commit, branch, ofActions))) return null;
-  return verdictOf(github, commit, runs.map(({ html_url: url, app, ...run }) => ({ ...run, url, ofActions: app?.slug === "github-actions" })));
+// How CI ended for the commit without saying anything about the work in it.
+const withoutVerdict = (name: string, conclusion: "skipped" | "none" | "cancelled", why: string, commit: string, run: Run | null): Look => {
+  const passed = conclusion === "skipped";
+  const said = passed ? {} : { feedback: why, findings: [why] };
+  return {
+    outputs: { passed, conclusion, summary: why, feedback: null, findings: [], ...said, checks: [{ name, conclusion, url: run?.html_url ?? null, ...said }], commit, run: run && aboutRun(run) },
+  };
+};
+
+// What the run of CI for exactly that commit says. A commit that never gets one ends too, by what GitHub shows about it.
+async function ciOf(github: GitHub, commit: string, branch: string | undefined, main: string, wanted: string): Promise<Look> {
+  const workflows = await workflowsOf(github);
+  const ci = workflowNamed(workflows, wanted);
+  if (!ci) return (await bringsWorkflow(github, commit, wanted)) ? notYet : withoutVerdict(wanted, "none", `No CI ran for ${short(commit)}: no workflow named ${wanted} exists in this repository.`, commit, null);
+  const run = await runOfCi(github, ci, commit, branch, main);
+  if (run && !isOver(run)) return notYet;
+  if (run?.conclusion === "cancelled") return withoutVerdict(ci.name, "cancelled", `${ci.name} was canceled for ${short(commit)}, so nothing says whether it passes: ${run.html_url}`, commit, run);
+  if (run) return { outputs: { ...(await ofRun(github, ci.name, run)), ...(run.conclusion === "skipped" && { conclusion: "skipped" }) } };
+  const missing = await whyNoCi(github, workflows, ci, commit, branch, main);
+  return "stuck" in missing ? missing : withoutVerdict(ci.name, missing.conclusion, `No CI ran for ${short(commit)}: ${missing.why}.`, commit, null);
 }
 
 // match is what a wait has to name.
@@ -169,24 +177,17 @@ const event = <Match extends z.ZodType>(match: Match, look: (github: GitHub, mat
 });
 
 export const events: Record<string, ReturnType<typeof event>> = {
-  // With pull, the number of a pull request at sha, only the checks that GitHub requires to merge it have to pass. With known: "true" too,
-  // GitHub only has to know that the pull request is at sha. without names workflows to leave out, one on each line.
-  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional(), without: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named, pull, known, without }) => {
+  // The run of CI for that commit, and never the one of a newer commit. workflow is its name or its file, instead of the one
+  // that the project names. With pull, the number of a pull request at sha, it is about the checks that GitHub requires to
+  // merge it. With known: "true" too, GitHub only has to know that the pull request is at sha.
+  "github.checks": event(z.object({ sha: text.optional(), branch: text.optional(), pull: z.string().regex(/^\d+$/).optional(), known: z.literal("true").optional(), workflow: text.optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch), async (github, { sha, branch: named, pull, known, workflow }) => {
     const commit = sha ?? (await headOf(github, named!));
     if (!commit) return noBranch(named!);
     if (sha && !(await committedAt(github, sha))) return noCommit(sha);
     if (pull) return checksOfPull(github, Number(pull), commit, Boolean(known));
     const main = await github.defaultBranch();
     const branch = await branchOf(github, { sha, branch: named }, main);
-    const left = without?.split("\n") ?? [];
-    let found = await checksOf(github, commit, branch, main, left);
-    if (!found && sha && branch) {
-      // One that landed in a merge has none of its own, so the newest commit of the branch answers for it.
-      const newest = await headOf(github, branch);
-      if (newest && (await isBefore(github, sha, newest))) found = await checksOf(github, newest, branch, main, left);
-    }
-    if (found === "open") return notYet;
-    return found ? { outputs: found } : { stuck: await whyNoCheck(github, commit, branch) };
+    return ciOf(github, commit, branch, main, workflow ?? (await github.ciWorkflow()));
   }),
 
   // workflow is its name, or the name of its file. A commit without a run of its own takes the one of a newer commit of the
@@ -197,7 +198,7 @@ export const events: Record<string, ReturnType<typeof event>> = {
     z.object({ workflow: text, sha: text.optional(), branch: text.optional(), contained: z.literal("true").optional() }).refine(({ sha, branch }) => sha || branch, shaOrBranch),
     async (github, { workflow: wanted, sha, branch: named, contained }) => {
       const workflows = await workflowsOf(github);
-      const known = workflows.find(({ name, path }) => name === wanted || path.split("/").at(-1) === wanted);
+      const known = workflowNamed(workflows, wanted);
       if (!known) return { stuck: `No workflow named ${wanted} exists in this repository.` };
       const main = await github.defaultBranch();
       const branch = await branchOf(github, { sha, branch: named }, main);

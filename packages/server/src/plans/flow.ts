@@ -13,17 +13,15 @@ type FlowOfPlan = {
   // The file with the rules of the repository, if it has one.
   rules: string | null;
   toDefaultBranch: boolean;
-  // The workflows that release the default branch by themselves, and their jobs, as GitHub names them. Empty without a
-  // release that is known.
-  releases: Release[];
-  // The workflows that only start once CI ended: those releases, and what follows one.
+  // The workflows that release the default branch by themselves. Empty without a release that is known.
+  releases: string[];
+  // The workflows that follow one of those.
+  later: string[];
+  // Those of both that only start once CI ended, so a commit that CI skips starts none of them.
   afterCi: string[];
   // What checks a commit on a machine before it goes to the default branch. Null if the project names nothing that does.
   commands: string[] | null;
 };
-export type Release = { workflow: string; jobs: string[] };
-
-const laterOf = ({ releases, afterCi }: Pick<FlowOfPlan, "releases" | "afterCi">) => afterCi.filter((name) => !releases.some(({ workflow }) => workflow === name));
 
 const quoted = (value: unknown) => JSON.stringify(value);
 
@@ -324,8 +322,8 @@ const reviewing = (title: string, commands: string[] | null) => `    review: {
 // From the integration to the default branch. The commit goes there without a pull request, so its CI is the one of that
 // branch. If the branch moved, pushMain checks both together first.
 function landing(plan: FlowOfPlan, commands: string[] | null) {
-  const { releases, afterCi } = plan;
-  const later = laterOf(plan);
+  const { releases, later, afterCi } = plan;
+  const starting = later.length ? "[...RELEASES, ...changed.workflows]" : "RELEASES";
   return `    land: {
       needs: ${quoted(["integrate", "review", ...(commands ? ["checks"] : [])])},
       permissions: { github: ["contents:write"] },
@@ -341,27 +339,17 @@ function landing(plan: FlowOfPlan, commands: string[] | null) {
       needs: ["land"],
       on_fail: { goto: "parts" },
       async run({ needs, step, wait }) {
-        const { branch } = needs.land;
-        let { commit } = needs.land;
+        const { branch, commit } = needs.land;
         if (!commit) return { outputs: { commit } };
-        const look = async (name) => (await wait(name, { event: "github.checks", match: { sha: commit${afterCi.length ? ', without: AFTER_CI.join("\\n")' : ""} } })).outputs.checks;
-        // The checks of a release that the push started are on the same commit, and the job after this one reads them.
-        const failedIn = (checks) => checks.filter(({ name, conclusion }) => !PASSED.includes(conclusion) && !isRelease(name));
-        let checks = await look("checks");
-        // A newer commit can cancel the run of this one. It contains this one, so its checks count.
-        for (let turn = 1; failedIn(checks).length && failedIn(checks).every(({ conclusion }) => conclusion === "cancelled"); turn++) {
-          const { outputs: newest } = await step(\`newer-\${turn}\`, async ({ github }) => ({ outputs: { commit: await headOf(github, branch) } }));
-          if (newest.commit === commit) throw new Error(\`CI was canceled for \${commit}, and \${branch} has nothing newer\`);
-          commit = newest.commit;
-          checks = await look(\`checks-newer-\${turn}\`);
-        }
-        const failed = failedIn(checks);
-        if (!failed.length) return { outputs: { passed: true, commit, checks } };
-        // One that was canceled next to these has nothing to fix.
-        const broken = failed.filter(({ conclusion }) => conclusion !== "cancelled");
-        const feedback = \`CI did not pass for \${commit}, which is on \${branch}:\\n\${broken.map((check) => check.feedback).join("\\n\\n")}\`;
-        const summary = \`CI did not pass: \${broken.map(({ name, conclusion }) => \`\${name}: \${conclusion}\`).join(", ")}\`;
-        return { outputs: { passed: false, commit, checks, findings: broken.flatMap(({ findings }) => findings), feedback, summary } };
+        const { outputs: ci } = await wait("checks", { event: "github.checks", match: { sha: commit } });
+        // Nobody can fix CI that was canceled or never ran.
+        if (ci.conclusion === "cancelled" || ci.conclusion === "none") throw new Error(ci.summary);
+        const { passed, checks, findings, run } = ci;
+        const skipped = ci.conclusion === "skipped";
+        now.landed = skipped ? ci.summary : "Its CI passed.";
+        if (passed) return { outputs: { passed, skipped, commit, checks, run } };
+        const feedback = \`CI did not pass for \${commit}, which is on \${branch}:\\n\${ci.feedback}\`;
+        return { outputs: { passed, commit, checks, run, findings, feedback, summary: \`CI did not pass: \${ci.summary}\` } };
       },
     },${
   releases.length
@@ -380,8 +368,17 @@ ${
         });
 `
     : ""
-}        // The release of a newer commit counts too, and one that left the work to a newer one does not.
-        const ended = await Promise.all(${later.length ? "[...RELEASES, ...changed.workflows]" : "RELEASES"}.map((workflow, index) => wait(\`wait-\${index + 1}\`, { event: "github.workflow_run", match: { workflow, sha: commit, contained: "true" } })));
+}${
+  afterCi.length
+    ? `        // Nothing that follows CI starts for a commit that CI skipped.
+        const starting = ${starting}.filter((workflow) => !needs.ci.skipped || !AFTER_CI.includes(workflow));
+`
+    : `        const starting = ${starting};
+`
+}        if (starting.length) now.landed += " Its release ended.";
+        else now.landed += " It starts no release, so what runs in production stays as it is.";
+        // The release of a newer commit counts too, and one that left the work to a newer one does not.
+        const ended = await Promise.all(starting.map((workflow, index) => wait(\`wait-\${index + 1}\`, { event: "github.workflow_run", match: { workflow, sha: commit, contained: "true" } })));
         const failed = ended.filter(({ outputs }) => !outputs.passed);
         if (failed.length) throw new Error(\`The release did not pass for \${commit}:\\n\${failed.map(({ outputs }) => outputs.feedback ?? outputs.summary).join("\\n\\n")}\`);
         return { outputs: { commit } };
@@ -435,11 +432,11 @@ export const READS_GITHUB =
 
 // Whether the product does what the plan says needs judgment. What GitHub says about it is known by now. Only a defect goes
 // back to the steps: what could not be checked is checked again here.
-function verification(title: string, toDefaultBranch: boolean, releases: Release[], detailed: boolean) {
+function verification(title: string, toDefaultBranch: boolean, releases: string[], detailed: boolean) {
   const last = !toDefaultBranch ? "propose" : releases.length ? "release" : "ci";
   const landed = releases.length
-    ? "`Commit ${commit} is on the default branch. Its CI passed and its release ended.`"
-    : "`Commit ${commit} is on the default branch, and its CI passed. If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
+    ? "`Commit ${commit} is on the default branch. ${now.landed}`"
+    : "`Commit ${commit} is on the default branch. ${now.landed} If the project has a release, wait until the one that contains this commit ended. It has to be green.`";
   return `    verify: {
       needs: ${quoted(toDefaultBranch ? ["land", last] : [last])},
       on_fail: { goto: "parts" },
@@ -495,9 +492,7 @@ function stepsCode(work: Stream[], plan: FlowOfPlan) {
             ? [
                 entry({ "land/push-main": "Push to the default branch" }),
                 entry({ "ci/checks": "Wait for CI" }),
-                entry({ "ci/newer": "Look for a newer commit" }, true),
-                entry({ "ci/checks-newer": "Wait for CI of a newer commit" }, true),
-                ...(laterOf(plan).length ? [entry({ "release/changed": "Look what the release has to bring" })] : []),
+                ...(plan.later.length ? [entry({ "release/changed": "Look what the release has to bring" })] : []),
                 ...(releases.length ? [entry({ "release/wait": "Wait for the release" })] : []),
               ]
             : [
@@ -514,21 +509,19 @@ function stepsCode(work: Stream[], plan: FlowOfPlan) {
 }
 
 // What the jobs after the integration read on GitHub.
-const landingCode = ({ releases, afterCi }: FlowOfPlan) => `
-const PASSED = ["success", "neutral", "skipped"];
-// The jobs of the release. One of a matrix has its values after its name.
-const RELEASE = ${quoted(releases.flatMap(({ jobs }) => jobs))};
-const RELEASES = ${quoted(releases.map(({ workflow }) => workflow))};
-const isJob = (job, name) => \`\${name} \`.startsWith(\`\${job} \`);
-const isRelease = (name) => RELEASE.some((job) => isJob(job, name));
-${afterCi.length ? `// The workflows that only start once CI ended, so the wait for CI leaves them out.\nconst AFTER_CI = ${quoted(afterCi)};\n` : ""}${
-  laterOf({ releases, afterCi }).length
-    ? `// Those of them that follow the release. The flow only waits for one if the work is about it.
-const LATER = AFTER_CI.filter((workflow) => !RELEASES.includes(workflow));
+const landingCode = ({ releases, later, afterCi }: FlowOfPlan) =>
+  releases.length
+    ? `
+const RELEASES = ${quoted(releases)};
+${afterCi.length ? `// The workflows that only start once CI ended.\nconst AFTER_CI = ${quoted(afterCi)};\n` : ""}${
+        later.length
+          ? `// What follows the release. The flow only waits for one if the work is about it.
+const LATER = ${quoted(later)};
 const wordsOf = (text) => \` \${text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join(" ")} \`;
 `
-    : ""
-}`;
+          : ""
+      }`
+    : "";
 
 // The plan as the script of a recipe. From here on it is a recipe like every other one: it is stored with its versions,
 // and whoever wants another flow edits it. The input plan says which plan it came from.
@@ -569,8 +562,8 @@ ${commands ? `\n// The checks of the project, on a machine without an agent.\nco
 const PARTS = ${quoted(Object.fromEntries(changing(work).map(({ number, title }) => [number, title])))};
 
 // What is together so far: the commit, the branch that has it, the one it is merged on, where that started, and the commit
-// that was reviewed last, the last round in which the steps worked, and what the checks can use. The script runs again from its first line every time, so this is always the same at the same place.
-const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [], ready: "" };
+// that was reviewed last, the last round in which the steps worked, what the checks can use, and what CI and the release said. The script runs again from its first line every time, so this is always the same at the same place.
+const now = { commit: null, on: null, work: null, base: null, reviewed: null, worked: null, branches: [], ready: "", landed: "" };
 
 // The work of the jobs before this one. One that made no commit passes on what it got.
 const carried = (needs) => [...new Set(Object.values(needs).flatMap(({ commits }) => commits))];
