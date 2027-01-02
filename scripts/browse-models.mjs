@@ -30,7 +30,7 @@ export async function useModels({ open, check, shoot, wide, nonce }) {
   await forget();
   const page = await open(wide, "/settings/claude");
   try {
-    const button = page.getByRole("button", { name: new RegExp(`^Model of ${name}: `) });
+    const button = page.getByRole("button", { name: new RegExp(`^Agent and model of ${name}: `) });
     await button.waitFor();
     const first = await button.getAttribute("aria-label");
     check("A project without a choice shows Opus in medium", first.endsWith(": Opus 5.6, medium"), first);
