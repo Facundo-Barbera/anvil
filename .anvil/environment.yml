@@ -1,0 +1,8 @@
+# What a machine of this repository has, see docs/environment.md.
+tools:
+  # The version of package.json, for the whole machine.
+  turbo: 2.11.17
+dev:
+  run: npm run dev
+  port: 3000
+  on: fargate
