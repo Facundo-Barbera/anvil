@@ -18,11 +18,13 @@ const notReady = () =>
 // Every endpoint of a bot gets all its events, so a token does not touch it while another one of the bot reaches further.
 async function mayUse(bot: BotIdentity) {
   if (!bot.projectIds) return;
-  const tokens = await rows<{ project_ids: string[] | null }>("Loading the tokens of the bot", sql`
-    select project_ids from client_tokens where client_id = ${bot.id} and revoked_at is null and expires_at > now()`);
-  if (tokens.some(({ project_ids }) => !project_ids?.every((id) => reaches(bot, id)))) {
-    needsEveryProject(bot, "use the webhooks of a bot that has another token for more projects");
-  }
+  const tokens = await rows<{ name: string | null; project_ids: string[] | null }>("Loading the tokens of the bot", sql`
+    select name, project_ids from client_tokens where client_id = ${bot.id} and revoked_at is null and expires_at > now() order by created_at`);
+  const wider = tokens.filter(({ project_ids }) => !project_ids?.every((id) => reaches(bot, id)));
+  if (!wider.length) return;
+  // list_bot_tokens never shows the token of the owner, so without this nobody finds what is in the way.
+  const which = wider.map(({ name }) => (name === null ? "the one the owner issued in Settings, which reaches every project and is not in list_bot_tokens" : `"${name}"`));
+  needsEveryProject(bot, `use the webhooks of a bot that has another active token for more projects: ${which.join(", ")}. Use that token, or have it revoked`);
 }
 
 // The endpoint with that name or url. Without one it is the only endpoint of the bot.

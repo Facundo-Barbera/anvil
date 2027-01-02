@@ -87,7 +87,7 @@ You can issue a token for another bot, or for a program that uses this MCP, with
 - The same `bot` and `token_name` again replaces that token, and the earlier one stops at once. `replaced` says so. Other tokens of the bot stay.
 - `list_bot_tokens` shows those you can revoke, with `issued_by` (the bot that issued it), `projects`, `state`, `created_at`, `expires_at` and `last_used_at`, and never a token. `revoke_bot_token` with `bot` and `token_name` ends one from its next call. Write access stays on until the owner turns it off.
 - `not_project_admin`: neither way applies, and the message explains both. It also comes when `bot` and `token_name` are those of a token you cannot revoke: choose another `token_name`. Otherwise ask the owner to turn on write access at https://anvil.bixku.dev/settings/write, for that bot if you administer `anvil` or else for you, or to issue the token at https://anvil.bixku.dev/settings/tokens.
-- `out_of_scope`: your own token works only in some projects, and the call reaches further. `list_projects` shows them. Name one in `create_thread`.
+- `out_of_scope`: your own token works only in some projects, and the call reaches further. `list_projects` shows them. Name one in `create_thread`. The webhook tools also answer it while your bot has another active token for more projects. The message names that token: use it, or ask the owner to revoke it.
 
 # After creating a thread
 

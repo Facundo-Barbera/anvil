@@ -125,6 +125,7 @@ A bot can also issue tokens, with the MCP tools `issue_bot_token`, `list_bot_tok
 - `list_bot_tokens` and `revoke_bot_token` cover the tokens whose projects the caller all administers and, for who administers anvil, those issued the second way. The list says who issued each one, as Settings does.
 - The answer of `issue_bot_token` is the only place that ever has the token. The database keeps its SHA-256 and its last 4 characters, and the audit log says who issued it, for which bot and projects.
 - The token sees only the threads, runs and recipes of its projects. It cannot do what reaches further, such as registering projects or changing Claude accounts: that is `out_of_scope`. It decides the plans of the threads that its bot launched there.
+- Every webhook endpoint of a bot gets all its events. So a token with a list of projects uses the webhook tools only while its bot has no other active token that reaches further, such as the one the owner issued in Settings, which `list_bot_tokens` does not show. Otherwise it is `out_of_scope`, and the message names that token.
 - The first way, `write_access` also turns on the write access of the bot in those projects, until that of the caller ends. It belongs to the bot, so revoking the token does not turn it off. A bot with write access administers the project, so it can issue tokens too.
 - Turning off the write access of a bot does not revoke the tokens it issued. Settings lists them under "Tokens issued by bots", where the owner can revoke each one.
 
