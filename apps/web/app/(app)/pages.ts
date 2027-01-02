@@ -1,9 +1,10 @@
-import { Layers, Server, Settings, Workflow } from "lucide-react";
+import { Layers, LayoutTemplate, Server, Settings, Workflow } from "lucide-react";
 import type { ThreadSummary } from "@/lib/delegation/sources";
 
 export const pages = [
   { href: "/flows", label: "Flows", icon: Workflow },
   { href: "/plans", label: "Plans", icon: Layers },
+  { href: "/mockups", label: "Mockups", icon: LayoutTemplate },
   { href: "/machines", label: "Machines", icon: Server },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

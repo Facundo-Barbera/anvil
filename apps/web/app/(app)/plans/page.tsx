@@ -1,7 +1,7 @@
 import { Button } from "@anvil/ui/button";
 import { EmptyState } from "@anvil/ui/empty-state";
 import { PageHeader } from "@anvil/ui/page-header";
-import { LayoutGrid, Plus } from "lucide-react";
+import { LayoutGrid, LayoutTemplate, Plus } from "lucide-react";
 import Link from "next/link";
 import { listPlans, planView } from "@/lib/plans/list";
 import { requireAccess } from "@/lib/session";
@@ -31,10 +31,16 @@ export default async function Plans({ searchParams }: PageProps<"/plans">) {
         actions={
           <>
             {list.every > 0 && newPlan}
+            <Button asChild>
+              <Link href="/mockups" prefetch={false}>
+                <LayoutTemplate aria-hidden />
+                Mockups
+              </Link>
+            </Button>
             <Button asChild variant="ghost">
               <Link href="/plans/mockups" prefetch={false}>
                 <LayoutGrid aria-hidden />
-                Mockups
+                Redesign of anvil
               </Link>
             </Button>
           </>

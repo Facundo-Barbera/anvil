@@ -4,6 +4,7 @@ import { environmentStore } from "../environments";
 import { gitHubRepositories } from "../github/server";
 import { machineCleanup } from "../machines/cleanup";
 import { machinesControl } from "../machines/control";
+import { mockupFiles } from "../mockups/files";
 import { turnPlans } from "../plans/turns";
 import { devServers } from "../servers";
 import { threadQueue } from "../threads/queue";
@@ -80,6 +81,7 @@ function connect(settings: Settings) {
     queue,
     machines,
     artifacts,
+    mockups: mockupFiles(access, settings.bucket, settings.ticketKey),
     repositories,
     accountSecrets: accountSecretStore(access, settings.claudeSecret),
     secrets: secretStore(access),

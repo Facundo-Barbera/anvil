@@ -227,6 +227,13 @@ A plan does not need a thread that writes it. Use `create_plan` when you already
 - `owned_by_recipe` means a run already used that plan. Write a new one.
 - `invalid_input` names each field that is wrong. Nothing was saved.
 
+# Mockups
+
+- `save_mockup` with `project`, `mockup` (a slug) and `html` stores a page to look at, and answers with `url` and `version`. Send the `url` to the owner. The same slug again makes the next version. In place of `html`, `files` takes several files, one of them `index.html`.
+- Give proposals for the same question the same `group`, and the owner switches between them. `plan_id` puts a mockup next to a plan.
+- It has to bring everything with it: nothing from other addresses loads, and it has no API, cookies or storage. It is seen at 1440 and at 390 pixels wide.
+- `list_mockups` and `get_mockup` show those of your projects, whoever made them. `delete_mockup` deletes one for good, with all its versions.
+
 # When a thread is done
 
 - Report the response first, then any outputs. Empty outputs are normal.

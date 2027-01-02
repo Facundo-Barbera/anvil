@@ -113,6 +113,10 @@ export function anvilClient(address: string) {
     async history(workerToken: string, wanted: unknown) {
       return (await post(endpoint("history"), workerToken, wanted)).text();
     },
+    // Not asked again by itself, because each save makes a version.
+    async mockups(workerToken: string, wanted: Record<string, unknown>) {
+      return (await (await post(endpoint("mockups"), workerToken, wanted, TURN_TIMEOUT)).json()) as Record<string, unknown>;
+    },
     // Only the first one is kept, and nobody else can send it.
     async journal(workerToken: string, journal: LostJournal) {
       await surely(() => post(endpoint("journal"), workerToken, journal));

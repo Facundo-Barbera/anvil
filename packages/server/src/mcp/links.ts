@@ -16,6 +16,10 @@ export function runUrl(runId: string) {
   return `${ORIGIN}/flows/${encodeURIComponent(runId)}`;
 }
 
+export function mockupUrl(id: string, version?: number) {
+  return `${ORIGIN}/mockups/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`;
+}
+
 export function reviewUrl(threadId: string, version: number) {
   return `${ORIGIN}/plans/${encodeURIComponent(threadId)}?version=${version}`;
 }

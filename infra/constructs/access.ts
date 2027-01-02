@@ -165,6 +165,9 @@ export class Access extends Construct {
       }),
     );
     role.addToPrincipalPolicy(
+      new PolicyStatement({ actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], resources: [bucket.arnForObjects("mockups/*")] }),
+    );
+    role.addToPrincipalPolicy(
       new PolicyStatement({ actions: ["s3:GetObject"], resources: [bucket.arnForObjects("artifacts/*")] }),
     );
     role.addToPrincipalPolicy(

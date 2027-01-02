@@ -21,6 +21,7 @@ import { land, removeSecrets } from "./landing.js";
 import { modelCalls } from "./model-calls.js";
 import { outputsTool } from "./outputs.js";
 import { openCodeRuntime } from "./opencode.js";
+import { mockupTools } from "./mockups.js";
 import { planTool } from "./plan.js";
 import { agentNames, defaultChoice, readChoice, setupReports, type AgentModel, type Direct, type FinishReport, type HeartbeatReply, type ModelCalls, type Setup, type SetupReports, type TurnGrant, type TurnMessage } from "@anvil/protocol";
 import { agentProcesses } from "./processes.js";
@@ -368,6 +369,7 @@ async function runTurn({ user, runtime, grant, anvil, database, link, processes,
           outputs = { ...outputs, ...given };
         }),
         historyTool((wanted) => anvil.history(link.token(), wanted)),
+        ...mockupTools({ repo: { dir: user.workspace, user }, clean, ask: (wanted) => anvil.mockups(link.token(), wanted) }),
         ...tools,
       ],
     }, agent);
