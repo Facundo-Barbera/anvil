@@ -322,4 +322,8 @@ Every release has them, switched off. The admin turns them on in Settings, "Dev 
 
 ## Cost alert
 
-The stack creates one budget of $40 a month. It covers the whole AWS account, not only anvil, and it only sends email. It stops nothing.
+The stack creates one budget of $300 a month. It only sends email, and stops nothing.
+
+- **What it counts:** what has the tag `anvil:managed` = `true`, because the AWS account is shared. Tax has no tag, so it is not in it.
+- **How it counts:** amortized, without credits and refunds. A savings plan covers most thread machines: unblended cost takes that use out again, and amortized counts it at the price of the plan.
+- **The tag has to be active** as a cost allocation tag in Billing, which only the management account of the organization can do. Until then the budget reads $0 and sends nothing. It counts from the activation on.

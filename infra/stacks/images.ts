@@ -99,6 +99,7 @@ export class ImagesStack extends Stack {
     const infrastructure = new CfnInfrastructureConfiguration(this, "Infrastructure", {
       name: "anvil",
       instanceProfileName: builder.instanceProfileName,
+      resourceTags: { [machineTags.managed]: "true" },
       instanceTypes: [computeTypes["ec2-small"].instanceType],
       subnetId,
       securityGroupIds: [securityGroup],

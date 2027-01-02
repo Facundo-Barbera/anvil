@@ -20,7 +20,7 @@ import {
 import { HttpOrigin, VpcOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { Peer, Port, SecurityGroup, SubnetType, type IVpc } from "aws-cdk-lib/aws-ec2";
 import { Platform } from "aws-cdk-lib/aws-ecr-assets";
-import { Cluster, ContainerImage, CpuArchitecture, FargateService, FargateTaskDefinition, LogDrivers, OperatingSystemFamily } from "aws-cdk-lib/aws-ecs";
+import { Cluster, ContainerImage, CpuArchitecture, FargateService, FargateTaskDefinition, LogDrivers, OperatingSystemFamily, PropagatedTagSource } from "aws-cdk-lib/aws-ecs";
 import { ApplicationLoadBalancer, ApplicationProtocol } from "aws-cdk-lib/aws-elasticloadbalancingv2";
 import type { Role } from "aws-cdk-lib/aws-iam";
 import type { FunctionUrl } from "aws-cdk-lib/aws-lambda";
@@ -88,6 +88,8 @@ export class Web extends Construct {
       cluster: this.cluster,
       taskDefinition,
       desiredCount: 1,
+      // So that what a task costs has the tags of anvil.
+      propagateTags: PropagatedTagSource.SERVICE,
       // A new one answers before the one it replaces goes.
       minHealthyPercent: 100,
       maxHealthyPercent: 200,

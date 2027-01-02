@@ -1,6 +1,6 @@
 # anvil infrastructure
 
-The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the website, the `anvil-backend`, `anvil-flows` and `machines` Lambdas and a $40 monthly budget alert.
+The `Anvil` CDK stack for `us-east-1`, ARM only: a private bucket, a network with no inbound ports, roles, an empty Claude token secret, the website, the `anvil-backend`, `anvil-flows` and `machines` Lambdas and a $300 monthly budget alert on what anvil costs.
 
 `npm run check`, at the root, covers it. Its build is a synth with example values; it needs no AWS credentials and deploys nothing.
 

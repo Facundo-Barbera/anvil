@@ -125,7 +125,12 @@ export class AnvilStack extends Stack {
       budget: {
         budgetType: "COST",
         timeUnit: "MONTHLY",
-        budgetLimit: { amount: 40, unit: "USD" },
+        budgetLimit: { amount: 300, unit: "USD" },
+        // Only anvil, in an account that is shared. The management account of the organization has to activate the tag.
+        costFilters: { TagKeyValue: [`user:${machineTags.managed}$true`] },
+        // A savings plan covers most thread machines. Unblended takes that use out again, and amortized counts it at the price of
+        // the plan. A credit does not hide use either.
+        costTypes: { useAmortized: true, includeCredit: false, includeRefund: false },
       },
       notificationsWithSubscribers: [
         { notification: { ...notification, notificationType: "ACTUAL" }, subscribers },
