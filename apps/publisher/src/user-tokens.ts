@@ -70,11 +70,11 @@ export function userTokens(privateKey: string, oauthApp: () => Promise<OAuthApp 
     // back with their id. It cannot open them.
     async exchange(input: { code: string; verifier: string; redirectUri: string }, whoIs: (token: string) => Promise<GitHubUser>) {
       const tokens = await grant({ code: input.code, code_verifier: input.verifier, redirect_uri: input.redirectUri });
-      const { id, login } = await whoIs(tokens.access);
+      const user = await whoIs(tokens.access);
       const iv = randomBytes(12);
       const cipher = createCipheriv("aes-256-gcm", key, iv);
       const text = Buffer.concat([cipher.update(JSON.stringify(tokens), "utf8"), cipher.final()]);
-      return { id, login, sealed: Buffer.concat([iv, cipher.getAuthTag(), text]).toString("base64url") };
+      return { ...user, sealed: Buffer.concat([iv, cipher.getAuthTag(), text]).toString("base64url") };
     },
 
     async keep(person: string, sealed: string) {

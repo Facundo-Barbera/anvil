@@ -7,12 +7,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-const { values, positionals } = parseArgs({ options: { write: { type: "string" } }, allowPositionals: true });
+const { values, positionals } = parseArgs({ options: { write: { type: "string" }, only: { type: "boolean" } }, allowPositionals: true });
 const [written, secretId] = positionals;
 // The same handle as botHandle of the website.
 const bot = written?.trim().toLowerCase().replace(/\s+/g, "-");
-if (!bot || !secretId) {
-  throw new Error("Usage: node scripts/issue-bot-token.mjs <botName> <secretId> [--write <owner/repo>]");
+if (!bot || !secretId || (values.only && !values.write)) {
+  throw new Error("Usage: node scripts/issue-bot-token.mjs <botName> <secretId> [--write <owner/repo> [--only]]");
 }
 
 const sql = (query, variables = {}) =>
@@ -61,6 +61,13 @@ ${
 select public.grant_repository_write(p_owner => :'owner', p_project => :'project', p_client => :'client', p_expires_at => null, p_passkey_at => clock_timestamp()) where public.active_write_grant(:'project', :'client') is null;`
     : ""
 }
+${
+  // A token that reaches only some projects has a name, here the one of its bot.
+  values.only
+    ? `update public.client_tokens set revoked_at = clock_timestamp() where client_id = :'client' and name = :'bot' and issued_by is null and revoked_at is null;
+update public.client_tokens set name = :'bot', project_ids = array[:'project'::uuid] where token_hash = :'hash';`
+    : ""
+}
 commit;`,
   {
     bot,
@@ -70,4 +77,4 @@ commit;`,
   },
 );
 
-console.log(`${bot}: token stored in ${secretId}, valid for 90 days${values.write ? `, can write to ${values.write}` : ""}`);
+console.log(`${bot}: token stored in ${secretId}, valid for 90 days${values.write ? `, can write to ${values.write}` : ""}${values.only ? " and reaches nothing else" : ""}`);

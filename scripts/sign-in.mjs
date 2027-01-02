@@ -17,7 +17,7 @@ const FOLDER = process.argv[2] ?? "artifacts/sign-in";
 const ROOT = path.join(import.meta.dirname, "..");
 const POOL = process.env.NEXT_PUBLIC_COGNITO_POOL;
 const ORIGIN = "https://anvil.bixku.dev";
-const [SITE_PORT, MCP_PORT, SAFE_PORT] = [3199, 3201, 3443];
+const [SITE_PORT, MCP_PORT, SAFE_PORT, LAMBDA_PORT] = [3199, 3201, 3443, 3202];
 const SITE = `http://127.0.0.1:${SITE_PORT}`;
 const CODES = "/anvil/rehearsal-codes";
 const TEST_PEOPLE = ["e2e@anvil.bixku.dev", "e2e-2@anvil.bixku.dev"];
@@ -97,6 +97,29 @@ async function serveMcp(folder) {
   return server;
 }
 
+// In place of the publisher, which the website calls as a function of AWS. The code of a sign-in says who GitHub would find.
+const gitHubCode = (user) => Buffer.from(JSON.stringify(user)).toString("base64url");
+const gitHubNumber = () => Number.parseInt(randomBytes(5).toString("hex"), 16);
+
+// Who the browser is on GitHub, whose page for the sign-in is here too.
+let gitHubFinds;
+
+async function servePublisher() {
+  const answers = {
+    "sign-in-client": () => ({ clientId: "rehearsal" }),
+    "exchange-code": ({ code }) => ({ ...JSON.parse(Buffer.from(code, "base64url").toString()), sealed: "rehearsal" }),
+    "keep-tokens": () => null,
+  };
+  const server = createServer(async (incoming, outgoing) => {
+    const wanted = JSON.parse((await buffer(incoming)).toString());
+    const answer = answers[wanted.action];
+    outgoing.writeHead(200, { "Content-Type": "application/json" });
+    outgoing.end(JSON.stringify(answer ? { ok: true, result: answer(wanted) } : { ok: false, code: "internal", message: `No ${wanted.action} here` }));
+  });
+  await new Promise((resolve) => server.listen(LAMBDA_PORT, "127.0.0.1", resolve));
+  return server;
+}
+
 async function serveSite() {
   const next = spawn("node", [path.join(ROOT, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(SITE_PORT)], {
     cwd: path.join(ROOT, "apps/web"),
@@ -113,13 +136,18 @@ async function serveSite() {
   throw new Error(`anvil did not start:\n${log.join("").slice(-2000)}`);
 }
 
-// Passkeys only work at the address of anvil with HTTPS. The browser is told that it is here.
+// Passkeys only work at the address of anvil with HTTPS. The browser is told that it is here, and GitHub too.
 async function serveSafely(folder) {
   const [key, cert] = ["key.pem", "cert.pem"].map((name) => path.join(folder, name));
   const names = ["-subj", "/CN=anvil.bixku.dev", "-addext", "subjectAltName=DNS:anvil.bixku.dev"];
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", key, "-out", cert, ...names], { stdio: "ignore" });
   const publicKey = execFileSync("sh", ["-c", `openssl x509 -in "${cert}" -pubkey -noout | openssl pkey -pubin -outform der`]);
   const server = createSafeServer({ key: readFileSync(key), cert: readFileSync(cert) }, (incoming, outgoing) => {
+    if (incoming.headers.host === "github.com") {
+      const asked = new URL(incoming.url, "https://github.com").searchParams;
+      const back = new URLSearchParams({ code: gitHubCode(gitHubFinds), state: asked.get("state") });
+      return outgoing.writeHead(302, { Location: `${asked.get("redirect_uri")}?${back}` }).end();
+    }
     const headers = { ...incoming.headers, "x-forwarded-proto": "https", "x-forwarded-host": incoming.headers.host };
     const passed = ask(`${SITE}${incoming.url}`, { method: incoming.method, headers }, (answer) => {
       outgoing.writeHead(answer.statusCode, answer.rawHeaders);
@@ -162,6 +190,47 @@ async function checkTestPeople() {
   check("A session that was signed out cannot be renewed", left.ok && !replayed.ok, `${left.status}, ${replayed.status}`);
 }
 
+// What GitHub says about somebody, and who they are in anvil after it.
+async function checkGitHub() {
+  const signIn = async (user, changed = "") => {
+    const begun = await fetch(`${SITE}/api/github/sign-in`, { redirect: "manual" });
+    const state = new URL(begun.headers.get("location")).searchParams.get("state");
+    const query = new URLSearchParams({ code: gitHubCode(user), state: state + changed });
+    const back = await fetch(`${SITE}/api/github/callback?${query}`, { headers: { cookie: cookiesOf(begun) }, redirect: "manual" });
+    const session = cookiesOf(back);
+    const opened = await fetch(`${SITE}/api/session`, { headers: { cookie: session }, redirect: "manual" });
+    const token = session.match(/__Host-anvil-access=[^.]+\.([^.]+)/)?.[1];
+    return { to: back.headers.get("location") ?? "", opened: opened.ok, id: token && JSON.parse(Buffer.from(token, "base64url").toString()).username };
+  };
+  const peopleWith = (emails) => Number(sql("select count(*) from public.people where email = any(string_to_array(:'emails', ','));", { emails: emails.join(",") }));
+  const gitHubOf = (id) => sql("select github_id from public.people where user_id = :'id';", { id });
+  const newcomer = `github-${randomUUID().slice(0, 8)}@anvil.test`;
+  const person = addPerson();
+  try {
+    const [id, other] = [gitHubNumber(), `other-${person.email}`];
+    const linked = await signIn({ id, login: "known", emails: [other, person.email] });
+    check("GitHub with the verified address of a person signs in that person", linked.opened && linked.id === person.id && linked.to.endsWith("/passkey") && gitHubOf(person.id) === String(id), linked.to);
+    check("Nobody is made for it", peopleWith([other, person.email]) === 1);
+    const again = await signIn({ id, login: "renamed", emails: null });
+    check("The next time their number on GitHub is enough", again.opened && again.id === person.id);
+
+    const unknown = gitHubNumber();
+    const hidden = await signIn({ id: unknown, login: "hidden", emails: null });
+    const none = await signIn({ id: unknown, login: "hidden", emails: [] });
+    const made = sql("select count(*) from public.people where github_id = :'id';", { id: unknown });
+    check("Without a verified address nobody is made or signed in", [hidden, none].every(({ to, opened }) => !opened && to.endsWith("?github=no-email")) && made === "0", hidden.to);
+    const forged = await signIn({ id, login: "known", emails: [person.email] }, "x");
+    check("An answer that this browser did not ask for signs in nobody", !forged.opened && forged.to.endsWith("?github=failed"), forged.to);
+
+    const first = await signIn({ id: unknown, login: "new", emails: [newcomer] });
+    const second = await signIn({ id: unknown, login: "new", emails: [newcomer] });
+    check("Somebody new is made once, with their address", first.opened && first.id === second.id && first.id !== person.id && peopleWith([newcomer]) === 1);
+  } finally {
+    removeUser(person.id);
+    removeUser(newcomer);
+  }
+}
+
 // CloudFront sends this address to the backend, so the website has no part in it.
 const listProjects = (as) =>
   fetch(`http://127.0.0.1:${MCP_PORT}/api/mcp`, {
@@ -191,7 +260,7 @@ async function checkBot() {
 
 async function checkBrowser(key) {
   const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
-  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP anvil.bixku.dev:443 127.0.0.1:${SAFE_PORT}`, `--ignore-certificate-errors-spki-list=${key}`] });
+  const browser = await chromium.launch({ args: [`--host-resolver-rules=MAP anvil.bixku.dev:443 127.0.0.1:${SAFE_PORT},MAP github.com:443 127.0.0.1:${SAFE_PORT}`, `--ignore-certificate-errors-spki-list=${key}`] });
   const person = addPerson();
   try {
     const context = await browser.newContext(WIDE);
@@ -251,6 +320,22 @@ async function checkBrowser(key) {
     await picture("4-signed-in");
     const kept = await context.cookies(ORIGIN);
     check("No page can read the session", kept.filter(({ name }) => name.startsWith("__Host-")).every(({ httpOnly, secure }) => httpOnly && secure) && !(await page.evaluate(() => document.cookie)).includes("__Host-"));
+
+    // CloudFront sends the first address to the backend. GitHub answers by itself, as it does for who allowed anvil before.
+    await context.route("https://anvil.bixku.dev/api/github/ready", (route) => route.fulfill({ json: { ready: true } }));
+    gitHubFinds = { id: gitHubNumber(), login: "octo-rehearsal", emails: [person.email] };
+    const elsewhere = await context.newPage();
+    await context.clearCookies({ name: /^__Host-/ });
+    await elsewhere.goto(`${ORIGIN}/sign-in?github=no-email`);
+    const gitHub = elsewhere.getByRole("link", { name: "Continue with GitHub" });
+    await gitHub.waitFor();
+    await elsewhere.screenshot({ path: path.join(FOLDER, "10-github.png") });
+    await gitHub.click();
+    await elsewhere.waitForURL(`${ORIGIN}/passkey`).catch(() => {});
+    const same = await elsewhere.getByText("@octo-rehearsal").waitFor().then(() => true, () => false);
+    check("The button of GitHub leads to the same person, who keeps their passkey", same && (await elsewhere.getByRole("button", { name: /^Remove / }).count()) === 1, new URL(elsewhere.url()).pathname);
+    await elsewhere.screenshot({ path: path.join(FOLDER, "11-after-github.png") });
+    await elsewhere.close();
 
     await page.goto(`${ORIGIN}/settings/tokens`);
     await press("Add bot");
@@ -377,11 +462,13 @@ try {
   for (const email of TEST_PEOPLE) addUser(sql("select user_id from public.people where email = :'email';", { email }), email);
   const mcp = await serveMcp(folder);
   closing.push(() => mcp.close());
+  const publisher = await servePublisher();
+  closing.push(() => publisher.close());
   const { next, log } = await serveSite();
   closing.push(() => next.kill(), () => writeFileSync(path.join(FOLDER, "log.txt"), log.join("")));
   const safe = await serveSafely(folder);
   closing.push(() => safe.server.close());
-  await Promise.all([checkTestPeople().then(checkBot), process.env.BROWSER === "no" || checkBrowser(safe.key)]);
+  await Promise.all([checkTestPeople().then(checkBot), checkGitHub(), process.env.BROWSER === "no" || checkBrowser(safe.key)]);
 } finally {
   for (const close of closing) close();
   TEST_PEOPLE.forEach(removeUser);
