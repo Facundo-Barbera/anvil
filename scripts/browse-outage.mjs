@@ -71,13 +71,14 @@ const rowsOf = [
   [/new_machine_seconds/, value(60)],
   [/list_plans/, value({ plans: [], page: 0, total: 0, every: 0, archived: 0, since: null, states: {}, projects: [], authors: [] })],
   [/machines_of_month/, value(month)],
+  [/accounts_of/, value({ accounts: [], free_models: [] })],
   [/public\.look\(/, value({})],
   [/public\.\w+\(/, value([])],
   [/from dev_server_switch/, [{ is_on: true }]],
   [/select notice_email from people/, [{ notice_email: null }]],
   [/select is_admin from people/, [{ is_admin: false }]],
   [/from machines m join threads/, [{ thread_id: THREAD, thread: { title: "Example" } }]],
-  [/^\s*select id, name, repository, deliver_to_default, model, effort, fast from projects/, [{ id: PROJECT, name: "example", repository: "example/example", deliver_to_default: false, model: null, effort: null, fast: null }]],
+  [/^\s*select id, name, repository, deliver_to_default, agent, model, effort, fast from projects/, [{ id: PROJECT, name: "example", repository: "example/example", deliver_to_default: false, agent: null, model: null, effort: null, fast: null }]],
 ];
 
 // Everything that is asked once it is known whose session it is.
@@ -213,7 +214,7 @@ async function serve() {
 
 // Each page with a question that only it asks, so that the layout loads and the page does not. Those without one ask nothing.
 const PAGES = {
-  threads: { at: "/threads", shows: "textarea", own: /claude_accounts_of/ },
+  threads: { at: "/threads", shows: "textarea", own: /accounts_of/ },
   plans: { at: "/plans", shows: "h1:has-text('Plans')", own: /list_plans/ },
   "new-plan": { at: "/plans/new", shows: "h1:has-text('New plan')" },
   plan: { at: `/plans/${THREAD}`, shows: "h2:has-text('Page not found')", own: /from threads t\s+left join clients/ },
@@ -261,7 +262,9 @@ async function comesBack(title, page, person, shows) {
   if (outages.get(person).how !== "hangs") {
     const before = outages.get(person).failed;
     await retry(page).click();
-    while (outages.get(person).failed === before) await page.waitForTimeout(50);
+    const until = Date.now() + ANSWERS_MS;
+    while (outages.get(person).failed === before && Date.now() < until) await page.waitForTimeout(50);
+    check(`${title}: Try again asks the database`, outages.get(person).failed > before);
     check(`${title}: Try again during the failure keeps the error page`, await isSeen(retry(page)));
   }
   recovers(person);

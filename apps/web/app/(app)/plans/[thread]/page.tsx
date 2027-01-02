@@ -123,6 +123,7 @@ export default async function Plan({ params, searchParams }: PageProps<"/plans/[
       {work && latest && !handedOver && <PlanWork thread={work.thread} response={response} />}
       {waiting && latest ? (
         <PlanReview
+          ownerId={owner.id}
           thread={thread}
           plan={plan}
           older={versions.map(({ version }) => version).filter((version) => version < plan.version)}

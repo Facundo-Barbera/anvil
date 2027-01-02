@@ -28,11 +28,12 @@ export async function saveModelCalls(threadId: string, stateVersion: number, { f
     model: call.model,
     input_tokens: call.inputTokens,
     cached_tokens: call.cachedTokens,
-    cache_write_tokens: call.cacheWriteTokens,
-    cache_write_1h_tokens: call.cacheWrite1hTokens,
-    effort: call.effort,
-    fast: call.fast,
-    fast_refused: call.fastRefused,
+    cache_write_tokens: call.cacheWriteTokens ?? null,
+    cache_write_1h_tokens: call.cacheWrite1hTokens ?? null,
+    effort: call.effort ?? null,
+    fast: call.fast ?? null,
+    fast_refused: call.fastRefused ?? null,
+    cost_usd: call.costUsd ?? null,
     output_tokens: call.outputTokens,
     thinking_tokens: call.thinkingTokens,
     wait_ms: call.waitMs,
@@ -41,12 +42,12 @@ export async function saveModelCalls(threadId: string, stateVersion: number, { f
   }));
   await rows("Saving the model calls", sql`
     insert into model_calls (thread_id, state_version, seq, kind, model, input_tokens, cached_tokens, cache_write_tokens, cache_write_1h_tokens,
-      effort, fast, fast_refused, output_tokens, thinking_tokens, wait_ms, total_ms, ended_at)
+      effort, fast, fast_refused, cost_usd, output_tokens, thinking_tokens, wait_ms, total_ms, ended_at)
     select ${threadId}, ${stateVersion}, c.seq, c.kind, c.model, c.input_tokens, c.cached_tokens, c.cache_write_tokens, c.cache_write_1h_tokens,
-      c.effort, c.fast, c.fast_refused, c.output_tokens, c.thinking_tokens, c.wait_ms, c.total_ms, c.ended_at
+      c.effort, c.fast, c.fast_refused, c.cost_usd, c.output_tokens, c.thinking_tokens, c.wait_ms, c.total_ms, c.ended_at
     from jsonb_populate_recordset(null::model_calls, ${JSON.stringify(made)}) c
     on conflict (thread_id, state_version, seq) do update set kind = excluded.kind, model = excluded.model, input_tokens = excluded.input_tokens,
       cached_tokens = excluded.cached_tokens, cache_write_tokens = excluded.cache_write_tokens, cache_write_1h_tokens = excluded.cache_write_1h_tokens,
-      effort = excluded.effort, fast = excluded.fast, fast_refused = excluded.fast_refused, output_tokens = excluded.output_tokens,
+      effort = excluded.effort, fast = excluded.fast, fast_refused = excluded.fast_refused, cost_usd = excluded.cost_usd, output_tokens = excluded.output_tokens,
       thinking_tokens = excluded.thinking_tokens, wait_ms = excluded.wait_ms, total_ms = excluded.total_ms, ended_at = excluded.ended_at`).catch((error) => console.error("The model calls were not saved", error.message));
 }

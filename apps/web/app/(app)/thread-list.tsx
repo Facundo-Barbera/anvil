@@ -24,7 +24,7 @@ const NEW = 30;
 
 const works = ({ state }: ThreadSummary) => state === "queued" || state === "running";
 const failed = ({ state, stopped, notPushed }: ThreadSummary) => (state === "failed" && !stopped) || notPushed;
-const needsYou = ({ state, silentMs }: ThreadSummary) => state === "waiting" || silentMs !== null;
+const needsYou = ({ state, silentMs, stalledSince }: ThreadSummary) => state === "waiting" || silentMs !== null || stalledSince !== null;
 
 const now = "Current";
 const tests = "Tests";

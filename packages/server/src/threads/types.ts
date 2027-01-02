@@ -14,18 +14,19 @@ export type DeliveryRequest = {
   pullRequest?: { title?: string; body?: string; base?: string; draft?: boolean };
 };
 
-// The account that the next turn uses, and what the earlier turns did with each one, as the function claude says it.
-export type ClaudeOfThread = ClaudeState & {
+// The account that the next turn uses, and what the earlier turns did with each one, as the function claude says it. A
+// thread of OpenCode can work without one.
+export type AccountOfThread = AccountState & {
   id: string;
   name: string;
   used: { id: string; name: string; turns: number; calls: number; input_tokens: number; output_tokens: number }[];
 };
 
-export type ClaudeState = {
+export type AccountState = {
   state: "connected" | "session_failed" | "out_of_limit";
   // Until when it is out of limit.
   until: string | null;
-  // What Claude said when it failed.
+  // What the agent said when it failed.
   problem: string | null;
   // Claude last refused fast mode because the account has no usage credits.
   no_usage_credits: boolean;
@@ -51,7 +52,7 @@ export type SentMessage = StoredChoice & {
 // What a turn really used, as the function models_used adds up its calls. An earlier worker did not tell the effort.
 export type ModelUse = {
   turn: number;
-  // The id of the model, as Claude names it.
+  // The id of the model, as the agent names it.
   model: string;
   effort: string | null;
   fast: boolean;
@@ -59,6 +60,8 @@ export type ModelUse = {
   fast_refused: string | null;
   account: string | null;
   calls: number;
+  // What the agent says that they cost. Claude does not say it.
+  cost_usd: number | null;
 };
 
 // Its model is the one of the next turn. Without one it is a thread from before there was a choice.
@@ -96,7 +99,7 @@ export type Thread = StoredChoice & {
   recipe_run_id: string | null;
   // Its plan was written by hand, and it never had a turn. Null for every other one.
   only_plan: boolean | null;
-  claude?: ClaudeOfThread;
+  claude?: AccountOfThread | null;
   models_used?: ModelUse[];
   settled_at: string | null;
   machine_report?: string | null;
@@ -110,7 +113,7 @@ export type ListedThread = StoredChoice &
   Pick<
     Thread,
     "id" | "title" | "project_id" | "state" | "state_version" | "waiting_for" | "response" | "outputs" | "failure" | "follow" | "settled_at" | "machine_report" | "models_used" | "undelivered"
-  > & { claude?: Pick<ClaudeOfThread, "name" | "state" | "until"> };
+  > & { claude?: Pick<AccountOfThread, "name" | "state" | "until"> | null };
 
 export type NewThread = WantedModel & {
   prompt: string;

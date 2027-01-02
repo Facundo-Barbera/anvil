@@ -7,7 +7,7 @@ import { machinesControl } from "../machines/control";
 import { turnPlans } from "../plans/turns";
 import { devServers } from "../servers";
 import { threadQueue } from "../threads/queue";
-import { awsAccess, claudeSecretAccess, claudeTokenStore, e2eTokenHash, invoker, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
+import { accountSecretAccess, accountSecretStore, awsAccess, e2eTokenHash, invoker, secretStore, threadStorageAccess, turnSecretAccess } from "./aws";
 import { later, wake } from "../later";
 import { createRouter } from "./router";
 
@@ -63,7 +63,7 @@ function connect(settings: Settings) {
     ...boot,
     queue,
     machines,
-    claude: claudeSecretAccess(access, {
+    accounts: accountSecretAccess(access, {
       roleArn: settings.claudeRole,
       secretArn: settings.claudeSecret,
     }),
@@ -81,7 +81,7 @@ function connect(settings: Settings) {
     machines,
     artifacts,
     repositories,
-    claudeTokens: claudeTokenStore(access, settings.claudeSecret),
+    accountSecrets: accountSecretStore(access, settings.claudeSecret),
     secrets: secretStore(access),
     router,
     servers,

@@ -29,10 +29,11 @@ A thread is always in one of six states: queued, running, waiting, done, failed,
 
 - `create_thread`, `reply`, `approve` and `start_recipe` take the same three, and all are optional. Without them a thread uses what its flow or project has, else Opus in medium. A thread goes on with what it has.
 - `model`: `opus` for most work, `sonnet` for simple tasks. `fable` or `mythos` (for Claude accounts that Anthropic verified) only when the owner asked for it: never choose it yourself.
+- `agent`: `claude` (default) or `opencode`, another agent with models of its own. Choose OpenCode only when the owner asked for it. Its `model` has a name such as `opencode/big-pickle`, and `list_opencode_accounts` shows those it has. It has no effort or fast mode, and a thread keeps its agent.
 - `effort`: `low`, `medium` (default), `high`, `xhigh` or `max`. Another model starts in medium again.
 - `fast`: only `fable` and `mythos` have it, and only when the owner asked for it. It is paid with usage credits, also when the plan has usage left. With another model the call is refused, and anvil never changes the model for you.
 - With `approve` they are for the work, instead of the model that wrote the plan. With `reply` they count from the next step on.
-- `status` shows `model`, for the next turn, and `model_used`, what Claude really used in the last one. `fast_refused` there says why fast mode was not given.
+- `status` shows `model`, for the next turn, and `model_used`, what the agent really used in the last one. `fast_refused` there says why fast mode was not given.
 
 # Projects
 
@@ -130,7 +131,7 @@ anvil sends a `POST` with this JSON:
 }
 ```
 
-- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, for `recipe.finished` of a run and `thread.finished` of a thread with `follow` true, and for `thread.finished` with `result` "not_achieved" unless a run started the thread. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
+- `wake` says whether the event needs you. It is true for `input.needed`, `plan.ready`, `recipe.failed` and `thread.failed`, for `recipe.finished` of a run and `thread.finished` of a thread with `follow` true, and for `thread.finished` with `result` "not_achieved" unless a run started the thread. It is also true for `thread.stalled`, `thread.recovered`, `recipe.stalled` and `recipe.recovered`. It is false for all others, which are only news. Every event is sent either way, so your endpoint can skip those with `wake` false.
 - `state` is the thread's status. `project` is null without a project. `summary` has up to 300 characters of the response, the failure, the proposal's summary or the reason for canceling, or is null.
 - `result` says how a done thread ended, and is null for any other state. "not_achieved" means that it said that it did not do what it was asked, or that its commits were not pushed. `summary` then says why.
 - `delivery` is the same as `outputs.delivery` in `status`, or null if there was nothing to deliver. When its `status` is `failed`, the thread is done but its commits were not pushed, and `message` says why. When it is `conflict`, the event is `thread.failed` and `files` are the ones in conflict with the default branch.
@@ -153,11 +154,13 @@ The event is a hint, not the truth. It can arrive twice, late or out of order.
 | `thread.finished` | The thread is done. Report it. If `result` is "not_achieved", say so with the reason, and decide whether to `reply` with what was missing |
 | `thread.failed` | The thread failed. Report the reason |
 | `thread.canceled` | Someone else canceled the thread. Report it. Your own `cancel` sends no event |
+| `thread.stalled`, `recipe.stalled` | It made no progress for 30 minutes and asks nothing. `stall` has `last_progress_at`, `minutes`, the `last_actions` of a turn that runs and the `flow` of a thread that is a step. Nothing was stopped. Look at it, and decide whether to `reply`, `cancel` or let it go on. `state_version` did not change, so handle it also if you already handled that version |
+| `thread.recovered`, `recipe.recovered` | It moves again or ended: `state` says which. It comes once for each stall |
 | `input.needed` | A recipe run asks something. Review and answer the waits with `for` "bot" yourself. Leave those with `for` "owner" to the owner. See Recipes |
 | `recipe.finished` | A recipe run is done. Report its `outputs` |
 | `recipe.failed` | A recipe run failed. Report its `failure`, and the thread it names |
 
-The last three are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. `recipe_run.follow` is the `follow` of the run. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
+`input.needed` and those that start with `recipe.` are about a run: they have `recipe_run` instead of `thread`. Use its `id` as `recipe_run_id` in the same four steps. `recipe_run.follow` is the `follow` of the run. A run is yours if you started it, or if it is the flow of a plan you launched or wrote with `create_plan`, whoever approved it: see Recipes.
 
 # Writing to a thread
 

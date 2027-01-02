@@ -1,6 +1,6 @@
 # anvil worker
 
-Runs one thread on one ARM machine: gets its work from anvil, runs Claude Code, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
+Runs one thread on one ARM machine: gets its work from anvil, runs its agent, Claude Code or OpenCode, runs the steps its project declares, reports the result, and waits for the next turn. It never turns the machine off: it asks web, which asks `machines`.
 
 Between turns it asks the database every 2 seconds whether there is something for it (`worker_beat`), and takes a follow-up from `/api/worker/next` as soon as it arrives. Heartbeats and what the agent writes also go to the database (`worker_progress`), with a key that opens only those functions and only for this thread, and that ends when another machine starts for it. Web, whose computing time is limited, is asked only for what it alone can do, and whenever the database has no good answer. Web starts a machine only when no worker is listening. A machine skips the install if its disk already has the same release, because it was stopped before or because it started from an [image](../../infra/README.md#images). It then runs `scripts/warm.sh`, which reads Node and Claude Code in parallel, since the disk of a new machine is filled from its snapshot as it is read.
 
@@ -83,9 +83,26 @@ If the worker or its machine is lost in between, the next turn gets the same mes
 
 A part `data-message` in the progress marks where the agent read a message, and the website shows it there.
 
+## Agents
+
+`src/agent.ts` has what every agent does here: it takes a turn, streams what happens, gets messages in the middle of it, stops when somebody cancels, and says what it used. `AgentRuntime` is what each one brings:
+
+- **Claude Code**, `src/claude.ts`, through the Agent SDK. It is what a thread runs without a choice.
+- **OpenCode**, `src/opencode.ts`, as `opencode acp`. They speak the Agent Client Protocol over stdio (`src/acp.ts`), and `src/opencode-events.ts` turns its updates into the same parts that Claude gives, so a conversation looks the same.
+
+The tools of anvil (`src/tools.ts`) are an MCP server named `anvil` on `127.0.0.1`, with a password of its turn. Both agents use that one.
+
+OpenCode starts without saved logins. Without an account it has only its free models, and with one it gets the API key in its environment, which its commands do not see. It names its models itself, and anvil stores that list for the next choice. A message in the middle of a turn goes in with `_session/steering`; if OpenCode refuses it, its prompt is canceled and the message goes in the next one. Its conversation is a SQLite database: at each save the worker makes a copy with the backup of SQLite (`src/opencode-data.ts`), which is whole also while OpenCode writes, and the next machine starts from that copy. The cost of a turn is what OpenCode says. `scripts/opencode.sh` puts a fixed version in the image.
+
 ## What the model took
 
 `src/model-calls.ts` measures every call to the model from the messages of the Agent SDK: the tokens read, cached, written to the cache, written and thought, the effort that Claude Code applied, whether it answered in fast mode and why not, how long until the answer began and until it ended, and every compaction and retried call. A heartbeat brings them to `model_calls` once a minute and at the end of a turn, with numbers only. The details of a thread show the totals (`thread_pace`). A machine that is lost takes the calls of its last seconds with it.
+
+## Threads that stand still
+
+`src/stall.ts` notices a turn that did nothing new for 30 minutes, and tells it once with `worker_stall`, and once more when it moves again. New is a tool that ended, a text or a message that the agent read, also of its helpers. A command that already ran in this turn is not new, also with another `sleep`, and neither is a text between two of them. Time in which the owner has the desktop does not count. It only tells: nothing is stopped, paused or limited. The worker looks at each heartbeat, at what it already knows, so anvil is asked only at the start and the end of a stall. If the turn ends first, the database says so (`private.stall_ends`). See [Webhooks](../../README.md#webhooks-and-the-skill).
+
+In the week before 2027-01-01, 99% of 7016 pauses in 215 turns were under 2.3 minutes and 99.9% under 10. The longest of a healthy turn was 14.1, and the one of a turn that was stuck was 101.
 
 ## Planning turns
 

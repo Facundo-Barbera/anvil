@@ -155,7 +155,7 @@ export class Web extends Construct {
         "/_next/static/*": { ...toWebsite, allowedMethods: AllowedMethods.ALLOW_GET_HEAD, cachePolicy: CachePolicy.CACHING_OPTIMIZED },
         // How a bot signs in. AWS gives this header another name on the way.
         "/api/mcp": { ...toBackend, responseHeadersPolicy: headers("McpHeaders", { "WWW-Authenticate": "Bearer" }) },
-        // The same for everybody, for as long as it says. Verify also has webhooks sent here.
+        // The same for everybody, for as long as it says. The webhooks of a check are sent there, so it also takes a POST.
         "/api/github/ready": {
           ...toBackend,
           cachePolicy: new CachePolicy(this, "AsItSays", {

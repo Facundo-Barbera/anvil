@@ -1,4 +1,4 @@
-import { models, readChoice, type StoredChoice } from "@anvil/protocol";
+import { modelName, readChoice, type StoredChoice } from "@anvil/protocol";
 import type { Action, Definition, GateResult, Outputs, StoredArtifact, WaitOptions } from "@anvil/recipes";
 import type { Line } from "@anvil/ui/graph";
 import type { ViewerFile } from "@anvil/ui/viewer";
@@ -54,7 +54,7 @@ export type Step = {
 };
 
 // A record with the thread it runs, as the database joins them.
-export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null }) | null };
+export type JoinedRecord = RecipeRecord & { thread: (StoredChoice & { state: ThreadState; waiting_for: string | null; stalled_since: string | null }) | null };
 
 type Named = Pick<Definition, "steps"> & Partial<Pick<Definition, "jobs">>;
 // What a recipe declares about its order.
@@ -401,6 +401,10 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
   // one with an agent any step can be code.
   const inputs = run?.inputs ?? Object.fromEntries(Object.entries(recipe?.inputs ?? {}).map(([name, input]) => [name, input.default]));
   const named = typeof inputs.models === "object" && inputs.models !== null ? part(inputs.models) : null;
+  const chosenFor = (own: Record<string, unknown>) => {
+    const named = { agent: text(own.agent), model: text(own.model) ?? text(inputs.model) };
+    return readChoice(named) ?? (run ? readChoice(run) : null);
+  };
   const madeBy = (id: string, record?: JoinedRecord): Pick<Step, "kind" | "model"> => {
     const own = named && (named[id] ?? named[id.replace(ROUND, "")]);
     const before = (): Step["kind"] => {
@@ -410,8 +414,8 @@ export function graphOf({ recipe: declares, run, records: stored = [], by = "you
     };
     const after = ({ kind, options }: JoinedRecord) => (kind === "thread" ? "agent" : "ask" in options ? "decision" : "automation");
     const kind = record ? after(record) : before();
-    const choice = record?.thread ? choiceOf(record.thread) : readChoice({ model: text(part(own).model) ?? text(inputs.model) ?? run?.model });
-    return { kind, model: kind === "agent" && choice ? models[choice.model].name : null };
+    const choice = record?.thread ? choiceOf(record.thread) : chosenFor(part(own));
+    return { kind, model: kind === "agent" && choice ? modelName(choice) : null };
   };
 
   const taken = new Set(records.map(idOf));

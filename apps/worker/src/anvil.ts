@@ -13,8 +13,10 @@ import type {
   ModelCalls,
   NewArtifact,
   NextReply,
+  OfferedModels,
   PlanCheck,
   Progress,
+  Stall,
   StorageReply,
   TurnBeat,
   Vitals,
@@ -101,6 +103,9 @@ export function anvilClient(address: string) {
     async artifact(workerToken: string, artifact: NewArtifact) {
       await surely(() => post(endpoint("artifact"), workerToken, artifact));
     },
+    async models(workerToken: string, offered: OfferedModels) {
+      await post(endpoint("models"), workerToken, offered);
+    },
     async progress(workerToken: string, progress: Progress) {
       await post(endpoint("progress"), workerToken, progress);
     },
@@ -154,5 +159,6 @@ export function databaseClient(direct: Direct) {
     wait: (turn: number, vitals: Vitals | null) => ask<WaitingBeat>("worker_beat", { p_state_version: turn, p_vitals: vitals }),
     progress: async (turn: number, { from, parts }: Progress) =>
       (await ask<boolean>("worker_progress", { p_state_version: turn, p_from: from, p_parts: parts })) === true,
+    stall: async (turn: number, stall: Stall | null) => (await ask<boolean>("worker_stall", { p_state_version: turn, p_stall: stall })) === true,
   };
 }

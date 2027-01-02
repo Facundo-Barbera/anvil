@@ -1,6 +1,6 @@
 "use client";
 
-import type { ModelChoice as Chosen } from "@anvil/protocol";
+import type { AgentModel, ModelChoice as Chosen } from "@anvil/protocol";
 import { Button } from "@anvil/ui/button";
 import { Card, CardFooter, CardHeader } from "@anvil/ui/card";
 import { Field, Textarea } from "@anvil/ui/field";
@@ -25,12 +25,14 @@ type Props = Omit<PlanViewProps, "flow" | "choice"> & {
   threadId: string;
   plan: { version: number; sha256: string };
   noCredits: boolean;
+  // The models that OpenCode has for the account of the thread.
+  offered: AgentModel[];
   // How the plan runs as a flow, in words. Null when its project has nowhere for a flow to work.
   flow: string | null;
 };
 
 // The plan and one review of all of it: comments where they belong, answers, and one decision that sends everything.
-export function ReviewForm({ threadId, plan, sections, choice, noCredits, before, remarks, flow }: Props) {
+export function ReviewForm({ threadId, plan, sections, choice, noCredits, offered, before, remarks, flow }: Props) {
   // It is kept, because a quote can come from the page of the thread.
   const place = reviewOf(threadId, plan.version);
   const [note, setNote] = useDraft(place);
@@ -110,13 +112,13 @@ export function ReviewForm({ threadId, plan, sections, choice, noCredits, before
         </Field>
         <div className="grid justify-items-start gap-1.5 text-sm font-medium">
           <span>Model for the work</span>
-          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} className="max-w-full bg-tint text-foreground" />
+          <ModelChoice label="Model for the work" value={work} onChange={setWork} noCredits={noCredits} offered={offered} className="max-w-full bg-tint text-foreground" />
           <input type="hidden" name="model" value={JSON.stringify(usable(work, noCredits))} />
-          {flow && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
+          {flow && choice.agent === "claude" && <p className="font-normal text-muted-foreground">In a flow, small steps and the last check stay on Sonnet, unless you change them there.</p>}
         </div>
         {shown && (
           <>
-            <FlowToRun flow={shown} work={usable(work, noCredits)} models={models} onChange={setModels} />
+            <FlowToRun flow={shown} work={usable(work, noCredits)} offered={offered} models={models} onChange={setModels} />
             <input type="hidden" name="flow" value={JSON.stringify({ name: shown.name, version: versionToRun(shown, models), models })} />
           </>
         )}

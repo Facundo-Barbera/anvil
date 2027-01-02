@@ -15,6 +15,8 @@ export interface InstallationToken {
   expiresAt: string;
 }
 
+type Address = { email: string; primary: boolean; verified: boolean };
+
 type Repository = { id: number; full_name: string; private: boolean; archived: boolean };
 
 export type Permissions = Record<string, "read" | "write">;
@@ -211,8 +213,15 @@ export function gitHubApp(config: AppConfig) {
   }
 
   const whoIs = async (token: string): Promise<GitHubUser> => {
-    const { id, login } = await request("GET", "/user", token);
-    return { id, login };
+    const [{ id, login }, found] = await Promise.all([request("GET", "/user", token), api("GET", "/user/emails?per_page=100", token)]);
+    // So it is while the App has no permission for addresses, or the person has not accepted it yet.
+    if (found.status === 403 || found.status === 404) return { id, login, emails: null };
+    if (found.status !== 200) throw answered(found);
+    const emails = (found.data as Address[])
+      .filter(({ email, verified }) => verified && !email.endsWith("@users.noreply.github.com"))
+      .sort((a, b) => Number(b.primary) - Number(a.primary))
+      .map(({ email }) => email.toLowerCase());
+    return { id, login, emails };
   };
 
   return {

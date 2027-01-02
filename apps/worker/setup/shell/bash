@@ -1,0 +1,6 @@
+#!/bin/sh
+# The shell of an agent that does not isolate its commands itself. Each one gets its own process namespace, so that it sees
+# neither the key of the agent nor its processes, and ends with everything that it started. BASH_ENV, which bash reads
+# before the command, has the secrets of the project.
+unset $(env | sed -n 's/^\(OPENCODE_[A-Z_]*\)=.*/\1/p')
+exec bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid --die-with-parent -- /bin/bash "$@"

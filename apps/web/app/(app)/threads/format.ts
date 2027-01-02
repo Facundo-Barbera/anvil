@@ -1,9 +1,16 @@
-import { models, type ModelChoice } from "@anvil/protocol";
+import { agentNames, modelName, models, type AgentModel, type ModelChoice } from "@anvil/protocol";
 import type { ModelUse } from "@anvil/server/threads/types";
 
-export const inWords = ({ model, effort, fast }: ModelChoice) => [models[model].name, effort, ...(fast ? ["fast"] : [])].join(", ");
+// The model of a choice. offered are the models that OpenCode has, which say how people call each one.
+const modelInWords = (choice: ModelChoice, offered: AgentModel[] = []) => offered.find(({ id }) => id === choice.model)?.name ?? modelName(choice);
 
-// One that nobody chooses here, such as that of a helper of the agent, keeps the name Claude gives it.
+// Claude is what nobody has to say: its models are known by their names.
+export const inWords = (choice: ModelChoice, offered?: AgentModel[]) =>
+  choice.agent === "opencode"
+    ? `${agentNames.opencode}, ${choice.model ? modelInWords(choice, offered) : "default model"}`
+    : [modelName(choice), choice.effort, ...(choice.fast ? ["fast"] : [])].join(", ");
+
+// One that nobody chooses here, such as that of a helper of the agent, keeps the name its agent gives it.
 export const nameOfModel = (id: string) => Object.values(models).find((model) => model.id === id)?.name ?? id;
 
 export const usedInWords = ({ model, effort, fast, account }: ModelUse) =>

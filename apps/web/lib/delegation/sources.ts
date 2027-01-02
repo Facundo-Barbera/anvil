@@ -12,7 +12,7 @@ import type { Row as PartRow } from "@anvil/server/threads/parts";
 import type { Pace } from "@anvil/server/threads/model-calls";
 import { choiceOf } from "@anvil/server/threads/choice";
 import { shortTitle } from "@anvil/server/threads/title";
-import type { Actor, ClaudeOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
+import type { Actor, AccountOfThread, DeliveryOutput, HistoryEntry, ModelUse, Named, Place, SentMessage, Thread } from "@anvil/server/threads/types";
 import { botLabel } from "@anvil/server/tokens/bot-name";
 
 // A turn that still goes on has no `ms`: what it took so far is old when it arrives, so the page counts from the start.
@@ -27,7 +27,7 @@ const SUMMARY = sql`
   case when p.id is not null then json_build_object('name', p.name, 'access_lost_at', p.access_lost_at) end as project,
   case when c.id is not null then json_build_object('name', c.name) end as client,
   waits_for_room(t) as waits_for_room, waits_for_claude(t) as waits_for_claude, t.failure->>'code' as failure_code, t.failure->'delivery' as undelivered,
-  t.recipe_run_id, place(t) as place, unread(t) as unread, t.settled_at, t.settled_because, t.pinned_at, t.snoozed_until, t.used_at`;
+  t.recipe_run_id, place(t) as place, unread(t) as unread, t.settled_at, t.settled_because, t.pinned_at, t.snoozed_until, t.used_at, t.stalled_since`;
 const FROM = sql`threads t left join projects p on p.id = t.project_id left join clients c on c.id = t.client_id`;
 // The rows that belong to a thread, as a list.
 const listOf = (columns: Sql, from: Sql, order: Sql) => sql`(select coalesce(json_agg(x order by ${order}), '[]') from (select ${columns} from ${from}) x)`;
@@ -77,6 +77,7 @@ type SummaryRow = Pick<
   pinned_at: string | null;
   snoozed_until: string | null;
   used_at: string | null;
+  stalled_since: string | null;
   thread_history: Step[];
 };
 
@@ -90,12 +91,13 @@ type DetailRow = Omit<SummaryRow, "thread_history" | "machines"> &
     | "repository"
     | "access"
     | "delivery"
+    | "agent"
     | "model"
     | "effort"
     | "fast"
     | "latest_plan_sha256"
     | "failure"
-  > & { mark: string | null; setup: StoredSetup | null; pace: Pace | null; claude: ClaudeOfThread; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
+  > & { mark: string | null; setup: StoredSetup | null; pace: Pace | null; claude: AccountOfThread | null; models_used: ModelUse[]; runs_on: string | null; lost_machines: Loss[]; sent: Omit<SentMessage, "agent" | "model" | "effort" | "fast">[]; machines: (CostRow & Work["machines"][number])[]; artifacts: StoredArtifact[]; parts: PartRow[]; thread_history: (Step & Pick<HistoryEntry, "actor_kind" | "actor_id" | "detail">)[] };
 
 function turnsOf(steps: Step[]): Turn[] {
   return steps.flatMap(({ action, never_ran, state_version, created_at }, index) => {
@@ -129,7 +131,7 @@ function summary(row: SummaryRow) {
     // What came back is as new as what just changed.
     lastAt: latest(row.updated_at, row.used_at, asleep ? null : row.snoozed_until),
     noRoom: row.waits_for_room,
-    // Its Claude account is out of limit.
+    // Its account is out of limit.
     outOfLimit: row.waits_for_claude,
     // To the database a stopped thread failed. To a person it did what they asked.
     stopped: row.state === "failed" && row.failure_code === "stopped_by_owner",
@@ -147,6 +149,8 @@ function summary(row: SummaryRow) {
     conflict: row.undelivered?.files ?? null,
     turns: turnsOf(row.thread_history),
     silentMs: silentMs > SILENT_AFTER ? silentMs : null,
+    // Its last progress, if that was long ago.
+    stalledSince: row.stalled_since,
     longTask: row.notices.some(
       ({ kind, state_version }) => kind === "long_task" && state_version === row.state_version,
     ),
@@ -216,8 +220,8 @@ export const threads = {
       prompt: data.prompt,
       setup: data.setup,
       runsOn: data.runs_on,
-      // Null only for a thread that this page is still starting.
-      claude: data.claude as ClaudeOfThread | null,
+      // Null for a thread of OpenCode without an account, and for one that this page is still starting.
+      claude: data.claude as AccountOfThread | null,
       repository: data.repository,
       access: data.access,
       delivery: data.delivery,
@@ -256,7 +260,7 @@ export const directory = {
   projects: cache(async () => {
     const { id } = await requireAccess("passkey");
     return rows<Project>("Loading the projects", sql`
-      select id, name, repository, deliver_to_default, model, effort, fast from projects where owner_id = ${id} and access_lost_at is null order by name`);
+      select id, name, repository, deliver_to_default, agent, model, effort, fast from projects where owner_id = ${id} and access_lost_at is null order by name`);
   }),
   async bots() {
     const { id } = await requireAccess("passkey");

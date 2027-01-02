@@ -12,6 +12,10 @@ on:
       writeRepo:
         description: Repository the bot may write to, as owner/repo
         default: ""
+      onlyWriteRepo:
+        description: The token reaches only that repository, and not every project
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -34,8 +38,9 @@ jobs:
           role-to-assume: arn:aws:iam::800407728644:role/Anvil-github-data
           aws-region: us-east-1
           allowed-account-ids: "800407728644"
-      - run: bash scripts/with-database.sh anvil node scripts/issue-bot-token.mjs "$BOT_NAME" "$SECRET_ID" ${WRITE_REPO:+--write "$WRITE_REPO"}
+      - run: bash scripts/with-database.sh anvil node scripts/issue-bot-token.mjs "$BOT_NAME" "$SECRET_ID" ${WRITE_REPO:+--write "$WRITE_REPO"} ${ONLY:+--only}
         env:
           BOT_NAME: ${{ inputs.botName }}
           SECRET_ID: ${{ inputs.secretId }}
           WRITE_REPO: ${{ inputs.writeRepo }}
+          ONLY: ${{ inputs.onlyWriteRepo && 'yes' || '' }}

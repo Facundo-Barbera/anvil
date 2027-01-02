@@ -30,8 +30,8 @@ export function RunCost({ cost: { total, rounds } }: { cost: NonNullable<RunView
         ]}
       />
       <p className="max-w-[72ch] text-sm text-muted-foreground">
-        Estimated. The model is at the prices of the API, and the plan of the Claude account pays for it. Machines have their address
-        and disk, at the prices of AWS. A step that is not part of a loop counts in round 1.
+        Estimated. The model is at the prices of the API, and for OpenCode what it says itself. The plan of each account pays for it.
+        Machines have their address and disk, at the prices of AWS. A step that is not part of a loop counts in round 1.
       </p>
     </section>
   );

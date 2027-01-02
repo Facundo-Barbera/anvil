@@ -146,7 +146,7 @@ A bot hears of it without anybody asking. See [infra](../infra/README.md#when-th
 
 A bot that administers a project can issue a token for it over MCP, with `issue_bot_token`, and needs neither this workflow nor AWS. One that administers anvil itself can also do it for a bot that already has access to the project. See the [README](../README.md#bot-tokens). The workflow is for the token that reaches every project, or when no bot can issue one yet.
 
-`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Settings page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. It creates the bot if needed, revokes its earlier token of this kind, not those that bots issued, and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
+`Issue bot token` (`.github/workflows/issue-bot-token.yml`) issues a token without the Settings page or a passkey. It takes the bot's name, a secret id under `anvil/bots/` and, optionally, a repository the bot may write to. With `onlyWriteRepo` the token reaches only the project of that repository; otherwise it reaches every project. It creates the bot if needed, revokes its earlier token of this kind, not those that bots issued, and stores the new one, valid for 90 days, only in that AWS secret. **Whoever can run a workflow on `main` can therefore get a token that acts as the owner.**
 
 ## Going back
 
@@ -252,6 +252,10 @@ Each added token is a secret of its own, `anvil/claude-accounts/<id>`, that the 
 
 A usage limit makes only the threads of that account wait, until the time that Claude gave. A token that Claude refuses fails the thread with the name of the account: store a new one with New token, then reply to the thread. Removing an account deletes its secret, and its projects and threads go on with the default.
 
+## OpenCode accounts
+
+OpenCode is the other agent, and it works without an account: then it has its free models. With the API key of an account it also has the models of that account, paid there. Add it in Settings, OpenCode accounts, or over MCP with `add_opencode_account`. The rest is as with Claude: accounts belong to a person, each project can have its own, `opencode_account` chooses another one for a thread, and each key is a secret, `anvil/opencode-accounts/<id>`, that the website writes and cannot read. When the last account is removed, its projects go on with the free models.
+
 ## Secrets
 
 Settings, Secrets has what commands of a person's threads get as environment variables, for every project or for one. One of a project wins over one with the same name for every project. A project belongs to one person, so two people have their own secrets for the same repository.
@@ -265,9 +269,11 @@ anvil hides the values in what it shows and keeps, and does not deliver a commit
 
 ## Models
 
-`packages/protocol/src/models.ts` lists the models a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
+A thread runs Claude unless it, its flow or its project says OpenCode, in the same menu as the model or with `agent` over MCP. The agent of a thread stays the same, because neither reads the conversation of the other. OpenCode says which models it has, and anvil offers those of its last turn with that account.
 
-The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices.
+`packages/protocol/src/models.ts` lists the models of Claude that a person or a bot can choose, with their ids and API prices. The names `opus`, `sonnet`, `fable` and `mythos` stay when a version changes, because recipes and bots use them. Mythos is the same model as Fable, for the Claude accounts that Anthropic verified. Everybody can choose it, and Anthropic decides whether the account gets an answer.
+
+The choice is the one of the message or thread, else of the step of a flow, else of the flow, else of the project (Settings, Claude accounts), else Opus in medium. `threads` has what the next turn uses, and `model_calls` what each call really used. The costs by model on the page Machines are estimates at API prices for Claude, and what OpenCode said for its own.
 
 Fast mode is paid with usage credits. When the latest call of an account that asked for it was refused for want of them, the model picker shows fast mode as off and disabled for that account. After turning usage credits on in claude.ai, store a token again with New token: that starts over. A call that gets fast mode clears it too. Claude Code gives no free answer that is sure enough: without one from Anthropic it assumes that fast mode is on.
 
@@ -275,7 +281,7 @@ Fast mode is paid with usage credits. When the latest call of an account that as
 
 Anybody can sign in with their own GitHub account, without an invitation, and sees only what is theirs. It is off, and the page of sign-in has no button for it, until the GitHub App has a client secret in AWS:
 
-1. In the settings of the App, set the callback URL `https://anvil.bixku.dev/api/github/callback`, keep "Expire user authorization tokens" on, and create a client secret.
+1. In the settings of the App, set the callback URL `https://anvil.bixku.dev/api/github/callback`, keep "Expire user authorization tokens" on, and create a client secret. Under Permissions, Account permissions, set "Email addresses" to read-only: without it only who already signed in with GitHub can do it again.
 2. Save it as the GitHub Actions secret `ANVIL_GITHUB_CLIENT_SECRET`, and run the workflow `GitHub client secret` on `main`. It adds `clientSecret` next to the key of the App and prints only the names of the keys. It needs one release with the resource policy of that secret, which lets the deploy role read and write it.
 
 Without the workflow, store it in CloudShell:
@@ -292,7 +298,7 @@ unset VALUE
 
 The publisher and the website each look for it at most once a minute, so the button shows within about two minutes, without a release. Removing `clientSecret` from that JSON turns the sign-in off in the same way. Tokens that have to be renewed then fail until it is back.
 
-- A person is found only by their number on GitHub, never by an email address. A new number gets a new person who owns nothing yet. After GitHub they create a passkey, as after a code by email.
+- A person is found by their number on GitHub, and the first time by an email address that GitHub verified, the main one first. So who already uses anvil with that address stays the same person. Somebody new gets a person with their main address, who owns nothing yet. When GitHub shows no verified address, nobody is made and the page of sign-in says so. After GitHub they create a passkey, as after a code by email.
 - Their tokens are in the secret `anvil/people/<user id>/github`. Only the publisher reads it. The website carries them once, sealed, and machines never get them. They last 8 hours, and a lease in the database lets one request at a time renew them.
 - "Add project" lists what both the person and the App reach. Somebody with access to a repository of an existing installation installs nothing.
 

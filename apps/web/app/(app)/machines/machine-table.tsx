@@ -85,7 +85,7 @@ function Actions({ machine, onAction, onRun }: Handlers & { machine: Machine }) 
 function Details({ machine, now, ...handlers }: Handlers & { machine: Machine; now: number }) {
   const [time, address, disk] = splitCents([machine.time_usd, machine.address_usd, machine.disk_usd]);
   const facts = [
-    { label: "Claude account", value: machine.claude_account },
+    { label: "Account", value: machine.claude_account },
     { label: "Machine", value: `${machine.id}, ${machine.runs_on}` },
     {
       label: "Last answer",
@@ -188,7 +188,7 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
             {name}
           </span>
         );
-        const account = machine.claude_account && <span className="block text-muted-foreground">Claude: {machine.claude_account}</span>;
+        const account = machine.claude_account && <span className="block text-muted-foreground">Account: {machine.claude_account}</span>;
         return (
           <>
             <Link href={threadOf(machine)} title={machine.title} className="line-clamp-2 font-medium phone:hidden">
@@ -256,7 +256,7 @@ export function MachineTable({ snapshot, view, onView, onAction, onRun }: Props)
         <Pick label="Asked by" options={askerOptions(snapshot)} value={view.by} onChange={(by) => onView({ by, page: 0 })} />
         {snapshot.claude.length > 1 && (
           <Pick
-            label="Claude account"
+            label="Account"
             options={[{ value: "all", label: "All" }, ...snapshot.claude.map(({ id, name }) => ({ value: id, label: name }))]}
             value={view.account}
             onChange={(account) => onView({ account, page: 0 })}

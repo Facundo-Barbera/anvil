@@ -19,7 +19,7 @@ export type PlannedThread = Pick<Thread, "id" | "title" | "state" | "state_versi
 
 export const readPlannedThread = (ownerId: string, threadId: string) =>
   row<PlannedThread>("Loading the plan", sql`
-    select t.id, t.title, t.state, t.state_version, t.waiting_for, t.recipe_run_id, t.access, place(t) as place, t.model, t.effort, t.fast,
+    select t.id, t.title, t.state, t.state_version, t.waiting_for, t.recipe_run_id, t.access, place(t) as place, t.agent, t.model, t.effort, t.fast,
       t.latest_plan_version, t.approved_plan_version, claude(t) as claude,
       case when c.id is not null then json_build_object('name', c.name) end as client,
       case when p.id is not null then json_build_object('id', p.id, 'name', p.name, 'repository', p.repository, 'deliver_to_default', p.deliver_to_default) end as project,

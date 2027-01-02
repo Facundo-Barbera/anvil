@@ -26,6 +26,7 @@ const RULE_ERRORS = [
   "approval_pending",
   "stale_plan",
   "actor_not_allowed",
+  "other_agent",
   "owned_by_recipe",
 ] as const;
 

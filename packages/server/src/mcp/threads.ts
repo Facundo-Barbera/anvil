@@ -3,7 +3,7 @@ import { row } from "../database/client";
 import { nothing, sql } from "../database/sql";
 import { ModelChoiceError, type WantedModel } from "@anvil/protocol";
 import type { ArtifactPage } from "../artifacts";
-import { chooseClaudeAccount } from "../claude/accounts";
+import { chooseForThread } from "../accounts/accounts";
 import { decidePlan, type Decision } from "../delegation/decide";
 import { hasWriteGrant, projectAccess } from "../github/write-grants";
 import type { PlanContent } from "../plans/index";
@@ -23,7 +23,7 @@ import { whyNotAchieved } from "../threads/result";
 import { threadCore } from "../threads/server";
 import type { Actor, DeliveryRequest, ListedThread, Thread, ThreadAccess } from "../threads/types";
 import type { BotIdentity } from "../tokens/authenticate";
-import { accountId, accountWork } from "./claude-accounts";
+import { accountWork, readAccount, type NamedAccount } from "./accounts";
 import { ToolError, type ToolErrorCode } from "./errors";
 import { WRITE_ACCESS_URL } from "./links";
 import { needsEveryProject, reaches } from "./scope";
@@ -35,7 +35,7 @@ type NewThread = {
   access?: ThreadAccess;
   planFirst?: boolean;
   wanted: WantedModel;
-  claudeAccount?: string;
+  accounts: NamedAccount;
   follow: boolean;
   delivery?: DeliveryRequest;
   idempotencyKey?: string;
@@ -45,12 +45,15 @@ type NewThread = {
 const READ_WITHIN = 8_000;
 const LOOK_AGAIN = 500;
 
+const OTHER_AGENT = "An account or a model belongs to one agent, and a thread keeps the one that it began with. Choose one of that agent, or start a new thread.";
+
 const messages: Partial<Record<ToolErrorCode, string>> = {
   not_found: "There is no such thread.",
   invalid_input: "The thread core refused these values.",
   invalid_state: "The thread's current state does not allow this.",
   idempotency_conflict: "This idempotency_key was already used for a different thread.",
   owned_by_recipe: "A recipe run is using this thread, so only the run continues it. Answer the run or cancel it.",
+  other_agent: OTHER_AGENT,
   stale_plan: "The proposal changed. Read the latest one with plan.",
 };
 
@@ -90,7 +93,7 @@ function present(thread: ListedThread) {
     failure: thread.failure?.message ?? null,
     choice: choiceOf(thread),
     used: used.filter(({ turn }) => turn === used.at(-1)?.turn),
-    claude: thread.claude && { name: thread.claude.name, state: thread.claude.state, until: thread.claude.until },
+    account: thread.claude && { name: thread.claude.name, state: thread.claude.state, until: thread.claude.until },
     undelivered: (thread.undelivered ?? []).map(({ id, message, created_at }) => ({ id, message, sentAt: created_at })),
   };
 }
@@ -227,6 +230,7 @@ export function botThreads() {
           `This bot has no write access to ${input.project}. Only the owner can turn it on, at ${WRITE_ACCESS_URL}. Access read still works.`,
         );
       }
+      const { account, wanted } = await readAccount(bot, input.accounts, input.wanted);
       const thread = await translated(
         core.create(
           {
@@ -236,8 +240,8 @@ export function botThreads() {
             repository: project?.repository ?? undefined,
             access,
             ask_first: input.planFirst,
-            ...input.wanted,
-            claude_account_id: await accountId(bot, input.claudeAccount),
+            ...wanted,
+            claude_account_id: account,
             delivery: input.delivery,
             follow: input.follow,
             idempotency_key: input.idempotencyKey,
@@ -332,10 +336,10 @@ export function botThreads() {
       return thread;
     },
 
-    async reply(bot: BotIdentity, threadId: string, message: string, { wanted, follow, idempotencyKey, claudeAccount }: { wanted: WantedModel; follow: boolean; idempotencyKey?: string; claudeAccount?: string }) {
-      const account = await accountId(bot, claudeAccount);
+    async reply(bot: BotIdentity, threadId: string, message: string, { wanted: asked, follow, idempotencyKey, accounts }: { wanted: WantedModel; follow: boolean; idempotencyKey?: string; accounts: NamedAccount }) {
+      const { account, wanted } = await readAccount(bot, accounts, asked);
       await load(bot, threadId);
-      if (account) await accountWork(chooseClaudeAccount(bot.ownerId, { thread: threadId }, account));
+      if (account) await accountWork(chooseForThread(bot.ownerId, threadId, account));
       const sent = await translated(
         core.send(threadId, { message, ...wanted, follow, idempotency_key: idempotencyKey }, { kind: "bot", id: bot.id }),
       );

@@ -1,4 +1,4 @@
-import { computeTypes, efforts, modelNames, type RepositoryChange } from "@anvil/protocol";
+import { agents, computeTypes, efforts, modelNames, openCodeModel, type RepositoryChange } from "@anvil/protocol";
 import { z } from "zod";
 import { events } from "./events.js";
 
@@ -226,7 +226,9 @@ const thread = z.strictObject({
   title: text.optional(),
   access: z.enum(["none", "read", "write"]).optional(),
   // Without them, those of the run.
-  model: z.enum(modelNames).optional(),
+  agent: z.enum(agents).optional(),
+  // A name of Claude, or what OpenCode calls one of its models.
+  model: z.union([z.enum(modelNames), z.string().regex(openCodeModel).max(120)]).optional(),
   effort: z.enum(efforts).optional(),
   fast: z.boolean().optional(),
   continue: text.optional(),

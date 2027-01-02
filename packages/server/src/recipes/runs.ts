@@ -9,7 +9,7 @@ import type { JoinedRecord } from "./steps";
 
 export class RecipeError extends Error {
   constructor(
-    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan" | "owner_decides" | "version_conflict" | "write_not_granted",
+    readonly code: "not_found" | "invalid_input" | "invalid_state" | "idempotency_conflict" | "stale_plan" | "owner_decides" | "version_conflict" | "write_not_granted" | "other_agent",
     message: string,
     // The step it happened at, as job/name.
     readonly step: string | null = null,
@@ -44,6 +44,8 @@ export type RecipeRun = StoredChoice & {
   // Why the last try to go on did not end, and when. It is no failure of the run, which is tried again.
   advance_error: string | null;
   advance_failed_at: string | null;
+  // Its last progress, if that was long ago and nothing of it goes on.
+  stalled_since: string | null;
   // How often one of its steps was started again after it failed.
   relaunches: number;
   // Whether its bot wants to be woken when it finishes.
@@ -67,6 +69,7 @@ export type RecipeRecord = StoredRecord & {
 
 const refusals: Record<string, string> = {
   not_found: "There is no such recipe or version for this project. It may have been deleted.",
+  other_agent: "An account or a model belongs to one agent, and a thread that goes on keeps the one that it began with.",
   write_not_granted: "This needs write access to the project. The bot that started the run needs it, and so does the bot that saved this version of the recipe.",
   invalid_state: "The recipe run has already ended, or something it needs is in use.",
   idempotency_conflict: "This idempotency_key was already used for a different run.",
@@ -94,7 +97,7 @@ export async function joinedRecords(runIds: string[]) {
   if (!runIds.length) return [];
   return rows<JoinedRecord>("Loading the records of the runs", sql`
     select r.*, case when t.id is not null then
-      json_build_object('state', t.state, 'waiting_for', t.waiting_for, 'model', t.model, 'effort', t.effort, 'fast', t.fast) end as thread
+      json_build_object('state', t.state, 'waiting_for', t.waiting_for, 'agent', t.agent, 'model', t.model, 'effort', t.effort, 'fast', t.fast, 'stalled_since', t.stalled_since) end as thread
     from recipe_records r left join threads t on t.id = r.thread_id where r.run_id = any(${runIds}) order by r.created_at`);
 }
 

@@ -34,9 +34,13 @@ const events: Record<string, string> = {
   "thread.finished": "The thread is done",
   "thread.failed": "The thread failed",
   "thread.canceled": "The thread was canceled",
+  "thread.stalled": "The thread stands still",
+  "thread.recovered": "The thread does not stand still any more",
   "input.needed": "A flow asks something",
   "recipe.finished": "A flow is done",
   "recipe.failed": "A flow failed",
+  "recipe.stalled": "The flow stands still",
+  "recipe.recovered": "The flow does not stand still any more",
 };
 
 function Webhooks({ bot: { id, name: handle, webhooks } }: { bot: Bot }) {

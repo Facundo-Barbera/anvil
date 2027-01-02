@@ -8,7 +8,7 @@ import { activeRecipes, answerWait, call, listedRecordsOf, RecipeError, recordsO
 import { relaunchStep } from "../recipes/relaunch";
 import { deleteRecipe, findRecipe, recipesOf, saveRecipe, setActive, startRun, usableIn, versionOf, versionsOf } from "../recipes/stored";
 import type { BotIdentity } from "../tokens/authenticate";
-import { accountId } from "./claude-accounts";
+import { readAccount, type NamedAccount } from "./accounts";
 import { ToolError } from "./errors";
 import { runUrl, threadUrl } from "./links";
 import { needsEveryProject, reaches } from "./scope";
@@ -39,7 +39,8 @@ function present(run: Shown, records: RecipeRecord[]) {
     state_version: run.state_version,
     outputs: run.outputs,
     failure: run.failure,
-    claude_account: run.claude_account?.name ?? null,
+    claude_account: run.agent === "opencode" ? null : (run.claude_account?.name ?? null),
+    opencode_account: run.agent === "opencode" ? (run.claude_account?.name ?? null) : null,
     model: readChoice(run),
     follow: run.follow,
     waits: records.flatMap((record) => {
@@ -73,7 +74,7 @@ function present(run: Shown, records: RecipeRecord[]) {
 }
 
 // What a list shows of a run, without what it was given.
-const LISTED = sql`r.id, r.recipe, r.version, r.state, r.state_version, r.outputs, r.failure, r.follow, r.model, r.effort, r.fast`;
+const LISTED = sql`r.id, r.recipe, r.version, r.state, r.state_version, r.outputs, r.failure, r.follow, r.agent, r.model, r.effort, r.fast`;
 
 const runsOf = <T>(bot: BotIdentity, columns: Sql, more: Sql) =>
   rows<T>("Loading the recipe runs", sql`
@@ -167,12 +168,12 @@ export const botRecipes = {
     return (await activeRecipes([id])).map(({ recipe: name, inputs: stored }) => ({ recipe: name, inputs: stored }));
   },
 
-  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; claudeAccount?: string; wanted: WantedModel; follow: boolean; idempotencyKey?: string }) {
+  async start(bot: BotIdentity, input: { project: string; recipe: string; version?: number; inputs: Outputs; accounts: NamedAccount; wanted: WantedModel; follow: boolean; idempotencyKey?: string }) {
     const { id: projectId } = await findProject(bot, input.project);
     const recipe = await translated(findRecipe({ ownerId: bot.ownerId, projectId, name: input.recipe }));
-    const { inputs, wanted, follow, idempotencyKey, version = recipe.latest_version } = input;
-    const claudeAccountId = await accountId(bot, input.claudeAccount);
-    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, claudeAccountId, wanted, follow, idempotencyKey }));
+    const { inputs, follow, idempotencyKey, version = recipe.latest_version } = input;
+    const { account: accountId, wanted } = await readAccount(bot, input.accounts, input.wanted);
+    const run = await translated(startRun({ clientId: bot.id, projectId, recipe, version, inputs, accountId, wanted, follow, idempotencyKey }));
     return get(bot, run.id);
   },
 

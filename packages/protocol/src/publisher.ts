@@ -65,7 +65,8 @@ export interface Published {
 
 export type AvailableRepository = { id: number; repository: string; private: boolean };
 
-export type GitHubUser = { id: number; login: string };
+// The addresses that GitHub verified, the main one first. Null when GitHub does not show them.
+export type GitHubUser = { id: number; login: string; emails: string[] | null };
 
 // What anvil knows about a person and decides nothing by itself. The website adds it to every request.
 export type Standing = {

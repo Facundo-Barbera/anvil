@@ -1,7 +1,7 @@
 // The functions of the database that a machine and the machines function ask without the website, and that take a key instead of a
 // ticket. The backend passes them on. See the migration ask_the_database.
 export const directPath = "/api/direct/";
-export const directNames = ["report_setup", "watch_machines", "worker_beat", "worker_progress"] as const;
+export const directNames = ["report_setup", "watch_machines", "worker_beat", "worker_progress", "worker_stall"] as const;
 type DirectName = (typeof directNames)[number];
 
 // The key opens only the functions that take one, for one thread or for the machines function.

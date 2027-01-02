@@ -15,7 +15,7 @@ import { join, relative, sep } from "node:path";
 import { createCheckpoint, restoreCheckpoint } from "./checkpoint.js";
 import type { ObjectStore } from "./object-store.js";
 import type { AgentUser } from "./run-as.js";
-import { SpooledSessionStore } from "./session-store.js";
+import type { Conversation, ConversationPlace } from "./conversation.js";
 import {
   readSnapshot,
   snapshotKey,
@@ -34,15 +34,13 @@ type LocalState = {
   incomplete: boolean;
 };
 
-type SessionMessage = { type: string; subtype?: string; session_id?: string };
-
 export type Opened = {
   source: "fresh" | "disk" | "snapshot";
   sessionId: string | null;
 };
 
 export class ThreadWorkspace {
-  readonly sessionStore: SpooledSessionStore;
+  readonly conversation: Conversation;
   readonly #threadId: string;
   readonly #cwd: string;
   readonly #stateDir: string;
@@ -59,6 +57,7 @@ export class ThreadWorkspace {
     objects: ObjectStore;
     user?: AgentUser;
     repository?: RepositoryWorkspace;
+    conversation: (place: ConversationPlace) => Conversation;
   }) {
     this.#threadId = input.threadId;
     this.#cwd = input.cwd;
@@ -67,11 +66,11 @@ export class ThreadWorkspace {
     this.#objects = input.objects;
     this.#user = input.user;
     this.#repository = input.repository;
-    this.sessionStore = new SpooledSessionStore(
-      input.objects,
-      `${threadPrefix(input.threadId)}transcripts/`,
-      join(input.stateDir, "spool"),
-    );
+    this.conversation = input.conversation({
+      objects: input.objects,
+      prefix: threadPrefix(input.threadId),
+      stateDir: input.stateDir,
+    });
   }
 
   async open(): Promise<Opened> {
@@ -97,13 +96,13 @@ export class ThreadWorkspace {
     return { source: "fresh", sessionId: null };
   }
 
-  async observe(message: SessionMessage) {
-    if (message.type === "system" && message.subtype === "mirror_error") {
-      await this.#writeState({ incomplete: true });
-    }
-    if (message.session_id && message.session_id !== this.#state.sessionId) {
-      await this.#writeState({ sessionId: message.session_id });
-    }
+  async began(sessionId: string) {
+    if (sessionId !== this.#state.sessionId) await this.#writeState({ sessionId });
+  }
+
+  // The stored conversation misses something that only this disk has.
+  async lostEntries() {
+    await this.#writeState({ incomplete: true });
   }
 
   // A turn is saved once, unless it went on after that.
@@ -112,9 +111,7 @@ export class ThreadWorkspace {
       throw new Error("the session mirror lost entries; keep this disk");
     }
     const { sessionId } = this.#state;
-    if (sessionId && !(await this.sessionStore.has(sessionId))) {
-      throw new Error("the session was never mirrored; set CLAUDE_CONFIG_DIR for the agent");
-    }
+    if (sessionId) await this.conversation.check(sessionId);
     const saved = await readSnapshot(this.#objects, this.#threadId);
     if (saved?.turnId === turnId && !again) return saved;
 
@@ -134,7 +131,7 @@ export class ThreadWorkspace {
         await this.#objects.putFile(key, bundle);
         uploaded.push({ ...checkpoint, key });
       }
-      await this.sessionStore.flush();
+      if (sessionId) await this.conversation.save(slot);
 
       const sequence = Math.max(this.#state.sequence, saved?.sequence ?? 0) + 1;
       await this.#writeState({ sequence });
@@ -195,6 +192,7 @@ export class ThreadWorkspace {
       await restoreCheckpoint(this.#place, checkpoint, bundle);
       await rm(bundle);
     }
+    if (snapshot.sessionId) await this.conversation.restore(snapshot.slot);
     await this.#writeState({
       sequence: snapshot.sequence,
       sessionId: snapshot.sessionId,

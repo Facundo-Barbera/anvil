@@ -1,6 +1,10 @@
 import { shortestHidden } from "@anvil/protocol";
 
 const HIDDEN = "[redacted]";
+
+// Postgres refuses NUL and half characters in JSON.
+export const storable = (text: string) => Buffer.from(text.replaceAll("\0", "")).toString();
+
 // A pattern for all of a long value is more than the engine takes, so it is looked for in pieces of this many characters.
 const PIECE = 400;
 
